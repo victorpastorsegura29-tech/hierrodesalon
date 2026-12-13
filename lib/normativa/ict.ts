@@ -2,11 +2,11 @@
 // Regla del proyecto: los valores normativos viven aquí, con su referencia al
 // lado, y nunca escritos dentro de la lógica de cálculo.
 //
-// TODOS los valores de este archivo están pendientes de comprobar contra el
-// texto oficial: van marcados con `// VERIFICAR`. Donde la regla no estaba
-// clara se ha dejado `null` a propósito, en lugar de inventarla.
+// Comprobado el 13/12/2026 contra el BOE: RD 346/2011 (texto consolidado) y
+// Orden ITC/1644/2011 (BOE núm. 143, de 16/06/2011). Lo que solo se ha podido
+// contrastar con fuentes secundarias sigue marcado con `// VERIFICAR`.
 
-/** Impedancia característica de la red de RTV, en ohmios. */
+/** Impedancia característica de la red de RTV, en ohmios. RD 346/2011, Anexo I, apdos. 4.3 y 4.4.1. */
 export const RTV_IMPEDANCE_OHM = 75;
 
 /**
@@ -14,63 +14,68 @@ export const RTV_IMPEDANCE_OHM = 75;
  * digital terrestre (COFDM-TV). RD 346/2011, Anexo I, apdo. 4.5.
  */
 export const RTV_OUTLET_LEVEL_DBUV = {
-  min: 47, // VERIFICAR
-  max: 70, // VERIFICAR
+  min: 47, // Comprobado: tabla del apdo. 4.5 (47-862 MHz)
+  max: 70, // Comprobado: tabla del apdo. 4.5
 } as const;
 
 /**
  * Frecuencias de cálculo por defecto para la banda de TDT, en MHz: la más
  * baja y la más alta de la banda. El usuario puede cambiarlas.
+ *  - 470 MHz: inicio de la banda de TDT, RD 346/2011, Anexo I, apdo. 4.1.6
+ *    (que la define como 470-862 MHz).
+ *  - 694 MHz: desde el segundo dividendo digital (RD 391/2019 y RD 392/2019)
+ *    la banda 694-790 MHz ya no se usa para televisión, así que la TDT acaba
+ *    en 694 MHz. El texto de la ICT no se ha actualizado y sigue diciendo 862.
  */
 export const RTV_DEFAULT_FREQUENCIES_MHZ = {
-  low: 470, // VERIFICAR
-  high: 694, // VERIFICAR
+  low: 470,
+  high: 694,
 } as const;
 
 // ---------------------------------------------------------------------------
-// Tomas y registros mínimos por vivienda, local u oficina
+// Registros de toma mínimos en viviendas, locales y oficinas
 // ---------------------------------------------------------------------------
 
-/** Regla del tipo "una toma por cada N estancias o fracción, con un mínimo". */
-export interface OutletRule {
-  /** Estancias por cada toma (1 = una toma por estancia). */
-  roomsPerOutlet: number;
-  /** Número mínimo de tomas. */
-  minimum: number;
-}
-
 /**
- * Mínimos en VIVIENDAS. Las estancias se cuentan sin baños ni trasteros.
- * RD 346/2011, Anexo I (RTV) y Anexo II (pares trenzados, coaxial y fibra).
+ * Registros de toma mínimos en VIVIENDAS. Las estancias se cuentan sin baños
+ * ni trasteros.
+ *
+ * Fuente: Orden ITC/1644/2011, Anexo II, apdo. 1.2.E.f (lista de lo que se
+ * comprueba en la ICT), que recoge la regla del Anexo III del RD 346/2011:
+ *   a) En cada una de las dos estancias principales: 2 registros para tomas de
+ *      cables de pares trenzados (se admite un registro con una base de acceso
+ *      terminal de 2 tomas), 1 registro para toma de coaxial de servicios de
+ *      TBA y 1 registro para toma de coaxial de servicios de RTV.
+ *   b) En el resto de las estancias: 1 registro para pares trenzados y
+ *      1 registro para coaxial de RTV.
+ *   c) En la cercanía del PAU: 1 registro para toma configurable.
+ * Y el RD 346/2011, Anexo I, apdo. 3.5.1: tomas de RTV, una por estancia,
+ * excluidos baños y trasteros, con un mínimo de dos.
  */
 export const DWELLING_OUTLET_RULES = {
-  /** Tomas de RTV: una por estancia, mínimo dos. */
-  rtv: { roomsPerOutlet: 1, minimum: 2 } as OutletRule, // VERIFICAR
-  /** Registros de toma de cable de pares trenzados: uno por estancia, mínimo dos. */
-  twistedPairRegisters: { roomsPerOutlet: 1, minimum: 2 } as OutletRule, // VERIFICAR
-  /** De esos registros, cuántos llevan base doble (dos conectores RJ45). */
-  twistedPairDoubleRegisters: 2, // VERIFICAR
-  /** Tomas de cable coaxial (banda ancha): una por cada dos estancias o fracción, mínimo dos. */
-  coaxial: { roomsPerOutlet: 2, minimum: 2 } as OutletRule, // VERIFICAR
-  /** Registros de terminación de red (donde se alojan los PAU) por vivienda. */
-  networkTerminationRegisters: 1, // VERIFICAR
-  /** Registros de toma configurables (sin asignar) junto al registro de terminación de red. */
-  spareRegistersNearTermination: null as number | null, // VERIFICAR: no se ha cargado; pendiente de confirmar si aplica
+  /** Estancias que el reglamento llama "principales". */
+  mainRooms: 2,
+  /** Por cada estancia principal. */
+  perMainRoom: { twistedPair: 2, tba: 1, rtv: 1 },
+  /** Por cada una del resto de estancias. */
+  perOtherRoom: { twistedPair: 1, tba: 0, rtv: 1 },
+  /** Mínimo de tomas de RTV en la vivienda. */
+  rtvMinimum: 2,
+  /** Registros de toma configurables junto al PAU. */
+  configurableNearPau: 1,
 } as const;
 
 /**
- * Mínimos en LOCALES y OFICINAS.
- * PENDIENTE: la regla depende de si la distribución interior está definida y
- * de la superficie. No se ha cargado para no inventarla: mientras alguna de
- * las tres sea `null`, la calculadora avisa de que la regla está pendiente.
- * Si la regla real va por superficie, habrá que ampliar el cálculo.
+ * Registros de toma mínimos en LOCALES y OFICINAS.
+ *  - Con la distribución en planta definida: un mínimo de tres registros, uno
+ *    para cada tipo de cable (pares trenzados, coaxial de TBA y coaxial de RTV).
+ *  - Sin la distribución definida: no se instalan registros de toma; los pone
+ *    la propiedad cuando defina la distribución.
+ * VERIFICAR: regla del Anexo III del RD 346/2011 contrastada solo con fuentes
+ * secundarias (guías de fabricantes y proyectos tipo); el texto del BOE no se
+ * ha podido leer completo.
  */
-export const PREMISES_OUTLET_RULES: {
-  rtv: OutletRule | null;
-  twistedPairRegisters: OutletRule | null;
-  coaxial: OutletRule | null;
-} = {
-  rtv: null, // VERIFICAR
-  twistedPairRegisters: null, // VERIFICAR
-  coaxial: null, // VERIFICAR
-};
+export const PREMISES_OUTLET_RULES = {
+  withLayout: { twistedPair: 1, tba: 1, rtv: 1 }, // VERIFICAR
+  withoutLayout: { twistedPair: 0, tba: 0, rtv: 0 }, // VERIFICAR
+} as const;

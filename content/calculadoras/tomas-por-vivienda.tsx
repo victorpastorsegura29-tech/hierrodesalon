@@ -1,4 +1,4 @@
-// Texto explicativo de la calculadora de tomas y registros por vivienda.
+// Texto explicativo de la calculadora de registros de toma por vivienda.
 // BORRADOR pendiente de revisión por el titular (contenido técnico y redacción).
 //
 // Los mínimos y los números del ejemplo salen de la misma función y de los
@@ -12,11 +12,8 @@ import { DWELLING_OUTLET_RULES } from "@/lib/normativa/ict";
 const rules = DWELLING_OUTLET_RULES;
 
 /** Vivienda del ejemplo: salón, cocina y tres dormitorios. */
-const outcome = calculateOutlets({ propertyType: "dwelling", rooms: 5 });
-const example = outcome.ok ? outcome.result : null;
-
-const perRooms = (roomsPerOutlet: number) =>
-  roomsPerOutlet === 1 ? "una por cada estancia" : `una por cada ${roomsPerOutlet} estancias o fracción`;
+const example = calculateOutlets({ propertyType: "dwelling", rooms: 5 }).result;
+const studio = calculateOutlets({ propertyType: "dwelling", rooms: 1 }).result;
 
 export const outletsFaqs: Faq[] = [
   {
@@ -25,103 +22,99 @@ export const outletsFaqs: Faq[] = [
       "El salón, los dormitorios, la cocina y cualquier otra pieza habitable, como un despacho o un comedor. No se cuentan los baños, los aseos ni los trasteros.",
   },
   {
-    question: "¿La cocina lleva toma de televisión?",
-    answer: `La cocina cuenta como estancia, así que entra en el cómputo. Con la regla de RTV (${perRooms(rules.rtv.roomsPerOutlet)}), le corresponde una toma.`,
+    question: "¿Cuáles son las dos estancias principales?",
+    answer:
+      "El reglamento no las nombra: las elige el proyecto. Lo habitual es el salón y el dormitorio principal, que es donde más probable es que se conecten un router, un televisor o un equipo de un operador de cable.",
   },
   {
     question: "¿Qué diferencia hay entre toma y registro de toma?",
     answer:
-      "El registro de toma es la caja empotrada en la pared; la toma (o base de acceso terminal) es el mecanismo que se monta en ella. Cada toma va en su registro. En la red de pares trenzados, un mismo registro puede llevar una base doble con dos conectores RJ45.",
+      "El registro de toma es la caja empotrada en la pared; la toma (o base de acceso terminal) es el mecanismo que se monta en ella. En las estancias principales se piden dos registros de pares trenzados, pero se admite uno solo con una base doble de dos conectores RJ45.",
   },
   {
-    question: "¿Qué es el registro de terminación de red?",
+    question: "¿Para qué sirve el registro configurable?",
     answer:
-      "Es el registro de la vivienda donde terminan las redes que llegan del edificio y empieza la red interior. En él se alojan los puntos de acceso al usuario (PAU) de cada red, y desde él sale en estrella el cableado hacia las tomas.",
+      "Es un registro de toma de reserva junto al punto de acceso al usuario (PAU), dentro de la vivienda. Sirve para conectar ahí el equipo que haga falta, por ejemplo el terminal de fibra o el router del operador, sin ocupar las tomas de las estancias.",
   },
   {
-    question: "¿Se pueden poner más tomas que el mínimo?",
+    question: "¿Se pueden poner más registros que el mínimo?",
     answer:
-      "Sí. El reglamento fija mínimos. El proyecto puede prever más tomas, por ejemplo dos de pares trenzados en un despacho, siempre que la red y los registros se dimensionen para ello.",
+      "Sí. El reglamento fija mínimos. El proyecto puede prever más tomas, por ejemplo dos de pares trenzados en un despacho, siempre que la red y las canalizaciones se dimensionen para ello.",
   },
   {
     question: "¿Y en locales y oficinas?",
     answer:
-      "La regla es distinta y depende de si la distribución interior del local está definida en el proyecto. Esta calculadora todavía no la incluye: de momento solo resuelve viviendas.",
+      "Si la distribución en planta está definida, se pone como mínimo un registro para cada tipo de cable: pares trenzados, coaxial de TBA y coaxial de RTV. Si no está definida, la ICT llega hasta el registro de terminación de red y los registros de toma los pone después la propiedad.",
   },
 ];
 
 export function OutletsContent() {
   return (
     <>
-      <h2>Qué tomas exige la ICT en una vivienda</h2>
+      <h2>Qué registros de toma exige la ICT en una vivienda</h2>
       <p>
-        El reglamento de infraestructuras comunes de telecomunicaciones (ICT, <strong>RD 346/2011</strong>) obliga a
-        que cada vivienda de un edificio nuevo tenga un número mínimo de tomas de tres redes: la de radio y
-        televisión (RTV), la de cable de pares trenzados y la de cable coaxial de banda ancha. El mínimo depende del
-        número de estancias de la vivienda.
+        El reglamento de infraestructuras comunes de telecomunicaciones (ICT, <strong>RD 346/2011</strong>, y su
+        desarrollo en la <strong>Orden ITC/1644/2011</strong>) obliga a que cada vivienda de un edificio nuevo tenga
+        un número mínimo de registros de toma para tres tipos de cable: pares trenzados (las tomas RJ45 de datos y
+        telefonía), coaxial para los servicios de TBA (banda ancha por cable) y coaxial para radio y televisión (RTV).
       </p>
       <p>
-        Esta calculadora te da esos mínimos y el número de registros de toma que hay que prever en la red interior
-        de usuario.
+        El mínimo depende del número de estancias de la vivienda y distingue entre las dos estancias principales y
+        el resto. Esta calculadora te da el número de registros de cada red y el total.
       </p>
 
       <h2>Reglas de mínimos</h2>
       <p>Las estancias se cuentan sin baños ni trasteros.</p>
       <ul>
         <li>
-          <strong>RTV:</strong> {perRooms(rules.rtv.roomsPerOutlet)}, con un mínimo de {rules.rtv.minimum}.
+          <strong>En cada una de las {rules.mainRooms} estancias principales:</strong>{" "}
+          {rules.perMainRoom.twistedPair} registros de pares trenzados (o uno con base doble),{" "}
+          {rules.perMainRoom.tba} de coaxial para TBA y {rules.perMainRoom.rtv} de coaxial para RTV.
         </li>
         <li>
-          <strong>Cable de pares trenzados:</strong> un registro de toma por{" "}
-          {rules.twistedPairRegisters.roomsPerOutlet === 1 ? "cada estancia" : `cada ${rules.twistedPairRegisters.roomsPerOutlet} estancias`}
-          , con un mínimo de {rules.twistedPairRegisters.minimum}. De ellos, {rules.twistedPairDoubleRegisters} llevan
-          base doble, con dos conectores RJ45.
+          <strong>En cada una de las demás estancias:</strong> {rules.perOtherRoom.twistedPair} de pares trenzados y{" "}
+          {rules.perOtherRoom.rtv} de coaxial para RTV.
         </li>
         <li>
-          <strong>Cable coaxial de banda ancha:</strong> {perRooms(rules.coaxial.roomsPerOutlet)}, con un mínimo de{" "}
-          {rules.coaxial.minimum}.
+          <strong>Junto al punto de acceso al usuario (PAU):</strong> {rules.configurableNearPau} registro configurable.
         </li>
         <li>
-          <strong>Registro de terminación de red:</strong> {rules.networkTerminationRegisters} por vivienda.
+          <strong>Tomas de RTV:</strong> como mínimo {rules.rtvMinimum} en la vivienda (RD 346/2011, Anexo I).
         </li>
       </ul>
 
       <h2>Fórmulas</h2>
-      <pre>{`Tomas de RTV            = máx(estancias; ${rules.rtv.minimum})
-Registros de pares      = máx(estancias; ${rules.twistedPairRegisters.minimum})
-Conectores RJ45         = registros de pares + ${rules.twistedPairDoubleRegisters}
-Tomas de coaxial        = máx(⌈estancias / ${rules.coaxial.roomsPerOutlet}⌉; ${rules.coaxial.minimum})
+      <pre>{`principales  = mín(estancias; ${rules.mainRooms})
+resto        = estancias − principales
 
-Registros de toma       = RTV + pares + coaxial`}</pre>
-      <p>El símbolo ⌈ ⌉ significa redondear hacia arriba: 5 estancias entre 2 son 2,5, que pasan a 3.</p>
+Pares        = ${rules.perMainRoom.twistedPair} × principales + ${rules.perOtherRoom.twistedPair} × resto
+TBA          = ${rules.perMainRoom.tba} × principales
+RTV          = máx(principales + resto; ${rules.rtvMinimum})
+Configurable = ${rules.configurableNearPau}
 
-      {example ? (
-        <>
-          <h2>Ejemplo resuelto</h2>
-          <p>Una vivienda con salón, cocina y tres dormitorios: 5 estancias. Los dos baños no cuentan.</p>
-          <pre>{`Tomas de RTV       = máx(5; ${rules.rtv.minimum}) = ${example.rtvOutlets}
-Registros de pares = máx(5; ${rules.twistedPairRegisters.minimum}) = ${example.twistedPairRegisters}
-Conectores RJ45    = ${example.twistedPairRegisters} + ${example.twistedPairDoubleRegisters} = ${example.rj45Connectors}
-Tomas de coaxial   = máx(⌈5 / ${rules.coaxial.roomsPerOutlet}⌉; ${rules.coaxial.minimum}) = ${example.coaxialOutlets}
+Total        = Pares + TBA + RTV + Configurable`}</pre>
 
-Registros de toma  = ${example.rtvOutlets} + ${example.twistedPairRegisters} + ${example.coaxialOutlets} = ${example.outletRegisters}`}</pre>
-          <p>
-            A eso se suma el registro de terminación de red, que suele ir cerca de la entrada de la vivienda.
-          </p>
-        </>
-      ) : null}
+      <h2>Ejemplo resuelto</h2>
+      <p>Una vivienda con salón, cocina y tres dormitorios: 5 estancias. Los dos baños no cuentan.</p>
+      <pre>{`principales  = mín(5; ${rules.mainRooms}) = ${example.mainRooms}
+resto        = 5 − ${example.mainRooms} = ${example.otherRooms}
+
+Pares        = ${rules.perMainRoom.twistedPair} × ${example.mainRooms} + ${rules.perOtherRoom.twistedPair} × ${example.otherRooms} = ${example.twistedPairRegisters}
+TBA          = ${rules.perMainRoom.tba} × ${example.mainRooms} = ${example.tbaRegisters}
+RTV          = máx(${example.mainRooms} + ${example.otherRooms}; ${rules.rtvMinimum}) = ${example.rtvRegisters}
+Configurable = ${example.configurableRegisters}
+
+Total        = ${example.twistedPairRegisters} + ${example.tbaRegisters} + ${example.rtvRegisters} + ${example.configurableRegisters} = ${example.totalRegisters} registros de toma`}</pre>
+      <p>
+        Además, la vivienda tiene su registro de terminación de red, donde llegan las redes del edificio y se alojan
+        los PAU. Ese registro no cuenta como registro de toma.
+      </p>
 
       <h2>Dónde termina cada red</h2>
       <p>
-        Las tres redes llegan al registro de terminación de red de la vivienda y de ahí se reparten en estrella: un
-        cable independiente desde el registro hasta cada toma. La fibra óptica del edificio también llega a ese
-        registro, pero el reglamento no exige tomas de fibra en las estancias.
-      </p>
-      <p>
-        El reparto de las tomas entre las estancias lo decide el proyecto. Lo habitual es que cada estancia tenga su
-        toma de RTV y su registro de pares trenzados, que las bases dobles de RJ45 vayan en el salón y en el
-        dormitorio principal, y que las tomas de coaxial se pongan donde es más probable que se instale un equipo de
-        un operador de cable.
+        Las redes llegan al registro de terminación de red de la vivienda y de ahí se reparten en estrella: un cable
+        independiente desde el registro hasta cada toma. La fibra óptica del edificio termina en su PAU, dentro de ese
+        registro; el reglamento no pide tomas de fibra en las estancias.
       </p>
 
       <h2>Errores frecuentes</h2>
@@ -133,17 +126,15 @@ Registros de toma  = ${example.rtvOutlets} + ${example.twistedPairRegisters} + $
           <strong>Olvidar la cocina.</strong> Sí cuenta como estancia.
         </li>
         <li>
+          <strong>Poner TBA en todas las estancias.</strong> El coaxial de TBA solo se exige en las dos estancias
+          principales; en el resto basta con pares trenzados y RTV.
+        </li>
+        <li>
+          <strong>Olvidar el registro configurable</strong> junto al PAU.
+        </li>
+        <li>
           <strong>Olvidar los mínimos.</strong> Un estudio de una sola estancia necesita igualmente{" "}
-          {rules.rtv.minimum} tomas de RTV, {rules.twistedPairRegisters.minimum} registros de pares trenzados y{" "}
-          {rules.coaxial.minimum} tomas de coaxial.
-        </li>
-        <li>
-          <strong>Confundir registros con conectores.</strong> En pares trenzados, el número de conectores RJ45 es
-          mayor que el de registros, porque {rules.twistedPairDoubleRegisters} de ellos son dobles.
-        </li>
-        <li>
-          <strong>Redondear hacia abajo en el coaxial.</strong> La regla dice «o fracción»: con 5 estancias son 3
-          tomas, no 2.
+          {studio.rtvRegisters} tomas de RTV: {studio.totalRegisters} registros de toma en total.
         </li>
         <li>
           <strong>Conectar tomas en serie.</strong> La red interior va en estrella desde el registro de terminación

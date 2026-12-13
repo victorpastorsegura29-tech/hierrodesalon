@@ -35,6 +35,7 @@ export function DwellingCircuitsCalculator() {
   const [airConditioning, setAirConditioning] = useState(false);
   const [dryer, setDryer] = useState(false);
   const [automation, setAutomation] = useState(false);
+  const [evCharging, setEvCharging] = useState(false);
 
   const surfaceM2 = parseDecimal(surface);
   const lights = parseDecimal(lightPoints);
@@ -50,6 +51,7 @@ export function DwellingCircuitsCalculator() {
     airConditioning,
     dryer,
     automation,
+    evCharging,
   });
   const result = parsed.success ? calculateDwellingCircuits(parsed.data) : null;
 
@@ -115,6 +117,12 @@ export function DwellingCircuitsCalculator() {
               detail="Circuito C11"
               checked={automation}
               onChange={setAutomation}
+            />
+            <ToggleField
+              label="Recarga de vehículo eléctrico"
+              detail="Unifamiliar · circuito C13 (ITC-BT-52)"
+              checked={evCharging}
+              onChange={setEvCharging}
             />
           </ToggleGroup>
         </>

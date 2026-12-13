@@ -25,6 +25,8 @@ export interface GradeChecklist {
   dryer: boolean;
   /** Automatización, gestión técnica de la energía y seguridad. */
   automation: boolean;
+  /** Recarga de vehículo eléctrico en vivienda unifamiliar (ITC-BT-10, apdo. 2.1.2, e ITC-BT-52). */
+  evCharging: boolean;
 }
 
 export type GradeCondition = keyof GradeChecklist;
@@ -39,6 +41,7 @@ export const GRADE_CONDITION_LABELS: Record<GradeCondition, string> = {
   airConditioning: "Aire acondicionado",
   dryer: "Secadora independiente",
   automation: "Automatización, gestión de la energía o seguridad",
+  evCharging: "Recarga de vehículo eléctrico (vivienda unifamiliar)",
 };
 
 export const GRADE_NAMES: Record<ElectrificationGrade, string> = {

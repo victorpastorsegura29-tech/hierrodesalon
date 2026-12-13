@@ -42,6 +42,8 @@ export const dwellingCircuitsInputSchema = z.object({
   airConditioning: z.boolean(),
   dryer: z.boolean(),
   automation: z.boolean(),
+  /** Recarga de vehículo eléctrico en vivienda unifamiliar: circuito C13 (ITC-BT-52). */
+  evCharging: z.boolean(),
 });
 
 export type DwellingCircuitsInput = z.infer<typeof dwellingCircuitsInputSchema>;
@@ -125,6 +127,7 @@ export function calculateDwellingCircuits(input: DwellingCircuitsInput): Dwellin
     airConditioning: input.airConditioning,
     dryer: input.dryer,
     automation: input.automation,
+    evCharging: input.evCharging,
   });
 
   // ----- Tabla de circuitos -----
@@ -243,6 +246,13 @@ export function calculateDwellingCircuits(input: DwellingCircuitsInput): Dwellin
     warnings.push({
       code: "no-points",
       message: "Has puesto 0 puntos de luz o 0 tomas de uso general. Los circuitos C1 y C2 son obligatorios igualmente.",
+    });
+  }
+  if (input.evCharging) {
+    warnings.push({
+      code: "c13-not-included",
+      message:
+        "La recarga del vehículo eléctrico necesita además el circuito C13, con su propio interruptor diferencial. Sus características (potencia, base e interruptor automático) salen de la ITC-BT-52 y esta calculadora no lo incluye en la tabla.",
     });
   }
   if (lightPoints > UNUSUAL.maxPoints || generalSockets > UNUSUAL.maxPoints || wetSockets > UNUSUAL.maxPoints) {

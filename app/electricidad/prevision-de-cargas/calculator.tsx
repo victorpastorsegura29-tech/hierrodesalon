@@ -37,6 +37,7 @@ const emptyChecklist: GradeChecklist = {
   airConditioning: false,
   dryer: false,
   automation: false,
+  evCharging: false,
 };
 
 const MUST_BE_POSITIVE = "Tiene que ser mayor que cero.";

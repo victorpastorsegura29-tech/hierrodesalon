@@ -35,6 +35,7 @@ const checklistSchema = z.object({
   airConditioning: z.boolean(),
   dryer: z.boolean(),
   automation: z.boolean(),
+  evCharging: z.boolean(),
 });
 
 export const dwellingForecastSchema = z.object({

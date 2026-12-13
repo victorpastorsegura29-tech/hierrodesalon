@@ -64,7 +64,7 @@ export const loadForecastFaqs: Faq[] = [
   {
     question: "¿Incluye la recarga de vehículos eléctricos?",
     answer:
-      "No. La previsión para la infraestructura de recarga se regula en la ITC-BT-52 y depende del esquema de instalación y de si hay sistema de protección de la línea general. Hay que añadirla aparte.",
+      "Solo en parte. En una vivienda unifamiliar, prever un punto de recarga obliga a electrificación elevada, y la calculadora lo tiene en cuenta. Pero la potencia de la propia recarga se regula en la ITC-BT-52 y depende del esquema de instalación y de si hay sistema de protección de la línea general: hay que añadirla aparte.",
   },
 ];
 

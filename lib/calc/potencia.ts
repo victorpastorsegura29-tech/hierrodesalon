@@ -74,8 +74,8 @@ export interface PowerResult extends CalcResult {
 
 /** Umbrales a partir de los cuales se avisa (sin bloquear) de un dato poco habitual. */
 const UNUSUAL = {
-  /** Límite superior de la baja tensión en corriente alterna (REBT, art. 2). */
-  lowVoltageMaxV: 1000, // VERIFICAR
+  /** Límite superior de la baja tensión en corriente alterna (REBT, art. 4.1: hasta 1.000 V; comprobado). */
+  lowVoltageMaxV: 1000,
   currentA: 1000,
   powerFactor: 0.5,
   /** Desviación respecto a la tensión nominal a partir de la cual se avisa. */

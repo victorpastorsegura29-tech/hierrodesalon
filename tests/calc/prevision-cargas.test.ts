@@ -24,6 +24,7 @@ const nothing = {
   airConditioning: false,
   dryer: false,
   automation: false,
+  evCharging: false,
 };
 
 const dwelling: DwellingForecastInput = { mode: "dwelling", checklist: nothing, plannedPowerW: null };

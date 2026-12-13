@@ -1,44 +1,36 @@
-// T2 · Número de tomas y registros por vivienda (ICT, RD 346/2011).
+// T2 · Registros de toma mínimos por vivienda, local u oficina (ICT, RD 346/2011).
 //
-// A partir del número de estancias (sin contar baños ni trasteros) devuelve
-// las tomas mínimas de RTV, de cable de pares trenzados y de cable coaxial,
-// los registros de toma y el registro de terminación de red.
+// Vivienda: a partir del número de estancias (sin contar baños ni trasteros)
+// devuelve los registros de toma de cada red: pares trenzados, coaxial de TBA
+// (banda ancha por cable) y coaxial de RTV (radio y televisión), más el
+// registro configurable junto al PAU.
+// Local u oficina: depende solo de si la distribución en planta está definida.
 //
-// Las reglas de mínimos salen de /lib/normativa/ict.ts. Las de locales y
-// oficinas no están cargadas: en ese caso el cálculo lo dice y no inventa nada.
+// Las reglas salen de /lib/normativa/ict.ts.
 
 import { z } from "zod";
-import {
-  DWELLING_OUTLET_RULES,
-  PREMISES_OUTLET_RULES,
-  type OutletRule,
-} from "@/lib/normativa/ict";
+import { DWELLING_OUTLET_RULES, PREMISES_OUTLET_RULES } from "@/lib/normativa/ict";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
-import { positiveNumber } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning } from "./tipos";
 
 // ---------------------------------------------------------------------------
 // Datos de entrada
 // ---------------------------------------------------------------------------
 
-const rooms = z.number().int().min(1).finite();
-
 export const outletsInputSchema = z.discriminatedUnion("propertyType", [
   z.object({
     propertyType: z.literal("dwelling"),
     /** Estancias de la vivienda, sin contar baños ni trasteros. */
-    rooms,
+    rooms: z.number().int().min(1).finite(),
   }),
   z.object({
     propertyType: z.literal("premises"),
-    rooms,
-    /** Superficie útil del local, en m². */
-    surfaceM2: positiveNumber,
+    /** ¿Está definida la distribución en planta del local? */
+    layoutDefined: z.boolean(),
   }),
   z.object({
     propertyType: z.literal("office"),
-    rooms,
-    surfaceM2: positiveNumber,
+    layoutDefined: z.boolean(),
   }),
 ]);
 
@@ -56,141 +48,164 @@ export const PROPERTY_TYPE_NAMES: Record<PropertyType, string> = {
 // ---------------------------------------------------------------------------
 
 export interface OutletsResult extends CalcResult {
-  rooms: number;
-  /** Tomas de RTV (radio y televisión). */
-  rtvOutlets: number;
-  /** Registros de toma de cable de pares trenzados. */
+  propertyType: PropertyType;
+  /** Estancias (solo en viviendas). */
+  rooms: number | null;
+  /** Estancias principales y resto de estancias (solo en viviendas). */
+  mainRooms: number;
+  otherRooms: number;
+  /** Registros para tomas de cable de pares trenzados. */
   twistedPairRegisters: number;
-  /** De esos registros, cuántos llevan base doble (dos conectores RJ45). */
-  twistedPairDoubleRegisters: number;
-  /** Conectores RJ45 en total. */
-  rj45Connectors: number;
-  /** Tomas de cable coaxial de banda ancha. */
-  coaxialOutlets: number;
+  /** Registros para toma de coaxial de servicios de TBA (banda ancha por cable). */
+  tbaRegisters: number;
+  /** Registros para toma de coaxial de servicios de RTV. */
+  rtvRegisters: number;
+  /** Registros de toma configurables junto al PAU. */
+  configurableRegisters: number;
   /** Registros de toma en total (igual que `value`). */
-  outletRegisters: number;
-  /** Registros de terminación de red (donde van los PAU). */
-  networkTerminationRegisters: number;
+  totalRegisters: number;
 }
 
-/** Sin reglas cargadas para el tipo de inmueble no hay resultado. */
-export type OutletsOutcome =
-  | { ok: true; result: OutletsResult }
-  | { ok: false; code: "rules-pending"; message: string };
+/** El cálculo siempre tiene resultado; se mantiene la forma `outcome` por coherencia con E2. */
+export type OutletsOutcome = { ok: true; result: OutletsResult };
 
 // ---------------------------------------------------------------------------
 // Cálculo
 // ---------------------------------------------------------------------------
 
-/** Aplica una regla "una toma por cada N estancias o fracción, con un mínimo". */
-export function applyOutletRule(roomCount: number, rule: OutletRule): number {
-  return Math.max(Math.ceil(roomCount / rule.roomsPerOutlet), rule.minimum);
-}
+const plural = (count: number, singular: string, pluralForm: string) => (count === 1 ? singular : pluralForm);
 
-function ruleFormula(rule: OutletRule): string {
-  return rule.roomsPerOutlet === 1
-    ? `máx(estancias; ${rule.minimum})`
-    : `máx(⌈estancias / ${rule.roomsPerOutlet}⌉; ${rule.minimum})`;
-}
+function dwellingOutlets(rooms: number): OutletsResult {
+  const rules = DWELLING_OUTLET_RULES;
+  const mainRooms = Math.min(rooms, rules.mainRooms);
+  const otherRooms = Math.max(rooms - rules.mainRooms, 0);
 
-function ruleSubstitution(roomCount: number, rule: OutletRule): string {
-  return rule.roomsPerOutlet === 1
-    ? `máx(${roomCount}; ${rule.minimum})`
-    : `máx(⌈${roomCount} / ${rule.roomsPerOutlet}⌉; ${rule.minimum})`;
-}
-
-/**
- * Calcula las tomas y registros mínimos.
- * Los datos deben haber pasado antes por `outletsInputSchema`.
- */
-export function calculateOutlets(input: OutletsInput): OutletsOutcome {
-  const isDwelling = input.propertyType === "dwelling";
-  const rtvRule = isDwelling ? DWELLING_OUTLET_RULES.rtv : PREMISES_OUTLET_RULES.rtv;
-  const pairRule = isDwelling ? DWELLING_OUTLET_RULES.twistedPairRegisters : PREMISES_OUTLET_RULES.twistedPairRegisters;
-  const coaxialRule = isDwelling ? DWELLING_OUTLET_RULES.coaxial : PREMISES_OUTLET_RULES.coaxial;
-
-  if (!rtvRule || !pairRule || !coaxialRule) {
-    return {
-      ok: false,
-      code: "rules-pending",
-      message:
-        "Las reglas de mínimos para locales y oficinas todavía no están cargadas: dependen de si la distribución interior está definida. De momento esta calculadora solo resuelve viviendas.",
-    };
-  }
-
-  const roomCount = input.rooms;
-  const rtvOutlets = applyOutletRule(roomCount, rtvRule);
-  const twistedPairRegisters = applyOutletRule(roomCount, pairRule);
-  const twistedPairDoubleRegisters = Math.min(DWELLING_OUTLET_RULES.twistedPairDoubleRegisters, twistedPairRegisters);
-  const rj45Connectors = twistedPairRegisters + twistedPairDoubleRegisters;
-  const coaxialOutlets = applyOutletRule(roomCount, coaxialRule);
-  const spare = DWELLING_OUTLET_RULES.spareRegistersNearTermination ?? 0;
-  const outletRegisters = rtvOutlets + twistedPairRegisters + coaxialOutlets + spare;
-  const networkTerminationRegisters = DWELLING_OUTLET_RULES.networkTerminationRegisters;
+  const twistedPairRegisters = mainRooms * rules.perMainRoom.twistedPair + otherRooms * rules.perOtherRoom.twistedPair;
+  const tbaRegisters = mainRooms * rules.perMainRoom.tba + otherRooms * rules.perOtherRoom.tba;
+  const rtvByRooms = mainRooms * rules.perMainRoom.rtv + otherRooms * rules.perOtherRoom.rtv;
+  const rtvRegisters = Math.max(rtvByRooms, rules.rtvMinimum);
+  const configurableRegisters = rules.configurableNearPau;
+  const totalRegisters = twistedPairRegisters + tbaRegisters + rtvRegisters + configurableRegisters;
 
   const steps: CalcStep[] = [
     {
-      title: "Tomas de RTV (radio y televisión)",
-      formula: ruleFormula(rtvRule),
-      substitution: ruleSubstitution(roomCount, rtvRule),
-      result: `${rtvOutlets} tomas`,
+      title: "Estancias principales y resto",
+      formula: `principales = mín(estancias; ${rules.mainRooms}) · resto = estancias − principales`,
+      substitution: `principales = mín(${rooms}; ${rules.mainRooms}) · resto = ${rooms} − ${mainRooms}`,
+      result: `${mainRooms} principales y ${otherRooms} más`,
     },
     {
-      title: "Registros de toma de cable de pares trenzados",
-      formula: ruleFormula(pairRule),
-      substitution: ruleSubstitution(roomCount, pairRule),
+      title: "Registros de pares trenzados",
+      formula: `${rules.perMainRoom.twistedPair} × principales + ${rules.perOtherRoom.twistedPair} × resto`,
+      substitution: `${rules.perMainRoom.twistedPair} × ${mainRooms} + ${rules.perOtherRoom.twistedPair} × ${otherRooms}`,
       result: `${twistedPairRegisters} registros`,
     },
     {
-      title: "Conectores RJ45",
-      formula: "registros + registros con base doble",
-      substitution: `${twistedPairRegisters} + ${twistedPairDoubleRegisters}`,
-      result: `${rj45Connectors} conectores`,
+      title: "Registros de coaxial para TBA (banda ancha)",
+      formula: `${rules.perMainRoom.tba} × principales`,
+      substitution: `${rules.perMainRoom.tba} × ${mainRooms}`,
+      result: `${tbaRegisters} ${plural(tbaRegisters, "registro", "registros")}`,
     },
     {
-      title: "Tomas de cable coaxial (banda ancha)",
-      formula: ruleFormula(coaxialRule),
-      substitution: ruleSubstitution(roomCount, coaxialRule),
-      result: `${coaxialOutlets} tomas`,
+      title: "Registros de coaxial para RTV",
+      formula: `máx(${rules.perMainRoom.rtv} × principales + ${rules.perOtherRoom.rtv} × resto; ${rules.rtvMinimum})`,
+      substitution: `máx(${mainRooms} + ${otherRooms}; ${rules.rtvMinimum})`,
+      result: `${rtvRegisters} registros`,
     },
     {
       title: "Registros de toma en total",
-      formula: spare > 0 ? "RTV + pares trenzados + coaxial + configurables" : "RTV + pares trenzados + coaxial",
-      substitution:
-        spare > 0
-          ? `${rtvOutlets} + ${twistedPairRegisters} + ${coaxialOutlets} + ${spare}`
-          : `${rtvOutlets} + ${twistedPairRegisters} + ${coaxialOutlets}`,
-      result: `${outletRegisters} registros`,
+      formula: "pares + TBA + RTV + configurable junto al PAU",
+      substitution: `${twistedPairRegisters} + ${tbaRegisters} + ${rtvRegisters} + ${configurableRegisters}`,
+      result: `${totalRegisters} registros`,
     },
   ];
 
   const warnings: CalcWarning[] = [];
-  if (roomCount > 15) {
+  if (rooms < rules.mainRooms) {
+    warnings.push({
+      code: "single-room",
+      message: `El reglamento cuenta con ${rules.mainRooms} estancias principales y pide al menos ${rules.rtvMinimum} tomas de RTV. Con una sola estancia, las dos tomas de RTV pueden ir en la misma; el reparto lo decide el proyecto.`,
+    });
+  }
+  if (rooms > 15) {
     warnings.push({
       code: "rooms-very-many",
-      message: `${roomCount} estancias es muy poco habitual. Recuerda que no se cuentan los baños ni los trasteros.`,
+      message: `${rooms} estancias es muy poco habitual. Recuerda que no se cuentan los baños ni los trasteros.`,
     });
   }
 
   return {
-    ok: true,
-    result: {
-      label: "Registros de toma",
-      value: outletRegisters,
-      unit: outletRegisters === 1 ? "registro" : "registros",
-      decimals: 0,
-      status: "informativo",
-      steps,
-      warnings,
-      normativeVersion: NORMATIVE_VERSION,
-      rooms: roomCount,
-      rtvOutlets,
-      twistedPairRegisters,
-      twistedPairDoubleRegisters,
-      rj45Connectors,
-      coaxialOutlets,
-      outletRegisters,
-      networkTerminationRegisters,
-    },
+    label: "Registros de toma",
+    value: totalRegisters,
+    unit: plural(totalRegisters, "registro", "registros"),
+    decimals: 0,
+    status: "informativo",
+    steps,
+    warnings,
+    normativeVersion: NORMATIVE_VERSION,
+    propertyType: "dwelling",
+    rooms,
+    mainRooms,
+    otherRooms,
+    twistedPairRegisters,
+    tbaRegisters,
+    rtvRegisters,
+    configurableRegisters,
+    totalRegisters,
   };
+}
+
+function premisesOutlets(propertyType: "premises" | "office", layoutDefined: boolean): OutletsResult {
+  const rule = layoutDefined ? PREMISES_OUTLET_RULES.withLayout : PREMISES_OUTLET_RULES.withoutLayout;
+  const totalRegisters = rule.twistedPair + rule.tba + rule.rtv;
+  const name = PROPERTY_TYPE_NAMES[propertyType].toLowerCase();
+
+  const steps: CalcStep[] = [
+    {
+      title: layoutDefined ? "Distribución en planta definida" : "Distribución en planta sin definir",
+      formula: layoutDefined ? "un registro para cada tipo de cable: pares + TBA + RTV" : "no se instalan registros de toma",
+      substitution: layoutDefined ? `${rule.twistedPair} + ${rule.tba} + ${rule.rtv}` : "—",
+      result: `${totalRegisters} ${plural(totalRegisters, "registro", "registros")}`,
+    },
+  ];
+
+  const warnings: CalcWarning[] = [];
+  if (!layoutDefined) {
+    warnings.push({
+      code: "layout-undefined",
+      message: `Sin la distribución definida, los registros de toma del ${name} los diseña e instala la propiedad cuando la defina. La ICT llega hasta el registro de terminación de red.`,
+    });
+  }
+
+  return {
+    label: "Registros de toma",
+    value: totalRegisters,
+    unit: plural(totalRegisters, "registro", "registros"),
+    decimals: 0,
+    status: "informativo",
+    steps,
+    warnings,
+    normativeVersion: NORMATIVE_VERSION,
+    propertyType,
+    rooms: null,
+    mainRooms: 0,
+    otherRooms: 0,
+    twistedPairRegisters: rule.twistedPair,
+    tbaRegisters: rule.tba,
+    rtvRegisters: rule.rtv,
+    configurableRegisters: 0,
+    totalRegisters,
+  };
+}
+
+/**
+ * Calcula los registros de toma mínimos.
+ * Los datos deben haber pasado antes por `outletsInputSchema`.
+ */
+export function calculateOutlets(input: OutletsInput): OutletsOutcome {
+  const result =
+    input.propertyType === "dwelling"
+      ? dwellingOutlets(input.rooms)
+      : premisesOutlets(input.propertyType, input.layoutDefined);
+  return { ok: true, result };
 }

@@ -8,7 +8,7 @@ const entry = calculators.find((calculator) => calculator.code === "T2")!;
 const path = calculatorPath(entry);
 
 const description =
-  "Calcula las tomas mínimas de RTV, de pares trenzados (RJ45) y de coaxial de una vivienda según el reglamento de ICT, y sus registros.";
+  "Calcula los registros de toma mínimos de pares trenzados (RJ45), coaxial de TBA y coaxial de RTV de una vivienda, local u oficina según la ICT.";
 
 export const metadata: Metadata = {
   // Menos de 60 caracteres con el nombre del sitio

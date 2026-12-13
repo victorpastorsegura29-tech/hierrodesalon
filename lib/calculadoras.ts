@@ -171,7 +171,7 @@ export const calculators: CalculatorEntry[] = [
     slug: "tomas-por-vivienda",
     name: "Tomas y registros por vivienda",
     title: "Calculadora de tomas y registros por vivienda",
-    description: "Tomas mínimas de RTV, pares trenzados y coaxial, y registros necesarios.",
+    description: "Registros de toma mínimos de pares trenzados, coaxial de TBA y coaxial de RTV.",
     norm: "ICT · RD 346/2011",
     icon: "outlets",
     available: true,

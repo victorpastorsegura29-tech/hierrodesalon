@@ -28,6 +28,7 @@ const base: DwellingCircuitsInput = {
   airConditioning: false,
   dryer: false,
   automation: false,
+  evCharging: false,
 };
 
 const codes = (input: DwellingCircuitsInput) =>
@@ -100,6 +101,7 @@ describe("calculateDwellingCircuits · ejemplos resueltos a mano", () => {
       airConditioning: true,
       dryer: true,
       automation: true,
+      evCharging: false,
     };
     const result = calculateDwellingCircuits(input);
     expect(codes(input)).toEqual(["C1", "C2", "C3", "C4", "C5", "2xC6", "2xC7", "C8", "C9", "C10", "C11", "2xC12"]);
@@ -163,5 +165,16 @@ describe("calculateDwellingCircuits · casos límite", () => {
     expect(dwellingCircuitsInputSchema.safeParse({ ...base, lightPoints: -1 }).success).toBe(false);
     expect(dwellingCircuitsInputSchema.safeParse({ ...base, generalSockets: 12.5 }).success).toBe(false);
     expect(dwellingCircuitsInputSchema.safeParse({ ...base, wetSockets: null }).success).toBe(false);
+  });
+
+  it("recarga de vehículo eléctrico en unifamiliar: electrificación elevada y aviso del C13", () => {
+    // Vivienda básica + recarga de VE → elevada (ITC-BT-10, apdo. 2.1.2), 9.200 W.
+    // El C13 no se añade a la tabla: se avisa de que va aparte, con su propio diferencial (ITC-BT-52).
+    const result = calculateDwellingCircuits({ ...base, evCharging: true });
+    expect(result.grade).toBe("high");
+    expect(result.minPowerW).toBe(9200);
+    expect(result.reasons).toEqual(["evCharging"]);
+    expect(result.totalCircuits).toBe(5);
+    expect(result.warnings.map((warning) => warning.code)).toContain("c13-not-included");
   });
 });

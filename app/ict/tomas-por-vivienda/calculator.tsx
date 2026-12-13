@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { DataTable } from "@/components/calculadora/data-table";
-import { Notice } from "@/components/calculadora/notice";
 import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel } from "@/components/calculadora/result-panel";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
@@ -16,6 +15,12 @@ const propertyOptions = (Object.keys(PROPERTY_TYPE_NAMES) as PropertyType[]).map
   label: PROPERTY_TYPE_NAMES[value],
 }));
 
+type LayoutOption = "defined" | "undefined";
+const layoutOptions: ReadonlyArray<{ value: LayoutOption; label: string }> = [
+  { value: "defined", label: "Definida" },
+  { value: "undefined", label: "Sin definir" },
+];
+
 const columns = [
   { header: "Red" },
   { header: "Mínimo", numeric: true },
@@ -23,107 +28,89 @@ const columns = [
 ];
 
 const rules = DWELLING_OUTLET_RULES;
-const perRooms = (roomsPerOutlet: number) => (roomsPerOutlet === 1 ? "Una por estancia" : `Una por cada ${roomsPerOutlet} estancias o fracción`);
+const registers = (count: number) => `${count} ${count === 1 ? "registro" : "registros"}`;
 
-/** Calculadora T2 · Tomas y registros por vivienda. El resultado se recalcula al escribir. */
+/** Calculadora T2 · Registros de toma por vivienda, local u oficina. El resultado se recalcula al escribir. */
 export function OutletsCalculator() {
   const [propertyType, setPropertyType] = useState<PropertyType>("dwelling");
   const [rooms, setRooms] = useState("4");
-  const [surface, setSurface] = useState("80");
+  const [layout, setLayout] = useState<LayoutOption>("defined");
 
   const roomCount = parseDecimal(rooms);
-  const surfaceM2 = parseDecimal(surface);
+  const isDwelling = propertyType === "dwelling";
 
   const parsed = outletsInputSchema.safeParse(
-    propertyType === "dwelling" ? { propertyType, rooms: roomCount } : { propertyType, rooms: roomCount, surfaceM2 },
+    isDwelling ? { propertyType, rooms: roomCount } : { propertyType, layoutDefined: layout === "defined" },
   );
-  const outcome = parsed.success ? calculateOutlets(parsed.data) : null;
-  const result = outcome?.ok ? outcome.result : null;
-  const pending = outcome && !outcome.ok ? outcome.message : null;
+  const result = parsed.success ? calculateOutlets(parsed.data).result : null;
 
   const roomsWarning =
     roomCount !== null && (roomCount < 1 || !Number.isInteger(roomCount))
       ? "Tiene que ser un número entero, como mínimo 1."
       : undefined;
 
+  const tableRows = result
+    ? isDwelling
+      ? [
+          {
+            key: "pairs",
+            cells: [
+              "Pares trenzados (RJ45)",
+              registers(result.twistedPairRegisters),
+              `${rules.perMainRoom.twistedPair} en cada estancia principal (o 1 con base doble) y ${rules.perOtherRoom.twistedPair} en cada una de las demás`,
+            ],
+          },
+          {
+            key: "tba",
+            cells: ["Coaxial de TBA (banda ancha)", registers(result.tbaRegisters), `${rules.perMainRoom.tba} en cada estancia principal`],
+          },
+          {
+            key: "rtv",
+            cells: [
+              "Coaxial de RTV (radio y televisión)",
+              registers(result.rtvRegisters),
+              `${rules.perOtherRoom.rtv} en cada estancia, mínimo ${rules.rtvMinimum}`,
+            ],
+          },
+          {
+            key: "configurable",
+            cells: ["Configurable", registers(result.configurableRegisters), "Junto al punto de acceso al usuario (PAU)"],
+          },
+        ]
+      : [
+          { key: "pairs", cells: ["Pares trenzados (RJ45)", registers(result.twistedPairRegisters), "Uno por tipo de cable"] },
+          { key: "tba", cells: ["Coaxial de TBA (banda ancha)", registers(result.tbaRegisters), "Uno por tipo de cable"] },
+          { key: "rtv", cells: ["Coaxial de RTV (radio y televisión)", registers(result.rtvRegisters), "Uno por tipo de cable"] },
+        ]
+    : [];
+
   return (
     <CalculatorWorkspace
-      notice={
-        pending ? (
-          <Notice tone="warn" title="Regla pendiente para locales y oficinas">
-            {pending}
-          </Notice>
-        ) : undefined
-      }
       form={
         <>
           <SegmentedField label="Tipo de inmueble" options={propertyOptions} value={propertyType} onChange={setPropertyType} />
 
-          <NumberField
-            label="Número de estancias"
-            unit="uds"
-            value={rooms}
-            onChange={setRooms}
-            help="Cuenta el salón, los dormitorios, la cocina y el resto de estancias. No cuentes los baños ni los trasteros."
-            warning={roomsWarning}
-          />
-
-          {propertyType !== "dwelling" ? (
+          {isDwelling ? (
             <NumberField
-              label="Superficie útil"
-              unit="m²"
-              value={surface}
-              onChange={setSurface}
-              help="Superficie útil del local o de la oficina, en metros cuadrados."
-              warning={surfaceM2 !== null && surfaceM2 <= 0 ? "Tiene que ser mayor que cero." : undefined}
+              label="Número de estancias"
+              unit="uds"
+              value={rooms}
+              onChange={setRooms}
+              help="Cuenta el salón, los dormitorios, la cocina y el resto de estancias. No cuentes los baños ni los trasteros."
+              warning={roomsWarning}
             />
-          ) : null}
+          ) : (
+            <SegmentedField label="Distribución en planta" options={layoutOptions} value={layout} onChange={setLayout} />
+          )}
         </>
       }
-      detailTitle="Tomas y registros mínimos"
+      detailTitle="Registros de toma mínimos"
       detail={
         result ? (
           <DataTable
-            caption="Tomas y registros mínimos de la vivienda por cada red"
+            caption="Registros de toma mínimos por cada red"
             columns={columns}
-            rows={[
-              {
-                key: "rtv",
-                cells: ["RTV (radio y televisión)", `${result.rtvOutlets} tomas`, `${perRooms(rules.rtv.roomsPerOutlet)}, mínimo ${rules.rtv.minimum}`],
-              },
-              {
-                key: "pairs",
-                cells: [
-                  "Cable de pares trenzados",
-                  `${result.twistedPairRegisters} registros`,
-                  `${perRooms(rules.twistedPairRegisters.roomsPerOutlet)}, mínimo ${rules.twistedPairRegisters.minimum}`,
-                ],
-              },
-              {
-                key: "rj45",
-                cells: [
-                  "Conectores RJ45",
-                  `${result.rj45Connectors} conectores`,
-                  `${result.twistedPairDoubleRegisters} de los registros llevan base doble`,
-                ],
-              },
-              {
-                key: "coaxial",
-                cells: [
-                  "Cable coaxial (banda ancha)",
-                  `${result.coaxialOutlets} tomas`,
-                  `${perRooms(rules.coaxial.roomsPerOutlet)}, mínimo ${rules.coaxial.minimum}`,
-                ],
-              },
-              {
-                key: "rtr",
-                cells: [
-                  "Registro de terminación de red",
-                  `${result.networkTerminationRegisters}`,
-                  "Uno por vivienda, con los puntos de acceso al usuario (PAU)",
-                ],
-              },
-            ].map((row) => ({
+            rows={tableRows.map((row) => ({
               ...row,
               cells: [
                 <span key="name" className="block">
@@ -134,14 +121,14 @@ export function OutletsCalculator() {
                   </span>
                 </span>,
                 row.cells[1],
-                <span key="rule" className="block min-w-[12rem] text-muted-foreground">{row.cells[2]}</span>,
+                <span key="rule" className="block min-w-[12rem] text-muted-foreground">
+                  {row.cells[2]}
+                </span>,
               ],
             }))}
           />
         ) : (
-          <p className="text-[0.9375rem] leading-relaxed text-muted-foreground">
-            {pending ? "Sin resultado: la regla para este tipo de inmueble no está cargada." : "Completa los datos para ver la tabla."}
-          </p>
+          <p className="text-[0.9375rem] leading-relaxed text-muted-foreground">Completa los datos para ver la tabla.</p>
         )
       }
       result={
@@ -150,15 +137,14 @@ export function OutletsCalculator() {
           secondary={
             result
               ? [
-                  { label: "Tomas de RTV", value: `${result.rtvOutlets}` },
-                  { label: "Registros de pares trenzados", value: `${result.twistedPairRegisters}` },
-                  { label: "Conectores RJ45", value: `${result.rj45Connectors}` },
-                  { label: "Tomas de coaxial", value: `${result.coaxialOutlets}` },
-                  { label: "Registro de terminación de red", value: `${result.networkTerminationRegisters}` },
+                  { label: "Pares trenzados", value: `${result.twistedPairRegisters}` },
+                  { label: "Coaxial de TBA", value: `${result.tbaRegisters}` },
+                  { label: "Coaxial de RTV", value: `${result.rtvRegisters}` },
+                  ...(isDwelling ? [{ label: "Configurable junto al PAU", value: `${result.configurableRegisters}` }] : []),
                 ]
               : []
           }
-          emptyMessage={pending ?? "Revisa los datos: hay algún campo vacío o con un valor que no es válido."}
+          emptyMessage="Revisa los datos: hay algún campo vacío o con un valor que no es válido."
         />
       }
     />

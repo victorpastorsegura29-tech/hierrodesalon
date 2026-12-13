@@ -31,6 +31,7 @@ const example = calculateDwellingCircuits({
   airConditioning: true,
   dryer: true,
   automation: false,
+  evCharging: false,
 });
 const exampleCodes = example.circuits.map((circuit) => circuit.code).join(", ");
 
@@ -126,6 +127,9 @@ Diferenciales = ⌈número de circuitos / ${DWELLING_RCD.circuitsPerRcd}⌉`}</p
       <p>
         El símbolo ⌈ ⌉ significa redondear hacia arriba. A eso se suman los cinco circuitos básicos y uno más por cada
         equipo previsto: calefacción eléctrica (C8), aire acondicionado (C9), secadora (C10) y automatización (C11).
+        Si una vivienda unifamiliar tiene previsto un punto de recarga de vehículo eléctrico, la electrificación pasa a
+        ser elevada y hace falta además el circuito C13, con su propio diferencial; sus características salen de la
+        ITC-BT-52 y la calculadora lo indica aparte.
       </p>
 
       <h2>Ejemplo resuelto</h2>
