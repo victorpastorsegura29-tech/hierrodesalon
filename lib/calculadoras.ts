@@ -1,0 +1,236 @@
+// Catálogo de calculadoras: nombre, dirección, norma de referencia y estado.
+// La portada, los índices de módulo y los enlaces relacionados salen de aquí.
+
+export type CalculatorCategory = "electricidad" | "ict";
+
+/** Icono de la tarjeta (se dibuja en components/inicio/calculator-icon.tsx). */
+export type CalculatorIcon =
+  | "voltage-drop"
+  | "cable"
+  | "power"
+  | "loads"
+  | "circuits"
+  | "earth"
+  | "power-factor"
+  | "signal"
+  | "outlets"
+  | "conduits"
+  | "fiber"
+  | "units";
+
+export interface CalculatorEntry {
+  /** Código interno del documento de partida (E1, T3...). */
+  code: string;
+  category: CalculatorCategory;
+  /** Parte final de la URL: /electricidad/caida-de-tension. */
+  slug: string;
+  /** Nombre corto para tarjetas y menús. */
+  name: string;
+  /** Título de la página, con la palabra clave. */
+  title: string;
+  description: string;
+  /** Etiqueta de norma que se muestra a la vista: "REBT · ITC-BT-19". */
+  norm: string;
+  icon: CalculatorIcon;
+  /** `true` cuando la página de la calculadora ya está publicada. */
+  available: boolean;
+  /** Palabras extra para el buscador de la portada. */
+  keywords: string[];
+}
+
+export const categories: Record<
+  CalculatorCategory,
+  { name: string; path: string; norm: string; description: string }
+> = {
+  electricidad: {
+    name: "Electricidad",
+    path: "/electricidad",
+    norm: "REBT · RD 842/2002",
+    description:
+      "Cálculos de baja tensión según el Reglamento Electrotécnico para Baja Tensión y sus instrucciones técnicas.",
+  },
+  ict: {
+    name: "Telecomunicaciones (ICT)",
+    path: "/ict",
+    norm: "ICT · RD 346/2011",
+    description:
+      "Cálculos de infraestructuras comunes de telecomunicaciones según el reglamento de ICT y la Orden ITC/1644/2011.",
+  },
+};
+
+export const calculators: CalculatorEntry[] = [
+  {
+    code: "E1",
+    category: "electricidad",
+    slug: "caida-de-tension",
+    name: "Caída de tensión",
+    title: "Calculadora de caída de tensión",
+    description: "Caída en voltios y en % de una línea monofásica o trifásica, con el límite que le corresponde.",
+    norm: "REBT · ITC-BT-19",
+    icon: "voltage-drop",
+    available: false,
+    keywords: ["cdt", "voltios", "porcentaje", "linea", "derivacion individual"],
+  },
+  {
+    code: "E2",
+    category: "electricidad",
+    slug: "seccion-de-cable",
+    name: "Sección de cable",
+    title: "Calculadora de sección de cable",
+    description: "Sección por intensidad admisible y por caída de tensión, con la protección recomendada.",
+    norm: "REBT · ITC-BT-19",
+    icon: "cable",
+    available: false,
+    keywords: ["conductor", "mm2", "intensidad admisible", "magnetotermico"],
+  },
+  {
+    code: "E3",
+    category: "electricidad",
+    slug: "potencia-intensidad-tension",
+    name: "Potencia, intensidad y tensión",
+    title: "Calculadora de potencia, intensidad y tensión",
+    description: "Conversor rápido en las tres direcciones, en monofásico y trifásico, con cos φ.",
+    norm: "Fórmulas generales",
+    icon: "power",
+    available: false,
+    keywords: ["amperios", "vatios", "kw", "watios", "cos phi", "conversor"],
+  },
+  {
+    code: "E4",
+    category: "electricidad",
+    slug: "prevision-de-cargas",
+    name: "Previsión de cargas",
+    title: "Calculadora de previsión de cargas",
+    description: "Potencia prevista de una vivienda o de un edificio completo, con su coeficiente de simultaneidad.",
+    norm: "REBT · ITC-BT-10",
+    icon: "loads",
+    available: false,
+    keywords: ["electrificacion", "basica", "elevada", "simultaneidad", "edificio"],
+  },
+  {
+    code: "E5",
+    category: "electricidad",
+    slug: "circuitos-vivienda",
+    name: "Circuitos de una vivienda",
+    title: "Calculadora de circuitos mínimos de una vivienda",
+    description: "Circuitos C1 a C12 con sección, magnetotérmico, puntos máximos y diferenciales.",
+    norm: "REBT · ITC-BT-25",
+    icon: "circuits",
+    available: false,
+    keywords: ["c1", "c2", "c3", "c4", "c5", "cuadro", "diferencial", "pia"],
+  },
+  {
+    code: "E6",
+    category: "electricidad",
+    slug: "puesta-a-tierra",
+    name: "Puesta a tierra",
+    title: "Calculadora de puesta a tierra",
+    description: "Resistencia estimada de picas, placas o conductor enterrado según el terreno.",
+    norm: "REBT · ITC-BT-18",
+    icon: "earth",
+    available: false,
+    keywords: ["pica", "electrodo", "resistividad", "terreno", "ohmios"],
+  },
+  {
+    code: "E7",
+    category: "electricidad",
+    slug: "factor-de-potencia",
+    name: "Corrección del factor de potencia",
+    title: "Calculadora de corrección del factor de potencia",
+    description: "Potencia reactiva de la batería de condensadores y escalón comercial recomendado.",
+    norm: "Fórmulas generales",
+    icon: "power-factor",
+    available: false,
+    keywords: ["reactiva", "kvar", "condensadores", "cos phi", "bateria"],
+  },
+  {
+    code: "T1",
+    category: "ict",
+    slug: "niveles-de-senal",
+    name: "Niveles de señal en tomas",
+    title: "Calculadora de niveles de señal en tomas de RTV",
+    description: "Nivel en cada toma de la red de RTV, con la más favorable y la más desfavorable.",
+    norm: "ICT · RD 346/2011",
+    icon: "signal",
+    available: false,
+    keywords: ["rtv", "tdt", "dbuv", "atenuacion", "derivador", "cabecera", "antena"],
+  },
+  {
+    code: "T2",
+    category: "ict",
+    slug: "tomas-por-vivienda",
+    name: "Tomas y registros por vivienda",
+    title: "Calculadora de tomas y registros por vivienda",
+    description: "Tomas mínimas de RTV, pares trenzados y coaxial, y registros necesarios.",
+    norm: "ICT · RD 346/2011",
+    icon: "outlets",
+    available: false,
+    keywords: ["rj45", "coaxial", "pau", "registro", "estancias", "base de acceso"],
+  },
+  {
+    code: "T3",
+    category: "ict",
+    slug: "canalizaciones",
+    name: "Canalizaciones de la ICT",
+    title: "Calculadora de canalizaciones de la ICT",
+    description: "Número y diámetro de tubos en cada canalización y dimensiones de los registros.",
+    norm: "ICT · RD 346/2011",
+    icon: "conduits",
+    available: false,
+    keywords: ["tubos", "canalizacion principal", "secundaria", "enlace", "registros"],
+  },
+  {
+    code: "T4",
+    category: "ict",
+    slug: "balance-fibra-optica",
+    name: "Balance de potencia en fibra óptica",
+    title: "Calculadora de balance de potencia en fibra óptica",
+    description: "Atenuación total del enlace y comparación con el máximo admisible.",
+    norm: "ICT · RD 346/2011",
+    icon: "fiber",
+    available: false,
+    keywords: ["fibra", "atenuacion", "conectores", "empalmes", "divisor", "splitter"],
+  },
+  {
+    code: "T5",
+    category: "ict",
+    slug: "conversor-unidades-senal",
+    name: "Conversor de unidades de señal",
+    title: "Conversor de unidades de señal",
+    description: "Conversión entre dBµV, dBmV, dBm y mW sobre 75 Ω.",
+    norm: "Fórmulas generales",
+    icon: "units",
+    available: false,
+    keywords: ["dbuv", "dbmv", "dbm", "mw", "75 ohmios", "decibelios"],
+  },
+];
+
+/** Dirección de la página de una calculadora. */
+export function calculatorPath(entry: CalculatorEntry): string {
+  return `${categories[entry.category].path}/${entry.slug}`;
+}
+
+export function calculatorsByCategory(category: CalculatorCategory): CalculatorEntry[] {
+  return calculators.filter((entry) => entry.category === category);
+}
+
+/** Quita tildes y pasa a minúsculas, para que el buscador no dependa de ellas. */
+export function normalizeSearch(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .trim();
+}
+
+/** Busca calculadoras por nombre, descripción, norma o palabras clave. */
+export function searchCalculators(query: string): CalculatorEntry[] {
+  const terms = normalizeSearch(query).split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return calculators;
+  return calculators.filter((entry) => {
+    const haystack = normalizeSearch(
+      [entry.name, entry.title, entry.description, entry.norm, entry.code, ...entry.keywords].join(" "),
+    );
+    return terms.every((term) => haystack.includes(term));
+  });
+}

@@ -1,0 +1,419 @@
+@import "tailwindcss";
+
+/* El modo oscuro se activa con data-theme="dark" en <html> (lo pone el script
+   de components/layout/theme-script.tsx antes de pintar la página). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ------------------------------------------------------------------ */
+/* Identidad visual: colores del documento de partida                  */
+/* ------------------------------------------------------------------ */
+:root {
+  color-scheme: light;
+
+  --background: #f8fafc; /* fondo gris muy claro */
+  --foreground: #0f172a; /* texto gris pizarra */
+  --card: #ffffff; /* tarjetas en blanco */
+  --muted: #f1f5f9; /* superficies secundarias */
+  --muted-foreground: #475569; /* texto secundario */
+  --border: #e2e8f0; /* líneas divisorias */
+  --input: #64748b; /* borde de campos: marcado, para verse con sol */
+
+  --primary: #1d4ed8; /* azul técnico */
+  --primary-hover: #1e40af;
+  --primary-foreground: #ffffff;
+  --primary-text: #1d4ed8; /* azul para enlaces y textos */
+  --primary-soft: #eff6ff;
+
+  --accent: #f59e0b; /* ámbar eléctrico */
+  --accent-hover: #e08e06;
+  --accent-foreground: #0f172a;
+
+  /* Estados. El color base es para puntos, barras e iconos; la variante
+     "text" es más oscura para que el texto pase el contraste AA. */
+  --ok: #16a34a;
+  --ok-text: #15803d;
+  --ok-soft: #f0fdf4;
+  --warn: #d97706;
+  --warn-text: #b45309;
+  --warn-soft: #fffbeb;
+  --bad: #dc2626;
+  --bad-text: #b91c1c;
+  --bad-soft: #fef2f2;
+
+  --ring: #1d4ed8;
+  --grid-line: rgb(15 23 42 / 0.06);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 1px 1px rgb(15 23 42 / 0.04);
+  --shadow-raised: 0 12px 28px -8px rgb(15 23 42 / 0.18), 0 4px 10px -4px rgb(15 23 42 / 0.08);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --background: #0a0f1c;
+  --foreground: #f1f5f9;
+  --card: #111a2e;
+  --muted: #17223a;
+  --muted-foreground: #a3b1c6;
+  --border: #24304a;
+  --input: #7c8ba3;
+
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-foreground: #ffffff;
+  --primary-text: #93c5fd;
+  --primary-soft: #14224a;
+
+  --accent: #f59e0b;
+  --accent-hover: #fbbf24;
+  --accent-foreground: #0f172a;
+
+  --ok: #22c55e;
+  --ok-text: #4ade80;
+  --ok-soft: #0d2a1c;
+  --warn: #f59e0b;
+  --warn-text: #fbbf24;
+  --warn-soft: #2e2108;
+  --bad: #ef4444;
+  --bad-text: #f87171;
+  --bad-soft: #2f1215;
+
+  --ring: #93c5fd;
+  --grid-line: rgb(148 163 184 / 0.08);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-raised: 0 16px 32px -10px rgb(0 0 0 / 0.6), 0 4px 10px -4px rgb(0 0 0 / 0.4);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-text: var(--primary-text);
+  --color-primary-soft: var(--primary-soft);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-ok: var(--ok);
+  --color-ok-text: var(--ok-text);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-text: var(--warn-text);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-text: var(--bad-text);
+  --color-bad-soft: var(--bad-soft);
+  --color-ring: var(--ring);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "SFMono-Regular", monospace;
+
+  /* Bordes: 12 px en tarjetas, 10 px en botones y campos */
+  --radius-card: 12px;
+  --radius-control: 10px;
+
+  --shadow-card: var(--shadow-card);
+  --shadow-raised: var(--shadow-raised);
+}
+
+/* ------------------------------------------------------------------ */
+/* Base                                                                */
+/* ------------------------------------------------------------------ */
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-feature-settings: "cv11", "ss01"; /* cifras y letras más técnicas de Inter */
+  }
+
+  /* Foco siempre visible al navegar con teclado */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: #fff;
+  }
+
+  /* Las cifras siempre alineadas en columnas */
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "zero"; /* cero con barra: no se confunde con la O */
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Animaciones (solo transform y opacity)                              */
+/* ------------------------------------------------------------------ */
+
+/* Aparición al hacer scroll. Solo se oculta si hay JavaScript (data-js lo
+   pone el script de tema), para que sin él todo el contenido se vea. */
+html[data-js] .reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+html[data-js] .reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Fondo técnico: las líneas del esquema se dibujan al cargar */
+.circuit-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: circuit-draw 2.4s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+  animation-delay: var(--draw-delay, 0s);
+}
+
+.circuit-node {
+  opacity: 0;
+  animation: circuit-node 0.5s ease-out forwards;
+  animation-delay: var(--draw-delay, 0s);
+}
+
+.circuit-drift {
+  animation: circuit-drift 48s ease-in-out infinite alternate;
+}
+
+@keyframes circuit-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes circuit-node {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes circuit-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-28px, 16px, 0);
+  }
+}
+
+/* Icono de las tarjetas de calculadora: pequeño gesto al pasar el ratón */
+@keyframes icon-nudge {
+  0% {
+    transform: translateY(0) rotate(0);
+  }
+  40% {
+    transform: translateY(-3px) rotate(-6deg);
+  }
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+}
+
+.group:hover .icon-nudge,
+.group:focus-visible .icon-nudge {
+  animation: icon-nudge 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Cursor del campo que "se escribe solo" en la demostración de la portada */
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.demo-caret {
+  animation: caret-blink 900ms steps(1) infinite;
+}
+
+/* Barra de progreso breve del botón de descarga */
+@keyframes progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.progress-slide {
+  animation: progress-slide 900ms ease-in-out infinite;
+}
+
+/* Esqueletos de carga (zona privada) */
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.skeleton {
+  border-radius: var(--radius-control);
+  background: var(--muted);
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+/* Transición entre páginas (View Transitions): fundido corto */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+
+/* Quien tiene reducido el movimiento lo ve todo sin animación */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  html[data-js] .reveal {
+    opacity: 1;
+    transform: none;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Utilidades propias                                                  */
+/* ------------------------------------------------------------------ */
+
+/* Cuadrícula fina tipo papel milimetrado, para fondos de sección */
+@utility bg-grid {
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* Rótulo pequeño en mayúsculas, como las marcas de un instrumento */
+@utility label-instrument {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Entrada de los avisos tipo toast */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.toast-in {
+  animation: toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ------------------------------------------------------------------ */
+/* Texto explicativo de las calculadoras y de las páginas de contenido */
+/* ------------------------------------------------------------------ */
+.prose-calc {
+  color: var(--foreground);
+  font-size: 1.0625rem;
+  line-height: 1.7;
+}
+
+.prose-calc h2 {
+  margin-top: 2.5rem;
+  margin-bottom: 0.75rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.prose-calc h2:first-child {
+  margin-top: 0;
+}
+
+.prose-calc h3 {
+  margin-top: 1.75rem;
+  margin-bottom: 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.prose-calc p,
+.prose-calc ul,
+.prose-calc ol {
+  margin-bottom: 1rem;
+  color: var(--muted-foreground);
+}
+
+.prose-calc strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.prose-calc ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+
+.prose-calc ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+}
+
+.prose-calc li {
+  margin-bottom: 0.375rem;
+}
+
+.prose-calc a {
+  color: var(--primary-text);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Fórmulas y ejemplos resueltos */
+.prose-calc pre {
+  margin-bottom: 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  padding: 0.875rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  color: var(--foreground);
+}

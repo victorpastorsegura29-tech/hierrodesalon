@@ -1,0 +1,12 @@
+// Versión de los datos normativos. Cada cálculo guardado lleva esta versión,
+// para saber con qué reglas se hizo.
+
+/** Se sube cada vez que cambia un valor de /lib/normativa. */
+export const NORMATIVE_VERSION = "0.1.0-sin-verificar";
+
+/**
+ * Fecha (AAAA-MM-DD) de la última revisión de los valores contra el texto
+ * oficial. Mientras sea `null`, el pie de la web avisa de que los datos
+ * están pendientes de revisión.
+ */
+export const NORMATIVE_REVIEWED_AT: string | null = null; // VERIFICAR: poner la fecha cuando se revisen todos los valores
