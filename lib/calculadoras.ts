@@ -68,7 +68,7 @@ export const calculators: CalculatorEntry[] = [
     description: "Caída en voltios y en % de una línea monofásica o trifásica, con el límite que le corresponde.",
     norm: "REBT · ITC-BT-19",
     icon: "voltage-drop",
-    available: false,
+    available: true,
     keywords: ["cdt", "voltios", "porcentaje", "linea", "derivacion individual"],
   },
   {

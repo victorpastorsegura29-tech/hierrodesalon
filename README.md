@@ -6,7 +6,7 @@ eléctricos y de telecomunicaciones en España (REBT e ICT).
 El nombre «InstalaCalc» es provisional: se cambia en un solo archivo,
 `config/sitio.ts`.
 
-> **Estado: fase 1 de 8 (base y diseño).** La web publicada en el dominio sigue
+> **Estado: fase 2 de 8 (primera calculadora: caída de tensión).** La web publicada en el dominio sigue
 > mostrando la página «Próximamente» (`index.html`, en la rama `main`). Este
 > proyecto no se publica hasta la fase 4.
 
@@ -33,8 +33,7 @@ Otros comandos:
 
 | Carpeta                   | Contenido                                                                  |
 | ------------------------- | -------------------------------------------------------------------------- |
-| `app/`                    | Páginas: inicio, `/electricidad`, `/ict`, `/precios`                       |
-| `app/plantilla/`          | Página de muestra de la plantilla de calculadora (se borrará en la fase 2) |
+| `app/`                    | Páginas: inicio, `/electricidad` (y sus calculadoras), `/ict`, `/precios`  |
 | `components/ui/`          | Piezas base: botón, etiqueta, tarjeta, esqueleto de carga                  |
 | `components/layout/`      | Cabecera, pie, logo e interruptor de modo oscuro                           |
 | `components/calculadora/` | Plantilla común: campos, semáforo, resultado, paso a paso                  |
@@ -45,8 +44,8 @@ Otros comandos:
 | `lib/calculadoras.ts`     | Catálogo de calculadoras: nombre, URL, norma y si está publicada           |
 | `config/sitio.ts`         | Nombre, dominio e interruptores de lo que aún no está construido           |
 | `config/planes.ts`        | Planes y precios                                                           |
-| `content/`                | Textos: preguntas frecuentes (y, más adelante, guías)                      |
-| `tests/`                  | Tests automáticos                                                          |
+| `content/`                | Textos: preguntas frecuentes y explicación de cada calculadora             |
+| `tests/`                  | Tests automáticos: ejemplos resueltos a mano de cada calculadora           |
 
 ## Reglas del proyecto
 

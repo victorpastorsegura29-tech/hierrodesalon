@@ -18,13 +18,33 @@ interface NumberFieldProps {
   warning?: string;
   placeholder?: string;
   className?: string;
+  /** Valores habituales que se eligen con un toque (por ejemplo, secciones normalizadas). */
+  suggestions?: ReadonlyArray<string>;
+  /** Título accesible del grupo de sugerencias: "Secciones habituales". */
+  suggestionsLabel?: string;
+  /** Si el dato admite varias unidades (W / kW), las opciones para cambiar entre ellas. */
+  unitOptions?: ReadonlyArray<string>;
+  onUnitChange?: (unit: string) => void;
 }
 
 /**
  * Campo numérico de las calculadoras: 52 px de alto, teclado numérico en el
  * móvil, unidad a la vista y ayuda de una línea. Acepta coma y punto.
  */
-export function NumberField({ label, unit, value, onChange, help, warning, placeholder, className }: NumberFieldProps) {
+export function NumberField({
+  label,
+  unit,
+  value,
+  onChange,
+  help,
+  warning,
+  placeholder,
+  className,
+  suggestions,
+  suggestionsLabel,
+  unitOptions,
+  onUnitChange,
+}: NumberFieldProps) {
   const id = useId();
   const [helpOpen, setHelpOpen] = useState(false);
   const invalid = value.trim() !== "" && parseDecimal(value) === null;
@@ -59,12 +79,35 @@ export function NumberField({ label, unit, value, onChange, help, warning, place
             onFocus={(event) => event.target.select()}
             className={cn(
               "h-[3.25rem] w-full rounded-control border-[1.5px] border-input bg-card pl-3.5 font-mono text-lg font-medium text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/60",
-              unit ? "pr-16" : "pr-3.5",
+              unitOptions ? "pr-[6.75rem]" : unit ? "pr-16" : "pr-3.5",
               "focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/25",
               invalid && "border-bad focus:border-bad focus:ring-bad/25",
             )}
           />
-          {unit ? (
+          {unitOptions && onUnitChange ? (
+            // Cambio de unidad dentro del propio campo
+            <div
+              role="radiogroup"
+              aria-label={`Unidad de ${label.toLowerCase()}`}
+              className="absolute inset-y-1 right-1 flex gap-0.5 rounded-[7px] bg-muted p-0.5"
+            >
+              {unitOptions.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={option === unit}
+                  onClick={() => onUnitChange(option)}
+                  className={cn(
+                    "min-w-11 rounded-[5px] px-2 font-mono text-sm font-semibold transition-colors duration-150",
+                    option === unit ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          ) : unit ? (
             <span
               aria-hidden
               className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center font-mono text-sm font-medium text-muted-foreground"
@@ -85,6 +128,30 @@ export function NumberField({ label, unit, value, onChange, help, warning, place
           <CircleHelp aria-hidden className="size-5" />
         </button>
       </div>
+
+      {suggestions && suggestions.length > 0 ? (
+        <div role="group" aria-label={suggestionsLabel ?? "Valores habituales"} className="mt-2 flex flex-wrap gap-1.5">
+          {suggestions.map((suggestion) => {
+            const selected = suggestion === value.trim();
+            return (
+              <button
+                key={suggestion}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onChange(suggestion)}
+                className={cn(
+                  "min-h-11 min-w-12 rounded-control border-[1.5px] px-2.5 font-mono text-sm font-semibold transition-colors duration-150 active:scale-95",
+                  selected
+                    ? "border-primary bg-primary-soft text-primary-text"
+                    : "border-border bg-card text-foreground hover:border-input",
+                )}
+              >
+                {suggestion}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       <p id={`${id}-help`} hidden={!helpOpen} className="mt-1.5 text-sm leading-snug text-muted-foreground">
         {help}

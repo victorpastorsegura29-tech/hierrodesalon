@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { JsonLd } from "@/components/confianza/json-ld";
 import { NormTag } from "@/components/confianza/norm-tag";
 import { CalculatorCard } from "@/components/inicio/calculator-card";
+import { FaqList } from "@/components/inicio/faq-list";
+import { siteConfig } from "@/config/sitio";
+import type { Faq } from "@/content/preguntas";
 import type { CalculatorEntry } from "@/lib/calculadoras";
 
 interface Breadcrumb {
@@ -22,8 +26,12 @@ interface CalculatorPageProps {
   children: ReactNode;
   /** Texto de 600–1.000 palabras: qué es, fórmula, ejemplo, errores y preguntas. */
   content?: ReactNode;
+  /** De 4 a 6 preguntas frecuentes (generan también los datos FAQPage). */
+  faqs?: Faq[];
   /** Tres calculadoras relacionadas. */
   related?: CalculatorEntry[];
+  /** Dirección de la página ("/electricidad/caida-de-tension"), para los datos estructurados. */
+  path?: string;
 }
 
 /**
@@ -31,10 +39,53 @@ interface CalculatorPageProps {
  * estructura para que el usuario la aprenda una sola vez:
  * cabecera → bloque de cálculo → explicación → calculadoras relacionadas.
  */
-export function CalculatorPage({ title, description, norm, breadcrumbs, children, content, related = [] }: CalculatorPageProps) {
+export function CalculatorPage({
+  title,
+  description,
+  norm,
+  breadcrumbs,
+  children,
+  content,
+  faqs = [],
+  related = [],
+  path,
+}: CalculatorPageProps) {
+  const absolute = (href: string) => `${siteConfig.url}${href}`;
+
   return (
     // El margen inferior extra en el móvil deja sitio a la barra de resultado.
     <div className="mx-auto max-w-6xl px-4 pt-6 pb-32 sm:px-6 lg:pt-10 lg:pb-20">
+      {/* Datos estructurados: la calculadora como aplicación web gratuita y la ruta de navegación */}
+      {path ? (
+        <>
+          <JsonLd
+            data={{
+              "@context": "https://schema.org",
+              "@type": "SoftwareApplication",
+              name: title,
+              description,
+              url: absolute(path),
+              applicationCategory: "UtilitiesApplication",
+              operatingSystem: "Web",
+              inLanguage: "es",
+              offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
+            }}
+          />
+          <JsonLd
+            data={{
+              "@context": "https://schema.org",
+              "@type": "BreadcrumbList",
+              itemListElement: breadcrumbs.map((crumb, index) => ({
+                "@type": "ListItem",
+                position: index + 1,
+                name: crumb.label,
+                item: absolute(crumb.href ?? path),
+              })),
+            }}
+          />
+        </>
+      ) : null}
+
       <nav aria-label="Ruta de navegación" className="-mx-1 overflow-x-auto">
         <ol className="flex items-center whitespace-nowrap text-sm text-muted-foreground">
           {breadcrumbs.map((crumb, index) => (
@@ -65,6 +116,15 @@ export function CalculatorPage({ title, description, norm, breadcrumbs, children
       {children}
 
       {content ? <article className="prose-calc mt-12 max-w-3xl lg:mt-16">{content}</article> : null}
+
+      {faqs.length > 0 ? (
+        <section aria-labelledby="preguntas-calculadora" className="mt-12 lg:mt-16">
+          <h2 id="preguntas-calculadora" className="text-2xl font-bold tracking-tight text-foreground">
+            Preguntas frecuentes
+          </h2>
+          <FaqList items={faqs} className="mt-4" />
+        </section>
+      ) : null}
 
       {related.length > 0 ? (
         <section aria-labelledby="relacionadas" className="mt-12 lg:mt-16">

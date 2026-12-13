@@ -1,4 +1,5 @@
-import { Check } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Check } from "lucide-react";
 import { NormTag } from "@/components/confianza/norm-tag";
 import { MotionProvider } from "@/components/motion/motion-provider";
 import { categories } from "@/lib/calculadoras";
@@ -59,8 +60,17 @@ export function Hero() {
 
         {/* Demostración + informe de ejemplo */}
         <MotionProvider>
-          <div className="relative mx-auto w-full max-w-md lg:max-w-none lg:pb-20">
-            <HeroDemo className="relative z-10 lg:max-w-[20.5rem]" />
+          <div className="relative mx-auto w-full max-w-md lg:max-w-none lg:pb-10">
+            <div className="relative z-10 lg:max-w-[20.5rem]">
+              <HeroDemo />
+              <Link
+                href="/electricidad/caida-de-tension"
+                className="group mt-3 inline-flex min-h-12 items-center gap-1.5 text-[0.9375rem] font-semibold text-primary-text"
+              >
+                Probar esta calculadora
+                <ArrowRight aria-hidden className="size-4 transition-transform duration-200 group-hover:translate-x-1" />
+              </Link>
+            </div>
             <Tilt className="absolute right-0 bottom-0 hidden w-[15rem] rotate-3 lg:block xl:w-[16rem]">
               <ReportSheet />
             </Tilt>

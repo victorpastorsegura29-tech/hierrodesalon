@@ -1,29 +1,31 @@
 // Datos de la demostración de la portada y del informe de ejemplo:
 // una línea monofásica de vivienda, con cable de cobre y aislamiento de PVC.
-//
-// La fórmula es la de la calculadora E1 (Caída de tensión). Cuando exista
-// /lib/calc/caida-tension.ts (fase 2), este archivo usará esa función.
+// El resultado sale de la misma función que usa la calculadora real.
 
-import { CONDUCTIVITY, NOMINAL_VOLTAGE, VOLTAGE_DROP_LIMIT_PERCENT } from "@/lib/normativa/rebt";
+import { calculateVoltageDrop } from "@/lib/calc/caida-tension";
 
 const powerW = 3000;
 const lengthM = 25;
 const sectionMm2 = 2.5;
-const voltageV = NOMINAL_VOLTAGE.singlePhase;
-const conductivity = CONDUCTIVITY.copper[70];
 
-/** e = 2 · L · P / (γ · S · U) */
-const dropV = (2 * lengthM * powerW) / (conductivity * sectionMm2 * voltageV);
-const dropPercent = (100 * dropV) / voltageV;
+const result = calculateVoltageDrop({
+  lineType: "singlePhase",
+  load: { kind: "power", powerW },
+  lengthM,
+  sectionMm2,
+  material: "copper",
+  insulation: "PVC",
+  stretch: "dwelling",
+});
 
 export const demo = {
   powerW,
   lengthM,
   sectionMm2,
-  voltageV,
-  conductivity,
-  dropV,
-  dropPercent,
-  limitPercent: VOLTAGE_DROP_LIMIT_PERCENT.dwellingInterior,
+  voltageV: result.voltageV,
+  conductivity: result.conductivity,
+  dropV: result.dropV,
+  dropPercent: result.dropPercent,
+  limitPercent: result.limit?.value ?? 0,
   norm: "REBT · ITC-BT-19",
 } as const;

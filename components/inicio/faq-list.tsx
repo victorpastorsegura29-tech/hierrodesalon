@@ -1,12 +1,14 @@
 import { ChevronDown } from "lucide-react";
+import { JsonLd } from "@/components/confianza/json-ld";
 import { Reveal } from "@/components/ui/reveal";
 import type { Faq } from "@/content/preguntas";
+import { cn } from "@/lib/utils";
 
 /**
  * Preguntas frecuentes con <details>: funcionan sin JavaScript y con teclado.
  * Incluye los datos estructurados FAQPage para Google.
  */
-export function FaqList({ items }: { items: Faq[] }) {
+export function FaqList({ items, className }: { items: Faq[]; className?: string }) {
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
@@ -19,11 +21,8 @@ export function FaqList({ items }: { items: Faq[] }) {
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
-      />
-      <Reveal className="mt-8 max-w-3xl overflow-hidden rounded-card border border-border bg-card shadow-card">
+      <JsonLd data={jsonLd} />
+      <Reveal className={cn("mt-8 max-w-3xl overflow-hidden rounded-card border border-border bg-card shadow-card", className)}>
         {items.map((item) => (
           <details key={item.question} className="group border-b border-border last:border-b-0">
             <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-4 px-5 py-3 text-[1.0625rem] font-semibold text-foreground transition-colors hover:bg-muted [&::-webkit-details-marker]:hidden">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
-import { ChevronUp, Copy, FileDown, FolderPlus, TriangleAlert } from "lucide-react";
+import { ChevronUp, Copy, FileDown, FolderPlus, Lightbulb, TriangleAlert } from "lucide-react";
 import { Disclaimer } from "@/components/confianza/disclaimer";
 import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/config/sitio";
@@ -20,11 +20,20 @@ export interface SecondaryValue {
   value: string;
 }
 
+/** Recomendación destacada bajo el resultado, con una acción opcional. */
+export interface Recommendation {
+  text: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
 interface ResultPanelProps {
   /** `null` cuando faltan datos o alguno no es válido. */
   result: CalcResult | null;
   /** Otras cifras del resultado: "Caída en voltios · 5,4 V". */
   secondary?: SecondaryValue[];
+  /** Por ejemplo: "Con 4 mm² cumpliría", con un botón para aplicarlo. */
+  recommendation?: Recommendation;
   /** Qué falta para poder calcular. */
   emptyMessage?: string;
   /** Genera y descarga el informe PDF (fase 6). Sin ella, el botón avisa de que llegará pronto. */
@@ -59,6 +68,7 @@ function useIsDesktop(): boolean {
 export function ResultPanel({
   result,
   secondary = [],
+  recommendation,
   emptyMessage = "Completa los datos para ver el resultado.",
   onDownloadReport,
   onSaveToProject,
@@ -149,7 +159,7 @@ export function ResultPanel({
           !expanded && "max-lg:translate-y-[calc(100%-5.25rem-env(safe-area-inset-bottom))]",
         )}
       >
-        <div className="max-h-[86dvh] overflow-y-auto overscroll-contain rounded-t-[20px] border border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-raised lg:max-h-none lg:overflow-visible lg:rounded-card lg:pb-0 lg:shadow-card">
+        <div className="max-h-[86dvh] overflow-y-auto overscroll-contain rounded-t-[20px] border border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-raised lg:max-h-[calc(100dvh-7.5rem)] lg:rounded-card lg:pb-0 lg:shadow-card">
           {/* Cifra y semáforo: en el móvil esta franja es la barra pegada abajo */}
           <div className="relative flex h-[5.25rem] items-center justify-between gap-3 px-4 lg:h-auto lg:flex-col lg:items-start lg:gap-4 lg:p-6">
             <div className="min-w-0 flex-1 lg:w-full lg:flex-none">
@@ -230,6 +240,20 @@ export function ResultPanel({
                       </strong>{" "}
                       <span className="whitespace-nowrap">({result.limit.reference})</span>
                     </p>
+                  </div>
+                ) : null}
+
+                {recommendation ? (
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-border bg-primary-soft px-4 py-3.5 lg:px-6">
+                    <p className="flex min-w-0 flex-1 basis-48 items-start gap-2 text-sm leading-snug font-medium text-foreground">
+                      <Lightbulb aria-hidden className="mt-0.5 size-4 shrink-0 text-primary-text" />
+                      {recommendation.text}
+                    </p>
+                    {recommendation.actionLabel && recommendation.onAction ? (
+                      <Button variant="primary" size="compact" onClick={recommendation.onAction}>
+                        {recommendation.actionLabel}
+                      </Button>
+                    ) : null}
                   </div>
                 ) : null}
 
