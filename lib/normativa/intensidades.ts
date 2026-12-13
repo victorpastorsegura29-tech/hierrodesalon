@@ -9,6 +9,22 @@
 /** Métodos de instalación de referencia de la norma. */
 export type InstallationMethod = "A1" | "A2" | "B1" | "B2" | "C" | "D1" | "D2" | "E" | "F";
 
+/**
+ * Descripción corta de cada método, para el desplegable de la calculadora.
+ * VERIFICAR: comprobar las descripciones con la tabla de métodos de la norma.
+ */
+export const INSTALLATION_METHOD_NAMES: Record<InstallationMethod, string> = {
+  A1: "Conductores aislados en tubo, en pared aislante", // VERIFICAR
+  A2: "Cable multiconductor en tubo, en pared aislante", // VERIFICAR
+  B1: "Conductores aislados en tubo, sobre pared o empotrado en obra", // VERIFICAR
+  B2: "Cable multiconductor en tubo, sobre pared o empotrado en obra", // VERIFICAR
+  C: "Cable fijado directamente sobre la pared", // VERIFICAR
+  D1: "Cable en conducto enterrado", // VERIFICAR
+  D2: "Cable enterrado directamente", // VERIFICAR
+  E: "Cable multiconductor al aire libre o en bandeja perforada", // VERIFICAR
+  F: "Cables unipolares en contacto, al aire libre o en bandeja perforada", // VERIFICAR
+};
+
 export type ConductorMaterial = "copper" | "aluminium";
 
 /** Aislamiento y temperatura máxima de servicio del conductor. */
@@ -70,3 +86,17 @@ export interface GroupingFactorRow {
 
 /** PENDIENTE: factores por número de circuitos agrupados. */
 export const GROUPING_FACTORS: GroupingFactorRow[] = [];
+
+/** Todo lo que necesita la calculadora de sección de cable, en un solo objeto. */
+export interface AmpacityData {
+  tables: AmpacityTable[];
+  temperatureFactors: Record<Insulation, TemperatureFactorRow[]>;
+  groupingFactors: GroupingFactorRow[];
+}
+
+/** Los datos reales de este archivo (vacíos hasta que el titular los cargue). */
+export const NORMATIVE_AMPACITY_DATA: AmpacityData = {
+  tables: AMPACITY_TABLES,
+  temperatureFactors: TEMPERATURE_FACTORS,
+  groupingFactors: GROUPING_FACTORS,
+};

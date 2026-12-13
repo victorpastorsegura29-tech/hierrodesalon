@@ -98,8 +98,10 @@ export function ResultPanel({
   }, [sheetOpen]);
 
   const meta = result ? statusMeta[result.status] : null;
-  const valueText = result ? formatNumber(animatedValue, result.decimals) : "—";
-  const finalValueText = result ? formatNumber(result.value, result.decimals) : "";
+  const formatValue = (value: number) =>
+    result?.compactValue ? formatCompact(value, result.decimals) : formatNumber(value, result?.decimals ?? 0);
+  const valueText = result ? formatValue(animatedValue) : "—";
+  const finalValueText = result ? formatValue(result.value) : "";
 
   const copyResult = async () => {
     if (!result) return;

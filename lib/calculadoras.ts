@@ -1,7 +1,17 @@
 // Catálogo de calculadoras: nombre, dirección, norma de referencia y estado.
 // La portada, los índices de módulo y los enlaces relacionados salen de aquí.
 
+import { AMPACITY_TABLES } from "@/lib/normativa/intensidades";
+
 export type CalculatorCategory = "electricidad" | "ict";
+
+/**
+ * La calculadora de sección de cable (E2) necesita las tablas de intensidades
+ * admisibles, que carga el titular. Mientras estén vacías se anuncia como
+ * "Próximamente" en la web publicada; en el ordenador (npm run dev) se puede
+ * abrir, y funciona con unas tablas de prueba inventadas y un aviso.
+ */
+const cableSectionAvailable = AMPACITY_TABLES.length > 0 || process.env.NODE_ENV === "development";
 
 /** Icono de la tarjeta (se dibuja en components/inicio/calculator-icon.tsx). */
 export type CalculatorIcon =
@@ -80,7 +90,7 @@ export const calculators: CalculatorEntry[] = [
     description: "Sección por intensidad admisible y por caída de tensión, con la protección recomendada.",
     norm: "REBT · ITC-BT-19",
     icon: "cable",
-    available: false,
+    available: cableSectionAvailable,
     keywords: ["conductor", "mm2", "intensidad admisible", "magnetotermico"],
   },
   {
@@ -92,7 +102,7 @@ export const calculators: CalculatorEntry[] = [
     description: "Conversor rápido en las tres direcciones, en monofásico y trifásico, con cos φ.",
     norm: "Fórmulas generales",
     icon: "power",
-    available: false,
+    available: true,
     keywords: ["amperios", "vatios", "kw", "watios", "cos phi", "conversor"],
   },
   {
@@ -104,7 +114,7 @@ export const calculators: CalculatorEntry[] = [
     description: "Potencia prevista de una vivienda o de un edificio completo, con su coeficiente de simultaneidad.",
     norm: "REBT · ITC-BT-10",
     icon: "loads",
-    available: false,
+    available: true,
     keywords: ["electrificacion", "basica", "elevada", "simultaneidad", "edificio"],
   },
   {
@@ -116,7 +126,7 @@ export const calculators: CalculatorEntry[] = [
     description: "Circuitos C1 a C12 con sección, magnetotérmico, puntos máximos y diferenciales.",
     norm: "REBT · ITC-BT-25",
     icon: "circuits",
-    available: false,
+    available: true,
     keywords: ["c1", "c2", "c3", "c4", "c5", "cuadro", "diferencial", "pia"],
   },
   {
@@ -152,7 +162,7 @@ export const calculators: CalculatorEntry[] = [
     description: "Nivel en cada toma de la red de RTV, con la más favorable y la más desfavorable.",
     norm: "ICT · RD 346/2011",
     icon: "signal",
-    available: false,
+    available: true,
     keywords: ["rtv", "tdt", "dbuv", "atenuacion", "derivador", "cabecera", "antena"],
   },
   {
@@ -164,7 +174,7 @@ export const calculators: CalculatorEntry[] = [
     description: "Tomas mínimas de RTV, pares trenzados y coaxial, y registros necesarios.",
     norm: "ICT · RD 346/2011",
     icon: "outlets",
-    available: false,
+    available: true,
     keywords: ["rj45", "coaxial", "pau", "registro", "estancias", "base de acceso"],
   },
   {
@@ -200,7 +210,7 @@ export const calculators: CalculatorEntry[] = [
     description: "Conversión entre dBµV, dBmV, dBm y mW sobre 75 Ω.",
     norm: "Fórmulas generales",
     icon: "units",
-    available: false,
+    available: true,
     keywords: ["dbuv", "dbmv", "dbm", "mw", "75 ohmios", "decibelios"],
   },
 ];

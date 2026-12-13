@@ -15,7 +15,10 @@ interface SelectGroup<T extends string> {
 
 interface SelectFieldProps<T extends string> {
   label: string;
-  groups: ReadonlyArray<SelectGroup<T>>;
+  /** Opciones agrupadas por bloques con título... */
+  groups?: ReadonlyArray<SelectGroup<T>>;
+  /** ...o una lista sencilla de opciones, sin grupos. */
+  options?: ReadonlyArray<SelectOption<T>>;
   value: T;
   onChange: (value: T) => void;
   /** Texto de ayuda siempre visible bajo el desplegable. */
@@ -27,7 +30,7 @@ interface SelectFieldProps<T extends string> {
  * Desplegable nativo (el del propio móvil, que es el más cómodo con una
  * mano), con el mismo aspecto que el resto de campos: 52 px de alto.
  */
-export function SelectField<T extends string>({ label, groups, value, onChange, hint, className }: SelectFieldProps<T>) {
+export function SelectField<T extends string>({ label, groups, options, value, onChange, hint, className }: SelectFieldProps<T>) {
   const id = useId();
   return (
     <div className={className}>
@@ -42,7 +45,12 @@ export function SelectField<T extends string>({ label, groups, value, onChange, 
           onChange={(event) => onChange(event.target.value as T)}
           className="h-[3.25rem] w-full appearance-none truncate rounded-control border-[1.5px] border-input bg-card pr-11 pl-3.5 text-base font-medium text-foreground transition-[border-color,box-shadow] duration-150 focus:border-primary focus:ring-3 focus:ring-primary/25 focus:outline-none"
         >
-          {groups.map((group) => (
+          {options?.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+          {groups?.map((group) => (
             <optgroup key={group.label} label={group.label}>
               {group.options.map((option) => (
                 <option key={option.value} value={option.value}>

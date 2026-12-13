@@ -6,9 +6,15 @@ eléctricos y de telecomunicaciones en España (REBT e ICT).
 El nombre «InstalaCalc» es provisional: se cambia en un solo archivo,
 `config/sitio.ts`.
 
-> **Estado: fase 2 de 8 (primera calculadora: caída de tensión).** La web publicada en el dominio sigue
+> **Estado: fase 3 de 8 (ocho calculadoras de la primera versión).** La web publicada en el dominio sigue
 > mostrando la página «Próximamente» (`index.html`, en la rama `main`). Este
 > proyecto no se publica hasta la fase 4.
+>
+> La calculadora de sección de cable está construida pero aparece como
+> «Próximamente» hasta que se rellenen las tablas de intensidades admisibles
+> en `lib/normativa/intensidades.ts` (son de la norma UNE-HD 60364-5-52, de
+> pago, y no se incluyen). Con `npm run dev` se puede probar con unas tablas
+> inventadas (`lib/demo/`), siempre con un aviso bien visible.
 
 ## Cómo arrancarla en tu ordenador
 
@@ -41,6 +47,7 @@ Otros comandos:
 | `components/confianza/`   | Etiqueta de norma, aviso de responsabilidad, pago seguro                   |
 | `lib/calc/`               | Cálculos como funciones puras (sin nada de interfaz)                       |
 | `lib/normativa/`          | Valores normativos con su artículo. Los pendientes llevan `// VERIFICAR`   |
+| `lib/demo/`               | Tablas inventadas para probar la sección de cable. Nunca salen publicadas  |
 | `lib/calculadoras.ts`     | Catálogo de calculadoras: nombre, URL, norma y si está publicada           |
 | `config/sitio.ts`         | Nombre, dominio e interruptores de lo que aún no está construido           |
 | `config/planes.ts`        | Planes y precios                                                           |

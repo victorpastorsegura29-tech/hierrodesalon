@@ -79,7 +79,8 @@ export function NumberField({
             onFocus={(event) => event.target.select()}
             className={cn(
               "h-[3.25rem] w-full rounded-control border-[1.5px] border-input bg-card pl-3.5 font-mono text-lg font-medium text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/60",
-              unitOptions ? "pr-[6.75rem]" : unit ? "pr-16" : "pr-3.5",
+              // Las unidades largas (dB/100 m) necesitan más sitio a la derecha
+              unitOptions ? "pr-[6.75rem]" : unit.length > 4 ? "pr-[6.25rem]" : unit ? "pr-16" : "pr-3.5",
               "focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/25",
               invalid && "border-bad focus:border-bad focus:ring-bad/25",
             )}
@@ -99,7 +100,8 @@ export function NumberField({
                   aria-checked={option === unit}
                   onClick={() => onUnitChange(option)}
                   className={cn(
-                    "min-w-11 rounded-[5px] px-2 font-mono text-sm font-semibold transition-colors duration-150",
+                    // El botón mide 40 px, pero su zona de toque ocupa toda la altura del campo
+                    "relative min-w-11 rounded-[5px] px-2 font-mono text-sm font-semibold transition-colors duration-150 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']",
                     option === unit ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >

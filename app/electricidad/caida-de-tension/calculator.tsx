@@ -6,6 +6,7 @@ import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel, type Recommendation } from "@/components/calculadora/result-panel";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
+import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
 import { calculateVoltageDrop, voltageDropInputSchema, type VoltageDropInput } from "@/lib/calc/caida-tension";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import {
@@ -19,7 +20,6 @@ import {
 } from "@/lib/normativa/rebt";
 
 type LoadKind = "power" | "current";
-type PowerUnit = "W" | "kW";
 
 const lineOptions = [
   { value: "singlePhase", label: "Monofásica", detail: `${NOMINAL_VOLTAGE.singlePhase} V` },
@@ -62,8 +62,7 @@ export function VoltageDropCalculator() {
   // Valores por defecto: los más habituales, para que haya resultado al abrir.
   const [lineType, setLineType] = useState<LineType>("singlePhase");
   const [loadKind, setLoadKind] = useState<LoadKind>("power");
-  const [power, setPower] = useState("3000");
-  const [powerUnit, setPowerUnit] = useState<PowerUnit>("W");
+  const power = usePowerField("3000");
   const [current, setCurrent] = useState("16");
   const [powerFactor, setPowerFactor] = useState("0,9");
   const [length, setLength] = useState("25");
@@ -72,25 +71,16 @@ export function VoltageDropCalculator() {
   const [insulation, setInsulation] = useState<Insulation>("PVC");
   const [stretch, setStretch] = useState<InstallationStretch>("dwelling");
 
-  const powerValue = parseDecimal(power);
   const currentA = parseDecimal(current);
   const cos = parseDecimal(powerFactor);
   const lengthM = parseDecimal(length);
   const sectionMm2 = parseDecimal(section);
 
-  // Al cambiar de W a kW (o al revés) se conserva la potencia, no la cifra.
-  const changePowerUnit = (unit: string) => {
-    if (unit !== "W" && unit !== "kW") return;
-    if (unit === powerUnit) return;
-    if (powerValue !== null) setPower(formatCompact(unit === "kW" ? powerValue / 1000 : powerValue * 1000, 6).replace(/\./g, ""));
-    setPowerUnit(unit);
-  };
-
   const raw = {
     lineType,
     load:
       loadKind === "power"
-        ? { kind: "power", powerW: powerValue === null ? null : powerValue * (powerUnit === "kW" ? 1000 : 1) }
+        ? { kind: "power", powerW: power.watts }
         : { kind: "current", currentA, powerFactor: cos },
     lengthM,
     sectionMm2,
@@ -129,13 +119,13 @@ export function VoltageDropCalculator() {
           {loadKind === "power" ? (
             <NumberField
               label="Potencia"
-              unit={powerUnit}
-              unitOptions={["W", "kW"]}
-              onUnitChange={changePowerUnit}
-              value={power}
-              onChange={setPower}
+              unit={power.unit}
+              unitOptions={POWER_UNITS}
+              onUnitChange={power.changeUnit}
+              value={power.text}
+              onChange={power.setText}
               help="Potencia activa que alimenta la línea. Puedes escribirla en vatios o en kilovatios."
-              warning={notPositive(powerValue)}
+              warning={notPositive(power.value)}
             />
           ) : (
             <>

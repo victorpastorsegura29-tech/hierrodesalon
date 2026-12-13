@@ -26,7 +26,7 @@ interface SegmentedFieldProps<T extends string> {
 export function SegmentedField<T extends string>({ label, options, value, onChange, className }: SegmentedFieldProps<T>) {
   const name = useId();
   return (
-    <fieldset className={className}>
+    <fieldset className={cn("min-w-0", className)}>
       <legend className="mb-1.5 text-[0.9375rem] font-medium text-foreground">{label}</legend>
       <div
         className="grid gap-1 rounded-control border-[1.5px] border-input bg-card p-1"

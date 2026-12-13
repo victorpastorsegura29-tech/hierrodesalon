@@ -1,0 +1,60 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { CalculatorPage } from "@/components/calculadora/calculator-page";
+import { Notice } from "@/components/calculadora/notice";
+import { CableSectionContent, cableSectionFaqs } from "@/content/calculadoras/seccion-de-cable";
+import { calculatorPath, calculators } from "@/lib/calculadoras";
+import { DEMO_AMPACITY_DATA } from "@/lib/demo/intensidades-de-prueba";
+import { NORMATIVE_AMPACITY_DATA } from "@/lib/normativa/intensidades";
+import { CableSectionCalculator } from "./calculator";
+
+const entry = calculators.find((calculator) => calculator.code === "E2")!;
+const path = calculatorPath(entry);
+
+const description =
+  "Calcula la sección de un cable por intensidad admisible y por caída de tensión, con el magnetotérmico y el conductor de protección.";
+
+export const metadata: Metadata = {
+  // Menos de 60 caracteres con el nombre del sitio
+  title: "Calculadora de sección de cable (REBT)",
+  description,
+  alternates: { canonical: path },
+};
+
+// Las tablas de intensidades admisibles (UNE-HD 60364-5-52) las carga el
+// titular en /lib/normativa/intensidades.ts. Mientras estén vacías:
+//   · en la web publicada, la calculadora se muestra como pendiente;
+//   · en el ordenador (npm run dev), funciona con unas tablas inventadas y
+//     un aviso bien visible, para poder probarla.
+const hasRealTables = NORMATIVE_AMPACITY_DATA.tables.length > 0;
+const useDemoTables = !hasRealTables && process.env.NODE_ENV === "development";
+
+export default function CableSectionPage() {
+  const related = calculators.filter((calculator) => ["E1", "E3", "E5"].includes(calculator.code));
+
+  return (
+    <CalculatorPage
+      title={entry.title}
+      description={description}
+      norm="REBT · ITC-BT-19 · UNE-HD 60364-5-52"
+      path={path}
+      breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/electricidad", label: "Electricidad" }, { label: entry.name }]}
+      content={<CableSectionContent />}
+      faqs={cableSectionFaqs}
+      related={related}
+    >
+      {hasRealTables || useDemoTables ? (
+        <CableSectionCalculator data={useDemoTables ? DEMO_AMPACITY_DATA : NORMATIVE_AMPACITY_DATA} demo={useDemoTables} />
+      ) : (
+        <Notice title="Calculadora en preparación" className="max-w-3xl">
+          Estamos cargando y revisando las tablas de intensidades admisibles que necesita este cálculo. Mientras tanto,
+          puedes comprobar la caída de tensión de una sección concreta con la{" "}
+          <Link href="/electricidad/caida-de-tension" className="font-semibold text-primary-text underline underline-offset-4">
+            calculadora de caída de tensión
+          </Link>
+          .
+        </Notice>
+      )}
+    </CalculatorPage>
+  );
+}

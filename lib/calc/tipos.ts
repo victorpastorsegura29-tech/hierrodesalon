@@ -46,6 +46,11 @@ export interface CalcResult {
   unit: string;
   /** Decimales con los que se muestra el valor principal. */
   decimals: number;
+  /**
+   * Si es `true`, el valor se muestra sin ceros de relleno (6 y no 6,0) y
+   * `decimals` pasa a ser el máximo de decimales.
+   */
+  compactValue?: boolean;
   /** Nombre de la magnitud: "Caída de tensión". */
   label: string;
   status: ComplianceStatus;
