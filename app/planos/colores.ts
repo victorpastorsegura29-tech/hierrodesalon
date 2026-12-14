@@ -1,6 +1,7 @@
 // Colores de los circuitos en el visor y en la leyenda. Se reparten por el
 // código del circuito, así C1 siempre es del mismo color aunque falte alguno.
 
+import type { ConductorRole } from "@/lib/normativa/conductores";
 import type { PointKind } from "@/lib/planos/clasificar";
 
 const CIRCUIT_COLORS: Record<string, string> = {
@@ -38,3 +39,16 @@ export function pointColor(kind: PointKind): string {
       return "#2563eb";
   }
 }
+
+/**
+ * Colores con los que se dibujan los conductores. Son los que fija la
+ * ITC-BT-19 (ver /lib/normativa/conductores.ts): aquí solo se elige el tono.
+ */
+export const CONDUCTOR_DRAW_COLORS: Record<ConductorRole, string> = {
+  phase: "#7a4a21",
+  neutral: "#4f9fe0",
+  protection: "#1f9d4b",
+};
+
+/** Segundo color del conductor de protección, que va a franjas verdes y amarillas. */
+export const PROTECTION_STRIPE_COLOR = "#f5d21a";

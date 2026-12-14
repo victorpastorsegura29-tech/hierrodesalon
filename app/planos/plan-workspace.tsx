@@ -4,9 +4,8 @@
 // archivo no sale del dispositivo) y se enseñan el modelo 3D, los circuitos
 // y la lista de cable y tubo. Todo el cálculo está en /lib/planos.
 
-import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Box, Download, FileUp, Map as MapIcon, RotateCcw } from "lucide-react";
+import { Download, FileUp, ScanSearch } from "lucide-react";
 import { DataTable } from "@/components/calculadora/data-table";
 import { Notice } from "@/components/calculadora/notice";
 import { NumberField } from "@/components/calculadora/number-field";
@@ -25,13 +24,11 @@ import { EXAMPLE_PLANS, exampleDxf, type ExamplePlan } from "@/lib/planos/ejempl
 import { DEFAULT_PLAN_OPTIONS, UNIT_NAMES, type PlanOptions, type PlanUnit } from "@/lib/planos/parametros";
 import { cn } from "@/lib/utils";
 import { circuitColor } from "./colores";
-import { PlanView2D } from "./plan-view-2d";
+import { PlanModel } from "./plan-model";
+import type { ModelSelection } from "./visor-tipos";
 
-// El visor 3D pesa (three.js) y solo funciona en el navegador: se carga aparte.
-const PlanViewer3D = dynamic(() => import("./plan-viewer-3d"), {
-  ssr: false,
-  loading: () => <p className="grid h-full place-items-center text-sm text-muted-foreground">Cargando el visor 3D…</p>,
-});
+/** Identificador de la tarjeta del modelo, para llevar la página hasta ella. */
+const MODEL_CARD_ID = "modelo-de-la-instalacion";
 
 /** Tamaño a partir del cual no se intenta leer el archivo en el navegador. */
 const MAX_FILE_BYTES = 60 * 1024 * 1024;
@@ -182,10 +179,9 @@ export function PlanWorkspace() {
   // cálculo terminado corresponde al plano y a los ajustes de ahora.
   const [reading, setReading] = useState(false);
   const [computedFor, setComputedFor] = useState<{ file: object; options: object } | null>(null);
-  const [view, setView] = useState<"3d" | "2d">("3d");
-  const [canUse3D, setCanUse3D] = useState(true);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  const [resetKey, setResetKey] = useState(0);
+  // Circuito o punto elegido en el modelo.
+  const [selection, setSelection] = useState<ModelSelection | null>(null);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -198,6 +194,7 @@ export function PlanWorkspace() {
       const document = parseDxf(content);
       setError(null);
       setHidden(new Set());
+      setSelection(null);
       // Las correcciones de capas y bloques son de cada plano.
       setSettings((current) => ({ ...current, unit: "auto", layerRoles: {}, blockKinds: {} }));
       setFile({ name, document });
@@ -269,8 +266,21 @@ export function PlanWorkspace() {
     return counts;
   }, [analysis]);
 
+  /** Elige un circuito desde la tabla y lleva la página hasta el modelo. */
+  const showInModel = (id: string) => {
+    setHidden((current) => {
+      if (!current.has(id)) return current;
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+    setSelection({ kind: "circuit", id, at: null });
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Arriba del todo (bajo la cabecera de la web): en el móvil la tarjeta es más alta que la pantalla y centrada quedaría cortada por arriba.
+    document.getElementById(MODEL_CARD_ID)?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  };
+
   const wiredPoints = analysis ? analysis.points.filter((point) => point.kind !== "panel").length : 0;
-  const showing3D = view === "3d" && canUse3D;
 
   return (
     <div className="grid gap-6">
@@ -358,68 +368,7 @@ export function PlanWorkspace() {
           </div>
 
           {/* ----- Modelo ----- */}
-          <Card className="overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-6">
-              <h2 className="label-instrument text-muted-foreground">Modelo de la instalación</h2>
-              <div className="flex flex-wrap gap-2">
-                {canUse3D ? (
-                  <>
-                    <Button variant={showing3D ? "primary" : "outline"} size="compact" aria-pressed={showing3D} onClick={() => setView("3d")}>
-                      <Box aria-hidden />
-                      3D
-                    </Button>
-                    <Button variant={showing3D ? "outline" : "primary"} size="compact" aria-pressed={!showing3D} onClick={() => setView("2d")}>
-                      <MapIcon aria-hidden />
-                      Planta
-                    </Button>
-                  </>
-                ) : null}
-                {showing3D ? (
-                  <Button variant="ghost" size="compact" onClick={() => setResetKey((key) => key + 1)}>
-                    <RotateCcw aria-hidden />
-                    Recolocar
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-            <div className="h-[22rem] border-y border-border bg-muted/40 sm:h-[32rem]">
-              {showing3D ? (
-                <PlanViewer3D analysis={analysis} hidden={hidden} resetKey={resetKey} onUnavailable={() => setCanUse3D(false)} />
-              ) : (
-                <div className="h-full p-2">
-                  <PlanView2D analysis={analysis} hidden={hidden} />
-                </div>
-              )}
-            </div>
-            <div className="p-4 sm:px-6">
-              {showing3D ? <p className="mb-3 text-sm text-muted-foreground">Arrastra para girar el modelo y pellizca (o usa la rueda) para acercarte.</p> : null}
-              {!canUse3D ? <p className="mb-3 text-sm text-muted-foreground">Este navegador no puede dibujar en 3D: se muestra la vista en planta.</p> : null}
-              {analysis.circuits.length > 0 ? (
-                <ul className="flex flex-wrap gap-2" aria-label="Circuitos que se dibujan">
-                  {analysis.circuits.map((circuit) => {
-                    const shown = !hidden.has(circuit.id);
-                    return (
-                      <li key={circuit.id}>
-                        <button
-                          type="button"
-                          aria-pressed={shown}
-                          onClick={() => toggleCircuit(circuit.id)}
-                          className={cn(
-                            "inline-flex min-h-10 items-center gap-2 rounded-control border px-3 text-sm font-medium transition-colors",
-                            shown ? "border-input bg-card text-foreground" : "border-border bg-muted text-muted-foreground line-through",
-                          )}
-                        >
-                          <span aria-hidden className="size-3 rounded-full" style={{ backgroundColor: shown ? circuitColor(circuit.code) : "transparent", border: `2px solid ${circuitColor(circuit.code)}` }} />
-                          {circuit.id}
-                          <span className="font-mono text-xs text-muted-foreground">{formatNumber(circuit.conduitM, 1)} m</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null}
-            </div>
-          </Card>
+          <PlanModel id={MODEL_CARD_ID} analysis={analysis} hidden={hidden} onToggleCircuit={toggleCircuit} selection={selection} onSelect={setSelection} />
 
           {/* ----- Avisos ----- */}
           {Math.abs(analysis.alignment.angleDeg) >= 0.05 ? (
@@ -470,6 +419,14 @@ export function PlanWorkspace() {
                             {warning.message}
                           </span>
                         ))}
+                        <button
+                          type="button"
+                          onClick={() => showInModel(circuit.id)}
+                          className="mt-1 inline-flex min-h-9 items-center gap-1.5 rounded-control text-sm font-medium text-primary underline-offset-4 hover:underline"
+                        >
+                          <ScanSearch aria-hidden className="size-4" />
+                          Ver en el modelo
+                        </button>
                         {/* En el móvil el semáforo va aquí: en su columna no cabe. */}
                         <span className="mt-2 block sm:hidden">
                           <StatusLight status={circuit.status} size="sm" />
