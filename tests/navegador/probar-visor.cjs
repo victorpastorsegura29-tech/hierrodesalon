@@ -181,7 +181,8 @@ async function flick(cdp, from, to, ms = 40, steps = 4) {
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", buttons: 0, clickCount: 1, timestamp: t0 + ms / 1000 + 0.004 });
 }
 
-async function fingers(cdp, from, to, steps = 8) {
+/** Mueve los dedos de `from` a `to`. Con `holdMs`, se quedan quietos ese rato antes de soltar (sin inercia). */
+async function fingers(cdp, from, to, steps = 8, holdMs = 0) {
   await touch(cdp, "touchStart", from);
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
@@ -191,7 +192,35 @@ async function fingers(cdp, from, to, steps = 8) {
       from.map(([x, y], k) => [x + (to[k][0] - x) * t, y + (to[k][1] - y) * t]),
     );
   }
+  if (holdMs > 0) await new Promise((resolve) => setTimeout(resolve, holdMs));
   await touch(cdp, "touchEnd", []);
+}
+
+/** Lo mismo, deprisa y con la hora de cada toque puesta a mano (como `flick` con el ratón). */
+async function quickFingers(cdp, from, to, ms = 60, steps = 4) {
+  const t0 = Date.now() / 1000;
+  const send = (type, points, at) =>
+    cdp.send("Input.dispatchTouchEvent", { type, timestamp: at, touchPoints: points.map(([x, y], id) => ({ x, y, id, radiusX: 4, radiusY: 4, force: 1 })) });
+  await send("touchStart", from, t0);
+  for (let i = 1; i <= steps; i++) {
+    const k = i / steps;
+    await send("touchMove", from.map(([x, y], j) => [x + (to[j][0] - x) * k, y + (to[j][1] - y) * k]), t0 + (ms / 1000) * k);
+  }
+  await send("touchEnd", [], t0 + ms / 1000 + 0.004);
+}
+
+/** Distancia más corta entre las dos líneas de mira (por el centro de la imagen) de dos cámaras. */
+function sightGap(a, b) {
+  const forward = (c) => [-Math.sin(c.yaw) * Math.cos(c.pitch), -Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch)];
+  const cross = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const u = forward(a);
+  const v = forward(b);
+  const w = [a.x - b.x, a.y - b.y, a.z - b.z];
+  const n = cross(u, v);
+  const length = Math.hypot(...n);
+  if (length < 1e-6) return Math.hypot(...cross(w, u));
+  return Math.abs(dot(w, n)) / length;
 }
 
 // ---------------------------------------------------------------------------
@@ -774,6 +803,46 @@ async function dwellingMobile(page, cdp) {
   const fresh = await viewer.box();
   const mx = fresh.x + fresh.width / 2;
   const my = fresh.y + fresh.height / 2;
+
+  // Con el dedo el giro es más suave que con el ratón y va alrededor del
+  // centro de la imagen (aunque se empiece en un borde): el modelo no se va.
+  await viewer.key("Home");
+  await viewer.settle();
+  {
+    const before = await viewer.camera();
+    await fingers(cdp, [[fresh.x + 30, my + 50]], [[fresh.x + 130, my + 50]], 10, 150);
+    await viewer.settle();
+    const after = await viewer.camera();
+    const turned = Math.abs(after.yaw - before.yaw);
+    check("Con el dedo, 100 px giran un ángulo moderado", turned > 0.6 && turned < 1.1, `${((turned * 180) / Math.PI).toFixed(0)}°`);
+    const gap = sightGap(before, after);
+    // El punto se busca en la imagen: puede quedar a un píxel o dos de la línea de mira. Girando
+    // alrededor de lo tocado (en el borde), las dos líneas se cruzarían a varios metros.
+    check("Con el dedo se gira alrededor del centro de la imagen", gap < 0.25, `${gap.toFixed(3)} m`);
+  }
+  // Al pellizcar los dedos siempre se tuercen un poco: eso no gira la vista.
+  {
+    const before = await viewer.camera();
+    const twist = (6 * Math.PI) / 180;
+    await fingers(cdp, [[mx - 45, my], [mx + 45, my]], [[mx - 80 * Math.cos(twist), my - 80 * Math.sin(twist)], [mx + 80 * Math.cos(twist), my + 80 * Math.sin(twist)]], 10, 150);
+    await viewer.settle();
+    const after = await viewer.camera();
+    check("Al pellizcar, torcer un poco los dedos no gira la vista", near(after.yaw, before.yaw, 0.002) && moved(after, before) > 0.3, `${(((after.yaw - before.yaw) * 180) / Math.PI).toFixed(1)}°, ${moved(after, before).toFixed(2)} m`);
+  }
+  // Moverse con dos dedos deprisa sigue un poco al levantarlos.
+  {
+    const start = await viewer.camera();
+    await fingers(cdp, [[mx - 40, my], [mx + 40, my]], [[mx + 50, my], [mx + 130, my]], 6, 150);
+    await viewer.settle();
+    const slow = moved(await viewer.camera(), start);
+    const again = await viewer.camera();
+    await quickFingers(cdp, [[mx - 40, my], [mx + 40, my]], [[mx + 50, my], [mx + 130, my]], 60, 4);
+    await viewer.settle();
+    const quick = moved(await viewer.camera(), again);
+    check("Al levantar dos dedos que van deprisa, la vista sigue un poco", quick > slow * 1.15, `${slow.toFixed(2)} m despacio, ${quick.toFixed(2)} m deprisa`);
+  }
+  await viewer.key("Home");
+  await viewer.settle();
 
   // En planta: pellizco con el mismo paso que la rueda, dos dedos desplazan y girar los dedos gira.
   await viewer.key("2");

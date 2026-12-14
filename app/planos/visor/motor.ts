@@ -22,6 +22,7 @@ import { InstanceBatch, MergedLayer } from "./capas";
 import { buildingFrame, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorInstall, type InstanceKind, type ModelKind } from "./datos";
 import { VIEW_ORDER, viewStore, type DisplayMode, type PlanLink, type ViewName, type ViewState } from "./estado";
 import { requestFloorData } from "./fuente";
+import { TOUCH_ORBIT_RAD_PER_PX, twistTurn, wrapAngle } from "./gestos";
 import {
   applySurfaceTheme,
   CHANNEL_TABLE_WIDTH,
@@ -89,7 +90,7 @@ const TOUCH_TOLERANCE_PX = 20;
 const TAP_MOVE_PX = 7;
 const TAP_TIME_MS = 450;
 const DOUBLE_TAP_MS = 320;
-/** Velocidad de giro al arrastrar: una pantalla de alto son 0,9 vueltas. */
+/** Velocidad de giro al arrastrar con el ratón: una pantalla de alto son 0,9 vueltas. */
 const ORBIT_SPEED = 0.9;
 const KEY_ZOOM = 1.5;
 /** Separación entre plantas al separarlas. */
@@ -577,8 +578,35 @@ export class Engine {
   private walkGoal: THREE.Vector3 | null = null;
   // Gestos.
   private pointers = new Map<number, { x: number; y: number; type: string }>();
-  private drag: { id: number; startX: number; startY: number; lastX: number; lastY: number; time: number; mode: "orbit" | "pan" | "look"; pivot: THREE.Vector3; depth: number; samples: GestureSample[] } | null = null;
-  private twoFinger: { gap: number; angle: number; cx: number; cy: number; pivot: THREE.Vector3; depth: number; fov: number } | null = null;
+  private drag: {
+    id: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    time: number;
+    mode: "orbit" | "pan" | "look";
+    pivot: THREE.Vector3;
+    depth: number;
+    samples: GestureSample[];
+    /** Radianes de giro por píxel de arrastre. */
+    rate: number;
+  } | null = null;
+  private twoFinger: {
+    gap: number;
+    angle: number;
+    cx: number;
+    cy: number;
+    pivot: THREE.Vector3;
+    depth: number;
+    fov: number;
+    /** Lo que se han torcido los dedos desde que se pusieron y lo que ya se ha girado la vista. */
+    twist: number;
+    turned: number;
+    twisting: boolean;
+    /** Dónde estaba el centro de los dedos y cuándo (para la inercia al levantarlos). */
+    samples: GestureSample[];
+  } | null = null;
   private lastTap: { x: number; y: number; time: number } | null = null;
   /** Elegir algo con un toque espera a ver si es un doble toque. */
   private tapTimer = 0;
@@ -2189,6 +2217,22 @@ export class Engine {
     return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
   }
 
+  /** Al levantar los dedos tras moverse con dos, la vista sigue un poco por inercia (como con uno). */
+  private throwTwoFinger(samples: GestureSample[], depth: number, end: number) {
+    if (this.reducedMotion || this.viewMode === "walk") return;
+    const speed = releaseSpeed(samples, end);
+    if (!speed || Math.hypot(speed.vx, speed.vy) < 60) return;
+    const mpp = this.rig.metersPerPixel(depth);
+    this.rig.throwPan(this.rig.right().multiplyScalar(-speed.vx * mpp).add(this.rig.up().multiplyScalar(speed.vy * mpp)));
+    this.invalidate();
+  }
+
+  /** Lo que hay en el centro de la imagen (con una ficha encima, el centro se corre a la derecha). */
+  private centerAnchor(): { point: THREE.Vector3; depth: number } {
+    const shift = Math.min(this.rig.cover, this.rig.width / 2) / 2;
+    return this.anchorAt(this.rig.width / 2 + shift, this.rig.height / 2);
+  }
+
   /** Punto hacia el que se acerca la rueda o los dedos: lo que hay bajo el cursor, o a la distancia de lo que se mira. */
   private anchorAt(x: number, y: number): { point: THREE.Vector3; depth: number } {
     const hit = this.surfaceAt(x, y);
@@ -2272,20 +2316,38 @@ export class Engine {
       (event.target as Element).setPointerCapture?.(event.pointerId);
       if (this.pointers.size === 2) {
         this.drag = null;
+        root.dataset.gesture = "two";
         const [first, second] = [...this.pointers.values()];
         const cx = (first.x + second.x) / 2;
         const cy = (first.y + second.y) / 2;
         const anchor = this.anchorAt(cx, cy);
-        this.twoFinger = { gap: Math.hypot(first.x - second.x, first.y - second.y), angle: Math.atan2(second.y - first.y, second.x - first.x), cx, cy, pivot: anchor.point, depth: anchor.depth, fov: this.rig.fov };
+        this.twoFinger = {
+          gap: Math.hypot(first.x - second.x, first.y - second.y),
+          angle: Math.atan2(second.y - first.y, second.x - first.x),
+          cx,
+          cy,
+          pivot: anchor.point,
+          depth: anchor.depth,
+          fov: this.rig.fov,
+          twist: 0,
+          turned: 0,
+          twisting: false,
+          samples: [{ t: eventTime(event), x: cx, y: cy }],
+        };
         return;
       }
       if (this.pointers.size > 2) return;
+      const touch = event.pointerType === "touch";
       const panButton = event.button === 2 || event.button === 1 || (event.button === 0 && event.shiftKey);
       const flat = isFlatView(this.viewState.view) && this.rig.ortho;
       let mode: "orbit" | "pan" | "look" = this.viewMode === "walk" ? "look" : panButton || flat ? "pan" : "orbit";
       if (event.button !== 0 && !panButton) mode = "pan";
-      const anchor = mode === "look" ? { point: this.rig.position.clone(), depth: 1 } : this.anchorAt(x, y);
-      this.drag = { id: event.pointerId, startX: x, startY: y, lastX: x, lastY: y, time: eventTime(event), mode, pivot: anchor.point, depth: anchor.depth, samples: [{ t: eventTime(event), x, y }] };
+      // Con el ratón se gira alrededor de lo que hay bajo el cursor. Con el
+      // dedo, alrededor de lo que hay en el centro: el modelo no se sale de la
+      // pantalla vuelta tras vuelta y no hace falta ir recolocándolo.
+      const anchor = mode === "look" ? { point: this.rig.position.clone(), depth: 1 } : mode === "orbit" && touch ? this.centerAnchor() : this.anchorAt(x, y);
+      const rate = touch ? TOUCH_ORBIT_RAD_PER_PX : (2 * Math.PI * ORBIT_SPEED) / this.rig.height;
+      this.drag = { id: event.pointerId, startX: x, startY: y, lastX: x, lastY: y, time: eventTime(event), mode, pivot: anchor.point, depth: anchor.depth, samples: [{ t: eventTime(event), x, y }], rate };
       root.dataset.gesture = mode;
     };
 
@@ -2316,16 +2378,19 @@ export class Engine {
           finger.gap = gap;
           finger.fov = this.rig.fov;
         } else {
-          // Dos dedos: arrastrar mueve, pellizcar acerca y girar los dedos gira la vista.
+          // Dos dedos: arrastrar mueve, pellizcar acerca y torcer los dedos gira la vista.
           const mpp = this.rig.metersPerPixel(finger.depth);
           this.rig.pan(-(cx - finger.cx) * mpp, (cy - finger.cy) * mpp);
           this.rig.dolly(gap / finger.gap, finger.pivot, this.maxDistance());
-          const turn = angle - finger.angle;
+          const turn = twistTurn(finger, wrapAngle(angle - finger.angle));
           if (Math.abs(turn) > 1e-4 && (!this.rig.ortho || this.viewState.view === "top" || this.viewState.view === "iso")) this.rig.orbit(-turn, 0, finger.pivot);
           finger.gap = gap;
           finger.angle = angle;
           finger.cx = cx;
           finger.cy = cy;
+          const now = eventTime(event);
+          finger.samples.push({ t: now, x: cx, y: cy });
+          while (finger.samples.length > 2 && now - finger.samples[1].t > SAMPLE_WINDOW_MS) finger.samples.shift();
           finger.depth = this.rig.ortho ? finger.depth : Math.max(this.rig.minDistance, finger.pivot.clone().sub(this.rig.position).dot(this.rig.forward()));
         }
         this.invalidate();
@@ -2343,7 +2408,7 @@ export class Engine {
       while (drag.samples.length > 2 && now - drag.samples[1].t > SAMPLE_WINDOW_MS) drag.samples.shift();
       const height = this.rig.height;
       if (drag.mode === "orbit") {
-        this.rig.orbit((-2 * Math.PI * dx * ORBIT_SPEED) / height, (2 * Math.PI * dy * ORBIT_SPEED) / height, drag.pivot);
+        this.rig.orbit(-dx * drag.rate, dy * drag.rate, drag.pivot);
       } else if (drag.mode === "look") {
         const speed = 0.55 * (this.rig.fov / WALK_FOV);
         this.rig.look((2 * Math.PI * dx * speed) / height, (-2 * Math.PI * dy * speed) / height);
@@ -2357,7 +2422,12 @@ export class Engine {
     const onPointerUp = (event: PointerEvent) => {
       const known = this.pointers.get(event.pointerId);
       this.pointers.delete(event.pointerId);
-      if (this.pointers.size < 2) this.twoFinger = null;
+      if (this.pointers.size === 0) delete root.dataset.gesture;
+      if (this.pointers.size < 2 && this.twoFinger) {
+        const finger = this.twoFinger;
+        this.twoFinger = null;
+        if (event.type !== "pointercancel") this.throwTwoFinger(finger.samples, finger.depth, eventTime(event));
+      }
       const drag = this.drag;
       if (!known || !drag || drag.id !== event.pointerId) {
         if (this.pointers.size === 0) this.drag = null;
@@ -2378,8 +2448,7 @@ export class Engine {
       if (!speed) return;
       const { vx, vy } = speed;
       if (Math.hypot(vx, vy) < 60) return;
-      const height = this.rig.height;
-      if (drag.mode === "orbit") this.rig.throwOrbit((-2 * Math.PI * vx * ORBIT_SPEED) / height, (2 * Math.PI * vy * ORBIT_SPEED) / height, drag.pivot);
+      if (drag.mode === "orbit") this.rig.throwOrbit(-vx * drag.rate, vy * drag.rate, drag.pivot);
       else if (drag.mode === "pan") {
         const mpp = this.rig.metersPerPixel(drag.depth);
         this.rig.throwPan(this.rig.right().multiplyScalar(-vx * mpp).add(this.rig.up().multiplyScalar(vy * mpp)));
