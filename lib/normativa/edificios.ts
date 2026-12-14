@@ -68,7 +68,8 @@ export const INDIVIDUAL_LINE_CABLE =
 // ---------------------------------------------------------------------------
 
 // Comprobado otra vez el 2026-12-14 con el texto de la ITC-BT-28 en normatia.com
-// (apartados 1, 3.4.2 y 4).
+// (apartados 1, 3.4.2 y 4) y, en la revisión a fondo, con la copia del texto
+// de la instrucción de la Guía del Ministerio (apartados 1, 3.3.1, 3.4.2 y 4).
 
 /**
  * Ocupación prevista: una persona por cada 0,8 m² de superficie útil, sin contar
@@ -88,9 +89,58 @@ export const PUBLIC_CONCURRENCE_OCCUPANCY = {
 } as const;
 
 /**
+ * Locales que son de pública concurrencia sea cual sea su ocupación. ITC-BT-28,
+ * apdo. 1: los de espectáculos y actividades recreativas (cines, teatros,
+ * auditorios, estadios, pabellones deportivos, salas de fiesta, discotecas,
+ * salas de juegos de azar...) y, entre los de reunión, trabajo y usos
+ * sanitarios, templos, museos, salas de conferencias y congresos, casinos,
+ * hoteles, hostales, bares, cafeterías, restaurantes o similares, aeropuertos,
+ * estaciones de viajeros, hospitales, ambulatorios, sanatorios, asilos y
+ * guarderías. Son las palabras con las que se reconocen en el rótulo del plano
+ * (en minúsculas y sin acentos).
+ */
+export const PUBLIC_CONCURRENCE_ANY_OCCUPANCY_WORDS = [
+  "cine",
+  "teatro",
+  "auditorio",
+  "estadio",
+  "pabellon deportivo",
+  "sala de fiestas",
+  "discoteca",
+  "sala de juegos",
+  "salon de juegos",
+  "templo",
+  "museo",
+  "sala de conferencias",
+  "casino",
+  "hotel",
+  "hostal",
+  "bar",
+  "cafeteria",
+  "restaurante",
+  "aeropuerto",
+  "estacion de viajeros",
+  "estacion de autobuses",
+  "estacion de tren",
+  "hospital",
+  "ambulatorio",
+  "sanatorio",
+  "asilo",
+  "guarderia",
+] as const;
+
+/**
+ * Los estacionamientos cerrados y cubiertos para más de este número de
+ * vehículos son de pública concurrencia sea cual sea su ocupación (ITC-BT-28,
+ * apdo. 1) y llevan alumbrado de seguridad, también en los pasillos y las
+ * escaleras que van de ellos al exterior (apdo. 3.3.1, letra d).
+ */
+export const PUBLIC_CONCURRENCE_PARKING_VEHICLES = 5;
+
+/**
  * En los locales o dependencias donde se reúne público, el alumbrado se reparte
  * en varias líneas de forma que el corte de una no apague más de la tercera
- * parte de las lámparas que alimentan. ITC-BT-28, apdo. 4, punto 4.
+ * parte de las lámparas que alimentan. ITC-BT-28, apdo. 4, letra d).
  */
 export const PUBLIC_LIGHTING_MAX_SHARE = 1 / 3;
 
@@ -107,5 +157,5 @@ export const EMERGENCY_LINE = {
   minLinesWhenSeveral: 2,
 } as const;
 
-/** Cables en locales de pública concurrencia. ITC-BT-28, apdo. 4, punto 6. */
+/** Cables en locales de pública concurrencia. ITC-BT-28, apdo. 4, letra f). */
 export const PUBLIC_CONCURRENCE_CABLE = "No propagadores del incendio y con emisión de humos y opacidad reducida";

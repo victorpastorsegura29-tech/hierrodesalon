@@ -39,9 +39,14 @@ const REGRESSIONS = [2, 13, 30, 35, 44, 47, 120, 209];
 /**
  * Los que fallaron en un barrido con una opción forzada (su edificio sale de
  * la semilla y de la opción): un ático retranqueado en su propio archivo que
- * no se superponía porque su fachada delantera casaba también con la de abajo.
+ * no se superponía porque su fachada delantera casaba también con la de abajo,
+ * y una planta tipo con la misma huella que la baja pero tan pocos muros en
+ * común que no ganaba con claridad.
  */
-const FORCED_REGRESSIONS: Array<{ seed: number; forced: RandomBuildingOptions }> = [{ seed: 193, forced: { arrangement: "files" } }];
+const FORCED_REGRESSIONS: Array<{ seed: number; forced: RandomBuildingOptions }> = [
+  { seed: 193, forced: { arrangement: "files" } },
+  { seed: 449, forced: { kind: "residential" } },
+];
 
 describe("edificios al azar contra su medida exacta", () => {
   it("edificios que fallaron alguna vez", () => {

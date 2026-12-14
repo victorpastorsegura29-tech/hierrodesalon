@@ -78,6 +78,9 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
       timer = window.setTimeout(() => {
         timer = 0;
         let current: number | null = null;
+        // Los planos que ya no están se olvidan (pueden pesar mucho).
+        const ids = new Set(job.files.map((file) => file.id));
+        for (const id of [...documents.keys()]) if (!ids.has(id)) documents.delete(id);
         try {
           const sources = job.files.map((file) => {
             current = file.id;

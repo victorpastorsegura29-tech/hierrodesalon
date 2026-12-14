@@ -3,7 +3,7 @@
 
 import type { Faq } from "@/content/preguntas";
 import { formatNumber } from "@/lib/formato";
-import { EMERGENCY_LINE, OCCUPANCY_M2_PER_PERSON, PUBLIC_CONCURRENCE_OCCUPANCY } from "@/lib/normativa/edificios";
+import { EMERGENCY_LINE, OCCUPANCY_M2_PER_PERSON, PUBLIC_CONCURRENCE_OCCUPANCY, PUBLIC_CONCURRENCE_PARKING_VEHICLES } from "@/lib/normativa/edificios";
 import { DEFAULT_PREMISES_CRITERIA } from "@/lib/planos/edificio";
 import { DEFAULT_PLAN_OPTIONS } from "@/lib/planos/parametros";
 
@@ -20,7 +20,7 @@ export const planMeasureFaqs: Faq[] = [
   },
   {
     question: "¿Sirve para locales y oficinas?",
-    answer: `Sí. Cada vivienda, local u oficina sale con su tipo, que se deduce del rótulo del plano y se puede cambiar. En locales y oficinas no se aplica la tabla de circuitos de la ITC-BT-25: los puntos se reparten en circuitos de alumbrado, tomas, alumbrado de emergencia y receptores, con un número de puntos por circuito que es criterio de la herramienta y se puede cambiar. Se calcula la ocupación (1 persona por cada ${formatNumber(OCCUPANCY_M2_PER_PERSON, 1)} m² útiles) y, en un comercio con más de ${PUBLIC_CONCURRENCE_OCCUPANCY.commercialAndOffices} personas, se marca como de pública concurrencia y se aplica la ITC-BT-28. En una oficina con público lo marcas tú.`,
+    answer: `Sí. Cada vivienda, local u oficina sale con su tipo, que se deduce del rótulo del plano y se puede cambiar. En locales y oficinas no se aplica la tabla de circuitos de la ITC-BT-25: los puntos se reparten en circuitos de alumbrado, tomas, alumbrado de emergencia y receptores, con un número de puntos por circuito que es criterio de la herramienta y se puede cambiar. Se calcula la ocupación (1 persona por cada ${formatNumber(OCCUPANCY_M2_PER_PERSON, 1)} m² útiles) y, en un comercio con más de ${PUBLIC_CONCURRENCE_OCCUPANCY.commercialAndOffices} personas, se marca como de pública concurrencia y se aplica la ITC-BT-28. Un bar, un restaurante, un hotel y los demás usos que la instrucción incluye sea cual sea su ocupación se marcan por su rótulo. En una oficina con público, o en un garaje cerrado y cubierto para más de ${PUBLIC_CONCURRENCE_PARKING_VEHICLES} vehículos, lo marcas tú.`,
   },
   {
     question: "¿Qué incluye el modelo de telecomunicaciones?",

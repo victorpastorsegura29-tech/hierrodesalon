@@ -233,12 +233,19 @@ export function PlanWorkspace() {
   const busy = reading || computing;
   const analysis = building?.single ? building.floors[0].analysis : null;
 
-  /** Cambia los archivos: lo elegido y las correcciones de capas, bloques, plantas y unidades eran de los de antes. */
-  const applyFiles = useCallback((next: PlanFile[], example: boolean) => {
+  /**
+   * Cambia los archivos. Al cambiar de plano, las correcciones de capas,
+   * bloques, plantas y unidades eran de los de antes y se borran. Al añadir
+   * plantas detrás de las que ya hay, se guardan: las de antes no cambian de
+   * sitio. Al quitar un archivo, las plantas y unidades cambian de número y se
+   * borran; las capas y los bloques (que van por nombre) se guardan.
+   */
+  const applyFiles = useCallback((next: PlanFile[], example: boolean, keep: "nothing" | "everything" | "names" = "nothing") => {
     setReadError(null);
     setHidden(new Set());
     setSelection(null);
-    setSettings((current) => ({ ...current, ...PER_PLAN }));
+    if (keep === "nothing") setSettings((current) => ({ ...current, ...PER_PLAN }));
+    else if (keep === "names") setSettings((current) => ({ ...current, floors: {}, units: {} }));
     setFromExample(example);
     setFiles(next);
   }, []);
@@ -258,7 +265,14 @@ export function PlanWorkspace() {
         for (const file of chosen) {
           read.push({ id: nextId.current++, name: file.name, text: decodeDxfBytes(new Uint8Array(await file.arrayBuffer())), size: file.size });
         }
-        applyFiles(mode === "add" && !fromExample ? [...files, ...read] : read, false);
+        if (mode === "add" && !fromExample) {
+          // Un archivo con el mismo nombre que uno que ya está es una versión nueva de ese: lo sustituye.
+          const names = new Set(read.map((file) => file.name));
+          const kept = files.filter((file) => !names.has(file.name));
+          applyFiles([...kept, ...read], false, kept.length === files.length ? "everything" : "names");
+        } else {
+          applyFiles(read, false);
+        }
       } catch (problem) {
         setReadError(problem instanceof DxfError ? problem.message : "No se ha podido leer el archivo.");
       } finally {
@@ -281,12 +295,17 @@ export function PlanWorkspace() {
     if (broken) {
       setReadError(`No se ha podido leer «${broken.name}». ${failure.message}`);
       setFiles(files.filter((file) => file.id !== broken.id));
-    } else {
-      setReadError(failure.dxf ? failure.message : "Ha fallado el análisis de este plano. Si puedes, prueba a exportarlo de nuevo como DXF.");
     }
   }
+  // Un fallo del análisis que no es de un archivo concreto se ve mientras dura: con otros ajustes que sí funcionan, desaparece.
+  const analysisError =
+    failure && (failure.fileId === null || !files.some((file) => file.id === failure.fileId))
+      ? failure.dxf
+        ? failure.message
+        : "Ha fallado el análisis de este plano. Si puedes, prueba a exportarlo de nuevo como DXF."
+      : null;
 
-  const removeFile = (id: number) => applyFiles(files.filter((file) => file.id !== id), fromExample);
+  const removeFile = (id: number) => applyFiles(files.filter((file) => file.id !== id), fromExample, "names");
 
   const toggleCircuit = (id: string) =>
     setHidden((current) => {
@@ -450,9 +469,9 @@ export function PlanWorkspace() {
         </div>
       </Card>
 
-      {readError ? (
+      {readError || analysisError ? (
         <Notice tone="warn" title="No se ha podido leer el plano">
-          {readError}
+          {readError ?? analysisError}
         </Notice>
       ) : null}
 
@@ -711,15 +730,20 @@ export function PlanWorkspace() {
                     </>
                   ) : null}
                   {building.units.some((unit) => unit.type === "garage" || unit.garageAreaM2 > 0) ? (
-                    <SegmentedField
-                      label="Ventilación del garaje"
-                      options={[
-                        { value: "natural", label: "Natural" },
-                        { value: "forced", label: "Forzada" },
-                      ]}
-                      value={settings.garageVentilation}
-                      onChange={(value) => set("garageVentilation", value)}
-                    />
+                    <div>
+                      <SegmentedField
+                        label="Ventilación del garaje"
+                        options={[
+                          { value: "natural", label: "Natural" },
+                          { value: "forced", label: "Forzada" },
+                        ]}
+                        value={settings.garageVentilation}
+                        onChange={(value) => set("garageVentilation", value)}
+                      />
+                      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                        Para su potencia prevista (ITC-BT-10). Si la ventilación forzada es la de evacuar el humo de un incendio, la instrucción pide estudiar la del garaje aparte.
+                      </p>
+                    </div>
                   ) : null}
                 </>
               ) : null}

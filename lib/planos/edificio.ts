@@ -16,7 +16,12 @@
 
 import type { CalcWarning } from "@/lib/calc/tipos";
 import { formatNumber } from "@/lib/formato";
-import { OCCUPANCY_M2_PER_PERSON, PUBLIC_CONCURRENCE_OCCUPANCY } from "@/lib/normativa/edificios";
+import {
+  OCCUPANCY_M2_PER_PERSON,
+  PUBLIC_CONCURRENCE_ANY_OCCUPANCY_WORDS,
+  PUBLIC_CONCURRENCE_OCCUPANCY,
+  PUBLIC_CONCURRENCE_PARKING_VEHICLES,
+} from "@/lib/normativa/edificios";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import {
   countOf,
@@ -35,13 +40,13 @@ import {
   type PreparedPlan,
 } from "./analizar";
 import { memberKey, wireUnit, type PremisesCriteria, type UnitCircuit, type UnitMember, type WiringFloor } from "./cableado";
-import { CIRCUIT_BY_KIND, type PointKind } from "./clasificar";
+import { CIRCUIT_BY_KIND, normalizeName, type PointKind } from "./clasificar";
 import type { Segment } from "./aplanar";
 import type { DxfDocument, Point2 } from "./dxf";
 import { roomAt, roomNameOf } from "./estancias";
 import { calculateLinks, DEFAULT_LINK_OPTIONS, type BuildingLinks, type LinkOptions } from "./enlace";
 import { DEFAULT_FLOOR_HEIGHT_M, DEFAULT_TELECOM_HEIGHTS_M, PREMISES_CIRCUITS, type PlanOptions, type PlanUnit } from "./parametros";
-import { alignWalls, findFloorCandidates, floorNameOf, floorTitleFromFileName, type FloorCandidate, type FloorTitle } from "./plantas";
+import { alignWalls, findFloorCandidates, floorNameOf, floorTitleFromFileName, TOP_RANKS, type FloorCandidate, type FloorTitle } from "./plantas";
 import { classifyBuildingSymbol, isEmergencySymbol, isMetersPanel, type BuildingSymbolKind } from "./simbolos-edificio";
 import { calculateTelecom, type TelecomModel } from "./teleco";
 import { classifyUnitText, detectFloorUnits, guessUnitType, UNIT_TYPE_NAMES, type FloorUnitDraft, type FloorUnits, type RoomLink, type UnitType } from "./unidades";
@@ -180,7 +185,8 @@ export interface BuildingUnit {
   /** Ocupación según la ITC-BT-28 (locales y oficinas), o `null`. */
   occupancy: number | null;
   publicConcurrence: boolean;
-  publicConcurrenceSource: "occupancy" | "manual" | "none";
+  /** Por qué es (o no) de pública concurrencia: por su ocupación, por su uso (bar, hotel...), marcado a mano o nada. */
+  publicConcurrenceSource: "occupancy" | "use" | "manual" | "none";
   /** Circuitos de la unidad (por su nombre). */
   circuitIds: string[];
   /** En viviendas: circuitos mínimos y grado de electrificación (ITC-BT-25). */
@@ -265,12 +271,19 @@ function shifted(box: { minX: number; minY: number; maxX: number; maxY: number }
   return { minX: box.minX + offset.x, minY: box.minY + offset.y, maxX: box.maxX + offset.x, maxY: box.maxY + offset.y };
 }
 
+/** Lo mínimo entre el techo de una planta y el suelo de la de arriba (forjado), en metros. Criterio de la herramienta. */
+const FLOOR_SLAB_MIN_M = 0.1;
+
+/** Nombres de nivel que no son un número (ático, sobreático, bajo cubierta, cubierta). */
+const NAMED_TOP_RANKS: ReadonlySet<number> = new Set(Object.values(TOP_RANKS));
+
 /** Nombre corto de la planta para nombrar sus viviendas: «1º», «Bajo», «Ático», «S1». */
 function floorShortName(floor: FloorState): string {
   const rank = floor.rank;
   if (floor.title.typical) return "Tipo ";
   if (rank === 0) return "Bajo ";
-  if (rank >= 1000) return `${floorNameOf(rank)} `;
+  // Una planta sin título dibujada después del ático queda entre dos niveles: se usa su nombre.
+  if (rank >= 1000) return NAMED_TOP_RANKS.has(rank) ? `${floorNameOf(rank)} ` : `${floor.name} `;
   if (rank < 0) return rank === -0.5 ? "Semisótano " : `S${-Math.round(rank)} `;
   if (Number.isInteger(rank)) return `${rank}º`;
   return `${floor.name} `;
@@ -278,15 +291,22 @@ function floorShortName(floor: FloorState): string {
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
+/** Rótulo de un local que es de pública concurrencia sea cual sea su ocupación (bar, hotel...). ITC-BT-28, apdo. 1. */
+const ANY_OCCUPANCY_USE = new RegExp(`\\b(${PUBLIC_CONCURRENCE_ANY_OCCUPANCY_WORDS.join("|")})(es|s)?\\b`);
+
 /**
  * ¿Hay señales claras de que una planta suelta tiene varias unidades? Rótulos
- * de zona común (rellano, portal...), de local u oficina, dos nombres de
- * vivienda distintos o dos unidades con cocina. Sin ellas, el plano se lee como
- * una vivienda (igual que siempre), aunque tenga un garaje o un subcuadro.
+ * de zona común que solo tiene un edificio (rellano, portal, contadores...),
+ * un local o una oficina que no es una habitación más de una casa, dos nombres
+ * de vivienda distintos o dos unidades con cocina. Sin ellas, el plano se lee
+ * como una vivienda (igual que siempre), aunque tenga un garaje, un subcuadro,
+ * un ascensor, un cuarto de instalaciones o una habitación rotulada «oficina».
  */
 function hasSeveralUnits(units: FloorUnits): boolean {
-  if (units.strongCommonRooms.length > 0) return true;
-  if (units.unitLabels.some((label) => label.type === "premises" || label.type === "office")) return true;
+  if (units.buildingCommonRooms.length > 0) return true;
+  const draftOf = (room: number) => units.units.find((draft) => draft.rooms.includes(room));
+  const premises = units.unitLabels.filter((label) => label.type === "premises" || label.type === "office");
+  if (premises.some((label) => (draftOf(label.room)?.bedrooms ?? 0) === 0)) return true;
   const names = new Set(units.unitLabels.filter((label) => label.type === "dwelling" && label.name).map((label) => label.name!.toLowerCase()));
   if (names.size >= 2) return true;
   return units.units.filter((unit) => !unit.common && unit.kitchen).length >= 2;
@@ -435,7 +455,7 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
             ? { ...fallback, text: file.name }
             : { text: null, name: "", rank: null, typical: false, repeat: 1 },
         readingIndex: readingIndex++,
-        units: { units: [], links: [], metersRooms: [], telecomRooms: [], shaftRooms: [], strongCommonRooms: [], stairRooms: [], unitLabels: [], notes: [] },
+        units: { units: [], links: [], metersRooms: [], telecomRooms: [], shaftRooms: [], strongCommonRooms: [], buildingCommonRooms: [], stairRooms: [], unitLabels: [], notes: [] },
         symbols: [],
         rank: 0,
         name: "",
@@ -483,11 +503,25 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
 
   // Dibujos sin estancias ni puntos (un detalle, una sección suelta) no son plantas.
   const empty = floors.filter((floor) => floor.reading.floor.rooms.length === 0 && floor.reading.points.length === 0);
+  // Tampoco un dibujo sin puntos ni título de planta junto a otro del mismo
+  // archivo que sí tiene puntos: un alzado, una sección o un detalle dibujados
+  // en la capa de muros, cuyos recuadros se leen como estancias.
+  const withPoints = new Set(floors.filter((floor) => floor.reading.points.length > 0).map((floor) => floor.fileIndex));
+  const drawings = floors.filter(
+    (floor) => !empty.includes(floor) && floor.reading.points.length === 0 && floor.title.text === null && floor.candidate !== null && withPoints.has(floor.fileIndex),
+  );
   if (empty.length > 0 && empty.length < floors.length) {
     for (const floor of empty) floors.splice(floors.indexOf(floor), 1);
     warnings.push({
       code: "drawings-ignored",
       message: `${countOf(empty.length, "dibujo del archivo no tiene", "dibujos del archivo no tienen")} estancias ni puntos y no se ${empty.length === 1 ? "ha" : "han"} tomado como planta.`,
+    });
+  }
+  if (drawings.length > 0) {
+    for (const floor of drawings) floors.splice(floors.indexOf(floor), 1);
+    warnings.push({
+      code: "drawings-ignored",
+      message: `${countOf(drawings.length, "dibujo del archivo no tiene", "dibujos del archivo no tienen")} puntos eléctricos ni título de planta (será un alzado, una sección o un detalle) y no se ${drawings.length === 1 ? "ha" : "han"} tomado como planta. Si es una planta, ponle su título («PLANTA 1ª») o dibuja sus puntos.`,
     });
   }
 
@@ -515,6 +549,17 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
     floor.repeat = Math.max(1, Math.round(settings.repeat ?? floor.title.repeat ?? 1));
     floor.heightM = settings.heightM ?? options.floorHeightM;
     floor.clearHeightM = settings.clearHeightM ?? options.plan.ceilingHeightM;
+    // El techo no puede quedar por encima del suelo de la planta de arriba.
+    const maxClear = floor.heightM - FLOOR_SLAB_MIN_M;
+    if (floors.length > 1 && floor.clearHeightM > maxClear + 1e-9) {
+      warnings.push({
+        code: "clear-height-above-floor",
+        message: `La altura libre (${formatNumber(floor.clearHeightM, 2)} m) no cabe en la altura de suelo a suelo (${formatNumber(floor.heightM, 2)} m): se usa ${formatNumber(maxClear, 2)} m. Revisa las alturas de la planta.`,
+      });
+      floor.clearHeightM = maxClear;
+    }
+    // Los puntos de luz van al techo de su planta, que puede tener otra altura libre.
+    for (const point of floor.reading.points) if (point.kind === "light") point.heightM = floor.clearHeightM;
   }
   floors.sort((a, b) => a.rank - b.rank || a.readingIndex - b.readingIndex);
   floors.forEach((floor, order) => {
@@ -573,7 +618,15 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
     }
   }
   for (const floor of floors) {
-    floor.wiring = { key: floor.key, reading: floor.reading, elevationM: floor.elevationM, clearHeightM: floor.clearHeightM, offset: floor.offset };
+    floor.wiring = {
+      key: floor.key,
+      reading: floor.reading,
+      elevationM: floor.elevationM,
+      clearHeightM: floor.clearHeightM,
+      offset: floor.offset,
+      repeat: floor.repeat,
+      heightM: floor.heightM,
+    };
   }
 
   // ----- Símbolos de edificio -----
@@ -731,10 +784,16 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
         name = `${prefix}${LETTERS[letter % LETTERS.length]}`.trim();
       }
     }
-    // Pública concurrencia (ITC-BT-28): locales comerciales por ocupación; oficinas solo si se marca.
+    // Pública concurrencia (ITC-BT-28): bares, hoteles... siempre; locales comerciales por
+    // ocupación; oficinas (solo si reciben público) y garajes (si son cerrados y cubiertos
+    // para más de 5 vehículos), si se marcan.
     let occupancy: number | null = null;
     let pc = false;
     let pcSource: BuildingUnit["publicConcurrenceSource"] = "none";
+    if ((type === "premises" || type === "office") && name && ANY_OCCUPANCY_USE.test(normalizeName(name))) {
+      pc = true;
+      pcSource = "use";
+    }
     if (type === "premises" || type === "office") {
       const usable = unit.parts.reduce(
         (sum, part) =>
@@ -746,7 +805,7 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
         0,
       );
       occupancy = Math.ceil(usable / OCCUPANCY_M2_PER_PERSON - 1e-9);
-      if (type === "premises" && occupancy > PUBLIC_CONCURRENCE_OCCUPANCY.commercialAndOffices) {
+      if (!pc && type === "premises" && occupancy > PUBLIC_CONCURRENCE_OCCUPANCY.commercialAndOffices) {
         pc = true;
         pcSource = "occupancy";
       }
@@ -997,14 +1056,25 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
       for (let copy = 0; copy < floor.repeat; copy++) repeated.push(circuit);
     }
   }
-  const unitsWithoutPanel = buildingUnits.filter((unit) => unit.type !== "common" && unit.panels.length === 0 && Object.keys(unit.counts).length > 0);
-  if (!single && unitsWithoutPanel.length > 0) {
-    warnings.push({
-      code: "units-without-panel",
-      message: `${unitsWithoutPanel.map((unit) => unit.name).join(", ")} no ${unitsWithoutPanel.length === 1 ? "tiene" : "tienen"} cuadro dibujado: sus puntos no se han medido.`,
-    });
-  }
+  // (Una unidad sin cuadro ya lo dice en sus propios avisos y en los de su planta.)
   if (!single) {
+    // La recarga de vehículo eléctrico (C13) va por la ITC-BT-52: se cuenta, pero no se cablea.
+    const ev = floors.reduce((sum, floor) => sum + floor.reading.points.filter((point) => point.kind === "ev").length * floor.repeat, 0);
+    if (ev > 0) {
+      warnings.push({
+        code: "ev-not-calculated",
+        message: `Hay ${countOf(ev, "punto", "puntos")} de recarga de vehículo eléctrico. Se ${ev === 1 ? "cuenta" : "cuentan"}, pero su circuito (C13 en viviendas) se rige por la ITC-BT-52 y no se calcula aquí.`,
+      });
+    }
+    // Un garaje cerrado y cubierto para más de 5 vehículos es de pública concurrencia: no se
+    // sabe por el plano, así que se pregunta (se marca en su ficha).
+    const garages = buildingUnits.filter((unit) => (unit.type === "garage" || (unit.type === "common" && unit.garageAreaM2 > 0)) && unit.publicConcurrenceSource !== "manual");
+    if (garages.length > 0) {
+      warnings.push({
+        code: "garage-public-concurrence",
+        message: `${garages.map((unit) => (unit.type === "common" ? `${unit.name} (garaje)` : unit.name)).join(", ")}: un garaje cerrado y cubierto para más de ${PUBLIC_CONCURRENCE_PARKING_VEHICLES} vehículos es de pública concurrencia (ITC-BT-28) y lleva alumbrado de seguridad. Si es así, márcalo en su ficha.`,
+      });
+    }
     const outside = buildingCircuits.reduce((sum, circuit) => sum + circuit.outsideM, 0);
     if (outside > 0.5) {
       warnings.push({

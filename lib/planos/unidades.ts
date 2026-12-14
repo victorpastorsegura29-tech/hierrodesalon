@@ -84,6 +84,12 @@ export interface FloorUnits {
   shaftRooms: number[];
   /** Estancias con un rótulo claro de zona común (rellano, portal, contadores...). */
   strongCommonRooms: number[];
+  /**
+   * Las de rótulo que solo tiene un edificio (rellano, portal, contadores,
+   * RITI...). Un ascensor, un cuarto de instalaciones, un patinillo o una
+   * rampa también pueden estar en una casa.
+   */
+  buildingCommonRooms: number[];
   /** Estancias que se llaman escalera. */
   stairRooms: number[];
   /** Estancias con un rótulo de unidad («VIVIENDA A», «LOCAL 1», «OFICINA», «1ºA», «GARAJE»). */
@@ -99,6 +105,9 @@ export interface FloorUnits {
 /** Zonas comunes claras: nunca son parte de una vivienda. */
 const STRONG_COMMON =
   /\b(rellanos?|portal|zaguan|zonas? comun\w*|elementos comunes|ascensor\w*|montacargas|contadores|centralizacion|cuarto (de )?(contadores|instalaciones|maquinas|basuras|telecomunicaciones|electricidad|limpieza)|riti|rits|ritu|rit|recinto\w*|basuras|grupo de presion|local tecnico|sala de maquinas|patinillo\w*|canaladura|montante\w*|shunt|hueco (de )?instalaciones|vestibulo (de )?independencia|pasillo comun|distribuidor comun|acceso (al? )?garaje|rampa)\b/;
+/** Zonas comunes que solo tiene un edificio de varias unidades (no una casa). */
+const BUILDING_COMMON =
+  /\b(rellanos?|portal|zaguan|zonas? comun\w*|elementos comunes|contadores|centralizacion|riti|rits|ritu|rit|recinto\w*|vestibulo (de )?independencia|pasillo comun|distribuidor comun|montacargas)\b/;
 /** Pueden ser zonas comunes o estar dentro de una vivienda. */
 const WEAK_COMMON = /\b(escaleras?|escalera comun|vestibulo\w*|hall|pasillo\w*|distribuidor\w*|entrada|recibidor\w*|acceso|caja de escalera)\b/;
 
@@ -121,18 +130,21 @@ export interface UnitTextInfo {
   shaft: boolean;
   /** El texto dice que es una escalera. */
   stair: boolean;
+  /** Es una zona común que solo tiene un edificio (rellano, portal, contadores...). */
+  building: boolean;
 }
 
 /** Lo que dice un texto suelto del plano sobre la zona en la que está. */
 export function classifyUnitText(raw: string): UnitTextInfo {
   const text = normalizeName(raw);
-  const info: UnitTextInfo = { common: null, type: null, names: false, meters: false, telecom: null, shaft: false, stair: false };
+  const info: UnitTextInfo = { common: null, type: null, names: false, meters: false, telecom: null, shaft: false, stair: false, building: false };
   if (text === "" || text.split(" ").length > 8) return info;
   info.stair = STAIR_WORDS.test(text);
   info.meters = /\b(contadores|centralizacion)\b/.test(text);
   info.telecom = /\britu\b/.test(text) ? "ritu" : /\brits\b/.test(text) ? "rits" : /\briti\b/.test(text) ? "riti" : null;
   info.shaft = /\b(patinillo\w*|canaladura|montante\w*|shunt|hueco (de )?instalaciones)\b/.test(text);
   if (STRONG_COMMON.test(text)) {
+    info.building = BUILDING_COMMON.test(text);
     info.common = "strong";
     info.type = "common";
     return info;
@@ -313,7 +325,16 @@ export function detectFloorUnits(reading: FloorReading, forcedCommon: ReadonlySe
   const notes: string[] = [];
 
   // ----- Lo que dicen los textos de cada estancia -----
-  const info = rooms.map(() => ({ common: null as "strong" | "weak" | null, type: null as UnitType | null, name: null as string | null, meters: false, telecom: null as "riti" | "rits" | "ritu" | null, shaft: false, stair: false }));
+  const info = rooms.map(() => ({
+    common: null as "strong" | "weak" | null,
+    type: null as UnitType | null,
+    name: null as string | null,
+    meters: false,
+    telecom: null as "riti" | "rits" | "ritu" | null,
+    shaft: false,
+    stair: false,
+    building: false,
+  }));
   for (const text of texts) {
     const room = roomAt(floor, text.position, 0.3);
     if (room === 0) continue;
@@ -328,6 +349,7 @@ export function detectFloorUnits(reading: FloorReading, forcedCommon: ReadonlySe
     if (found.telecom) target.telecom = found.telecom;
     if (found.shaft) target.shaft = true;
     if (found.stair) target.stair = true;
+    if (found.building) target.building = true;
   }
 
   // ----- Puertas -----
@@ -530,6 +552,7 @@ export function detectFloorUnits(reading: FloorReading, forcedCommon: ReadonlySe
     telecomRooms: rooms.filter((room) => info[room.id - 1].telecom !== null).map((room) => ({ room: room.id, kind: info[room.id - 1].telecom! })),
     shaftRooms: roomsWhere((item) => item.shaft),
     strongCommonRooms: roomsWhere((item) => item.common === "strong"),
+    buildingCommonRooms: roomsWhere((item) => item.building),
     stairRooms: roomsWhere((item) => item.stair),
     unitLabels: rooms
       .filter((room) => info[room.id - 1].type !== null && info[room.id - 1].type !== "common")

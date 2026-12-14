@@ -51,6 +51,20 @@ export interface WiringFloor {
   clearHeightM: number;
   /** Lo que hay que sumar a las coordenadas de la planta para pasarlas al edificio. */
   offset: Point2;
+  /** Veces que se repite la planta (planta tipo): las copias van una encima de otra. */
+  repeat: number;
+  /** Altura de suelo a suelo de cada copia, en metros. */
+  heightM: number;
+}
+
+/**
+ * Copias de una planta por las que pasa un circuito que sale de `panelFloor`.
+ * Desde un cuadro de una planta que no se repite (el de servicios generales),
+ * el circuito llega a todas las copias de una planta tipo. Un cuadro de una
+ * planta tipo es de una unidad que también se repite: cada copia lleva el suyo.
+ */
+function servedCopies(floor: WiringFloor, panelFloor: WiringFloor): number {
+  return floor.key !== panelFloor.key && panelFloor.repeat === 1 ? Math.max(1, floor.repeat) : 1;
 }
 
 /** Un punto de la unidad, con la planta en la que está. */
@@ -275,22 +289,27 @@ function measureCircuit(
   for (const member of members) floors.set(member.floor.key, member.floor);
 
   // Montante: un solo tubo vertical desde el nivel de trazado de la planta del
-  // cuadro hasta el de la planta más alejada (hacia arriba y hacia abajo).
+  // cuadro hasta el de la planta más alejada (hacia arriba y hacia abajo),
+  // pasando por todas las copias de una planta tipo.
   const zOf = (floor: WiringFloor) => floor.elevationM + routeLevelOf(floor, options);
+  const copiesOf = (floor: WiringFloor) => servedCopies(floor, panelFloor);
+  const levelsOf = (floor: WiringFloor) => Array.from({ length: copiesOf(floor) }, (_, copy) => zOf(floor) + copy * floor.heightM);
   const riserShare = new Map<string, number>();
-  const above = [...floors.values()].filter((floor) => zOf(floor) > panelZ + 1e-9).sort((a, b) => zOf(a) - zOf(b));
-  const below = [...floors.values()].filter((floor) => zOf(floor) < panelZ - 1e-9).sort((a, b) => zOf(b) - zOf(a));
+  const levels = [...floors.values()].filter((floor) => floor.key !== panelFloor.key).flatMap((floor) => levelsOf(floor).map((z) => ({ key: floor.key, z })));
+  const above = [...floors.values()].filter((floor) => zOf(floor) > panelZ + 1e-9);
+  const below = [...floors.values()].filter((floor) => zOf(floor) < panelZ - 1e-9);
   let previous = panelZ;
-  for (const floor of above) {
-    riserShare.set(floor.key, zOf(floor) - previous);
-    previous = zOf(floor);
+  for (const level of levels.filter((item) => item.z > panelZ + 1e-9).sort((a, b) => a.z - b.z)) {
+    riserShare.set(level.key, (riserShare.get(level.key) ?? 0) + level.z - previous);
+    previous = level.z;
   }
   previous = panelZ;
-  for (const floor of below) {
-    riserShare.set(floor.key, previous - zOf(floor));
-    previous = zOf(floor);
+  for (const level of levels.filter((item) => item.z < panelZ - 1e-9).sort((a, b) => b.z - a.z)) {
+    riserShare.set(level.key, (riserShare.get(level.key) ?? 0) + previous - level.z);
+    previous = level.z;
   }
   const riserM = [...riserShare.values()].reduce((sum, value) => sum + value, 0);
+  let counted = 0;
 
   const parts: CircuitPart[] = [];
   let horizontalM = 0;
@@ -308,10 +327,13 @@ function measureCircuit(
     const graph = graphs.get(floor.key);
     const tree = list.length > 0 && graph ? routeTree(graph, root, list.map((member) => member.point.position)) : null;
     let dropsM = 0;
-    const climb = Math.abs(zOf(floor) - panelZ);
+    const copies = copiesOf(floor);
+    // La copia más alejada del cuadro es la que cuenta para la caída de tensión.
+    const climb = Math.max(...levelsOf(floor).map((z) => Math.abs(z - panelZ)));
     list.forEach((member, index) => {
       const drop = Math.abs(level - member.point.heightM);
       dropsM += drop;
+      if (member.point.kind !== "switch") counted += copies;
       const length = panelRise + climb + (tree ? tree.pathM[index] : 0) + drop;
       member.point.circuitId = spec.id;
       member.point.lengthM = length;
@@ -321,17 +343,17 @@ function measureCircuit(
         farthestPointId = member.point.id;
       }
     });
-    verticalM += dropsM;
-    horizontalM += tree?.lengthM ?? 0;
-    outsideM += tree?.outsideM ?? 0;
+    verticalM += dropsM * copies;
+    horizontalM += (tree?.lengthM ?? 0) * copies;
+    outsideM += (tree?.outsideM ?? 0) * copies;
     const multiFloor = floors.size > 1;
     const z = zOf(floor);
     // El montante sigue hacia donde haya otra planta del circuito (desde la del cuadro, hacia las dos).
     const riser: CircuitRiser | null = multiFloor
       ? {
           at: root,
-          up: onPanelFloor ? above.length > 0 : z > panelZ ? above.some((other) => zOf(other) > z + 1e-9) : true,
-          down: onPanelFloor ? below.length > 0 : z < panelZ ? below.some((other) => zOf(other) < z - 1e-9) : true,
+          up: onPanelFloor ? above.length > 0 : z > panelZ ? copies > 1 || above.some((other) => zOf(other) > z + 1e-9) : true,
+          down: onPanelFloor ? below.length > 0 : z < panelZ ? copies > 1 || below.some((other) => zOf(other) < z - 1e-9) : true,
         }
       : null;
     parts.push({
@@ -339,7 +361,8 @@ function measureCircuit(
       pointIds: list.map((member) => member.point.id),
       segments: tree?.segments ?? [],
       horizontalM: tree?.lengthM ?? 0,
-      verticalM: dropsM + (onPanelFloor ? panelRise : 0) + (riserShare.get(floor.key) ?? 0),
+      // Lo de una copia: el total del edificio lo multiplica por las veces que se repite la planta.
+      verticalM: dropsM + (onPanelFloor ? panelRise : 0) + (riserShare.get(floor.key) ?? 0) / copies,
       outsideM: tree?.outsideM ?? 0,
       riser,
     });
@@ -347,7 +370,6 @@ function measureCircuit(
 
   const conduitM = horizontalM + verticalM;
   const margin = 1 + options.marginPercent / 100;
-  const counted = members.filter((member) => member.point.kind !== "switch").length;
 
   // Sección: la de partida y, si no cumple por caída de tensión, la siguiente que cumpla
   // (con la intensidad del magnetotérmico, el caso más desfavorable).
@@ -455,8 +477,13 @@ function spreadPosition(member: UnitMember): Point2 {
   return { x: member.point.position.x + member.floor.offset.x, y: member.point.position.y + member.floor.offset.y + member.floor.elevationM * 10_000 };
 }
 
-/** Reparte `items` en `lines` líneas alternando (1, 2, 3, 1, 2, 3...), estancia a estancia. */
-function interleave(items: UnitMember[], lines: number): UnitMember[][] {
+/**
+ * Reparte `items` en `lines` líneas alternando (1, 2, 3, 1, 2, 3...), estancia
+ * a estancia. Cada punto va a la línea que lleva menos: con pesos iguales es
+ * la alternancia de siempre; un punto de una planta tipo pesa tantas copias
+ * como tiene.
+ */
+function interleave(items: UnitMember[], lines: number, weightOf: (item: UnitMember) => number): UnitMember[][] {
   const sorted = [...items].sort(
     (a, b) =>
       a.floor.elevationM - b.floor.elevationM ||
@@ -465,7 +492,13 @@ function interleave(items: UnitMember[], lines: number): UnitMember[][] {
       a.point.position.x - b.point.position.x,
   );
   const result: UnitMember[][] = Array.from({ length: lines }, () => []);
-  sorted.forEach((item, index) => result[index % lines].push(item));
+  const load = Array.from({ length: lines }, () => 0);
+  for (const item of sorted) {
+    let target = 0;
+    for (let line = 1; line < lines; line++) if (load[line] < load[target]) target = line;
+    result[target].push(item);
+    load[target] += weightOf(item);
+  }
   return result;
 }
 
@@ -564,6 +597,28 @@ export function wireUnit(input: UnitWiringInput, options: PlanOptions, criteria:
   const panelIndex = new Map(input.panels.map((panel, index) => [panel, index]));
   const panelLabel = (panel: UnitMember) => (input.panels.length > 1 ? `Cuadro ${panelIndex.get(panel)! + 1} · ` : "");
 
+  // Un punto de una planta tipo alimentado desde una planta que no se repite
+  // está en cada copia: cuenta tantas veces como se repite la planta.
+  const weightOf = (member: UnitMember) => (member.point.kind === "switch" ? 0 : servedCopies(member.floor, panelOf.get(member)!.floor));
+  const weightSum = (items: UnitMember[]) => items.reduce((sum, item) => sum + weightOf(item), 0);
+  const repeated = (items: UnitMember[]) => items.some((item) => weightOf(item) > 1);
+  /** Parte por posición en grupos que no pasen de `maxPoints` puntos (contando las copias). */
+  const splitCounted = (counted: UnitMember[], maxPoints: number | null): UnitMember[][] => {
+    const total = weightSum(counted);
+    let parts = maxPoints !== null && total > maxPoints ? Math.ceil(total / maxPoints) : 1;
+    const positioned = counted.map((member) => ({ member, position: spreadPosition(member) }));
+    const split = () => splitByPosition(positioned, parts).map((subset) => subset.map((item) => item.member));
+    let subsets = split();
+    // Con plantas tipo, un grupo puede pasarse aunque el número de grupos dé: se parte más.
+    if (maxPoints !== null && repeated(counted)) {
+      while (parts < counted.length && subsets.some((subset) => weightSum(subset) > maxPoints)) {
+        parts++;
+        subsets = split();
+      }
+    }
+    return subsets;
+  };
+
   // ----- Vivienda: tabla de la ITC-BT-25, igual que en una vivienda suelta -----
   if (input.type === "dwelling") {
     const groups = new Map<string, { panel: UnitMember; code: string; base: DwellingCircuitCode; members: UnitMember[] }>();
@@ -593,9 +648,7 @@ export function wireUnit(input: UnitWiringInput, options: PlanOptions, criteria:
       const spec = DWELLING_CIRCUITS[group.base];
       const counted = group.members.filter((member) => member.point.kind !== "switch");
       const uncounted = group.members.filter((member) => member.point.kind === "switch");
-      const parts = spec.maxPoints !== null && counted.length > spec.maxPoints ? Math.ceil(counted.length / spec.maxPoints) : 1;
-      const positioned = counted.map((member) => ({ member, position: spreadPosition(member) }));
-      const subsets = splitByPosition(positioned, parts).map((subset) => subset.map((item) => item.member));
+      const subsets = splitCounted(counted, spec.maxPoints);
       attachSwitches(subsets, uncounted);
       subsets.forEach((subset, index) => {
         if (subset.length === 0) return;
@@ -652,18 +705,27 @@ export function wireUnit(input: UnitWiringInput, options: PlanOptions, criteria:
     const uncounted = group.members.filter((member) => member.point.kind === "switch");
     let subsets: UnitMember[][];
     if (group.kind === "lighting" || group.kind === "emergency") {
-      let lines = maxPoints !== null && counted.length > maxPoints ? Math.ceil(counted.length / maxPoints) : 1;
-      if (group.kind === "lighting" && input.publicConcurrence) {
-        lines = Math.max(lines, linesForPublicLighting(counted.length));
-        publicLamps += counted.length;
+      const total = weightSum(counted);
+      const publicLighting = group.kind === "lighting" && input.publicConcurrence;
+      let lines = maxPoints !== null && total > maxPoints ? Math.ceil(total / maxPoints) : 1;
+      if (publicLighting) {
+        lines = Math.max(lines, linesForPublicLighting(total));
+        publicLamps += total;
       }
-      if (group.kind === "emergency" && input.publicConcurrence && counted.length >= 2) lines = Math.max(lines, EMERGENCY_LINE.minLinesWhenSeveral);
+      if (group.kind === "emergency" && input.publicConcurrence && total >= 2) lines = Math.max(lines, EMERGENCY_LINE.minLinesWhenSeveral);
       lines = Math.max(1, Math.min(lines, Math.max(1, counted.length)));
-      subsets = interleave(counted, lines);
+      subsets = interleave(counted, lines, weightOf);
+      // Con plantas tipo, una línea puede pasarse aunque el número de líneas dé: se añaden líneas.
+      if (repeated(counted)) {
+        const fits = (subset: UnitMember[]) =>
+          (maxPoints === null || weightSum(subset) <= maxPoints) && !(publicLighting && total >= 3 && weightSum(subset) > total * PUBLIC_LIGHTING_MAX_SHARE + 1e-9);
+        while (lines < counted.length && !subsets.every(fits)) {
+          lines++;
+          subsets = interleave(counted, lines, weightOf);
+        }
+      }
     } else {
-      const parts = maxPoints !== null && counted.length > maxPoints ? Math.ceil(counted.length / maxPoints) : 1;
-      const positioned = counted.map((member) => ({ member, position: spreadPosition(member) }));
-      subsets = splitByPosition(positioned, parts).map((subset) => subset.map((item) => item.member));
+      subsets = splitCounted(counted, maxPoints);
     }
     if (subsets.length === 0) subsets = [[]];
     attachSwitches(subsets, uncounted);
@@ -695,6 +757,12 @@ export function wireUnit(input: UnitWiringInput, options: PlanOptions, criteria:
         ),
       );
     }
+  }
+  if (input.publicConcurrence && input.members.some((member) => member.point.kind === "light") && input.emergency.size === 0) {
+    warnings.push({
+      code: "public-without-emergency",
+      message: `${input.label || "El local"} es de pública concurrencia y no tiene puntos de alumbrado de emergencia dibujados. Revisa si los necesita: la ITC-BT-28 (apdo. 3.3.1) pide alumbrado de seguridad, entre otros sitios, en los recintos de más de 100 personas y en las salidas de emergencia.`,
+    });
   }
   if (input.publicConcurrence && publicLamps >= 1 && publicLamps < 3) {
     warnings.push({

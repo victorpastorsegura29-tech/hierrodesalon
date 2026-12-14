@@ -57,6 +57,14 @@ const ALIGN_MARGIN = 2;
 const ALIGN_CLEAR_MARGIN = { weight: 1.3, count: 1.5 };
 /** Dos propuestas a menos de esto son la misma posición. */
 const ALIGN_SAME_M = 0.25;
+/**
+ * O, sin ninguna de las dos ventajas, si con ese desplazamiento el contorno
+ * de la planta (el rectángulo que encierra sus muros) cae justo sobre el de la
+ * referencia por los cuatro lados: plantas con la misma huella y la tabiquería
+ * muy distinta (una planta tipo de pisos sobre una baja de locales). Solo hay
+ * un desplazamiento que haga coincidir los cuatro lados, así que no hay duda.
+ */
+const ALIGN_BOX_M = 0.05;
 
 // ---------------------------------------------------------------------------
 // Títulos de planta
@@ -82,7 +90,7 @@ export interface FloorTitle {
 }
 
 /** Orden que se da a las plantas que van encima de todas las numeradas. */
-const TOP_RANKS = { attic: 1000, overAttic: 1001, underRoof: 1002, roof: 1003 } as const;
+export const TOP_RANKS = { attic: 1000, overAttic: 1001, underRoof: 1002, roof: 1003 } as const;
 
 const ORDINAL_WORDS = new Map<string, number>([
   ["primera", 1],
@@ -208,7 +216,7 @@ export function parseFloorTitle(raw: string): Omit<FloorTitle, "text" | "positio
   const start = words[0];
   const startsLikeTitle =
     /^(planta|plantas|pl|p|sotano|sotanos|semisotano|atico|sobreatico|bajo|bajocubierta|cubierta|entreplanta|entresuelo|altillo|nivel|level|floor|basement|ground|pb|ps|pt|buhardilla)$/.test(start) ||
-    (ORDINAL_WORDS.has(start) && /^(planta|sotano|floor|piso)$/.test(words[1] ?? ""));
+    ((ORDINAL_WORDS.has(start) || /^\d{1,2}$/.test(start)) && /^(planta|sotano|floor|piso)$/.test(words[1] ?? ""));
   if (!startsLikeTitle) return null;
   // «P» y «PL» solos son demasiado cortos: solo valen seguidos de una planta clara.
   if ((start === "p" || start === "pl") && !/^(baja|bajo|alta|tipo|sotano|semisotano|atico|entreplanta|primera|segunda|tercera|cuarta|quinta|sexta|-?\d{1,2})$/.test(words[1] ?? "")) {
@@ -226,7 +234,8 @@ export function parseFloorTitle(raw: string): Omit<FloorTitle, "text" | "positio
   const basementIndex = words.findIndex((word) => word === "sotano" || word === "sotanos" || word === "basement");
   if (basementIndex >= 0) {
     const after = numberAfter(words, basementIndex);
-    const before = basementIndex > 0 ? ORDINAL_WORDS.get(words[basementIndex - 1]) ?? null : null;
+    const previous = basementIndex > 0 ? words[basementIndex - 1] : "";
+    const before = ORDINAL_WORDS.get(previous) ?? (/^\d{1,2}$/.test(previous) ? Number(previous) : null);
     const depth = Math.abs(after ?? before ?? 1) || 1;
     return { name: floorNameOf(-depth), rank: -depth, typical: false, repeat: 1 };
   }
@@ -245,8 +254,8 @@ export function parseFloorTitle(raw: string): Omit<FloorTitle, "text" | "positio
     const value = numberAfter(words, numbered)!;
     return { name: floorNameOf(value), rank: value, typical: false, repeat: 1 };
   }
-  // Ordinal delante: «primera planta», «first floor».
-  const ordinal = ORDINAL_WORDS.get(start);
+  // Ordinal delante: «primera planta», «2ª planta», «first floor».
+  const ordinal = ORDINAL_WORDS.get(start) ?? (/^\d{1,2}$/.test(start) ? Number(start) : undefined);
   if (ordinal !== undefined) {
     const value = ordinal;
     return { name: floorNameOf(value), rank: value, typical: false, repeat: 1 };
@@ -256,9 +265,24 @@ export function parseFloorTitle(raw: string): Omit<FloorTitle, "text" | "positio
   return null;
 }
 
-/** Planta que dice el nombre de un archivo («planta-baja.dxf», «P1.dxf», «sotano.dxf»). */
+/**
+ * Planta que dice el nombre de un archivo («planta-baja.dxf», «planta_1.dxf»,
+ * «P1.dxf», «PB.dxf», «P-1.dxf», «S2.dxf», «sotano.dxf»). En los nombres, el
+ * guion y el punto separan palabras; solo «P-1» y «S-1» (letra, guion y
+ * número) son plantas bajo rasante.
+ */
 export function floorTitleFromFileName(fileName: string): Omit<FloorTitle, "text" | "position"> | null {
-  const base = fileName.replace(/\.[a-z0-9]+$/i, "").replace(/[_]+/g, " ");
+  const base = fileName
+    .replace(/\.[a-z0-9]+$/i, "")
+    .replace(/[_.]+/g, " ")
+    // «P1», «P01», «PL2», «S1», «P-1», «S-1»: la letra pegada al número.
+    .replace(/(^|[^\p{L}\d])(pl|p|s)(-?)0*(\d{1,2})(?![\p{L}\d])/giu, (_match, before: string, letter: string, minus: string, digits: string) => {
+      const value = Number(digits);
+      if (letter.toLowerCase() === "s") return `${before}sotano ${value}`;
+      return `${before}planta ${minus}${value}`;
+    })
+    // «planta-baja», «planta-1», «plantas-1-a-3»: el guion pegado por los dos lados separa palabras.
+    .replace(/(\S)-(?=\S)/g, "$1 ");
   const direct = parseFloorTitle(base);
   if (direct) return direct;
   // Dentro del nombre: «proyecto - planta 2».
@@ -706,8 +730,19 @@ export function alignWalls(reference: Segment[], moving: Segment[]): FloorAlignm
     const others = tried.filter((item) => Math.hypot(item.offset.x - winner.offset.x, item.offset.y - winner.offset.y) > ALIGN_SAME_M);
     const runnerUp = Math.max(0, ...others.map((item) => item.weight));
     const runnerUpCount = Math.max(0, ...others.map((item) => item.count));
+    const refBox = emptyBox();
+    for (const end of refEnds) growBox(refBox, end.point.x, end.point.y);
+    const movBox = emptyBox();
+    for (const end of movEnds) growBox(movBox, end.point.x + winner.offset.x, end.point.y + winner.offset.y);
+    const sameOutline =
+      Math.abs(refBox.minX - movBox.minX) <= ALIGN_BOX_M &&
+      Math.abs(refBox.maxX - movBox.maxX) <= ALIGN_BOX_M &&
+      Math.abs(refBox.minY - movBox.minY) <= ALIGN_BOX_M &&
+      Math.abs(refBox.maxY - movBox.maxY) <= ALIGN_BOX_M;
     const clear =
-      winner.weight >= ALIGN_MARGIN * runnerUp || (winner.weight >= ALIGN_CLEAR_MARGIN.weight * runnerUp && winner.count >= ALIGN_CLEAR_MARGIN.count * runnerUpCount);
+      winner.weight >= ALIGN_MARGIN * runnerUp ||
+      (winner.weight >= ALIGN_CLEAR_MARGIN.weight * runnerUp && winner.count >= ALIGN_CLEAR_MARGIN.count * runnerUpCount) ||
+      sameOutline;
     if (winner.count < ALIGN_MIN_MATCHES || !clear) return { offset: centered, share, matched: false };
   }
   return { offset: best.offset, share, matched: true };

@@ -20,7 +20,16 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { CalcWarning, ComplianceStatus } from "@/lib/calc/tipos";
 import { formatNumber, parseDecimal } from "@/lib/formato";
-import { INDIVIDUAL_LINE, INDIVIDUAL_LINE_CABLE, LGA_CABLE, OCCUPANCY_M2_PER_PERSON, PUBLIC_CONCURRENCE_CABLE, PUBLIC_CONCURRENCE_OCCUPANCY } from "@/lib/normativa/edificios";
+import {
+  EMERGENCY_LINE,
+  INDIVIDUAL_LINE,
+  INDIVIDUAL_LINE_CABLE,
+  LGA_CABLE,
+  OCCUPANCY_M2_PER_PERSON,
+  PUBLIC_CONCURRENCE_CABLE,
+  PUBLIC_CONCURRENCE_OCCUPANCY,
+  PUBLIC_CONCURRENCE_PARKING_VEHICLES,
+} from "@/lib/normativa/edificios";
 import { selectionSummary, type BuildingAnalysis, type BuildingFloor, type BuildingUnit, type FloorSettings, type UnitSettings } from "@/lib/planos/edificio";
 import type { PowerSource } from "@/lib/planos/enlace";
 import { floorNameOf } from "@/lib/planos/plantas";
@@ -334,6 +343,14 @@ function UnitItem({
         </summary>
         {open ? (
           <div className="flex flex-col gap-4 px-4 pb-5 sm:px-6">
+            {unit.type === "common" && unit.garageAreaM2 > 0 ? (
+              <ToggleField
+                label="Pública concurrencia (ITC-BT-28)"
+                detail={`Tiene ${formatNumber(unit.garageAreaM2, 0)} m² de garaje. Un garaje cerrado y cubierto para más de ${PUBLIC_CONCURRENCE_PARKING_VEHICLES} vehículos es de pública concurrencia: márcalo si es así.`}
+                checked={unit.publicConcurrence}
+                onChange={(value) => onSettings({ ...settings, publicConcurrence: value })}
+              />
+            ) : null}
             {unit.type !== "common" ? (
               <div className="grid gap-4 sm:grid-cols-2">
                 <SelectField
@@ -349,17 +366,21 @@ function UnitItem({
                         : "Elegido a mano."
                   }
                 />
-                {unit.type === "premises" || unit.type === "office" ? (
+                {unit.type === "premises" || unit.type === "office" || unit.type === "garage" ? (
                   <ToggleField
                     label="Pública concurrencia (ITC-BT-28)"
                     detail={
-                      unit.occupancy !== null
-                        ? `Ocupación: ${unit.occupancy} personas (1 por cada ${formatNumber(OCCUPANCY_M2_PER_PERSON, 1)} m² sin aseos ni pasillos). ${
-                            unit.type === "premises"
-                              ? `Se marca sola por encima de ${PUBLIC_CONCURRENCE_OCCUPANCY.commercialAndOffices}.`
-                              : `Márcala si la oficina recibe público y pasa de ${PUBLIC_CONCURRENCE_OCCUPANCY.commercialAndOffices}.`
-                          }`
-                        : undefined
+                      unit.type === "garage"
+                        ? `Un garaje cerrado y cubierto para más de ${PUBLIC_CONCURRENCE_PARKING_VEHICLES} vehículos lo es sea cual sea su ocupación: márcalo si es así.`
+                        : unit.publicConcurrenceSource === "use"
+                          ? "Por su rótulo (bar, restaurante, hotel...) lo es sea cual sea su ocupación."
+                          : unit.occupancy !== null
+                            ? `Ocupación: ${unit.occupancy} personas (1 por cada ${formatNumber(OCCUPANCY_M2_PER_PERSON, 1)} m² sin aseos ni pasillos). ${
+                                unit.type === "premises"
+                                  ? `Se marca sola por encima de ${PUBLIC_CONCURRENCE_OCCUPANCY.commercialAndOffices}.`
+                                  : `Márcala si la oficina recibe público y pasa de ${PUBLIC_CONCURRENCE_OCCUPANCY.commercialAndOffices}.`
+                              }`
+                            : undefined
                     }
                     checked={unit.publicConcurrence}
                     onChange={(value) => onSettings({ ...settings, publicConcurrence: value })}
@@ -376,8 +397,9 @@ function UnitItem({
             ) : null}
             {unit.publicConcurrence ? (
               <p className="text-sm leading-relaxed text-muted-foreground">
-                Local de pública concurrencia: el alumbrado va repartido de forma que el corte de una línea no apague más de la tercera parte de las lámparas, el alumbrado de
-                emergencia va en líneas de 12 puntos como máximo y los cables tienen que ser {PUBLIC_CONCURRENCE_CABLE.toLowerCase()}.
+                De pública concurrencia: el alumbrado va repartido de forma que el corte de una línea no apague más de la tercera parte de las lámparas, el alumbrado de
+                emergencia va en líneas de {EMERGENCY_LINE.maxPoints} puntos como máximo (lo que pide la instrucción con fuente central; aquí se aplica también con aparatos
+                autónomos) y los cables tienen que ser {PUBLIC_CONCURRENCE_CABLE.toLowerCase()}.
               </p>
             ) : null}
 
@@ -781,26 +803,64 @@ function TelecomBuildingCard({ building }: { building: BuildingAnalysis }) {
 }
 
 /** Ajustes de una planta: nivel, repeticiones y alturas. */
-function FloorRow({ floor, settings, onSettings, units }: { floor: BuildingFloor; settings: FloorSettings; onSettings: (next: FloorSettings) => void; units: number }) {
+function FloorRow({
+  floor,
+  settings,
+  onSettings,
+  units,
+  defaults,
+}: {
+  floor: BuildingFloor;
+  settings: FloorSettings;
+  onSettings: (next: FloorSettings) => void;
+  units: number;
+  /** Alturas de los ajustes de la medición (las que se usan con el campo vacío). */
+  defaults: { clearHeightM: number; heightM: number };
+}) {
   const [clear, setClear] = useState(settings.clearHeightM !== undefined ? text(settings.clearHeightM) : "");
   const [height, setHeight] = useState(settings.heightM !== undefined ? text(settings.heightM) : "");
+  // Si los ajustes cambian por fuera (otro plano, ajustes borrados), los campos los siguen.
+  const [seen, setSeen] = useState({ clear: settings.clearHeightM, height: settings.heightM });
+  if (seen.clear !== settings.clearHeightM || seen.height !== settings.heightM) {
+    setSeen({ clear: settings.clearHeightM, height: settings.heightM });
+    if (seen.clear !== settings.clearHeightM) setClear(settings.clearHeightM !== undefined ? text(settings.clearHeightM) : "");
+    if (seen.height !== settings.heightM) setHeight(settings.heightM !== undefined ? text(settings.heightM) : "");
+  }
   const levels = LEVEL_RANKS.includes(floor.rank) ? LEVEL_RANKS : [...LEVEL_RANKS, floor.rank].sort((a, b) => a - b);
-  const clearValue = parseDecimal(clear);
-  const clearInvalid = clear.trim() !== "" && (clearValue === null || clearValue < 2 || clearValue > 6);
-  const heightValue = parseDecimal(height);
-  const minHeight = floor.clearHeightM + 0.1;
-  const heightInvalid = height.trim() !== "" && (heightValue === null || heightValue < minHeight || heightValue > 10);
+
+  // Las dos alturas se comprueban juntas: el techo tiene que quedar por debajo del suelo
+  // de la planta de arriba, con 10 cm de forjado como mínimo.
+  const check = (rawClear: string, rawHeight: string) => {
+    const clearValue = rawClear.trim() === "" ? defaults.clearHeightM : parseDecimal(rawClear);
+    const heightValue = rawHeight.trim() === "" ? defaults.heightM : parseDecimal(rawHeight);
+    const clearInRange = clearValue !== null && clearValue >= 2 && clearValue <= 6;
+    const heightInRange = heightValue !== null && heightValue <= 10;
+    const fits = clearInRange && heightInRange && clearValue + 0.1 <= heightValue + 1e-9;
+    return {
+      clearValue,
+      heightValue,
+      clearOk: clearInRange && (fits || !heightInRange),
+      heightOk: heightInRange && (fits || !clearInRange),
+    };
+  };
+  const state = check(clear, height);
+  const clearInvalid = clear.trim() !== "" && !state.clearOk;
+  const heightInvalid = height.trim() !== "" && !state.heightOk;
+  const maxClear = Math.min(6, (state.heightOk && state.heightValue !== null ? state.heightValue : floor.heightM) - 0.1);
+  const minHeight = (state.clearOk && state.clearValue !== null ? state.clearValue : floor.clearHeightM) + 0.1;
+  const commit = (rawClear: string, rawHeight: string) => {
+    const next = check(rawClear, rawHeight);
+    const clearHeightM = rawClear.trim() === "" ? undefined : next.clearOk && next.clearValue !== null ? next.clearValue : settings.clearHeightM;
+    const heightM = rawHeight.trim() === "" ? undefined : next.heightOk && next.heightValue !== null ? next.heightValue : settings.heightM;
+    if (clearHeightM !== settings.clearHeightM || heightM !== settings.heightM) onSettings({ ...settings, clearHeightM, heightM });
+  };
   const commitClear = (raw: string) => {
     setClear(raw);
-    const value = parseDecimal(raw);
-    if (raw.trim() === "") onSettings({ ...settings, clearHeightM: undefined });
-    else if (value !== null && value >= 2 && value <= 6) onSettings({ ...settings, clearHeightM: value });
+    commit(raw, height);
   };
   const commitHeight = (raw: string) => {
     setHeight(raw);
-    const value = parseDecimal(raw);
-    if (raw.trim() === "") onSettings({ ...settings, heightM: undefined });
-    else if (value !== null && value >= minHeight && value <= 10) onSettings({ ...settings, heightM: value });
+    commit(clear, raw);
   };
   const [open, setOpen] = useState(false);
   return (
@@ -828,7 +888,8 @@ function FloorRow({ floor, settings, onSettings, units }: { floor: BuildingFloor
               label="Qué planta es"
               options={levels.map((rank) => ({
                 value: String(rank),
-                label: floorNameOf(rank),
+                // Una planta sin título entre dos niveles no tiene nombre de nivel: se usa el suyo.
+                label: LEVEL_RANKS.includes(rank) ? floorNameOf(rank) : floor.name,
               }))}
               value={String(floor.rank)}
               onChange={(value) => {
@@ -851,7 +912,7 @@ function FloorRow({ floor, settings, onSettings, units }: { floor: BuildingFloor
               onChange={commitClear}
               placeholder={text(floor.clearHeightM)}
               help="De suelo a techo. Vacío: la de los ajustes de la medición."
-              warning={clearInvalid ? "Pon una altura entre 2 y 6 m." : undefined}
+              warning={clearInvalid ? `Pon una altura entre 2 y ${text(maxClear)} m (menos que de suelo a suelo).` : undefined}
             />
             <NumberField
               label="De suelo a suelo"
@@ -1186,6 +1247,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
           {building.floors.map((floor) => (
             <FloorRow
               key={floor.key}
+              defaults={{ clearHeightM: building.options.plan.ceilingHeightM, heightM: building.options.floorHeightM }}
               floor={floor}
               settings={floorSettings[floor.key] ?? {}}
               onSettings={(next) => onFloorSettings(floor.key, next)}
