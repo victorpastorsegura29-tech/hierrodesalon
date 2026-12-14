@@ -12,8 +12,8 @@
 //   principal por la vertical, un registro secundario por planta y la
 //   canalización secundaria hasta el PAU de cada unidad.
 //
-// Los tubos de las canalizaciones salen de fuentes secundarias (ver
-// `lib/normativa/ict.ts`, marcados con VERIFICAR).
+// Los tubos y registros de las canalizaciones son los del RD 346/2011,
+// Anexo III, comprobados en el BOE (ver `lib/normativa/ict.ts`).
 
 import type { CalcWarning } from "@/lib/calc/tipos";
 import { calculateOutlets, type OutletsResult } from "@/lib/calc/tomas-vivienda";
@@ -66,7 +66,7 @@ export interface TelecomOutlet {
   outsideM: number;
   /** Recorrido en planta desde el PAU (o desde la subida, en otra planta), en coordenadas de la planta. */
   segments: Segment[];
-  /** Hay una base de enchufe a menos de 0,5 m (VERIFICAR). */
+  /** Hay una base de enchufe a 0,5 m como máximo (RD 346/2011, Anexo III, apdo. 5.13). */
   socketNearby: boolean;
 }
 
@@ -383,7 +383,7 @@ export function calculateTelecom(input: TelecomInput): TelecomModel {
       if (noSocket > 0) {
         unitWarnings.push({
           code: "outlet-without-socket",
-          message: `${countOf(noSocket, "registro de toma no tiene", "registros de toma no tienen")} una base de enchufe a menos de 50 cm (criterio de la ICT pendiente de comprobar en el BOE).`,
+          message: `${countOf(noSocket, "registro de toma no tiene", "registros de toma no tienen")} una base de enchufe a 50 cm como máximo (RD 346/2011, Anexo III, apdo. 5.13).`,
         });
       }
       const outside = outlets.reduce((sum, outlet) => sum + outlet.outsideM, 0);
