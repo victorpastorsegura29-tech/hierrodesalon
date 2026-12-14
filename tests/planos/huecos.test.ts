@@ -201,3 +201,50 @@ describe("huecos de paso dibujados a mano", () => {
     expect(rooms[0].name).toBe("Salón");
   });
 });
+
+describe("hojas de puerta dibujadas en la capa de muros", () => {
+  /** Dos estancias de 4 × 2,95 m separadas por un tabique de 10 cm con una puerta de 80 cm. */
+  const twoRooms: DrawItem[] = [
+    loop(rect(-0.2, -0.2, 4.2, 6.2)),
+    loop([
+      [0, 0],
+      [4, 0],
+      [4, 2.95],
+      [1.8, 2.95],
+      [1.8, 3.05],
+      [4, 3.05],
+      [4, 6],
+      [0, 6],
+      [0, 3.05],
+      [1, 3.05],
+      [1, 2.95],
+      [0, 2.95],
+    ]),
+    { type: "arc", layer: "MUROS", center: { x: 1, y: 3.05 }, radius: 0.8, startDeg: 0, endDeg: 90 },
+    label("COCINA", 2, 1.5),
+    label("SALÓN", 2.5, 4.5),
+  ];
+  const expected = [
+    { name: "Cocina", area: 11.8 },
+    { name: "Salón", area: 11.8 },
+  ];
+
+  it("una hoja dibujada con una sola línea no cuenta como muro", () => {
+    const rooms = analyze([...twoRooms, { type: "line", layer: "MUROS", a: { x: 1, y: 3.05 }, b: { x: 1, y: 3.85 } }]);
+    expect(rooms).toEqual(expected);
+  });
+
+  it("una hoja dibujada con grosor (un rectángulo de 4 cm) tampoco", () => {
+    const rooms = analyze([...twoRooms, loop(rect(1, 3.05, 1.04, 3.85))]);
+    expect(rooms).toEqual(expected);
+  });
+
+  it("una hoja dibujada con dos líneas paralelas, sin cerrar por las puntas, tampoco", () => {
+    const rooms = analyze([
+      ...twoRooms,
+      { type: "line", layer: "MUROS", a: { x: 1, y: 3.05 }, b: { x: 1, y: 3.85 } },
+      { type: "line", layer: "MUROS", a: { x: 1.04, y: 3.05 }, b: { x: 1.04, y: 3.85 } },
+    ]);
+    expect(rooms).toEqual(expected);
+  });
+});

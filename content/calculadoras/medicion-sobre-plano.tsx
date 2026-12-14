@@ -24,7 +24,7 @@ export const planMeasureFaqs: Faq[] = [
   {
     question: "¿Y si no reconoce bien los muros o las estancias?",
     answer:
-      "En los ajustes puedes ver cómo se ha entendido cada capa y cambiarlo. Los muros tienen que formar recintos cerrados; las puertas y ventanas pueden estar dibujadas o ser solo el hueco. Ayuda mucho que cada estancia tenga su nombre escrito dentro: así se distingue una puerta sin dibujar de un pilar pegado a la pared.",
+      "En los ajustes puedes ver cómo se ha entendido cada capa y cambiarlo. Los muros tienen que formar recintos cerrados; las puertas y ventanas pueden estar dibujadas o ser solo el hueco. Ayuda mucho que cada estancia tenga su nombre escrito dentro: así se distingue una puerta sin dibujar de un pilar pegado a la pared. Un patio o un porche abierto a la calle, sin nombre y sin ningún punto de luz, se toma como exterior.",
   },
   {
     question: "¿Me puedo fiar de los metros que salen?",

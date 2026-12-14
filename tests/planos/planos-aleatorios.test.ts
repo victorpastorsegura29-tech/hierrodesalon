@@ -98,6 +98,8 @@ const REGRESSIONS: ReadonlyArray<{ seed: number; what: string }> = [
   { seed: 15057, what: "patio abierto con ventanas pegadas a las dos esquinas de la boca, todo en una sola capa" },
   { seed: 15264, what: "patio abierto con ventanas pegadas a las dos esquinas de la boca (boca de 2 m)" },
   { seed: 15323, what: "patinillo estrecho con el cuadro dibujado en la cara de fuera de la pared de entrada" },
+  { seed: 19691, what: "puerta a 3 cm de una esquina: la hoja abierta queda pegada a la cara de la otra pared, que mide lo mismo" },
+  { seed: 22420, what: "ventanal de pared a pared entre dos machones de esquina, con una jamba enfrente casi a la misma altura" },
 ];
 
 describe("planos difíciles que fallaron alguna vez", () => {

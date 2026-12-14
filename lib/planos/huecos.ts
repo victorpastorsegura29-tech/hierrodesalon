@@ -579,13 +579,48 @@ export function findWallOpenings(walls: Segment[], options: OpeningOptions = DEF
       const high = Math.max(...reached);
       return low >= options.minWidthM - EPSILON && high <= options.maxFacingWidthM + EPSILON && high - low <= 0.05;
     };
+    /** Dónde da cada rayo. */
+    const reachedBy = (from: Point2[], found: Hit[]): Point2[] =>
+      found.map((hit, position) => ({
+        x: from[position].x + end.outward.x * hit!.distance,
+        y: from[position].y + end.outward.y * hit!.distance,
+      }));
+    // ¿El muro sigue al otro lado? Si un rayo da justo en una esquina de la que
+    // sale otro tramo en su misma dirección, el hueco está en línea con un muro
+    // (una ventana pegada a la esquina); si da en mitad de una pared, la cruza.
+    const continuationOf = (found: Hit[], reached: Point2[]): Array<Entry | null> =>
+      found.map((hit, position): Entry | null => {
+        const target = usable[hit!.segment];
+        for (const side of [0, 1] as const) {
+          const corner = side === 0 ? target.a : target.b;
+          if (distance(corner, reached[position]) > 2 * SNAP) continue;
+          const entry = endpoints.near(corner, hit!.segment).find((candidate) => dot(directionOf(candidate), end.outward) > 0.9);
+          if (entry) return entry;
+        }
+        return null;
+      });
+    // También está en línea si la pared de enfrente pasa de largo y, justo al
+    // otro lado de ella, el muro continúa (un cruce en T): es el hueco de un
+    // muro que llega hasta la pared, no el de un pilar puesto en cualquier sitio.
+    const beyondOf = (found: Hit[], reached: Point2[]): Array<Entry | null> =>
+      found.map((hit, position) => wallBeyond(reached[position], end.outward, new Set<number>([...ignore, hit!.segment])));
+    // Si lo que sigue es la jamba de otro hueco (la pared de enfrente se acaba
+    // justo ahí), solo cuenta cuando mide lo mismo que este extremo: los dos
+    // forman la esquina de un muro del mismo grosor. Un pilar adosado, más ancho
+    // o más estrecho, puede quedar a la altura de una jamba por casualidad.
+    const fits = (entry: Entry, jamb: number): boolean =>
+      end.kind !== "jamb" || !jambSegments.has(entry.segment) || Math.abs(distance(usable[entry.segment].a, usable[entry.segment].b) - jamb) <= 0.03;
+
     let origins = end.kind === "jamb" ? [end.a, end.b] : [end.a];
     let hits = origins.map((origin) => castRay(origin, end.outward, ignore));
     // La cara larga de un machón de esquina es más ancha que el muro: si a lo
     // ancho no encaja ningún hueco (una punta da contra la pared y la otra se
     // cuela por otro hueco), se prueba con el grosor del machón desde cada punta.
+    // Si encaja desde las dos, vale la que tiene más líneas que siguen al otro
+    // lado del hueco (la del lado de la fachada, que continúa el muro).
     let narrowed = false;
     if (!fitsOpening(hits) && end.kind === "jamb" && end.isolated && end.depth < width(end) - 0.03) {
+      let bestScore = -1;
       for (const [from, to] of [
         [end.a, end.b],
         [end.b, end.a],
@@ -594,10 +629,15 @@ export function findWallOpenings(walls: Segment[], options: OpeningOptions = DEF
         const attempt = [from, { x: from.x + across.x * end.depth, y: from.y + across.y * end.depth }];
         const found = attempt.map((origin) => castRay(origin, end.outward, ignore));
         if (!fitsOpening(found)) continue;
+        const reached = reachedBy(attempt, found);
+        const ahead = continuationOf(found, reached);
+        const behind = beyondOf(found, reached);
+        const score = attempt.filter((_, position) => (ahead[position] !== null && fits(ahead[position]!, end.depth)) || behind[position] !== null).length;
+        if (score <= bestScore) continue;
+        bestScore = score;
         origins = attempt;
         hits = found;
         narrowed = true;
-        break;
       }
     }
     if (!fitsOpening(hits)) return;
@@ -617,34 +657,10 @@ export function findWallOpenings(walls: Segment[], options: OpeningOptions = DEF
     // hay al menos un grosor de muro. Con un extremo suelto solo hay un rayo: si
     // lo de enfrente es una rayita, el hueco es dudoso.
     const flimsy = end.kind === "free" && hits.some((hit) => distance(usable[hit!.segment].a, usable[hit!.segment].b) <= options.maxWallThicknessM / 2 + EPSILON);
-    // ¿El muro sigue al otro lado? Si un rayo da justo en una esquina de la que
-    // sale otro tramo en su misma dirección, el hueco está en línea con un muro
-    // (una ventana pegada a la esquina); si da en mitad de una pared, la cruza.
-    const points = hits.map((hit, position) => ({
-      x: origins[position].x + end.outward.x * hit!.distance,
-      y: origins[position].y + end.outward.y * hit!.distance,
-    }));
-    const continuation = hits.map((hit, position): Entry | null => {
-      const target = usable[hit!.segment];
-      for (const side of [0, 1] as const) {
-        const corner = side === 0 ? target.a : target.b;
-        if (distance(corner, points[position]) > 2 * SNAP) continue;
-        const entry = endpoints.near(corner, hit!.segment).find((candidate) => dot(directionOf(candidate), end.outward) > 0.9);
-        if (entry) return entry;
-      }
-      return null;
-    });
-    // También está en línea si la pared de enfrente pasa de largo y, justo al
-    // otro lado de ella, el muro continúa (un cruce en T): es el hueco de un
-    // muro que llega hasta la pared, no el de un pilar puesto en cualquier sitio.
-    const beyond = hits.map((hit, position) => wallBeyond(points[position], end.outward, new Set<number>([...ignore, hit!.segment])));
-    // Si lo que sigue es la jamba de otro hueco (la pared de enfrente se acaba
-    // justo ahí), solo cuenta cuando mide lo mismo que este extremo: los dos
-    // forman la esquina de un muro del mismo grosor. Un pilar adosado, más ancho
-    // o más estrecho, puede quedar a la altura de una jamba por casualidad.
-    const fits = (entry: Entry): boolean =>
-      end.kind !== "jamb" || !jambSegments.has(entry.segment) || Math.abs(distance(usable[entry.segment].a, usable[entry.segment].b) - jambWidth) <= 0.03;
-    const inline = continuation.some((entry) => entry !== null && fits(entry)) || beyond.some((entry) => entry !== null);
+    const points = reachedBy(origins, hits);
+    const continuation = continuationOf(hits, points);
+    const beyond = beyondOf(hits, points);
+    const inline = continuation.some((entry) => entry !== null && fits(entry, jambWidth)) || beyond.some((entry) => entry !== null);
 
     let lines: Segment[] = origins.map((origin, position) => ({ a: origin, b: points[position] }));
     let trimmed = narrowed;
@@ -653,7 +669,11 @@ export function findWallOpenings(walls: Segment[], options: OpeningOptions = DEF
     // al otro lado del hueco el muro que sigue es más fino, manda su grosor
     // (también si sigue por detrás de una pared que pasa de largo).
     // Solo en los machones sueltos: la jamba de un muro de verdad mide lo que mide.
+    // Si se puede recortar desde las dos puntas (cada una tiene enfrente un muro
+    // distinto), vale el recorte con más líneas que siguen al otro lado.
     if (end.kind === "jamb" && end.isolated && !narrowed) {
+      const full = lines;
+      let bestScore = -1;
       for (const position of [0, 1] as const) {
         const entry = continuation[position] ?? beyond[position];
         if (!entry) continue;
@@ -661,9 +681,19 @@ export function findWallOpenings(walls: Segment[], options: OpeningOptions = DEF
         const size = wallThicknessAt(nearEnd(entry), back, entry);
         if (!size || size.value > width(end) - 0.03) continue;
         const start = { x: origins[position].x + back.x * size.value, y: origins[position].y + back.y * size.value };
-        lines = [lines[position], { a: start, b: { x: start.x + end.outward.x * distances[position], y: start.y + end.outward.y * distances[position] } }];
+        const pair = [origins[position], start];
+        const found = pair.map((origin) => castRay(origin, end.outward, ignore));
+        let score = 0;
+        if (found.every((hit) => hit !== null)) {
+          const reached = reachedBy(pair, found);
+          const ahead = continuationOf(found, reached);
+          const behind = beyondOf(found, reached);
+          score = pair.filter((_, k) => (ahead[k] !== null && fits(ahead[k]!, size.value)) || behind[k] !== null).length;
+        }
+        if (score <= bestScore) continue;
+        bestScore = score;
+        lines = [full[position], { a: start, b: { x: start.x + end.outward.x * distances[position], y: start.y + end.outward.y * distances[position] } }];
         trimmed = true;
-        break;
       }
     }
     used.add(index);

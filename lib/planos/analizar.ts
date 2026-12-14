@@ -560,11 +560,35 @@ export function analyzePlan(source: string | DxfDocument, partialOptions: Partia
     if (best < 0) return false;
     const leaf = list[best];
     const removed = [best];
-    // La otra cara de una hoja dibujada con grosor: paralela a la primera, a unos centímetros.
+    // La otra cara de una hoja dibujada con grosor: paralela a la primera, a unos
+    // centímetros. Con la puerta pegada a una esquina, la cara de la otra pared
+    // puede caer justo ahí y medir lo mismo que la hoja. Se distinguen por las
+    // puntas: las de la hoja están sueltas o unidas a la primera cara por una
+    // rayita; las de la pared siguen con el resto del muro.
+    const same = (p: Point2, q: Point2): boolean => gap(p, q) <= DOOR_LEAF_SAME_M;
+    const leafEnds = [leaf.a, leaf.b];
+    /** `true` si el tramo es la rayita que une ese punto con una punta de la hoja. */
+    const isCap = (segment: Segment, point: Point2): boolean => {
+      const other = same(segment.a, point) ? segment.b : segment.a;
+      return gap(segment.a, segment.b) <= DOOR_LEAF_STRIP_M + DOOR_LEAF_SAME_M && leafEnds.some((end) => same(end, other));
+    };
     for (let i = 0; i < list.length; i++) {
       if (i === best || mismatch(list[i]) > DOOR_LEAF_STRIP_M) continue;
       const apart = Math.min(Math.max(gap(list[i].a, leaf.a), gap(list[i].b, leaf.b)), Math.max(gap(list[i].a, leaf.b), gap(list[i].b, leaf.a)));
-      if (apart > DOOR_LEAF_SAME_M) removed.push(i);
+      if (apart <= DOOR_LEAF_SAME_M) continue;
+      const ties = [list[i].a, list[i].b].map((point) => {
+        let capped = false;
+        let joined = false;
+        for (let k = 0; k < list.length; k++) {
+          if (k === i || k === best || !(same(list[k].a, point) || same(list[k].b, point))) continue;
+          if (isCap(list[k], point)) capped = true;
+          else joined = true;
+        }
+        return { capped, joined };
+      });
+      const closed = ties.every((tie) => tie.capped);
+      const loose = ties.every((tie) => !tie.joined);
+      if (closed || loose) removed.push(i);
     }
     // Y, en ese caso, las dos rayitas que cierran la hoja por las puntas.
     if (removed.length > 1) {
