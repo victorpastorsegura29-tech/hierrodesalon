@@ -170,8 +170,9 @@ interface WallEnd {
   cornerTip: boolean;
   /**
    * Como `cornerTip`, pero el hueco que arranca de lado en su punta es uno
-   * dudoso (sale de un saliente corto): no se sabe todavía si es una punta.
-   * Guarda el ancho de ese hueco (del más estrecho, si hay varios), o `null`.
+   * dudoso (sale de un saliente corto, del mismo grosor que este muro): no se
+   * sabe todavía si es una punta. Guarda el ancho de ese hueco (del más
+   * estrecho, si hay varios), o `null`.
    */
   besideDoubtful: number | null;
 }
@@ -472,6 +473,8 @@ export function findWallOpenings(walls: Segment[], options: OpeningOptions = DEF
     doubtful: boolean;
     /** Queda en línea con un muro que sigue al otro lado del hueco. */
     inline: boolean;
+    /** Sale de la cara larga de un machón, recortada al grosor del muro que sigue. */
+    trimmed: boolean;
   }
   const drafts: Draft[] = [];
   /** Extremo del que no se sabe si es un muro o un pilar. */
@@ -547,20 +550,49 @@ export function findWallOpenings(walls: Segment[], options: OpeningOptions = DEF
       }
       if (first.kind === "free") lines.push({ a: first.a, b: distance(first.a, second.a) > distance(first.a, second.b) ? second.a : second.b });
     }
-    drafts.push({ lines, facing: true, widthM: pairing.gap, sources: [pairing.first, pairing.second], doubtful: false, inline: true });
+    drafts.push({ lines, facing: true, widthM: pairing.gap, sources: [pairing.first, pairing.second], doubtful: false, inline: true, trimmed: false });
   }
 
   // ----- 3. Extremos frente a una pared (puerta en esquina o en T) -----
+  /** Tramos que son la jamba de algún extremo de muro. */
+  const jambSegments = new Set<number>(ends.filter((end) => end.kind === "jamb").map((end) => end.segment));
   ends.forEach((end, index) => {
     if (used.has(index)) return;
     const ignore = new Set<number>([end.segment, ...end.attached]);
-    const origins = end.kind === "jamb" ? [end.a, end.b] : [end.a];
-    const hits = origins.map((origin) => castRay(origin, end.outward, ignore));
-    if (hits.some((hit) => hit === null)) return;
+    type Hit = ReturnType<typeof castRay>;
+    /** Las dos puntas dan contra algo, a la misma distancia y a un ancho de hueco razonable. */
+    const fitsOpening = (found: Hit[]): boolean => {
+      if (found.some((hit) => hit === null)) return false;
+      const reached = found.map((hit) => hit!.distance);
+      const low = Math.min(...reached);
+      const high = Math.max(...reached);
+      return low >= options.minWidthM - EPSILON && high <= options.maxFacingWidthM + EPSILON && high - low <= 0.05;
+    };
+    let origins = end.kind === "jamb" ? [end.a, end.b] : [end.a];
+    let hits = origins.map((origin) => castRay(origin, end.outward, ignore));
+    // La cara larga de un machón de esquina es más ancha que el muro: si a lo
+    // ancho no encaja ningún hueco (una punta da contra la pared y la otra se
+    // cuela por otro hueco), se prueba con el grosor del machón desde cada punta.
+    let narrowed = false;
+    if (!fitsOpening(hits) && end.kind === "jamb" && end.isolated && end.depth < width(end) - 0.03) {
+      for (const [from, to] of [
+        [end.a, end.b],
+        [end.b, end.a],
+      ]) {
+        const across = unit(sub(to, from));
+        const attempt = [from, { x: from.x + across.x * end.depth, y: from.y + across.y * end.depth }];
+        const found = attempt.map((origin) => castRay(origin, end.outward, ignore));
+        if (!fitsOpening(found)) continue;
+        origins = attempt;
+        hits = found;
+        narrowed = true;
+        break;
+      }
+    }
+    if (!fitsOpening(hits)) return;
+    const jambWidth = origins.length > 1 ? distance(origins[0], origins[1]) : 0;
     const distances = hits.map((hit) => hit!.distance);
-    const nearest = Math.min(...distances);
     const farthest = Math.max(...distances);
-    if (nearest < options.minWidthM - EPSILON || farthest > options.maxFacingWidthM + EPSILON || farthest - nearest > 0.05) return;
     // Hasta el ancho de una puerta se da por bueno. Más ancho puede ser una ventana
     // pegada a la esquina o un tabique que simplemente no llega a la pared: es dudoso.
     const wide = farthest > options.maxSideWidthM + EPSILON;
@@ -595,15 +627,22 @@ export function findWallOpenings(walls: Segment[], options: OpeningOptions = DEF
     // otro lado de ella, el muro continúa (un cruce en T): es el hueco de un
     // muro que llega hasta la pared, no el de un pilar puesto en cualquier sitio.
     const beyond = hits.map((hit, position) => wallBeyond(points[position], end.outward, new Set<number>([...ignore, hit!.segment])));
-    const inline = continuation.some((entry) => entry !== null) || beyond.some((entry) => entry !== null);
+    // Si lo que sigue es la jamba de otro hueco (la pared de enfrente se acaba
+    // justo ahí), solo cuenta cuando mide lo mismo que este extremo: los dos
+    // forman la esquina de un muro del mismo grosor. Un pilar adosado, más ancho
+    // o más estrecho, puede quedar a la altura de una jamba por casualidad.
+    const fits = (entry: Entry): boolean =>
+      end.kind !== "jamb" || !jambSegments.has(entry.segment) || Math.abs(distance(usable[entry.segment].a, usable[entry.segment].b) - jambWidth) <= 0.03;
+    const inline = continuation.some((entry) => entry !== null && fits(entry)) || beyond.some((entry) => entry !== null);
 
     let lines: Segment[] = origins.map((origin, position) => ({ a: origin, b: points[position] }));
+    let trimmed = narrowed;
     // La cara larga de un machón de esquina (el trozo de muro que queda entre dos
     // huecos pegados a la esquina) parece una jamba más gruesa que el muro. Si
     // al otro lado del hueco el muro que sigue es más fino, manda su grosor
     // (también si sigue por detrás de una pared que pasa de largo).
     // Solo en los machones sueltos: la jamba de un muro de verdad mide lo que mide.
-    if (end.kind === "jamb" && end.isolated) {
+    if (end.kind === "jamb" && end.isolated && !narrowed) {
       for (const position of [0, 1] as const) {
         const entry = continuation[position] ?? beyond[position];
         if (!entry) continue;
@@ -612,11 +651,12 @@ export function findWallOpenings(walls: Segment[], options: OpeningOptions = DEF
         if (!size || size.value > width(end) - 0.03) continue;
         const start = { x: origins[position].x + back.x * size.value, y: origins[position].y + back.y * size.value };
         lines = [lines[position], { a: start, b: { x: start.x + end.outward.x * distances[position], y: start.y + end.outward.y * distances[position] } }];
+        trimmed = true;
         break;
       }
     }
     used.add(index);
-    drafts.push({ lines, facing: false, widthM: farthest, sources: [index], doubtful: wide || flimsy, inline });
+    drafts.push({ lines, facing: false, widthM: farthest, sources: [index], doubtful: wide || flimsy, inline, trimmed });
   });
 
   // ----- 4. Puntas de esquina -----
@@ -640,26 +680,36 @@ export function findWallOpenings(walls: Segment[], options: OpeningOptions = DEF
       });
     end.cornerTip = drafts.some((draft, position) => fromRealWall[position] && startsBeside(draft));
     if (end.cornerTip) return;
-    const beside = drafts.filter((draft, position) => !fromRealWall[position] && startsBeside(draft)).map((draft) => draft.widthM);
+    // Solo si ese hueco dudoso sale de un resto de muro del mismo grosor que
+    // este extremo; el cierre de un pilar adosado, más ancho o más estrecho que
+    // el muro, puede caer junto a la jamba de una ventana por casualidad.
+    const sameWall = (draft: Draft): boolean =>
+      draft.sources.some((source) => ends[source].kind === "jamb" && Math.abs(width(ends[source]) - width(end)) <= 0.03);
+    const beside = drafts.filter((draft, position) => !fromRealWall[position] && startsBeside(draft) && sameWall(draft)).map((draft) => draft.widthM);
     end.besideDoubtful = beside.length > 0 ? Math.min(...beside) : null;
   });
 
   const openings: WallOpening[] = drafts.map((draft) => {
     const sources = draft.sources.map((index) => ends[index]);
     const fromWallEnd = sources.some((end) => !isSoft(end));
-    // Un hueco más ancho que una puerta que arranca justo donde otro hueco
-    // dudoso, más estrecho, dobla la esquina puede ser la boca de un patio con
-    // una ventana sin dibujar pegada a la esquina. Se mira después de ese otro,
-    // como las puntas de esquina. (Si el otro es el más ancho de los dos, lo
-    // normal es lo contrario: una ventana ancha y, al lado, un pilar adosado.)
+    // Un hueco más ancho que una puerta que arranca justo donde otro hueco dobla
+    // la esquina puede ser la boca de un patio con una ventana sin dibujar
+    // pegada a la esquina: hay que confirmarlo, y se mira después de ese otro,
+    // como las puntas de esquina. Si el otro es dudoso, solo cuando es el más
+    // estrecho de los dos (si es el más ancho, lo normal es lo contrario: una
+    // ventana ancha y, al lado, un pilar adosado).
     const mouth =
       draft.widthM > options.maxSideWidthM + EPSILON &&
-      sources.some((end) => end.besideDoubtful !== null && end.besideDoubtful < draft.widthM - EPSILON);
+      sources.some((end) => end.cornerTip || (end.besideDoubtful !== null && end.besideDoubtful < draft.widthM - EPSILON));
     const weak = draft.doubtful || !fromWallEnd || mouth;
     // Para el orden, el arranque de un muro que cruza cuenta como extremo de
     // verdad; el hueco sigue siendo dudoso y hay que confirmarlo.
     const clear = fromWallEnd || sources.some((end) => end.through);
-    const rank = clear && !mouth ? 0 : mouth || sources.some((end) => end.cornerTip) ? 2 : draft.inline ? 1 : 4;
+    const base = clear && !mouth ? 0 : mouth || sources.some((end) => end.cornerTip) ? 2 : draft.inline ? 1 : 4;
+    // Un machón más largo que el grosor del muro con el que se alinea encaja
+    // peor que uno que mide justo lo mismo: es más fácil que esa cara sea
+    // solo un lado del muro (el trozo de fachada entre dos ventanas).
+    const rank = draft.trimmed ? Math.max(base, 2) : base;
     return { lines: draft.lines, weak, facing: draft.facing, widthM: draft.widthM, fromWallEnd, rank };
   });
 

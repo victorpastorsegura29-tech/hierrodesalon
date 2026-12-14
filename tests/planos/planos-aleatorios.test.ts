@@ -90,6 +90,10 @@ const REGRESSIONS: ReadonlyArray<{ seed: number; what: string }> = [
   { seed: 11501, what: "dos ventanas anchas sin dibujar en la misma estancia y un pilar adosado entre ellas y el rótulo" },
   { seed: 11571, what: "patinillo abierto tan pequeño que no llega a estancia: el cable no puede atajar por él" },
   { seed: 11977, what: "ventanal de pared a pared sin dibujar en una estancia con un pilar adosado" },
+  { seed: 12117, what: "trozo de fachada entre dos ventanas, más largo que el grosor del tabique con el que queda alineado" },
+  { seed: 12918, what: "patio abierto con una ventana ancha sin dibujar pegada a la esquina de su boca" },
+  { seed: 13146, what: "pilar adosado a la altura de la jamba de una ventana que arranca de una esquina con puerta" },
+  { seed: 14223, what: "ventanal de pared a pared que acaba en un machón de esquina más largo que el muro, con una puerta al pie" },
 ];
 
 describe("planos difíciles que fallaron alguna vez", () => {
