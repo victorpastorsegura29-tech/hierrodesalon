@@ -1,0 +1,429 @@
+"use client";
+
+// Generador de la memoria técnica de diseño y del certificado de instalación:
+// el formulario del expediente a un lado y, al otro, las comprobaciones y los
+// documentos tal como saldrán en el PDF. Todo se calcula en el navegador
+// (/lib/documentos) y el borrador se guarda en el propio dispositivo.
+
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ChevronDown, FileDown, FileText, FileUp, RotateCcw } from "lucide-react";
+import { Notice } from "@/components/calculadora/notice";
+import { StatusLight } from "@/components/calculadora/status-light";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { DISCLAIMER } from "@/config/sitio";
+import type { ComplianceStatus } from "@/lib/calc/tipos";
+import { formatCompact, formatNumber } from "@/lib/formato";
+import { worstStatus, type Check, type FormSection as SectionId } from "@/lib/documentos/calculo";
+import { buildDocuments } from "@/lib/documentos/documentos";
+import { emptyDossier, exampleDossier, parseDossier, type ExampleName } from "@/lib/documentos/expediente";
+import { KIND_NAMES } from "@/lib/documentos/modelos/hojas";
+import type { Dossier } from "@/lib/documentos/tipos";
+import { cn } from "@/lib/utils";
+import { FormSection, StatusDot } from "./campos";
+import { CircuitsSection } from "./circuitos";
+import { DocumentsView } from "./documentos-vista";
+import { BoardSection, HolderSection, InstallerSection, KindSection, LinkSection, SignatureSection, SiteSection, SpecialSection, VerificationSection } from "./formulario";
+import type { UpdateDossier } from "./tipos";
+
+/** Clave del borrador en el almacenamiento del navegador. */
+const STORAGE_KEY = "instalacalc:documentos:borrador:v1";
+
+/** Nombre del titular de los expedientes de ejemplo: mientras siga puesto, se avisa de que los datos son inventados. */
+const EXAMPLE_HOLDER = exampleDossier("dwelling", "2000-01-01").holder.name;
+
+const SECTIONS: ReadonlyArray<{ id: SectionId; title: string }> = [
+  { id: "tipo", title: "Comunidad y tipo de instalación" },
+  { id: "titular", title: "Titular" },
+  { id: "emplazamiento", title: "Emplazamiento y suministro" },
+  { id: "instalador", title: "Empresa instaladora" },
+  { id: "enlace", title: "Derivación individual, contadores y tierra" },
+  { id: "cuadro", title: "Cuadro general" },
+  { id: "circuitos", title: "Circuitos" },
+  { id: "especiales", title: "Baños, locales especiales y otras instalaciones" },
+  { id: "verificaciones", title: "Verificaciones para el certificado" },
+  { id: "firma", title: "Croquis, fecha y firma" },
+];
+
+function loadDraft(): Dossier | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? parseDossier(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Lo ya escrito en cada apartado, para verlo con el apartado cerrado. */
+function sectionSummary(id: SectionId, dossier: Dossier): string {
+  const join = (parts: Array<string | null | false>) => parts.filter(Boolean).join(" · ");
+  switch (id) {
+    case "tipo":
+      return join([
+        KIND_NAMES[dossier.kind],
+        dossier.supply.lineType === "singlePhase" ? "monofásico" : "trifásico",
+        dossier.supply.plannedPowerW !== null && `${formatCompact(dossier.supply.plannedPowerW / 1000, 3)} kW`,
+      ]);
+    case "titular":
+      return dossier.holder.name || "Sin rellenar";
+    case "emplazamiento":
+      return join([dossier.site.address, dossier.site.town]) || "Sin rellenar";
+    case "instalador":
+      return dossier.installer.company || dossier.installer.installerName || "Sin rellenar";
+    case "enlace":
+      return (
+        join([
+          dossier.link.di.sectionMm2 !== null && `DI de ${formatCompact(dossier.link.di.sectionMm2)} mm²`,
+          dossier.link.di.lengthM !== null && `${formatCompact(dossier.link.di.lengthM)} m`,
+          dossier.link.earth.resistanceOhm !== null && `tierra ${formatCompact(dossier.link.earth.resistanceOhm, 1)} Ω`,
+        ]) || "Sin rellenar"
+      );
+    case "cuadro":
+      return join([
+        dossier.board.mainBreakerA !== null && `IGA ${formatCompact(dossier.board.mainBreakerA)} A`,
+        `${dossier.board.rcds.length} ${dossier.board.rcds.length === 1 ? "diferencial" : "diferenciales"}`,
+      ]);
+    case "circuitos":
+      return dossier.circuits.length === 0 ? "Sin circuitos" : `${dossier.circuits.length} ${dossier.circuits.length === 1 ? "circuito" : "circuitos"}`;
+    case "especiales": {
+      const count =
+        (dossier.bathroom.present ? 1 : 0) + dossier.specialPremises.length + dossier.otherInstallations.length + (dossier.pool.present ? 1 : 0) + (dossier.ev.present ? 1 : 0);
+      return count === 0 ? "Nada marcado" : `${count} ${count === 1 ? "marcado" : "marcados"}`;
+    }
+    case "verificaciones":
+      return (
+        join([
+          dossier.verification.insulationMohm !== null && `aislamiento ${formatCompact(dossier.verification.insulationMohm)} MΩ`,
+          dossier.verification.earthResistanceOhm !== null && `tierra ${formatCompact(dossier.verification.earthResistanceOhm, 1)} Ω`,
+        ]) || "Sin medir todavía"
+      );
+    case "firma":
+      return join([dossier.signature.place, dossier.signature.date.split("-").reverse().join("/")]);
+  }
+}
+
+const noSubscription = () => () => {};
+
+interface DocumentWorkspaceProps {
+  /** Carpeta de la que cuelgan los impresos oficiales (vacía en la web). */
+  assetBase?: string;
+}
+
+/**
+ * El borrador vive en el navegador, así que el formulario solo se monta
+ * cuando la página ya está en él: antes se ve un hueco del mismo tamaño.
+ */
+export function DocumentWorkspace({ assetBase = "" }: DocumentWorkspaceProps) {
+  const inBrowser = useSyncExternalStore(
+    noSubscription,
+    () => true,
+    () => false,
+  );
+  if (!inBrowser) {
+    return (
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+        <Skeleton className="h-[32rem] rounded-card" />
+        <Skeleton className="hidden h-[32rem] rounded-card lg:block" />
+      </div>
+    );
+  }
+  return <Editor assetBase={assetBase} />;
+}
+
+function Editor({ assetBase }: { assetBase: string }) {
+  const [dossier, setDossier] = useState<Dossier>(() => loadDraft() ?? emptyDossier());
+  const [openSections, setOpenSections] = useState<ReadonlySet<SectionId>>(() => new Set<SectionId>(["tipo"]));
+  const [openCircuits, setOpenCircuits] = useState<ReadonlySet<string>>(() => new Set());
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [showPassed, setShowPassed] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const update: UpdateDossier = useCallback((recipe) => {
+    setDossier((current) => {
+      const next = structuredClone(current);
+      recipe(next);
+      return next;
+    });
+  }, []);
+
+  // El cálculo y los documentos van un paso por detrás de lo que se teclea, para que escribir no se atasque
+  const deferred = useDeferredValue(dossier);
+  const set = useMemo(() => buildDocuments(deferred), [deferred]);
+  const { result, documentation } = set;
+
+  // Borrador en el dispositivo
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(dossier));
+      } catch {
+        // Sin sitio o en modo privado: se sigue trabajando sin guardar
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [dossier]);
+
+  const toggleSection = (id: SectionId) =>
+    setOpenSections((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const changeCircuitOpen = useCallback((id: string, open: boolean) => {
+    setOpenCircuits((current) => {
+      const next = new Set(current);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
+  /** Abre el apartado de una comprobación y lleva la página hasta él. */
+  const jump = (check: Check) => {
+    setOpenSections((current) => new Set(current).add(check.section));
+    if (check.circuitId) changeCircuitOpen(check.circuitId, true);
+    const targetId = check.circuitId ? `circuito-${check.circuitId}` : check.section;
+    window.setTimeout(() => document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  };
+
+  const replaceDossier = (next: Dossier, open: SectionId[] = ["tipo"]) => {
+    setDossier(next);
+    setOpenSections(new Set(open));
+    setOpenCircuits(new Set());
+    setConfirmReset(false);
+    setFileError(null);
+  };
+
+  const loadExample = (name: ExampleName) => replaceDossier({ ...exampleDossier(name), region: dossier.region }, ["tipo", "circuitos"]);
+
+  const saveCopy = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(dossier, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `expediente-${(dossier.holder.name || "sin-titular").toLowerCase().replace(/[^a-z0-9áéíóúüñ]+/gi, "-")}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  };
+
+  const openCopy = async (file: File | undefined) => {
+    if (!file) return;
+    const parsed = parseDossier(await file.text());
+    if (parsed) replaceDossier(parsed);
+    else setFileError("Ese archivo no es una copia de un expediente de InstalaCalc.");
+  };
+
+  const sectionStatus = (id: SectionId): ComplianceStatus | null => {
+    const statuses = result.checks.filter((check) => check.section === id).map((check) => check.status);
+    return statuses.length > 0 ? worstStatus(statuses) : null;
+  };
+
+  const failing = result.checks.filter((check) => check.status === "no-cumple");
+  const tight = result.checks.filter((check) => check.status === "limite");
+  const passed = result.checks.filter((check) => check.status === "cumple");
+  const isExample = dossier.holder.name === EXAMPLE_HOLDER;
+  const worstCircuit = result.circuits.reduce<number | null>((worst, entry) => (entry.line.dropPercent !== null && (worst === null || entry.line.dropPercent > worst) ? entry.line.dropPercent : worst), null);
+
+  const sectionBody = (id: SectionId) => {
+    switch (id) {
+      case "tipo":
+        return <KindSection dossier={dossier} update={update} documentation={documentation} />;
+      case "titular":
+        return <HolderSection dossier={dossier} update={update} />;
+      case "emplazamiento":
+        return <SiteSection dossier={dossier} update={update} />;
+      case "instalador":
+        return <InstallerSection dossier={dossier} update={update} />;
+      case "enlace":
+        return <LinkSection dossier={dossier} update={update} result={result} />;
+      case "cuadro":
+        return <BoardSection dossier={dossier} update={update} result={result} />;
+      case "circuitos":
+        return <CircuitsSection dossier={dossier} results={result.circuits} update={update} openIds={openCircuits} onOpenChange={changeCircuitOpen} />;
+      case "especiales":
+        return <SpecialSection dossier={dossier} update={update} />;
+      case "verificaciones":
+        return <VerificationSection dossier={dossier} update={update} />;
+      case "firma":
+        return <SignatureSection dossier={dossier} update={update} />;
+    }
+  };
+
+  return (
+    <div>
+      {/* Barra del expediente: ejemplos, copia y borrado */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="compact" onClick={() => loadExample("dwelling")}>
+          Ejemplo: vivienda
+        </Button>
+        <Button variant="outline" size="compact" onClick={() => loadExample("premises")}>
+          Ejemplo: local
+        </Button>
+        <span className="hidden flex-1 sm:block" />
+        <Button variant="ghost" size="compact" onClick={saveCopy}>
+          <FileDown aria-hidden />
+          Guardar copia
+        </Button>
+        <Button variant="ghost" size="compact" onClick={() => fileInput.current?.click()}>
+          <FileUp aria-hidden />
+          Abrir copia
+        </Button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept="application/json,.json"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(event) => {
+            void openCopy(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
+        <Button variant={confirmReset ? "accent" : "ghost"} size="compact" onClick={() => (confirmReset ? replaceDossier({ ...emptyDossier(), region: dossier.region }) : setConfirmReset(true))}>
+          <RotateCcw aria-hidden />
+          {confirmReset ? "Sí, borrar todo" : "Empezar de cero"}
+        </Button>
+        {confirmReset ? (
+          <button type="button" onClick={() => setConfirmReset(false)} className="min-h-11 rounded-control px-3 text-sm font-semibold text-muted-foreground hover:text-foreground">
+            Cancelar
+          </button>
+        ) : null}
+      </div>
+      {fileError ? (
+        <Notice tone="warn" className="mb-4">
+          {fileError}
+        </Notice>
+      ) : null}
+      {isExample ? (
+        <Notice tone="warn" title="Datos de ejemplo" className="mb-4">
+          El titular, la empresa y la instalación que ves son inventados, para que pruebes la herramienta. Cámbialos por los tuyos o pulsa «Empezar de cero».
+        </Notice>
+      ) : null}
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+        {/* Formulario */}
+        <div className="min-w-0 space-y-3">
+          {SECTIONS.map((section, index) => (
+            <FormSection
+              key={section.id}
+              id={section.id}
+              step={index + 1}
+              title={section.title}
+              summary={sectionSummary(section.id, dossier)}
+              status={sectionStatus(section.id)}
+              open={openSections.has(section.id)}
+              onToggle={() => toggleSection(section.id)}
+            >
+              {openSections.has(section.id) ? sectionBody(section.id) : null}
+            </FormSection>
+          ))}
+          <p className="px-1 text-xs leading-snug text-muted-foreground">El expediente se guarda solo en este dispositivo y no se envía a ningún sitio. {DISCLAIMER}</p>
+        </div>
+
+        {/* Resultado y documentos */}
+        <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100dvh-6rem)] lg:flex-col lg:gap-4 lg:space-y-0">
+          <section id="resultado" aria-label="Resultado" className="scroll-mt-24 rounded-card border border-border bg-card p-4 shadow-card lg:max-h-[38dvh] lg:shrink-0 lg:overflow-y-auto">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <StatusLight status={result.checks.length > 0 ? result.status : null} />
+              <p className="min-w-0 flex-1 text-sm leading-snug text-muted-foreground">
+                {result.checks.length === 0
+                  ? "Rellena el cuadro y los circuitos para ver las comprobaciones."
+                  : [
+                      failing.length > 0 ? `${failing.length} no ${failing.length === 1 ? "cumple" : "cumplen"}` : "",
+                      tight.length > 0 ? `${tight.length} al límite` : "",
+                      `${passed.length} ${passed.length === 1 ? "cumple" : "cumplen"}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+              </p>
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+              <Figure label="Documento" value={documentation.document === "project" ? "Proyecto" : "Memoria"} />
+              <Figure label="Potencia" value={result.installedPowerW > 0 ? formatCompact(result.installedPowerW / 1000, 2) : "—"} unit="kW" />
+              <Figure label="ΔU de la DI" value={result.di.dropPercent !== null ? formatNumber(result.di.dropPercent, 2) : "—"} unit="%" />
+              <Figure label="Peor circuito" value={worstCircuit !== null ? formatNumber(worstCircuit, 2) : "—"} unit="%" />
+            </dl>
+            {failing.length + tight.length > 0 ? (
+              <ul className="mt-3 space-y-1.5">
+                {[...failing, ...tight].map((check, index) => (
+                  <CheckRow key={`${check.code}-${index}`} check={check} onJump={jump} />
+                ))}
+              </ul>
+            ) : null}
+            {passed.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  aria-expanded={showPassed}
+                  onClick={() => setShowPassed((value) => !value)}
+                  className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-control px-1 text-sm font-semibold text-primary-text"
+                >
+                  <ChevronDown aria-hidden className={cn("size-4 transition-transform duration-200", showPassed && "rotate-180")} />
+                  {showPassed ? "Ocultar" : "Ver"} las {passed.length} que cumplen
+                </button>
+                {showPassed ? (
+                  <ul className="mt-1 space-y-1.5">
+                    {passed.map((check, index) => (
+                      <CheckRow key={`${check.code}-${index}`} check={check} onJump={jump} />
+                    ))}
+                  </ul>
+                ) : null}
+              </>
+            ) : null}
+          </section>
+
+          <DocumentsView set={set} dossier={deferred} assetBase={assetBase} className="lg:min-h-0 lg:flex-1" />
+        </div>
+      </div>
+
+      {/* En el móvil, el resultado y el acceso a los documentos van siempre a la vista, abajo */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-raised lg:hidden">
+        <div className="mx-auto flex max-w-6xl items-center gap-3">
+          <button type="button" onClick={() => scrollTo("resultado")} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left">
+            <StatusLight status={result.checks.length > 0 ? result.status : null} size="sm" />
+            {failing.length + tight.length > 0 ? <span className="truncate text-xs text-muted-foreground">{failing.length + tight.length} por revisar</span> : null}
+          </button>
+          <Button size="compact" onClick={() => scrollTo("documentos")}>
+            <FileText aria-hidden />
+            Ver documentos
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function scrollTo(id: string): void {
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function Figure({ label, value, unit }: { label: string; value: string; unit?: string }) {
+  return (
+    <div className="rounded-control border border-border px-3 py-2">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 font-mono text-base font-semibold text-foreground">
+        {value}
+        {unit && value !== "—" ? <span className="ml-1 text-xs font-medium text-muted-foreground">{unit}</span> : null}
+      </dd>
+    </div>
+  );
+}
+
+function CheckRow({ check, onJump }: { check: Check; onJump: (check: Check) => void }) {
+  return (
+    <li>
+      <button type="button" onClick={() => onJump(check)} className="flex w-full items-start gap-2.5 rounded-control px-2 py-2 text-left transition-colors hover:bg-muted">
+        <StatusDot status={check.status} className="mt-1" />
+        <span className="min-w-0 text-sm leading-snug">
+          <span className="font-semibold text-foreground">{check.subject}.</span> <span className="text-foreground">{check.message}</span>{" "}
+          <span className="text-xs text-muted-foreground">{check.reference}</span>
+        </span>
+      </button>
+    </li>
+  );
+}

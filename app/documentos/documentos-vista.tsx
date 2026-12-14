@@ -1,0 +1,217 @@
+"use client";
+
+// Vista previa de los documentos del expediente (memoria, unifilar, cálculos
+// y borrador del certificado) y descarga en PDF. La vista previa y el PDF
+// salen del mismo modelo de página, así que coinciden.
+
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { Download, Maximize2, Minimize2 } from "lucide-react";
+import { Notice } from "@/components/calculadora/notice";
+import { Button } from "@/components/ui/button";
+import type { DocumentSet } from "@/lib/documentos/documentos";
+import type { DocFile } from "@/lib/documentos/pagina";
+import type { Dossier } from "@/lib/documentos/tipos";
+import { cn } from "@/lib/utils";
+import { PagePreview } from "./vista-pagina";
+
+type TabId = "mtd" | "unifilar" | "calculos" | "certificado";
+
+/** Nombre de archivo sin acentos ni espacios a partir del titular. */
+function slug(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+}
+
+function saveBytes(bytes: Uint8Array, fileName: string): void {
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const url = URL.createObjectURL(new Blob([buffer], { type: "application/pdf" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // El navegador necesita un momento para empezar la descarga antes de soltar la dirección
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+interface DocumentsViewProps {
+  set: DocumentSet;
+  dossier: Dossier;
+  /** Carpeta de la que cuelgan los impresos (vacía en la web). */
+  assetBase: string;
+  className?: string;
+}
+
+export function DocumentsView({ set, dossier, assetBase, className }: DocumentsViewProps) {
+  const [tab, setTab] = useState<TabId>("mtd");
+  const [expanded, setExpanded] = useState(false);
+  const [busy, setBusy] = useState<"all" | "one" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const tabs: ReadonlyArray<{ id: TabId; label: string; file: DocFile }> = [
+    { id: "mtd", label: "Memoria", file: set.mtd },
+    { id: "unifilar", label: "Unifilar", file: set.unifilar },
+    { id: "calculos", label: "Cálculos", file: set.calculations },
+    { id: "certificado", label: "Certificado", file: set.certificate },
+  ];
+  const active = tabs.find((candidate) => candidate.id === tab) ?? tabs[0];
+  const holder = slug(dossier.holder.name) || "expediente";
+
+  const download = async (files: ReadonlyArray<DocFile>, fileName: string, which: "all" | "one") => {
+    setBusy(which);
+    setError(null);
+    try {
+      // pdf-lib solo se descarga cuando se pide el primer PDF
+      const { renderPdf } = await import("@/lib/documentos/pdf");
+      const bytes = await renderPdf(
+        files,
+        async (url) => {
+          const response = await fetch(`${assetBase}${url}`);
+          if (!response.ok) throw new Error(`No se ha podido leer el impreso (${response.status})`);
+          return new Uint8Array(await response.arrayBuffer());
+        },
+        { author: dossier.installer.company || dossier.installer.installerName || undefined, subject: "Instalación eléctrica en baja tensión" },
+      );
+      saveBytes(bytes, fileName);
+    } catch {
+      setError("No se ha podido generar el PDF. Comprueba la conexión y vuelve a intentarlo.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // A pantalla completa: la página de debajo no se mueve y Escape la cierra
+  useEffect(() => {
+    if (!expanded) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setExpanded(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [expanded]);
+
+  const view = (
+    <section
+      id="documentos"
+      aria-label="Documentos del expediente"
+      className={cn(
+        "scroll-mt-24 rounded-card border border-border bg-card shadow-card",
+        expanded ? "fixed inset-0 z-50 flex flex-col overflow-hidden rounded-none border-0" : cn("flex flex-col", className),
+      )}
+    >
+      <div className="flex items-center gap-2 border-b border-border px-3 py-2 sm:px-4">
+        <div role="tablist" aria-label="Documento" className="-mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto px-1">
+          {tabs.map((candidate) => (
+            <button
+              key={candidate.id}
+              type="button"
+              role="tab"
+              id={`pestana-${candidate.id}`}
+              aria-selected={candidate.id === active.id}
+              aria-controls="panel-documento"
+              onClick={() => setTab(candidate.id)}
+              className={cn(
+                "min-h-11 shrink-0 rounded-control px-2 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors duration-150 sm:px-3 sm:text-sm",
+                candidate.id === active.id ? "bg-primary-soft text-primary-text" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {candidate.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          aria-label={expanded ? "Salir de la pantalla completa" : "Ver a pantalla completa"}
+          title={expanded ? "Salir de la pantalla completa" : "Ver a pantalla completa"}
+          aria-pressed={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          {expanded ? <Minimize2 aria-hidden className="size-5" /> : <Maximize2 aria-hidden className="size-5" />}
+        </button>
+      </div>
+
+      <div id="panel-documento" role="tabpanel" aria-labelledby={`pestana-${active.id}`} className="min-h-0 flex-1 overflow-y-auto bg-muted px-3 py-3 sm:px-4">
+        {active.id === "mtd" && !set.officialForm ? (
+          <Notice tone="warn" className="mb-3">
+            Este es el modelo general, con el contenido mínimo de la ITC-BT-04. No es el impreso oficial de tu comunidad.
+          </Notice>
+        ) : null}
+        {active.id === "certificado" ? (
+          <Notice tone="warn" className="mb-3">
+            Es un borrador para preparar el certificado, no el documento oficial.
+            {dossier.region === "valencia" ? " En la Comunitat Valenciana el certificado lo genera el trámite telemático de la Generalitat." : ""}
+          </Notice>
+        ) : null}
+        {active.id === "mtd"
+          ? set.notes.map((note) => (
+              <Notice key={note.code} tone={note.code === "project-needed" || note.code.startsWith("overflow") ? "warn" : "info"} className="mb-3">
+                {note.message}
+              </Notice>
+            ))
+          : null}
+        {/* En el móvil las páginas se pasan de lado, con el dedo; en pantallas anchas van una debajo de otra */}
+        <ol className={cn(expanded ? "mx-auto max-w-4xl space-y-3" : "-mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-1 sm:-mx-4 sm:px-4 lg:mx-0 lg:block lg:space-y-3 lg:overflow-visible lg:px-0 lg:pb-0")}>
+          {active.file.pages.map((page, index) => (
+            <li key={index} className={cn(!expanded && active.file.pages.length > 1 && "w-[88%] shrink-0 snap-center lg:w-auto", !expanded && active.file.pages.length === 1 && "w-full shrink-0")}>
+              <div className="overflow-hidden rounded-[3px] border border-border shadow-card">
+                <PagePreview page={page} assetBase={assetBase} />
+              </div>
+              <p className="mt-1 text-center text-xs text-muted-foreground">
+                {active.file.title} · página {index + 1} de {active.file.pages.length}
+              </p>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div className="border-t border-border px-3 py-3 sm:px-4">
+        {error ? (
+          <p role="alert" className="mb-2 text-sm font-medium text-bad-text">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="accent"
+            size="compact"
+            loading={busy === "all"}
+            disabled={busy !== null}
+            onClick={() => download([set.mtd, set.unifilar, set.calculations], `memoria-tecnica-${holder}.pdf`, "all")}
+            className="flex-1"
+          >
+            <Download aria-hidden />
+            Memoria completa (PDF)
+          </Button>
+          <Button
+            variant="outline"
+            size="compact"
+            loading={busy === "one"}
+            disabled={busy !== null}
+            onClick={() => download([active.file], `${active.file.fileName}-${holder}.pdf`, "one")}
+            className="flex-1"
+          >
+            <Download aria-hidden />
+            Solo {active.label.toLowerCase()}
+          </Button>
+        </div>
+        <p className="mt-2 text-xs leading-snug text-muted-foreground">La memoria completa lleva la memoria, el esquema unifilar y los cálculos. El PDF se crea en tu navegador: los datos no salen de tu dispositivo.</p>
+      </div>
+    </section>
+  );
+
+  // A pantalla completa se saca de la columna (que va pegada al desplazarse) para que tape también la cabecera
+  return expanded ? createPortal(view, document.body) : view;
+}

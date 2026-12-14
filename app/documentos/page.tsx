@@ -1,0 +1,36 @@
+import type { Metadata } from "next";
+import { CalculatorPage } from "@/components/calculadora/calculator-page";
+import { DocumentContent, documentFaqs } from "@/content/calculadoras/documentos-cie-mtd";
+import { calculators } from "@/lib/calculadoras";
+import { DocumentWorkspace } from "./workspace";
+
+const path = "/documentos";
+
+const description =
+  "Rellena los datos de la instalación y obtén la memoria técnica de diseño, el esquema unifilar, los cálculos y el borrador del certificado, listos en PDF.";
+
+export const metadata: Metadata = {
+  // Menos de 60 caracteres con el nombre del sitio
+  title: "Memoria técnica (MTD) y boletín eléctrico",
+  description,
+  alternates: { canonical: path },
+};
+
+export default function DocumentsPage() {
+  const related = calculators.filter((calculator) => ["E1", "E2", "E5"].includes(calculator.code));
+
+  return (
+    <CalculatorPage
+      title="Memoria técnica de diseño y certificado de instalación"
+      description={description}
+      norm="REBT · ITC-BT-04, 05, 15, 19 y 25"
+      path={path}
+      breadcrumbs={[{ href: "/", label: "Inicio" }, { label: "Memoria y certificado" }]}
+      content={<DocumentContent />}
+      faqs={documentFaqs}
+      related={related}
+    >
+      <DocumentWorkspace />
+    </CalculatorPage>
+  );
+}

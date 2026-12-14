@@ -5,7 +5,11 @@
 // 0.4.0: valores del REBT e ICT contrastados con el texto oficial el 13/12/2026;
 // corregidos los registros de toma de la ICT. Faltan las tablas UNE.
 // 0.4.1: registros de toma según la Orden ECE/983/2019 (fibra y locales por estancia).
-export const NORMATIVE_VERSION = "0.4.1-revision-parcial";
+// 0.5.0: para el generador de la memoria y del certificado se añaden, leídas en
+// el BOE el 14/12/2026, la tabla 1 de la ITC-BT-19 (intensidades admisibles), las
+// tablas 2, 5 y 9 de la ITC-BT-21 (tubos), la ITC-BT-04 (proyecto o memoria), la
+// ITC-BT-05 (inspecciones) y las cargas de la tabla 1 de la ITC-BT-25.
+export const NORMATIVE_VERSION = "0.5.0-revision-parcial";
 
 /**
  * Fecha (AAAA-MM-DD) de la última revisión de los valores contra el texto

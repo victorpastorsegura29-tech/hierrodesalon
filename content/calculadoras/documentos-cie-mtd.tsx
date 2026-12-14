@@ -1,0 +1,88 @@
+// Texto explicativo del generador de la memoria técnica de diseño y del
+// certificado de instalación.
+// BORRADOR pendiente de revisión por el titular (contenido técnico y redacción).
+
+import type { Faq } from "@/content/preguntas";
+import { MTD_VALENCIA_SOURCE } from "@/lib/documentos/modelos/valencia/origen";
+import { BT19_AMBIENT_TEMPERATURE_C } from "@/lib/normativa/itc-bt-19";
+
+export const documentFaqs: Faq[] = [
+  {
+    question: "¿La memoria que sale es la oficial?",
+    answer: `En la Comunitat Valenciana, sí: los datos se escriben sobre el impreso de la memoria técnica de diseño que publica la Generalitat (edición ${MTD_VALENCIA_SOURCE.edition}), casilla a casilla, y el PDF queda listo para firmar. En el resto de comunidades sale un modelo general con el contenido mínimo que pide la ITC-BT-04, que sirve de base pero no es el impreso de tu comunidad. Los modelos de las demás comunidades se irán añadiendo.`,
+  },
+  {
+    question: "¿Y el certificado de instalación o boletín?",
+    answer:
+      "Sale un borrador con todos los datos en el orden del certificado. No es el documento oficial: en la Comunitat Valenciana el certificado lo genera el propio trámite telemático de la Generalitat, con sus formularios, y lo firma la empresa instaladora. El borrador sirve para tener los datos y los cálculos preparados antes de entrar en el trámite.",
+  },
+  {
+    question: "¿Me dice si necesito proyecto?",
+    answer:
+      "Sí. Con la clase de instalación, la potencia y lo que marques (local mojado, riesgo de incendio, piscina, recarga de vehículos...) se compara con la tabla del apartado 3.1 de la ITC-BT-04 y se indica si basta la memoria o hace falta proyecto, y si la instalación pasa inspección inicial de un organismo de control (ITC-BT-05).",
+  },
+  {
+    question: "¿Cómo se calculan las secciones y las caídas de tensión?",
+    answer: `La intensidad admisible sale de la tabla 1 de la ITC-BT-19 (cobre, ${BT19_AMBIENT_TEMPERATURE_C} °C), según la forma de instalación y el aislamiento. Se comprueba que el automático protege al cable y la caída de tensión de cada línea con su límite. En las viviendas se siguen la tabla 1 y el apartado 3 de la ITC-BT-25: la caída se calcula con la intensidad del automático y hasta el punto más alejado.`,
+  },
+  {
+    question: "¿Dónde se guardan los datos del titular?",
+    answer:
+      "En tu dispositivo. El expediente se guarda como borrador en el propio navegador y el PDF se crea ahí mismo: nada se envía a un servidor. Puedes guardar una copia en un archivo y abrirla después, en este equipo o en otro.",
+  },
+  {
+    question: "¿Puedo hacer la memoria de un edificio entero?",
+    answer:
+      "De momento se hace un suministro por expediente: una derivación individual y un cuadro. Un edificio con varias derivaciones individuales, o una instalación con cuadros secundarios, todavía no caben en un solo expediente.",
+  },
+];
+
+export function DocumentContent() {
+  return (
+    <>
+      <h2>Qué hace</h2>
+      <p>
+        Rellenas los datos del titular, del emplazamiento y de la instalación, y la herramienta calcula las líneas, comprueba lo que exige el Reglamento electrotécnico para baja tensión
+        y prepara los documentos: la memoria técnica de diseño, el esquema unifilar, los cálculos justificativos y un borrador del certificado de instalación.
+      </p>
+      <p>
+        A la derecha ves cada documento tal como saldrá en el PDF, y cambia mientras escribes. Las comprobaciones que no se cumplen aparecen arriba: al pulsar una, se abre el apartado
+        del formulario donde se corrige.
+      </p>
+
+      <h2>Qué documentos salen</h2>
+      <ul>
+        <li>
+          <strong>Memoria técnica de diseño.</strong> En la Comunitat Valenciana, sobre el impreso oficial de la Generalitat. En las demás, un modelo general con el contenido de la
+          ITC-BT-04.
+        </li>
+        <li>
+          <strong>Esquema unifilar.</strong> Del contador al último circuito, con las protecciones, las secciones y los tubos. Si cabe, va también dentro de su recuadro del impreso; si
+          no, el impreso lleva un diagrama de bloques y el unifilar va en hoja aparte.
+        </li>
+        <li>
+          <strong>Cálculos justificativos.</strong> Las fórmulas, cada línea con su intensidad, su intensidad admisible y su caída de tensión, y la lista de comprobaciones con el
+          artículo de cada una.
+        </li>
+        <li>
+          <strong>Borrador del certificado.</strong> Los datos en el orden del certificado de instalación, para copiarlos al trámite de tu comunidad.
+        </li>
+      </ul>
+
+      <h2>Qué comprueba</h2>
+      <ul>
+        <li>Que la intensidad de cada línea no supera la de su protección, ni esta la admisible del cable.</li>
+        <li>La caída de tensión de la derivación individual y de cada circuito, y la suma de las dos.</li>
+        <li>En viviendas, los mínimos de la ITC-BT-25: interruptor general, diferenciales, sección, automático y número de puntos de cada circuito.</li>
+        <li>La resistencia de la puesta a tierra que admite el diferencial instalado.</li>
+        <li>Si la instalación precisa proyecto y si pasa inspección inicial.</li>
+      </ul>
+
+      <h2>Qué tienes que revisar tú</h2>
+      <p>
+        La herramienta no ve la obra. Los factores de corrección por agrupamiento o por temperatura, el poder de corte necesario en el cuadro y la selectividad entre protecciones los
+        decide quien firma. Revisa siempre el PDF antes de firmarlo y presentarlo.
+      </p>
+    </>
+  );
+}

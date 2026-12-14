@@ -292,3 +292,56 @@ export const PROTECTIVE_CONDUCTOR = {
   fixedSectionMm2: 16,
   ratioAbove: 0.5,
 } as const;
+
+// ---------------------------------------------------------------------------
+// ITC-BT-25 · Previsión de carga de cada circuito de una vivienda
+// ---------------------------------------------------------------------------
+
+/**
+ * Potencia prevista por toma y factores de simultaneidad y de utilización de
+ * cada circuito. ITC-BT-25, apdo. 3, tabla 1 (leída en el BOE el 14/12/2026).
+ * La intensidad prevista del circuito es I = n · Ia · Fs · Fu.
+ * C8, C9 y C11 no tienen potencia por toma: la tabla solo fija su máximo.
+ */
+export const DWELLING_CIRCUIT_LOAD: Record<
+  DwellingCircuitCode,
+  { powerPerOutletW: number; simultaneity: number; utilisation: number } | { maxPowerW: number }
+> = {
+  C1: { powerPerOutletW: 200, simultaneity: 0.75, utilisation: 0.5 },
+  C2: { powerPerOutletW: 3450, simultaneity: 0.2, utilisation: 0.25 },
+  C3: { powerPerOutletW: 5400, simultaneity: 0.5, utilisation: 0.75 },
+  C4: { powerPerOutletW: 3450, simultaneity: 0.66, utilisation: 0.75 },
+  C5: { powerPerOutletW: 3450, simultaneity: 0.4, utilisation: 0.5 },
+  C8: { maxPowerW: 5750 },
+  C9: { maxPowerW: 5750 },
+  C10: { powerPerOutletW: 3450, simultaneity: 1, utilisation: 0.75 },
+  C11: { maxPowerW: 2300 },
+};
+
+/**
+ * Intensidad nominal mínima del interruptor general automático de una
+ * vivienda, en A. ITC-BT-25, apdo. 2.1 (comprobado).
+ */
+export const DWELLING_MAIN_BREAKER_MIN_A = 25;
+
+// ---------------------------------------------------------------------------
+// ITC-BT-17, 18 y 24 · Cuadro general y protección contra contactos indirectos
+// ---------------------------------------------------------------------------
+
+/**
+ * Poder de corte mínimo del interruptor general automático, en A.
+ * ITC-BT-17, apdo. 1.3 (comprobado): «de 4.500 A como mínimo».
+ */
+export const MAIN_BREAKER_MIN_BREAKING_CAPACITY_A = 4500;
+
+/**
+ * Tensión de contacto límite convencional, en V. ITC-BT-24, apdo. 4.1 (50 V
+ * en condiciones normales) e ITC-BT-18, apdo. 9 (24 V en local o
+ * emplazamiento conductor y 50 V en los demás casos). Comprobado.
+ * En el esquema TT debe cumplirse RA · Ia ≤ U (ITC-BT-24, apdo. 4.1.2), donde
+ * Ia es la corriente diferencial-residual asignada del diferencial.
+ */
+export const TOUCH_VOLTAGE_LIMIT_V = {
+  normal: 50,
+  conductive: 24,
+} as const;
