@@ -1,0 +1,169 @@
+"use client";
+
+// Lanza el análisis de los planos en un trabajador aparte (la página no se
+// queda parada mientras se mide un edificio) y, si el navegador no puede, en
+// la propia página. Si se piden cambios mientras se calcula, solo se hace el
+// último.
+
+import { useEffect, useRef, useState } from "react";
+import { DxfError, parseDxf, type DxfDocument } from "@/lib/planos/dxf";
+import { analyzeBuilding, type BuildingAnalysis, type BuildingOptionsInput } from "@/lib/planos/edificio";
+import type { AnalysisRequest, AnalysisResponse, WorkerFile } from "./analisis-worker";
+
+export interface PlanFile extends WorkerFile {
+  /** Tamaño del archivo, en bytes. */
+  size: number;
+}
+
+export interface AnalysisFailure {
+  message: string;
+  /** El fallo es de lectura del DXF (no del análisis). */
+  dxf: boolean;
+  /** Archivo que no se ha podido leer, si se sabe. */
+  fileId: number | null;
+}
+
+interface Job {
+  files: PlanFile[];
+  options: BuildingOptionsInput;
+}
+
+interface Done extends Job {
+  building: BuildingAnalysis | null;
+  failure: AnalysisFailure | null;
+}
+
+export interface AnalysisState {
+  /** Último edificio medido (puede ser de unos ajustes anteriores mientras se calcula el nuevo). */
+  building: BuildingAnalysis | null;
+  /** Fallo del último cálculo, si lo hubo. */
+  failure: AnalysisFailure | null;
+  /** `true` mientras lo que se ve no corresponde a los archivos y ajustes de ahora. */
+  busy: boolean;
+}
+
+const failureOf = (problem: unknown, fileId: number | null): AnalysisFailure => ({
+  message: problem instanceof Error ? problem.message : String(problem),
+  dxf: problem instanceof DxfError,
+  fileId,
+});
+
+export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsInput): AnalysisState {
+  const [done, setDone] = useState<Done | null>(null);
+  const engineRef = useRef<{ request: (job: Job) => void } | null>(null);
+
+  useEffect(() => {
+    let disposed = false;
+    let worker: Worker | null = null;
+    let broken = typeof Worker === "undefined";
+    let sentFiles: PlanFile[] | null = null;
+    let running: (Job & { id: number }) | null = null;
+    let pending: Job | null = null;
+    let nextId = 1;
+    let timer = 0;
+    // Planos ya leídos, para el cálculo en la propia página.
+    const documents = new Map<number, DxfDocument>();
+
+    const finish = (job: Job, building: BuildingAnalysis | null, failure: AnalysisFailure | null) => {
+      if (!disposed) setDone({ files: job.files, options: job.options, building, failure });
+    };
+    const next = () => {
+      if (running || !pending || disposed) return;
+      const job = pending;
+      pending = null;
+      start(job);
+    };
+    const runHere = (job: Job & { id: number }) => {
+      // Un instante después, para que dé tiempo a pintar «Analizando…».
+      timer = window.setTimeout(() => {
+        timer = 0;
+        let current: number | null = null;
+        try {
+          const sources = job.files.map((file) => {
+            current = file.id;
+            let document = documents.get(file.id);
+            if (!document) {
+              document = parseDxf(file.text);
+              documents.set(file.id, document);
+            }
+            return { name: file.name, source: document };
+          });
+          current = null;
+          finish(job, analyzeBuilding(sources, job.options), null);
+        } catch (problem) {
+          finish(job, null, failureOf(problem, current));
+        }
+        running = null;
+        next();
+      }, 30);
+    };
+    const onMessage = (event: MessageEvent<AnalysisResponse>) => {
+      const response = event.data;
+      if (!running || response.id !== running.id) return;
+      const job = running;
+      running = null;
+      if ("building" in response) finish(job, response.building, null);
+      else finish(job, null, { message: response.error, dxf: response.dxf, fileId: response.fileId });
+      next();
+    };
+    const onError = (event: Event) => {
+      // El trabajador no ha podido arrancar o se ha roto: se sigue en la página.
+      event.preventDefault();
+      broken = true;
+      worker?.terminate();
+      worker = null;
+      sentFiles = null;
+      if (running) {
+        const job = running;
+        running = null;
+        pending ??= job;
+      }
+      next();
+    };
+    const start = (job: Job) => {
+      running = { ...job, id: nextId++ };
+      if (!broken && !worker) {
+        try {
+          worker = new Worker(new URL("./analisis-worker.ts", import.meta.url), { type: "module" });
+          worker.addEventListener("message", onMessage);
+          worker.addEventListener("error", onError);
+        } catch {
+          broken = true;
+          worker = null;
+        }
+      }
+      if (broken || !worker) {
+        runHere(running);
+        return;
+      }
+      if (sentFiles !== job.files) {
+        const message: AnalysisRequest = { type: "files", files: job.files.map(({ id, name, text }) => ({ id, name, text })) };
+        worker.postMessage(message);
+        sentFiles = job.files;
+      }
+      const message: AnalysisRequest = { type: "analyze", id: running.id, fileIds: job.files.map((file) => file.id), options: job.options };
+      worker.postMessage(message);
+    };
+
+    engineRef.current = {
+      request(job) {
+        if (running) pending = job;
+        else start(job);
+      },
+    };
+    return () => {
+      disposed = true;
+      engineRef.current = null;
+      if (timer) window.clearTimeout(timer);
+      worker?.terminate();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (files.length > 0) engineRef.current?.request({ files, options });
+  }, [files, options]);
+
+  if (files.length === 0) return { building: null, failure: null, busy: false };
+  const current = done !== null && done.files === files && done.options === options;
+  return { building: done?.building ?? null, failure: current ? done.failure : null, busy: !current };
+}

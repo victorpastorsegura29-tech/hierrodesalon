@@ -85,7 +85,7 @@ export interface PlanCircuit {
   /** Fila de la tabla 1 de la ITC-BT-25 de la que toma sus características. */
   baseCode: DwellingCircuitCode;
   name: string;
-  /** Punto (de tipo cuadro) del que sale. */
+  /** Punto (de tipo cuadro) del que sale. En un edificio, −1 en las plantas que no tienen su cuadro. */
   panelId: number;
   pointIds: number[];
   /** Puntos de utilización que cuentan para el máximo (los interruptores no cuentan). */
@@ -127,6 +127,17 @@ export interface PlanCircuit {
   unitKey?: string;
   /** En edificios, si el circuito pasa por varias plantas: metros de toda la línea (los demás campos son los de esta planta). */
   whole?: { conduitM: number; conduitOrderM: number; cableOrderM: number; horizontalM: number; verticalM: number; points: number; floors: number };
+  /** En edificios, si el circuito pasa por varias plantas: su montante en esta planta. */
+  riser?: CircuitRiser | null;
+}
+
+/** Montante de un circuito que pasa por varias plantas, visto desde una de ellas. */
+export interface CircuitRiser {
+  /** Dónde sube o baja, en coordenadas de la planta. */
+  at: Point2;
+  /** Si desde esta planta sigue hacia arriba o hacia abajo. */
+  up: boolean;
+  down: boolean;
 }
 
 /** Tipo de circuito: de vivienda (tabla de la ITC-BT-25) o de local, oficina o zonas comunes. */

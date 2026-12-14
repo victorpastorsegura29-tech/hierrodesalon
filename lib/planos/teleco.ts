@@ -555,3 +555,48 @@ export function calculateTelecom(input: TelecomInput): TelecomModel {
     warnings,
   };
 }
+
+/** Material de telecomunicaciones de las plantas elegidas, con el margen y con las copias de las plantas tipo. */
+export interface TelecomSelectionTotals {
+  outlets: number;
+  paus: number;
+  cablesOrderM: Record<TelecomCable, number>;
+  interiorConduitOrderM: number;
+  secondaryConduitOrderM: number;
+}
+
+/**
+ * Lo mismo que los totales del modelo, pero solo con lo que está en las plantas
+ * elegidas: las tomas de esas plantas, los PAU que hay en ellas y la
+ * canalización secundaria de las unidades cuyo PAU está en ellas.
+ */
+export function telecomSelectionTotals(model: TelecomModel, floorKeys: ReadonlyArray<string>, marginPercent: number): TelecomSelectionTotals {
+  const chosen = new Set(floorKeys);
+  const margin = 1 + marginPercent / 100;
+  const cablesOrderM: Record<TelecomCable, number> = { utp: 0, coax: 0, fiber: 0 };
+  let interiorConduitOrderM = 0;
+  let secondaryConduitOrderM = 0;
+  let outlets = 0;
+  let paus = 0;
+  for (const unit of model.units) {
+    const copies = unit.copies;
+    for (const outlet of unit.outlets) {
+      if (!chosen.has(outlet.floorKey)) continue;
+      outlets += copies;
+      for (const service of outlet.services) {
+        const cable = CABLE_OF[service];
+        if (cable) cablesOrderM[cable] += outlet.lengthM * margin * copies;
+      }
+      interiorConduitOrderM += outlet.lengthM * margin * copies;
+    }
+    if (unit.pau && chosen.has(unit.pau.floorKey)) paus += copies;
+    if (unit.secondary && chosen.has(unit.secondary.floorKey)) secondaryConduitOrderM += unit.secondary.lengthM * SECONDARY_CANALIZATION.dwellingConduits * margin * copies;
+  }
+  return { outlets, paus, cablesOrderM, interiorConduitOrderM, secondaryConduitOrderM };
+}
+
+/** Cable que lleva cada servicio, o `null` (toma configurable o sin identificar). */
+export function cableOfService(service: TelecomService): TelecomCable | null {
+  return CABLE_OF[service];
+}
+

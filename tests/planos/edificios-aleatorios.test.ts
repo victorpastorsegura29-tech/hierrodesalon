@@ -28,7 +28,19 @@ function sweepBuildings(first: number, last: number, forced: RandomBuildingOptio
   return failures;
 }
 
+/**
+ * Edificios (de tipo al azar) que fallaron alguna vez, uno por cada causa:
+ * plantas que se montaban unas sobre otras en el papel, el rótulo «ÁTICO» leído
+ * como título, dos tabiques a 2 cm que salían como un muro deforme y oficinas
+ * con el mismo nombre en dos plantas.
+ */
+const REGRESSIONS = [2, 13, 30, 35, 44, 47, 120, 209];
+
 describe("edificios al azar contra su medida exacta", () => {
+  it("edificios que fallaron alguna vez", () => {
+    expect(REGRESSIONS.flatMap((seed) => sweepBuildings(seed, seed))).toEqual([]);
+  }, LONG);
+
   it("bloques de pisos con locales, garaje y ático", () => {
     expect(sweepBuildings(from, until(4), { kind: "residential" })).toEqual([]);
   }, LONG);

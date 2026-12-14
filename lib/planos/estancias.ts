@@ -396,6 +396,11 @@ function cleanLabel(text: string): string {
   return lower.charAt(0).toLocaleUpperCase("es-ES") + lower.slice(1);
 }
 
+/** Nombre de una estancia a partir de sus rótulos: «Cocina + Salón». */
+export function roomNameOf(labels: ReadonlyArray<RoomLabel>): string {
+  return [...new Set(labels.map((label) => cleanLabel(label.text)))].join(" + ");
+}
+
 /**
  * Pinta los muros en la cuadrícula y saca de ahí la planta y las estancias.
  * `blockers` son los tramos que no se pueden atravesar: muros, ventanas y
@@ -786,8 +791,7 @@ export function buildFloorMap(
       room.name = `Estancia ${unnamed.count}`;
       continue;
     }
-    const names = [...new Set(room.labels.map((label) => cleanLabel(label.text)))];
-    room.name = names.join(" + ");
+    room.name = roomNameOf(room.labels);
     // Con varios rótulos (cocina abierta al salón) manda el primero como tipo general.
     room.type = room.labels[0].type;
     if (room.name === "") room.name = ROOM_TYPE_NAMES[room.type];

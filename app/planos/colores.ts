@@ -3,6 +3,7 @@
 
 import type { ConductorRole } from "@/lib/normativa/conductores";
 import type { PointKind } from "@/lib/planos/clasificar";
+import type { UnitType } from "@/lib/planos/unidades";
 
 const CIRCUIT_COLORS: Record<string, string> = {
   C1: "#e11d48",
@@ -52,3 +53,31 @@ export const CONDUCTOR_DRAW_COLORS: Record<ConductorRole, string> = {
 
 /** Segundo color del conductor de protección, que va a franjas verdes y amarillas. */
 export const PROTECTION_STRIPE_COLOR = "#f5d21a";
+
+/** Color del suelo de cada tipo de unidad en el modelo del edificio (y en su leyenda). */
+export const UNIT_TYPE_COLORS: Record<UnitType, string> = {
+  dwelling: "#60a5fa",
+  premises: "#f59e0b",
+  office: "#a78bfa",
+  garage: "#94a3b8",
+  common: "#cbd5e1",
+};
+
+/** Colores de la parte común de la instalación eléctrica del edificio. */
+export const LINK_COLORS = {
+  /** Derivaciones individuales. */
+  individual: "#b45309",
+  /** Línea general de alimentación. */
+  general: "#b91c1c",
+};
+
+/** Colores del modelo de telecomunicaciones: un color por tipo de cable y por canalización. */
+export const TELECOM_COLORS = {
+  utp: "#2563eb",
+  coax: "#ea580c",
+  fiber: "#16a34a",
+  other: "#64748b",
+  pau: "#0f766e",
+  secondary: "#7c3aed",
+  principal: "#4c1d95",
+};

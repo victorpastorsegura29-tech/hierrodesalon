@@ -4,9 +4,11 @@
 
 import { CIRCUIT_BY_KIND, type PointKind } from "@/lib/planos/clasificar";
 import type { Point2 } from "@/lib/planos/dxf";
-import { analyzeBuilding, selectionTotals, type BuildingAnalysis, type BuildingFloor, type BuildingUnit } from "@/lib/planos/edificio";
+import { analyzeBuilding, selectionSummary, selectionTotals, type BuildingAnalysis, type BuildingFloor, type BuildingUnit } from "@/lib/planos/edificio";
+import { buildPlanScene } from "@/lib/planos/escena";
 import { roomAt } from "@/lib/planos/estancias";
 import { writeDxf } from "@/lib/planos/escribir-dxf";
+import { telecomSelectionTotals } from "@/lib/planos/teleco";
 import type { LayoutPointKind } from "@/lib/planos/generador-edificio";
 import type { RandomBuilding } from "./edificio-aleatorio";
 
@@ -129,7 +131,9 @@ export function checkBuilding(input: RandomBuilding): BuildingCheck {
     if (!keys || keys.size !== 1) continue;
     const found = unitByKey.get([...keys][0])!;
     if (found.type !== unit.type) fail(`${unit.key}: sale como ${found.type} y es ${unit.type}`);
-    if (unit.name !== null && found.name !== unit.name) fail(`${unit.key}: se llama «${found.name}» y es «${unit.name}»`);
+    // Si el plano repite un nombre (una «OFICINA B» en cada planta), se le añade la planta.
+    const repeatedName = unit.name !== null && truth.units.filter((other) => other.name === unit.name).length > 1;
+    if (unit.name !== null && found.name !== unit.name && !(repeatedName && found.name.startsWith(`${unit.name} (`))) fail(`${unit.key}: se llama «${found.name}» y es «${unit.name}»`);
     if (found.copies !== (repeatOf.get(unit.key) ?? 1)) fail(`${found.name}: ${found.copies} copias y son ${repeatOf.get(unit.key)}`);
   }
   const realUnits = building.units.filter((unit) => unit.type !== "common");
@@ -170,6 +174,16 @@ export function checkBuilding(input: RandomBuilding): BuildingCheck {
       for (const id of circuit.pointIds) inCircuits.set(id, (inCircuits.get(id) ?? 0) + 1);
       if (circuit.outsideM > OUTSIDE_TOLERANCE_M) fail(`${found.name}, ${circuit.id}: ${circuit.outsideM.toFixed(2)} m fuera de su unidad`);
       if (!Number.isFinite(circuit.conduitM)) fail(`${found.name}, ${circuit.id}: no se ha podido trazar`);
+      // El cuadro solo cuenta en su planta, y en las demás el circuito llega por su montante.
+      const whole = building.circuits.find((item) => item.id === circuit.id);
+      if (!whole) fail(`${found.name}, ${circuit.id}: no está entre los circuitos del edificio`);
+      else if (!building.single) {
+        const panelHere = whole.panelFloorKey === found.key;
+        if (panelHere !== (circuit.panelId !== -1)) fail(`${found.name}, ${circuit.id}: cuadro mal puesto en la planta`);
+        if (panelHere && found.analysis.points.find((point) => point.id === circuit.panelId)?.kind !== "panel") fail(`${found.name}, ${circuit.id}: su cuadro no es un cuadro`);
+        if ((whole.floorKeys.length > 1) !== Boolean(circuit.riser)) fail(`${found.name}, ${circuit.id}: montante ${circuit.riser ? "de más" : "que falta"}`);
+        if (circuit.riser && !circuit.riser.up && !circuit.riser.down) fail(`${found.name}, ${circuit.id}: montante sin dirección`);
+      }
     }
     for (const point of found.analysis.points) {
       if (!(point.kind in CIRCUIT_BY_KIND)) continue;
@@ -244,6 +258,51 @@ export function checkBuilding(input: RandomBuilding): BuildingCheck {
   }
   if (Math.abs(cable - building.totals.cableM) > 0.01 || Math.abs(conduit - building.totals.conduitM) > 0.01) {
     fail(`las plantas sueltas suman ${cable.toFixed(2)} m de cable y el edificio ${building.totals.cableM.toFixed(2)}`);
+  }
+  // El resumen de todas las plantas es el del edificio, y el de cada planta suelta suma lo mismo.
+  const keys = building.floors.map((floor) => floor.key);
+  const whole = selectionSummary(building, keys);
+  const repeatedFloors = building.floors.reduce((sum, floor) => sum + floor.repeat, 0);
+  if (whole.floors !== repeatedFloors) fail(`el resumen cuenta ${whole.floors} plantas y hay ${repeatedFloors}`);
+  if (Math.abs(whole.totals.cableM - building.totals.cableM) > 0.01) fail(`el resumen de todo el edificio da ${whole.totals.cableM.toFixed(2)} m de cable y el edificio ${building.totals.cableM.toFixed(2)}`);
+  const unitCopies = building.units.reduce((sum, unit) => sum + unit.copies, 0);
+  const summedUnits = Object.values(whole.units).reduce((sum, count) => sum + count, 0);
+  if (summedUnits !== unitCopies) fail(`el resumen cuenta ${summedUnits} unidades y hay ${unitCopies}`);
+  const perFloor = keys.map((key) => selectionSummary(building, [key]));
+  const area = perFloor.reduce((sum, item) => sum + item.areaM2, 0);
+  const points = perFloor.reduce((sum, item) => sum + item.points, 0);
+  if (Math.abs(area - whole.areaM2) > 0.01 || points !== whole.points) fail(`las plantas sueltas suman ${area.toFixed(2)} m² y ${points} puntos, y el edificio ${whole.areaM2.toFixed(2)} m² y ${whole.points}`);
+  // Lo mismo en telecomunicaciones.
+  const margin = building.options.plan.marginPercent;
+  const telecomWhole = telecomSelectionTotals(building.telecom, keys, margin);
+  const telecomTotals = building.telecom.totals;
+  const sameTelecom =
+    telecomWhole.outlets === telecomTotals.outlets &&
+    telecomWhole.paus === telecomTotals.paus &&
+    (["utp", "coax", "fiber"] as const).every((cableType) => Math.abs(telecomWhole.cablesOrderM[cableType] - telecomTotals.cablesOrderM[cableType]) < 0.01) &&
+    Math.abs(telecomWhole.interiorConduitOrderM - telecomTotals.interiorConduitOrderM) < 0.01 &&
+    Math.abs(telecomWhole.secondaryConduitOrderM - telecomTotals.secondaryConduitOrderM) < 0.01;
+  if (!sameTelecom) fail("los totales de teleco de todas las plantas no coinciden con los del edificio");
+  const telecomPerFloor = keys.map((key) => telecomSelectionTotals(building.telecom, [key], margin));
+  const outletsPerFloor = telecomPerFloor.reduce((sum, item) => sum + item.outlets, 0);
+  const coaxPerFloor = telecomPerFloor.reduce((sum, item) => sum + item.cablesOrderM.coax, 0);
+  if (outletsPerFloor !== telecomTotals.outlets || Math.abs(coaxPerFloor - telecomTotals.cablesOrderM.coax) > 0.01) {
+    fail(`las plantas sueltas suman ${outletsPerFloor} tomas de teleco y el edificio ${telecomTotals.outlets}`);
+  }
+
+  // ----- Modelo 3D de cada planta: todo con medidas de verdad y el montante en su sitio -----
+  for (const floor of building.floors) {
+    const scene = buildPlanScene(floor.analysis);
+    for (const circuit of scene.circuits) {
+      const runs = circuit.runs;
+      if (runs.some((run) => ![run.a.x, run.a.y, run.a.h, run.b.x, run.b.y, run.b.h].every(Number.isFinite))) fail(`${floor.name}, ${circuit.id}: tramo sin medida en el modelo`);
+      const source = floor.analysis.circuits.find((item) => item.id === circuit.id);
+      // Un circuito sin su cuadro en la planta solo dibuja el montante que le toca (hacia arriba o hacia abajo).
+      const climbs = runs.filter((run) => run.part === "riser" && run.pointId === null).length;
+      const expected = source?.riser ? Number(source.riser.up) + Number(source.riser.down) : 0;
+      if (climbs !== expected) fail(`${floor.name}, ${circuit.id}: ${climbs} tramos de montante y se esperaban ${expected}`);
+      if (source && source.panelId === -1 && runs.some((run) => run.part === "riser" && run.pointId !== null)) fail(`${floor.name}, ${circuit.id}: sale de un cuadro que no es el suyo`);
+    }
   }
   return { problems, building };
 }

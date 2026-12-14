@@ -38,13 +38,13 @@ import { memberKey, wireUnit, type PremisesCriteria, type UnitCircuit, type Unit
 import { CIRCUIT_BY_KIND, type PointKind } from "./clasificar";
 import type { Segment } from "./aplanar";
 import type { DxfDocument, Point2 } from "./dxf";
-import { roomAt } from "./estancias";
+import { roomAt, roomNameOf } from "./estancias";
 import { calculateLinks, DEFAULT_LINK_OPTIONS, type BuildingLinks, type LinkOptions } from "./enlace";
 import { DEFAULT_FLOOR_HEIGHT_M, DEFAULT_TELECOM_HEIGHTS_M, PREMISES_CIRCUITS, type PlanOptions, type PlanUnit } from "./parametros";
 import { alignWalls, findFloorCandidates, floorNameOf, floorTitleFromFileName, type FloorCandidate, type FloorTitle } from "./plantas";
 import { classifyBuildingSymbol, isEmergencySymbol, isMetersPanel, type BuildingSymbolKind } from "./simbolos-edificio";
 import { calculateTelecom, type TelecomModel } from "./teleco";
-import { detectFloorUnits, guessUnitType, UNIT_TYPE_NAMES, type FloorUnitDraft, type FloorUnits, type RoomLink, type UnitType } from "./unidades";
+import { classifyUnitText, detectFloorUnits, guessUnitType, UNIT_TYPE_NAMES, type FloorUnitDraft, type FloorUnits, type RoomLink, type UnitType } from "./unidades";
 
 // ---------------------------------------------------------------------------
 // Opciones
@@ -322,6 +322,23 @@ function asSingleDwelling(units: FloorUnits, reading: FloorReading): FloorUnits 
     entrance: main?.entrance ?? null,
   };
   return { ...units, units: [single], notes: [] };
+}
+
+/**
+ * En un edificio, el rótulo de una unidad («OFICINA BAJO», «LOCAL 1») no es el
+ * nombre de la estancia en la que está escrito: si la estancia tiene además su
+ * propio rótulo («SALA DE REUNIONES»), se llama solo por ese.
+ */
+function renameUnitLabelRooms(reading: FloorReading): void {
+  for (const room of reading.floor.rooms) {
+    if (room.labels.length < 2) continue;
+    const own = room.labels.filter((label) => !classifyUnitText(label.text).names);
+    if (own.length === 0 || own.length === room.labels.length) continue;
+    const name = roomNameOf(own);
+    if (name === room.name) continue;
+    room.name = name;
+    for (const point of reading.points) if (point.roomId === room.id) point.roomName = name;
+  }
 }
 
 /** Recuadro de una estancia en coordenadas del edificio. */
@@ -602,6 +619,7 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
   for (const floor of floors) {
     floor.units = detectFloorUnits(floor.reading);
     if (looseDwelling) floor.units = asSingleDwelling(floor.units, floor.reading);
+    else renameUnitLabelRooms(floor.reading);
   }
   if (floors.length > 1) linkStairs(floors);
   for (const floor of floors) {
@@ -739,6 +757,25 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
     }
     info.set(unit, { type, typeSource, name, area, occupancy, pc, pcSource });
   }
+  // Dos unidades con el mismo nombre (una «OFICINA B» en cada planta) se distinguen por su planta
+  // y, si aún coinciden, por un número: el nombre va delante de cada circuito y no se puede repetir.
+  const sameName = new Map<string, UnitState[]>();
+  for (const unit of sortedUnits) {
+    const name = info.get(unit)!.name;
+    sameName.set(name, [...(sameName.get(name) ?? []), unit]);
+  }
+  for (const [name, same] of sameName) {
+    if (same.length < 2) continue;
+    const floorName = (unit: UnitState) => (unit.parts.find((part) => part.draft.panels.length > 0) ?? unit.parts[0]).floor.name;
+    const seen = new Map<string, number>();
+    for (const unit of same) {
+      const where = floorName(unit);
+      const twins = same.filter((other) => floorName(other) === where).length;
+      const order = (seen.get(where) ?? 0) + 1;
+      seen.set(where, order);
+      info.get(unit)!.name = twins > 1 ? `${name} (${where}, ${order})` : `${name} (${where})`;
+    }
+  }
 
   // ----- Puntos de cada unidad -----
   const pointUnit = new Map<string, UnitState>();
@@ -828,6 +865,9 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
         const conduitM = part.horizontalM + part.verticalM;
         floorCircuits.get(part.floorKey)!.push({
           ...whole,
+          // El cuadro solo está en su planta: en las demás, el circuito llega por el montante.
+          panelId: part.floorKey === item.panelFloorKey ? whole.panelId : -1,
+          riser: part.riser,
           pointIds: part.pointIds,
           segments: part.segments,
           horizontalM: part.horizontalM,
@@ -998,6 +1038,54 @@ export function selectionTotals(building: BuildingAnalysis, floorKeys: ReadonlyA
     for (const circuit of floor.analysis.circuits) for (let copy = 0; copy < floor.repeat; copy++) circuits.push(circuit);
   }
   return totalsOf(circuits);
+}
+
+/** Resumen de la parte eléctrica de las plantas elegidas. */
+export interface SelectionSummary {
+  /** Plantas, contando cada repetición de una planta tipo. */
+  floors: number;
+  /** Superficie útil de las estancias, en m². */
+  areaM2: number;
+  rooms: number;
+  /** Puntos eléctricos (sin cuadros ni tomas de telecomunicaciones). */
+  points: number;
+  /** Circuitos que pasan por alguna de las plantas, contando las copias de las unidades. */
+  circuits: number;
+  /** Unidades que tienen algo en esas plantas, por tipo, contando sus copias. */
+  units: Record<UnitType, number>;
+  totals: PlanTotals;
+}
+
+/** Puntos que cuentan como eléctricos en el resumen de un edificio. */
+function isElectricPoint(point: PlanPoint): boolean {
+  return point.kind !== "panel" && point.kind !== "telecom" && point.kind !== "ignored";
+}
+
+/** Lo que hay en las plantas elegidas: superficie, puntos, unidades, circuitos y material. */
+export function selectionSummary(building: BuildingAnalysis, floorKeys: ReadonlyArray<string>): SelectionSummary {
+  const chosen = new Set(floorKeys);
+  let floors = 0;
+  let areaM2 = 0;
+  let rooms = 0;
+  let points = 0;
+  for (const floor of building.floors) {
+    if (!chosen.has(floor.key)) continue;
+    floors += floor.repeat;
+    areaM2 += floor.analysis.usefulAreaM2 * floor.repeat;
+    rooms += floor.analysis.rooms.length * floor.repeat;
+    points += floor.analysis.points.filter(isElectricPoint).length * floor.repeat;
+  }
+  const units: Record<UnitType, number> = { dwelling: 0, premises: 0, office: 0, garage: 0, common: 0 };
+  const copiesOf = new Map<string, number>();
+  for (const unit of building.units) {
+    copiesOf.set(unit.key, unit.copies);
+    if (unit.parts.some((part) => chosen.has(part.floorKey))) units[unit.type] += unit.copies;
+  }
+  let circuits = 0;
+  for (const circuit of building.circuits) {
+    if (circuit.floorKeys.some((key) => chosen.has(key))) circuits += copiesOf.get(circuit.unitKey) ?? 1;
+  }
+  return { floors, areaM2, rooms, points, circuits, units, totals: selectionTotals(building, floorKeys) };
 }
 
 export type { PlanPoint };

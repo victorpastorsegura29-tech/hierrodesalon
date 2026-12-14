@@ -291,7 +291,7 @@ const ROOM_RULES: ReadonlyArray<{ type: RoomType; pattern: RegExp }> = [
   {
     type: "other",
     pattern:
-      /\b(terraza\w*|balcon\w*|lavadero\w*|tendedero\w*|galeria\w*|despensa\w*|trastero\w*|garaje\w*|garage|despacho\w*|estudio\w*|vestidor\w*|porche\w*|patio\w*|almacen\w*|oficina\w*|office|local\w*|cuarto\w*|room|store|laundry)\b/,
+      /\b(terraza\w*|balcon\w*|lavadero\w*|tendedero\w*|galeria\w*|despensa\w*|trastero\w*|garaje\w*|garage|despacho\w*|estudio\w*|vestidor\w*|porche\w*|patio\w*|almacen\w*|oficina\w*|office|local\w*|cuarto\w*|room|store|laundry|tienda\w*|ventas?|exposicion\w*|archivo\w*|recepcion\w*|obrador\w*|trabajo|consulta\w*)\b/,
   },
 ];
 

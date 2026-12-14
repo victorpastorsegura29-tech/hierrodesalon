@@ -3,6 +3,8 @@
 
 import type { Faq } from "@/content/preguntas";
 import { formatNumber } from "@/lib/formato";
+import { EMERGENCY_LINE, OCCUPANCY_M2_PER_PERSON, PUBLIC_CONCURRENCE_OCCUPANCY } from "@/lib/normativa/edificios";
+import { DEFAULT_PREMISES_CRITERIA } from "@/lib/planos/edificio";
 import { DEFAULT_PLAN_OPTIONS } from "@/lib/planos/parametros";
 
 export const planMeasureFaqs: Faq[] = [
@@ -10,6 +12,20 @@ export const planMeasureFaqs: Faq[] = [
     question: "Mi plano está en DWG o en PDF. ¿Puedo usarlo?",
     answer:
       "En DWG sí, con un paso previo: ábrelo en tu programa de CAD y usa «Guardar como» DXF. Cualquier versión de DXF de texto vale. Un PDF o una foto no sirven, porque no guardan las líneas del dibujo con sus medidas.",
+  },
+  {
+    question: "¿Puedo medir un edificio entero?",
+    answer:
+      "Sí. Sube un DXF con todas las plantas dibujadas una al lado de otra, cada una con su título debajo («PLANTA BAJA», «PLANTA 1ª», «ÁTICO»...), o un DXF por planta. Las plantas se separan solas, se ordenan por su título y se montan una encima de otra. Puedes ver el edificio entero, una planta sola o las que quieras a la vez, por ejemplo dos de tres: el resumen, la lista de material y el archivo para Excel se refieren a las plantas elegidas, y el total del edificio sigue a la vista.",
+  },
+  {
+    question: "¿Sirve para locales y oficinas?",
+    answer: `Sí. Cada vivienda, local u oficina sale con su tipo, que se deduce del rótulo del plano y se puede cambiar. En locales y oficinas no se aplica la tabla de circuitos de la ITC-BT-25: los puntos se reparten en circuitos de alumbrado, tomas, alumbrado de emergencia y receptores, con un número de puntos por circuito que es criterio de la herramienta y se puede cambiar. Se calcula la ocupación (1 persona por cada ${formatNumber(OCCUPANCY_M2_PER_PERSON, 1)} m² útiles) y, en un comercio con más de ${PUBLIC_CONCURRENCE_OCCUPANCY.commercialAndOffices} personas, se marca como de pública concurrencia y se aplica la ITC-BT-28. En una oficina con público lo marcas tú.`,
+  },
+  {
+    question: "¿Qué incluye el modelo de telecomunicaciones?",
+    answer:
+      "Va aparte del eléctrico: un símbolo de teleco nunca cuenta como punto eléctrico. Desde el PAU de cada vivienda, local u oficina sale un cable por toma y por servicio (pares trenzados, coaxial y fibra óptica) y se comprueba que haya los registros de toma mínimos del reglamento de ICT. En el edificio se miden la canalización principal entre los recintos de telecomunicaciones y la secundaria hasta cada PAU. Tiene su propio modelo 3D, su planta, su lista de material y su archivo para Excel.",
   },
   {
     question: "¿Se sube mi plano a algún servidor?",
@@ -39,25 +55,32 @@ export function PlanMeasureContent() {
     <>
       <h2>Qué hace</h2>
       <p>
-        Lee la planta de una vivienda dibujada en CAD y saca de ella, sin medir a mano, los metros de tubo y de conductor de cada circuito. Encuentra los muros y las estancias, localiza el
-        cuadro y los mecanismos, reparte los puntos en circuitos según la ITC-BT-25 y traza el recorrido desde el cuadro hasta cada punto.
+        Lee el plano de una vivienda, de un local o de un edificio entero dibujado en CAD y saca de él, sin medir a mano, los metros de tubo y de conductor de cada circuito. Encuentra los
+        muros y las estancias, localiza los cuadros y los mecanismos, reparte los puntos en circuitos y traza el recorrido desde el cuadro hasta cada punto.
+      </p>
+      <p>
+        En un edificio, además, separa las plantas, reconoce cada vivienda, local u oficina y las zonas comunes, y calcula las derivaciones individuales y la línea general de
+        alimentación. La electricidad y las telecomunicaciones son dos modelos separados, cada uno con su resumen, su modelo 3D, su planta, su lista de material y su archivo para Excel.
       </p>
 
       <h2>Cómo preparar el plano</h2>
       <ul>
         <li>
-          <strong>Una planta por archivo.</strong> Si el dibujo trae varias plantas o detalles, deja solo la que quieres medir.
+          <strong>Una planta o todas.</strong> Puedes subir una planta sola, un DXF con todas las plantas una al lado de otra o varios DXF, uno por planta. Pon a cada planta su título
+          («PLANTA BAJA», «PLANTA 1ª», «ÁTICO»...): de ahí salen su nombre y su orden. Una planta tipo se puede repetir las veces que haga falta.
         </li>
         <li>
           <strong>Capas con nombre.</strong> Los muros en una capa que se llame «muros», «tabiquería» o parecido, y la instalación en otra que se llame «electricidad», «alumbrado» o
           «fuerza». Si todo está en una sola capa también funciona, pero con menos seguridad.
         </li>
         <li>
-          <strong>Los mecanismos, como bloques.</strong> Cada enchufe, interruptor o punto de luz debe ser un bloque con un nombre que diga lo que es. Un cuadro general es imprescindible:
-          de él salen todos los recorridos.
+          <strong>Los mecanismos, como bloques.</strong> Cada enchufe, interruptor o punto de luz debe ser un bloque con un nombre que diga lo que es. Cada vivienda, local u oficina
+          necesita su cuadro: de él salen todos sus recorridos. En un edificio dibuja también la centralización de contadores y la caja general de protección y, para la parte de
+          telecomunicaciones, el PAU de cada unidad y sus tomas (datos, televisión, banda ancha, fibra).
         </li>
         <li>
-          <strong>El nombre de cada estancia, escrito dentro.</strong> Sirve para saber cuáles son baño y cocina (sus bases van a otro circuito) y para separar bien las estancias.
+          <strong>El nombre de cada estancia, escrito dentro.</strong> Sirve para saber cuáles son baño y cocina (sus bases van a otro circuito) y para separar bien las estancias. En un
+          edificio, escribe también el nombre de cada unidad («VIVIENDA 1ºA», «LOCAL 1», «OFICINA») y de las zonas comunes («PORTAL», «RELLANO», «ESCALERA», «CONTADORES»).
         </li>
         <li>
           <strong>La escala real.</strong> El plano debe estar dibujado a tamaño real, en milímetros, centímetros o metros. La unidad se toma del archivo o se deduce del tamaño, y se puede
@@ -76,6 +99,11 @@ export function PlanMeasureContent() {
         bases de enchufe, con el techo a {formatNumber(DEFAULT_PLAN_OPTIONS.ceilingHeightM, 2)} m. Son criterios de la herramienta que puedes cambiar. Al total se le añade un margen del{" "}
         {formatNumber(DEFAULT_PLAN_OPTIONS.marginPercent, 0)} % para puntas, conexiones y recortes, y el conductor se cuenta tres veces: fase, neutro y protección.
       </p>
+      <p>
+        En un edificio, cada punto se cablea solo desde el cuadro de su vivienda, local u oficina, sin cruzar a la del vecino. Una vivienda en dos plantas se alimenta desde su cuadro
+        subiendo por un montante. Las derivaciones individuales van desde la centralización de contadores hasta cada cuadro, por la canaladura si está dibujada, con la sección que pide la
+        caída de tensión de la ITC-BT-15.
+      </p>
 
       <h2>Circuitos y secciones</h2>
       <p>
@@ -83,12 +111,29 @@ export function PlanMeasureContent() {
         Cuando un circuito supera el número máximo de puntos de la tabla, se desdobla en dos. La sección de partida y el tubo son los mínimos de esa tabla; si con ellos la caída de tensión
         hasta el punto más alejado pasa del límite de la instalación interior, se sube la sección y se avisa.
       </p>
+      <p>
+        En locales y oficinas no se aplica esa tabla: los puntos se reparten en circuitos de alumbrado (de partida, {DEFAULT_PREMISES_CRITERIA.maxLighting} puntos como máximo), de tomas (
+        {DEFAULT_PREMISES_CRITERIA.maxSockets} como máximo), de alumbrado de emergencia y de receptores. Esos números son criterio de la herramienta y se pueden cambiar. En un local de
+        pública concurrencia (ITC-BT-28) el alumbrado se reparte en líneas de forma que el corte de una no apague más de la tercera parte de las lámparas, y las líneas de alumbrado de
+        emergencia llevan {EMERGENCY_LINE.maxPoints} puntos como máximo y van protegidas a {EMERGENCY_LINE.maxBreakerA} A, como pide la instrucción cuando hay fuente central (la herramienta lo
+        aplica también con aparatos autónomos).
+      </p>
+
+      <h2>Telecomunicaciones</h2>
+      <p>
+        Es un modelo aparte. Desde el PAU de cada vivienda, local u oficina sale un cable por toma y por servicio, en estrella: pares trenzados para datos y teléfono, coaxial para
+        televisión y banda ancha, y fibra óptica. Se comprueba que haya los registros de toma mínimos del reglamento de ICT (RD 346/2011 con los cambios de la Orden ECE/983/2019) y, en el
+        edificio, se miden la canalización principal entre los recintos de telecomunicaciones y la secundaria hasta cada PAU.
+      </p>
 
       <h2>Lo que no hace</h2>
       <ul>
-        <li>No comprueba la intensidad admisible del cable según cómo está instalado ni el agrupamiento de circuitos.</li>
-        <li>No calcula la derivación individual ni la recarga de vehículo eléctrico, y las tomas de telecomunicaciones se cuentan pero no se cablean.</li>
-        <li>Está pensada para viviendas. En locales y oficinas los circuitos no siguen la ITC-BT-25.</li>
+        <li>No comprueba la intensidad admisible del cable según cómo está instalado ni el agrupamiento de circuitos (esas tablas son de normas UNE).</li>
+        <li>No calcula la recarga de vehículo eléctrico.</li>
+        <li>
+          En una vivienda suelta no calcula la derivación individual: para eso hace falta el edificio, con la centralización de contadores dibujada.
+        </li>
+        <li>En telecomunicaciones no dice cuántos tubos lleva la canalización principal (depende del número de PAU): da su longitud.</li>
         <li>No sustituye al proyecto ni a la memoria técnica: es una ayuda para medir y presupuestar.</li>
       </ul>
     </>

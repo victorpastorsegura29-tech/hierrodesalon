@@ -7,7 +7,7 @@ import { PlanWorkspace } from "./plan-workspace";
 const path = "/planos";
 
 const description =
-  "Sube la planta de una vivienda en DXF y obtén el modelo 3D de la instalación, los circuitos según la ITC-BT-25 y los metros de tubo y de cable de cada uno.";
+  "Sube el DXF de una vivienda, un local o un edificio entero y obtén el modelo 3D de la electricidad y las telecomunicaciones, con los metros de tubo y de cable.";
 
 export const metadata: Metadata = {
   // Menos de 60 caracteres con el nombre del sitio
@@ -23,7 +23,7 @@ export default function PlanMeasurePage() {
     <CalculatorPage
       title="Medición de cable sobre plano"
       description={description}
-      norm="REBT · ITC-BT-25 · ITC-BT-19"
+      norm="REBT · ITC-BT-15, 25 y 28 · ICT"
       path={path}
       breadcrumbs={[{ href: "/", label: "Inicio" }, { label: "Medición sobre plano" }]}
       content={<PlanMeasureContent />}

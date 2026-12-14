@@ -746,6 +746,13 @@ export function buildPlanScene(analysis: PlanAnalysis): PlanScene {
 
     const riser = taps.find((tap) => tap.part === "riser");
     if (riser) runs.push({ a: { ...riser.foot, h: riser.drawn.position.h }, b: level(riser.foot), part: "riser", pointId: riser.pointId });
+    // En un edificio, el circuito que pasa a otra planta sigue por su montante hasta el techo o hasta el suelo.
+    const climb = circuit.riser;
+    if (climb) {
+      const foot = riser?.foot ?? climb.at;
+      if (climb.up) runs.push({ a: level(foot), b: { ...foot, h: ceilingM }, part: "riser", pointId: null });
+      if (climb.down) runs.push({ a: level(foot), b: { ...foot, h: 0 }, part: "riser", pointId: null });
+    }
     for (const segment of shifted) runs.push({ a: level(segment.a), b: level(segment.b), part: "route", pointId: null });
     for (const joint of joinRuns(circuit.segments, shifted, taps)) runs.push({ a: level(joint.a), b: level(joint.b), part: "link", pointId: joint.pointId });
     for (const tap of taps) {

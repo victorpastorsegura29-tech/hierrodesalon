@@ -1,11 +1,14 @@
 "use client";
 
-// Medición sobre plano: se sube un DXF, se lee en el propio navegador (el
-// archivo no sale del dispositivo) y se enseñan el modelo 3D, los circuitos
-// y la lista de cable y tubo. Todo el cálculo está en /lib/planos.
+// Medición sobre plano: se suben uno o varios DXF, se leen en el propio
+// navegador (los archivos no salen del dispositivo) y se enseñan el modelo 3D,
+// los circuitos y la lista de cable y tubo. Un plano de una vivienda se ve como
+// siempre; uno de un edificio (varias plantas, locales, oficinas...) se ve por
+// plantas, con la parte eléctrica y la de telecomunicaciones por separado.
+// Todo el cálculo está en /lib/planos.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, FileUp, ScanSearch } from "lucide-react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { Download, FilePlus2, FileUp, ScanSearch, X } from "lucide-react";
 import { DataTable } from "@/components/calculadora/data-table";
 import { Notice } from "@/components/calculadora/notice";
 import { NumberField } from "@/components/calculadora/number-field";
@@ -17,14 +20,21 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DISCLAIMER } from "@/config/sitio";
 import { formatNumber, parseDecimal } from "@/lib/formato";
-import { analyzePlan, type PlanAnalysis } from "@/lib/planos/analizar";
+import type { LayerInfo, PlanAnalysis } from "@/lib/planos/analizar";
 import { POINT_KIND_NAMES, type LayerRole, type PointKind } from "@/lib/planos/clasificar";
-import { decodeDxfBytes, DxfError, parseDxf, type DxfDocument } from "@/lib/planos/dxf";
+import { decodeDxfBytes, DxfError } from "@/lib/planos/dxf";
+import { DEFAULT_PREMISES_CRITERIA, type BuildingAnalysis, type BuildingOptionsInput, type FloorSettings, type UnitSettings } from "@/lib/planos/edificio";
+import { EXAMPLE_BUILDINGS, exampleBuildingDxf, type ExampleBuilding } from "@/lib/planos/ejemplo-edificio";
 import { EXAMPLE_PLANS, exampleDxf, type ExamplePlan } from "@/lib/planos/ejemplos";
-import { DEFAULT_PLAN_OPTIONS, UNIT_NAMES, type PlanOptions, type PlanUnit } from "@/lib/planos/parametros";
+import { DEFAULT_LINK_OPTIONS } from "@/lib/planos/enlace";
+import { DEFAULT_FLOOR_HEIGHT_M, DEFAULT_PLAN_OPTIONS, UNIT_NAMES, type PlanOptions, type PlanUnit } from "@/lib/planos/parametros";
 import { cn } from "@/lib/utils";
+import { Tile } from "./casilla";
 import { circuitColor } from "./colores";
+import { BuildingView } from "./edificio-vista";
+import { csvNumber, downloadText, toCsvText } from "./descargar";
 import { PlanModel } from "./plan-model";
+import { useBuildingAnalysis, type AnalysisFailure, type PlanFile } from "./use-analisis";
 import type { ModelSelection } from "./visor-tipos";
 
 /** Identificador de la tarjeta del modelo, para llevar la página hasta ella. */
@@ -60,6 +70,14 @@ interface Settings {
   includeHidden: boolean;
   layerRoles: Record<string, LayerRole>;
   blockKinds: Record<string, PointKind | "none">;
+  // Solo en edificios
+  floorHeight: string;
+  commonServices: string;
+  garageVentilation: "natural" | "forced";
+  premisesLighting: string;
+  premisesSockets: string;
+  floors: Record<string, FloorSettings>;
+  units: Record<string, UnitSettings>;
 }
 
 const text = (value: number): string => String(value).replace(".", ",");
@@ -75,7 +93,17 @@ const INITIAL_SETTINGS: Settings = {
   includeHidden: false,
   layerRoles: {},
   blockKinds: {},
+  floorHeight: text(DEFAULT_FLOOR_HEIGHT_M),
+  commonServices: "",
+  garageVentilation: DEFAULT_LINK_OPTIONS.garageVentilation,
+  premisesLighting: String(DEFAULT_PREMISES_CRITERIA.maxLighting),
+  premisesSockets: String(DEFAULT_PREMISES_CRITERIA.maxSockets),
+  floors: {},
+  units: {},
 };
+
+/** Lo que es de cada plano y se olvida al cambiar de archivos. */
+const PER_PLAN: Partial<Settings> = { unit: "auto", layerRoles: {}, blockKinds: {}, floors: {}, units: {} };
 
 /** Lee un número de un campo; si no vale o se sale del intervalo, devuelve `null`. */
 function inRange(raw: string, min: number, max: number): number | null {
@@ -84,7 +112,7 @@ function inRange(raw: string, min: number, max: number): number | null {
 }
 
 /** Convierte lo escrito en los ajustes en opciones del cálculo, y dice qué campos no valen. */
-function toOptions(settings: Settings): { options: Partial<PlanOptions>; invalid: Partial<Record<keyof Settings, string>> } {
+function toOptions(settings: Settings): { options: BuildingOptionsInput; invalid: Partial<Record<keyof Settings, string>> } {
   const invalid: Partial<Record<keyof Settings, string>> = {};
   const ceiling = inRange(settings.ceiling, 2, 6);
   if (ceiling === null) invalid.ceiling = "Pon una altura entre 2 y 6 m. Se usa 2,5 m mientras tanto.";
@@ -96,42 +124,51 @@ function toOptions(settings: Settings): { options: Partial<PlanOptions>; invalid
     if (value === null) invalid[key] = `Pon una altura entre 0 y ${text(top)} m.`;
     return value ?? fallback;
   };
+  const plan: Partial<PlanOptions> = {
+    unit: settings.unit,
+    ceilingHeightM: top,
+    marginPercent: margin ?? DEFAULT_PLAN_OPTIONS.marginPercent,
+    routeLevel: settings.routeLevel,
+    heightsM: {
+      ...DEFAULT_PLAN_OPTIONS.heightsM,
+      panel: height("panelHeight", DEFAULT_PLAN_OPTIONS.heightsM.panel),
+      switch: height("switchHeight", DEFAULT_PLAN_OPTIONS.heightsM.switch),
+      socket: height("socketHeight", DEFAULT_PLAN_OPTIONS.heightsM.socket),
+    },
+    includeHiddenLayers: settings.includeHidden,
+    layerRoles: settings.layerRoles,
+    blockKinds: settings.blockKinds,
+  };
+  // De suelo a suelo: al menos la altura libre más un forjado delgado.
+  const floorHeight = inRange(settings.floorHeight, top + 0.1, 10);
+  if (floorHeight === null) invalid.floorHeight = `Pon una altura entre ${text(Math.round((top + 0.1) * 100) / 100)} y 10 m. Se usa ${text(Math.max(DEFAULT_FLOOR_HEIGHT_M, top + 0.3))} m mientras tanto.`;
+  const common = settings.commonServices.trim() === "" ? 0 : inRange(settings.commonServices, 0, 2_000_000);
+  if (common === null) invalid.commonServices = "Pon la potencia en vatios (por ejemplo, 15000).";
+  // Puntos por circuito en locales y oficinas (criterio de la herramienta).
+  const lighting = inRange(settings.premisesLighting, 1, 60);
+  if (lighting === null || !Number.isInteger(lighting)) invalid.premisesLighting = `Pon un número entero entre 1 y 60. Se usan ${DEFAULT_PREMISES_CRITERIA.maxLighting} mientras tanto.`;
+  const sockets = inRange(settings.premisesSockets, 1, 60);
+  if (sockets === null || !Number.isInteger(sockets)) invalid.premisesSockets = `Pon un número entero entre 1 y 60. Se usan ${DEFAULT_PREMISES_CRITERIA.maxSockets} mientras tanto.`;
   return {
     invalid,
     options: {
-      unit: settings.unit,
-      ceilingHeightM: top,
-      marginPercent: margin ?? DEFAULT_PLAN_OPTIONS.marginPercent,
-      routeLevel: settings.routeLevel,
-      heightsM: {
-        ...DEFAULT_PLAN_OPTIONS.heightsM,
-        panel: height("panelHeight", DEFAULT_PLAN_OPTIONS.heightsM.panel),
-        switch: height("switchHeight", DEFAULT_PLAN_OPTIONS.heightsM.switch),
-        socket: height("socketHeight", DEFAULT_PLAN_OPTIONS.heightsM.socket),
+      plan,
+      floorHeightM: floorHeight ?? Math.max(DEFAULT_FLOOR_HEIGHT_M, top + 0.3),
+      floors: settings.floors,
+      units: settings.units,
+      link: { commonServicesW: common ?? 0, garageVentilation: settings.garageVentilation },
+      premises: {
+        maxLighting: lighting !== null && Number.isInteger(lighting) ? lighting : DEFAULT_PREMISES_CRITERIA.maxLighting,
+        maxSockets: sockets !== null && Number.isInteger(sockets) ? sockets : DEFAULT_PREMISES_CRITERIA.maxSockets,
       },
-      includeHiddenLayers: settings.includeHidden,
-      layerRoles: settings.layerRoles,
-      blockKinds: settings.blockKinds,
     },
   };
 }
 
-/** Descarga un texto como archivo desde el navegador. */
-function downloadText(fileName: string, content: string, type: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
-
-/** Hoja de cálculo (CSV con punto y coma y coma decimal, como lo abre Excel en español). */
+/** Hoja de cálculo de una vivienda (CSV con punto y coma y coma decimal, como lo abre Excel en español). */
 function toCsv(analysis: PlanAnalysis): string {
-  const number = (value: number, decimals = 2) => value.toFixed(decimals).replace(".", ",");
-  const rows: string[][] = [
+  const number = csvNumber;
+  return toCsvText([
     ["Circuito", "Uso", "Puntos", "Magnetotérmico (A)", "Sección (mm²)", "Tubo (mm)", "Tubo con margen (m)", "Conductor con margen (m)", "Longitud al punto más alejado (m)", "Caída de tensión (%)"],
     ...analysis.circuits.map((circuit) => [
       circuit.id,
@@ -152,99 +189,104 @@ function toCsv(analysis: PlanAnalysis): string {
     [],
     ["Estancia", "Superficie (m²)"],
     ...analysis.rooms.map((room) => [room.name, number(room.areaM2)]),
-  ];
-  const cell = (value: string) => (/[";\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
-  // El primer carácter (BOM) hace que Excel lea bien los acentos.
-  return `﻿${rows.map((row) => row.map(cell).join(";")).join("\r\n")}\r\n`;
+  ]);
 }
 
-function Tile({ label, value, unit }: { label: string; value: string; unit?: string }) {
-  return (
-    <div className="rounded-control border border-border bg-card px-3 py-3 sm:px-4">
-      <p className="label-instrument text-muted-foreground">{label}</p>
-      <p className="mt-1 font-mono text-xl font-semibold text-foreground sm:text-2xl">
-        {value}
-        {unit ? <span className="ml-1 text-sm font-medium text-muted-foreground">{unit}</span> : null}
-      </p>
-    </div>
-  );
+/** Capas y bloques sin reconocer de todos los archivos (en un edificio, sumados por nombre). */
+function drawingInfo(building: BuildingAnalysis): { layers: LayerInfo[]; unknownBlocks: PlanAnalysis["unknownBlocks"] } {
+  const firstOfFile = new Map<number, PlanAnalysis>();
+  for (const floor of building.floors) if (!firstOfFile.has(floor.fileIndex)) firstOfFile.set(floor.fileIndex, floor.analysis);
+  const layers = new Map<string, LayerInfo>();
+  const blocks = new Map<string, PlanAnalysis["unknownBlocks"][number]>();
+  for (const analysis of firstOfFile.values()) {
+    for (const layer of analysis.layers) {
+      const known = layers.get(layer.name);
+      layers.set(layer.name, known ? { ...known, entities: known.entities + layer.entities } : layer);
+    }
+    for (const block of analysis.unknownBlocks) {
+      const known = blocks.get(block.name);
+      blocks.set(block.name, known ? { ...known, count: known.count + block.count } : block);
+    }
+  }
+  return { layers: [...layers.values()], unknownBlocks: [...blocks.values()] };
 }
 
 export function PlanWorkspace() {
-  const [file, setFile] = useState<{ name: string; document: DxfDocument } | null>(null);
+  const [files, setFiles] = useState<PlanFile[]>([]);
+  // Los ejemplos se cambian enteros; los archivos propios se pueden ir añadiendo.
+  const [fromExample, setFromExample] = useState(false);
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
-  const [analysis, setAnalysis] = useState<PlanAnalysis | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // «Leyendo» es abrir el archivo; «analizando» se deduce de si el último
-  // cálculo terminado corresponde al plano y a los ajustes de ahora.
+  const [readError, setReadError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
-  const [computedFor, setComputedFor] = useState<{ file: object; options: object } | null>(null);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   // Circuito o punto elegido en el modelo.
   const [selection, setSelection] = useState<ModelSelection | null>(null);
   const [dragging, setDragging] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const replaceRef = useRef<HTMLInputElement>(null);
+  const addRef = useRef<HTMLInputElement>(null);
+  const nextId = useRef(1);
 
   const { options, invalid } = useMemo(() => toOptions(settings), [settings]);
   const set = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => setSettings((current) => ({ ...current, [key]: value })), []);
 
-  /** Abre un DXF ya leído como texto. */
-  const openText = useCallback((name: string, content: string) => {
-    try {
-      const document = parseDxf(content);
-      setError(null);
-      setHidden(new Set());
-      setSelection(null);
-      // Las correcciones de capas y bloques son de cada plano.
-      setSettings((current) => ({ ...current, unit: "auto", layerRoles: {}, blockKinds: {} }));
-      setFile({ name, document });
-    } catch (problem) {
-      setFile(null);
-      setAnalysis(null);
-      setError(problem instanceof DxfError ? problem.message : "No se ha podido leer el archivo. Comprueba que es un DXF guardado como texto.");
-    }
+  const { building, failure, busy: computing } = useBuildingAnalysis(files, options);
+  const busy = reading || computing;
+  const analysis = building?.single ? building.floors[0].analysis : null;
+
+  /** Cambia los archivos: lo elegido y las correcciones de capas, bloques, plantas y unidades eran de los de antes. */
+  const applyFiles = useCallback((next: PlanFile[], example: boolean) => {
+    setReadError(null);
+    setHidden(new Set());
+    setSelection(null);
+    setSettings((current) => ({ ...current, ...PER_PLAN }));
+    setFromExample(example);
+    setFiles(next);
   }, []);
 
-  const openFile = useCallback(
-    async (chosen: File) => {
-      if (chosen.size > MAX_FILE_BYTES) {
-        setError("El archivo pesa más de 60 MB. Guarda solo la planta que quieres medir en un DXF aparte y súbelo de nuevo.");
+  /** Lee archivos elegidos o soltados y los pone en lugar de los de ahora o detrás de ellos. */
+  const openFiles = useCallback(
+    async (chosen: File[], mode: "replace" | "add") => {
+      if (chosen.length === 0) return;
+      const tooBig = chosen.filter((file) => file.size > MAX_FILE_BYTES);
+      if (tooBig.length > 0) {
+        setReadError(`${tooBig.map((file) => `«${file.name}»`).join(", ")} ${tooBig.length === 1 ? "pesa" : "pesan"} más de 60 MB. Guarda cada planta en un DXF aparte y súbelos de nuevo.`);
         return;
       }
       setReading(true);
       try {
-        openText(chosen.name, decodeDxfBytes(new Uint8Array(await chosen.arrayBuffer())));
+        const read: PlanFile[] = [];
+        for (const file of chosen) {
+          read.push({ id: nextId.current++, name: file.name, text: decodeDxfBytes(new Uint8Array(await file.arrayBuffer())), size: file.size });
+        }
+        applyFiles(mode === "add" && !fromExample ? [...files, ...read] : read, false);
       } catch (problem) {
-        setFile(null);
-        setAnalysis(null);
-        setError(problem instanceof DxfError ? problem.message : "No se ha podido leer el archivo.");
+        setReadError(problem instanceof DxfError ? problem.message : "No se ha podido leer el archivo.");
       } finally {
         setReading(false);
       }
     },
-    [openText],
+    [files, fromExample, applyFiles],
   );
 
-  const openExample = useCallback((example: ExamplePlan) => openText(example.fileName, exampleDxf(example)), [openText]);
+  const openExample = useCallback(
+    (name: string, content: string) => applyFiles([{ id: nextId.current++, name, text: content, size: content.length }], true),
+    [applyFiles],
+  );
 
-  // El cálculo se lanza un instante después, para que dé tiempo a pintar «Analizando…».
-  useEffect(() => {
-    if (!file) return;
-    const timer = window.setTimeout(() => {
-      try {
-        setAnalysis(analyzePlan(file.document, options));
-        setError(null);
-      } catch (problem) {
-        setAnalysis(null);
-        setError(problem instanceof DxfError ? problem.message : "Ha fallado el análisis de este plano. Si puedes, prueba a exportarlo de nuevo como DXF.");
-      } finally {
-        setComputedFor({ file, options });
-      }
-    }, 30);
-    return () => window.clearTimeout(timer);
-  }, [file, options]);
+  // Un archivo que no se puede leer se quita, y se dice por qué (una sola vez por cada fallo).
+  const [handledFailure, setHandledFailure] = useState<AnalysisFailure | null>(null);
+  if (failure && failure !== handledFailure) {
+    setHandledFailure(failure);
+    const broken = failure.fileId !== null ? files.find((file) => file.id === failure.fileId) : undefined;
+    if (broken) {
+      setReadError(`No se ha podido leer «${broken.name}». ${failure.message}`);
+      setFiles(files.filter((file) => file.id !== broken.id));
+    } else {
+      setReadError(failure.dxf ? failure.message : "Ha fallado el análisis de este plano. Si puedes, prueba a exportarlo de nuevo como DXF.");
+    }
+  }
 
-  const busy = reading || (file !== null && (computedFor?.file !== file || computedFor?.options !== options));
+  const removeFile = (id: number) => applyFiles(files.filter((file) => file.id !== id), fromExample);
 
   const toggleCircuit = (id: string) =>
     setHidden((current) => {
@@ -281,10 +323,18 @@ export function PlanWorkspace() {
   };
 
   const wiredPoints = analysis ? analysis.points.filter((point) => point.kind !== "panel").length : 0;
+  const info = useMemo(() => (building ? drawingInfo(building) : null), [building]);
+  const firstFile = building?.files[0];
+  const unitHint = building
+    ? building.files.length === 1 && firstFile
+      ? `Se ha medido en ${UNIT_NAMES[firstFile.unit]}${firstFile.unitSource === "guessed" ? " (deducido del tamaño del plano)" : firstFile.unitSource === "file" ? " (lo dice el archivo)" : ""}.${analysis ? ` El plano mide ${formatNumber(analysis.sizeM.width, 1)} × ${formatNumber(analysis.sizeM.height, 1)} m.` : ""}`
+      : `Se ha medido ${building.files.map((file) => `«${file.name}» en ${UNIT_NAMES[file.unit]}`).join(", ")}.`
+    : undefined;
 
   return (
-    <div className="grid gap-6">
-      {/* ----- Subir el plano ----- */}
+    // Una columna que nunca crece más que la página (minmax(0, 1fr)): las tablas anchas se desplazan dentro de su tarjeta.
+    <div className="grid grid-cols-1 gap-6">
+      {/* ----- Subir los planos ----- */}
       <Card
         className={cn("p-4 transition-colors sm:p-6", dragging && "border-primary bg-primary-soft")}
         onDragOver={(event) => {
@@ -295,48 +345,101 @@ export function PlanWorkspace() {
         onDrop={(event) => {
           event.preventDefault();
           setDragging(false);
-          const dropped = event.dataTransfer.files[0];
-          if (dropped) void openFile(dropped);
+          void openFiles([...event.dataTransfer.files], "add");
         }}
       >
         <h2 className="label-instrument mb-4 text-muted-foreground">Plano</h2>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <p className="text-[0.9375rem] font-medium text-foreground">{file ? file.name : "Sube la planta en formato DXF"}</p>
+            <p className="text-[0.9375rem] font-medium text-foreground">
+              {files.length === 0 ? "Sube la planta en formato DXF" : files.length === 1 ? files[0].name : `${files.length} archivos`}
+            </p>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-              El plano se lee en tu dispositivo: no se envía a ningún servidor. Si lo tienes en DWG, ábrelo en tu programa de CAD y usa «Guardar como» DXF.
+              El plano se lee en tu dispositivo: no se envía a ningún servidor. Si lo tienes en DWG, ábrelo en tu programa de CAD y usa «Guardar como» DXF. Si es un edificio y cada planta va en su archivo, súbelos todos juntos.
             </p>
           </div>
           <input
-            ref={inputRef}
+            ref={replaceRef}
             type="file"
+            multiple
             accept=".dxf,application/dxf,image/vnd.dxf"
             className="sr-only"
-            aria-label="Archivo DXF del plano"
+            aria-label="Archivos DXF del plano"
             onChange={(event) => {
-              const chosen = event.target.files?.[0];
-              if (chosen) void openFile(chosen);
+              void openFiles([...(event.target.files ?? [])], "replace");
               // Así se puede volver a elegir el mismo archivo después de corregirlo.
               event.target.value = "";
             }}
           />
-          <Button onClick={() => inputRef.current?.click()} loading={busy} className="shrink-0">
-            <FileUp aria-hidden />
-            {file ? "Cambiar de plano" : "Elegir archivo DXF"}
-          </Button>
+          <input
+            ref={addRef}
+            type="file"
+            multiple
+            accept=".dxf,application/dxf,image/vnd.dxf"
+            className="sr-only"
+            aria-label="Añadir archivos DXF de otras plantas"
+            onChange={(event) => {
+              void openFiles([...(event.target.files ?? [])], "add");
+              event.target.value = "";
+            }}
+          />
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {files.length > 0 && !fromExample ? (
+              <Button variant="outline" onClick={() => addRef.current?.click()} disabled={reading}>
+                <FilePlus2 aria-hidden />
+                Añadir planta
+              </Button>
+            ) : null}
+            <Button onClick={() => replaceRef.current?.click()} loading={busy}>
+              <FileUp aria-hidden />
+              {files.length > 0 ? "Cambiar de plano" : "Elegir archivo DXF"}
+            </Button>
+          </div>
         </div>
+        {files.length > 1 ? (
+          <ul className="mt-4 flex flex-wrap gap-2" aria-label="Archivos que se están midiendo">
+            {files.map((file) => (
+              <li key={file.id} className="inline-flex min-h-10 items-center gap-1 rounded-control border border-border bg-muted pl-3 text-sm text-foreground">
+                <span className="max-w-[14rem] truncate">{file.name}</span>
+                <button
+                  type="button"
+                  aria-label={`Quitar ${file.name}`}
+                  onClick={() => removeFile(file.id)}
+                  className="grid size-9 place-items-center rounded-control text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                >
+                  <X aria-hidden className="size-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <div className="mt-5 border-t border-border pt-4">
           <p className="text-sm text-muted-foreground">¿No tienes un DXF a mano? Prueba con un plano de ejemplo:</p>
-          <ul className="mt-3 grid gap-3 sm:grid-cols-2">
-            {EXAMPLE_PLANS.map((example) => (
+          <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {EXAMPLE_PLANS.map((example: ExamplePlan) => (
               <li key={example.id} className="flex flex-col gap-2 rounded-control border border-border p-3">
                 <p className="text-[0.9375rem] font-medium text-foreground">{example.name}</p>
                 <p className="text-sm leading-snug text-muted-foreground">{example.description}</p>
                 <div className="mt-auto flex flex-wrap gap-2 pt-1">
-                  <Button variant="outline" size="compact" onClick={() => openExample(example)}>
+                  <Button variant="outline" size="compact" onClick={() => openExample(example.fileName, exampleDxf(example))}>
                     Ver este ejemplo
                   </Button>
                   <Button variant="ghost" size="compact" onClick={() => downloadText(example.fileName, exampleDxf(example), "application/dxf")}>
+                    <Download aria-hidden />
+                    Descargar DXF
+                  </Button>
+                </div>
+              </li>
+            ))}
+            {EXAMPLE_BUILDINGS.map((example: ExampleBuilding) => (
+              <li key={example.id} className="flex flex-col gap-2 rounded-control border border-border p-3">
+                <p className="text-[0.9375rem] font-medium text-foreground">{example.name}</p>
+                <p className="text-sm leading-snug text-muted-foreground">{example.description}</p>
+                <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                  <Button variant="outline" size="compact" onClick={() => openExample(example.fileName, exampleBuildingDxf(example))}>
+                    Ver este ejemplo
+                  </Button>
+                  <Button variant="ghost" size="compact" onClick={() => downloadText(example.fileName, exampleBuildingDxf(example), "application/dxf")}>
                     <Download aria-hidden />
                     Descargar DXF
                   </Button>
@@ -347,13 +450,17 @@ export function PlanWorkspace() {
         </div>
       </Card>
 
-      {error ? (
+      {readError ? (
         <Notice tone="warn" title="No se ha podido leer el plano">
-          {error}
+          {readError}
         </Notice>
       ) : null}
 
-      {busy && !analysis ? <p className="text-sm text-muted-foreground">Analizando el plano…</p> : null}
+      {busy && !building ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          Analizando el plano…
+        </p>
+      ) : null}
 
       {analysis ? (
         <>
@@ -503,18 +610,27 @@ export function PlanWorkspace() {
               ) : null}
             </Card>
           ) : null}
+        </>
+      ) : null}
 
+      {building && !building.single ? (
+        <BuildingView
+          building={building}
+          busy={busy}
+          floorSettings={settings.floors}
+          unitSettings={settings.units}
+          onFloorSettings={(key, next) => set("floors", { ...settings.floors, [key]: next })}
+          onUnitSettings={(key, next) => set("units", { ...settings.units, [key]: next })}
+        />
+      ) : null}
+
+      {building && info ? (
+        <>
           {/* ----- Ajustes ----- */}
           <Card className="p-4 sm:p-6">
             <h2 className="label-instrument mb-4 text-muted-foreground">Ajustes de la medición</h2>
             <div className="grid gap-5 sm:grid-cols-2">
-              <SelectField
-                label="Unidad del dibujo"
-                options={UNIT_OPTIONS}
-                value={settings.unit}
-                onChange={(value) => set("unit", value)}
-                hint={`Se ha medido en ${UNIT_NAMES[analysis.unit]}${analysis.unitSource === "guessed" ? " (deducido del tamaño del plano)" : analysis.unitSource === "file" ? " (lo dice el archivo)" : ""}. El plano mide ${formatNumber(analysis.sizeM.width, 1)} × ${formatNumber(analysis.sizeM.height, 1)} m.`}
-              />
+              <SelectField label="Unidad del dibujo" options={UNIT_OPTIONS} value={settings.unit} onChange={(value) => set("unit", value)} hint={unitHint} />
               <SegmentedField
                 label="Los tubos van por"
                 options={[
@@ -556,14 +672,65 @@ export function PlanWorkspace() {
                 checked={settings.includeHidden}
                 onChange={(value) => set("includeHidden", value)}
               />
+              {!building.single ? (
+                <>
+                  <NumberField
+                    label="Altura de suelo a suelo"
+                    unit="m"
+                    value={settings.floorHeight}
+                    onChange={(value) => set("floorHeight", value)}
+                    help="De cada planta a la de encima, forjado incluido. Sirve para las subidas entre plantas."
+                    warning={invalid.floorHeight}
+                  />
+                  <NumberField
+                    label="Potencia de los servicios generales"
+                    unit="W"
+                    value={settings.commonServices}
+                    onChange={(value) => set("commonServices", value)}
+                    help="Ascensor, alumbrado de zonas comunes, grupo de presión… Entra en la previsión de cargas y en su derivación."
+                    warning={invalid.commonServices}
+                  />
+                  {building.units.some((unit) => unit.type === "premises" || unit.type === "office") ? (
+                    <>
+                      <NumberField
+                        label="Puntos de luz por circuito en locales y oficinas"
+                        unit="puntos"
+                        value={settings.premisesLighting}
+                        onChange={(value) => set("premisesLighting", value)}
+                        help="Criterio de partida para repartir el alumbrado de locales y oficinas en circuitos (la tabla de viviendas no se aplica)."
+                        warning={invalid.premisesLighting}
+                      />
+                      <NumberField
+                        label="Tomas por circuito en locales y oficinas"
+                        unit="tomas"
+                        value={settings.premisesSockets}
+                        onChange={(value) => set("premisesSockets", value)}
+                        help="Criterio de partida para repartir las tomas de corriente de locales y oficinas en circuitos."
+                        warning={invalid.premisesSockets}
+                      />
+                    </>
+                  ) : null}
+                  {building.units.some((unit) => unit.type === "garage" || unit.garageAreaM2 > 0) ? (
+                    <SegmentedField
+                      label="Ventilación del garaje"
+                      options={[
+                        { value: "natural", label: "Natural" },
+                        { value: "forced", label: "Forzada" },
+                      ]}
+                      value={settings.garageVentilation}
+                      onChange={(value) => set("garageVentilation", value)}
+                    />
+                  ) : null}
+                </>
+              ) : null}
             </div>
 
-            {analysis.unknownBlocks.length > 0 ? (
+            {info.unknownBlocks.length > 0 ? (
               <details className="mt-6 border-t border-border pt-4">
-                <summary className="cursor-pointer text-[0.9375rem] font-medium text-foreground">Bloques sin reconocer ({analysis.unknownBlocks.length})</summary>
+                <summary className="cursor-pointer text-[0.9375rem] font-medium text-foreground">Bloques sin reconocer ({info.unknownBlocks.length})</summary>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Si alguno es un mecanismo eléctrico, di cuál y se añadirá a la medición.</p>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  {analysis.unknownBlocks.map((block) => (
+                  {info.unknownBlocks.map((block) => (
                     <SelectField
                       key={block.name}
                       label={`${block.name} (${block.count})`}
@@ -578,10 +745,10 @@ export function PlanWorkspace() {
             ) : null}
 
             <details className="mt-6 border-t border-border pt-4">
-              <summary className="cursor-pointer text-[0.9375rem] font-medium text-foreground">Capas del plano ({analysis.layers.length})</summary>
+              <summary className="cursor-pointer text-[0.9375rem] font-medium text-foreground">Capas del plano ({info.layers.length})</summary>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Así se ha entendido cada capa por su nombre. Cámbialo si alguna está mal.</p>
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                {analysis.layers.map((layer) => (
+                {info.layers.map((layer) => (
                   <SelectField
                     key={layer.name}
                     label={layer.name}

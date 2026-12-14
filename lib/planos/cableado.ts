@@ -25,6 +25,7 @@ import {
   routeTreeCost,
   splitByPosition,
   type CircuitCategory,
+  type CircuitRiser,
   type FloorReading,
   type PlanCircuit,
   type PlanPoint,
@@ -66,8 +67,12 @@ export interface CircuitPart {
   horizontalM: number;
   verticalM: number;
   outsideM: number;
-  /** Vertical del montante en esta planta (coordenadas de la planta), o `null` si no lo hay. */
-  riser: Point2 | null;
+  /**
+   * Montante en esta planta, o `null` si el circuito no sale de la planta:
+   * dónde está (coordenadas de la planta) y si desde aquí sigue hacia arriba,
+   * hacia abajo o hacia los dos lados.
+   */
+  riser: CircuitRiser | null;
 }
 
 export interface UnitCircuit {
@@ -320,6 +325,15 @@ function measureCircuit(
     horizontalM += tree?.lengthM ?? 0;
     outsideM += tree?.outsideM ?? 0;
     const multiFloor = floors.size > 1;
+    const z = zOf(floor);
+    // El montante sigue hacia donde haya otra planta del circuito (desde la del cuadro, hacia las dos).
+    const riser: CircuitRiser | null = multiFloor
+      ? {
+          at: root,
+          up: onPanelFloor ? above.length > 0 : z > panelZ ? above.some((other) => zOf(other) > z + 1e-9) : true,
+          down: onPanelFloor ? below.length > 0 : z < panelZ ? below.some((other) => zOf(other) < z - 1e-9) : true,
+        }
+      : null;
     parts.push({
       floorKey: floor.key,
       pointIds: list.map((member) => member.point.id),
@@ -327,7 +341,7 @@ function measureCircuit(
       horizontalM: tree?.lengthM ?? 0,
       verticalM: dropsM + (onPanelFloor ? panelRise : 0) + (riserShare.get(floor.key) ?? 0),
       outsideM: tree?.outsideM ?? 0,
-      riser: multiFloor ? root : null,
+      riser,
     });
   }
 
