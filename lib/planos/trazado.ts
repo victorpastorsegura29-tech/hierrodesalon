@@ -431,3 +431,97 @@ export function routeTree(graph: RouteGraph, root: Point2, terminals: Point2[]):
 
   return { segments, lengthM, outsideM, pathM, paths };
 }
+
+export interface StarRoute {
+  /** Longitud en planta desde el origen, en metros (`Infinity` si no se ha podido llegar). */
+  lengthM: number;
+  /** Parte de esa longitud que va por fuera de la planta detectada. */
+  outsideM: number;
+  /** Recorrido desde el origen (lista de esquinas). */
+  path: Point2[];
+  /** El mismo recorrido en tramos rectos. */
+  segments: Segment[];
+}
+
+/**
+ * Traza un camino independiente desde `root` hasta cada punto (red en estrella:
+ * cada punto lleva su propio tubo, como la red interior de telecomunicaciones).
+ * Es el camino más corto de cada uno, con una sola búsqueda desde el origen.
+ */
+export function routeStar(graph: RouteGraph, root: Point2, terminals: Point2[]): StarRoute[] {
+  const columns = graph.xs.length;
+  const rows = graph.ys.length;
+  const count = columns * rows;
+  const { costRight, costUp } = graph;
+  const cost = new Float64Array(count).fill(Infinity);
+  const heap = new MinHeap();
+  const rootNode = nodeOf(graph, root);
+  cost[rootNode] = 0;
+  heap.push(0, rootNode);
+  const stepCost = (from: number, direction: 0 | 1 | 2 | 3): number => {
+    if (direction === 0) return from % columns > 0 ? costRight[from - 1] : 0;
+    if (direction === 1) return from % columns < columns - 1 ? costRight[from] : 0;
+    if (direction === 2) return from >= columns ? costUp[from - columns] : 0;
+    return from < count - columns ? costUp[from] : 0;
+  };
+  const neighbour = (from: number, direction: 0 | 1 | 2 | 3): number =>
+    direction === 0 ? from - 1 : direction === 1 ? from + 1 : direction === 2 ? from - columns : from + columns;
+  const DIRECTIONS = [0, 1, 2, 3] as const;
+  while (heap.size > 0) {
+    const node = heap.pop();
+    if (heap.lastCost > cost[node]) continue;
+    for (const direction of DIRECTIONS) {
+      const step = stepCost(node, direction);
+      if (step === 0) continue;
+      const next = neighbour(node, direction);
+      const candidate = cost[node] + step;
+      if (candidate < cost[next] - EPSILON) {
+        cost[next] = candidate;
+        heap.push(candidate, next);
+      }
+    }
+  }
+  const xOf = (node: number) => graph.xs[node % columns];
+  const yOf = (node: number) => graph.ys[(node - (node % columns)) / columns];
+  return terminals.map((terminal) => {
+    const end = nodeOf(graph, terminal);
+    if (!Number.isFinite(cost[end])) return { lengthM: Infinity, outsideM: 0, path: [], segments: [] };
+    // Vuelta al origen siguiendo recto mientras se pueda (igual que en `routeTree`).
+    const corners: Point2[] = [{ x: xOf(end), y: yOf(end) }];
+    let current = end;
+    let heading: 0 | 1 | 2 | 3 | -1 = -1;
+    let lengthM = 0;
+    let outsideM = 0;
+    let guard = count + 4;
+    while (current !== rootNode && guard-- > 0) {
+      let best: 0 | 1 | 2 | 3 | -1 = -1;
+      const candidates: ReadonlyArray<0 | 1 | 2 | 3> = heading === -1 ? DIRECTIONS : [heading, ...DIRECTIONS.filter((direction) => direction !== heading)];
+      for (const direction of candidates) {
+        const step = stepCost(current, direction);
+        if (step === 0) continue;
+        const next = neighbour(current, direction);
+        if (Math.abs(cost[next] + step - cost[current]) <= EPSILON * Math.max(1, cost[current])) {
+          best = direction;
+          break;
+        }
+      }
+      if (best === -1) break;
+      const next = neighbour(current, best);
+      const size = Math.abs(xOf(current) - xOf(next)) + Math.abs(yOf(current) - yOf(next));
+      lengthM += size;
+      if (stepCost(current, best) > size * 2) outsideM += size;
+      if (heading !== -1 && best !== heading && (best < 2) !== (heading < 2)) corners.push({ x: xOf(current), y: yOf(current) });
+      heading = best;
+      current = next;
+    }
+    corners.push({ x: xOf(current), y: yOf(current) });
+    corners.reverse();
+    const segments: Segment[] = [];
+    for (let index = 1; index < corners.length; index++) {
+      const a = corners[index - 1];
+      const b = corners[index];
+      if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) > 1e-9) segments.push({ a, b });
+    }
+    return { lengthM, outsideM, path: corners, segments };
+  });
+}

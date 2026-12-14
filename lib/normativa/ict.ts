@@ -88,3 +88,38 @@ export const PREMISES_OUTLET_RULES = {
     rtv: 1, // VERIFICAR
   },
 } as const;
+
+// ---------------------------------------------------------------------------
+// Canalizaciones (para medir sobre plano)
+// ---------------------------------------------------------------------------
+
+/**
+ * Canalización interior de usuario y canalización secundaria.
+ * VERIFICAR: el anexo de canalizaciones del RD 346/2011 no se ha podido leer en
+ * el BOE (la copia consolidada se corta antes) y la Orden ECE/983/2019 no
+ * cambia estos apartados. Los valores salen de un documento técnico sobre la
+ * ICT de 2011 (dimensionado de la red de dispersión y de la red interior de
+ * usuario, IES Politécnico de Vigo). Un proyecto de ICT anterior a 2011 da
+ * otros valores (4 tubos de 25 mm y 3 tubos de 20 mm), así que hay que
+ * comprobarlos con el texto oficial antes de darlos por buenos.
+ */
+export const USER_CANALIZATION = {
+  /** Red interior en estrella desde el registro de terminación de red, con tubos independientes. */
+  topology: "star",
+  /** Diámetro exterior mínimo de los tubos de la canalización interior de usuario, en mm. */
+  minConduitMm: 20, // VERIFICAR
+  /** Espacios independientes como mínimo (uno por red). */
+  minSpaces: 3, // VERIFICAR
+  /** Distancia máxima de un registro de toma a una base de enchufe, en metros. */
+  socketMaxDistanceM: 0.5, // VERIFICAR
+  /** Altura de las envolventes (registro de terminación de red...) sobre el suelo, en metros. */
+  enclosureHeightM: { min: 0.2, max: 2.3 }, // VERIFICAR
+} as const;
+
+export const SECONDARY_CANALIZATION = {
+  /** Tubos que entran en cada vivienda desde el registro de paso, y su diámetro exterior en mm. */
+  dwellingConduits: 3, // VERIFICAR
+  dwellingConduitMm: 25, // VERIFICAR
+  /** Un registro de paso como mínimo cada tantos metros de canalización secundaria. */
+  passRegisterEveryM: 15, // VERIFICAR
+} as const;

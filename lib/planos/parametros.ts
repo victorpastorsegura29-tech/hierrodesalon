@@ -4,6 +4,7 @@
 // (alturas de montaje, margen de cable...). No son valores normativos: los
 // normativos se toman de /lib/normativa.
 
+import type { DwellingCircuitCode } from "@/lib/normativa/rebt";
 import type { LayerRole, PointKind } from "./clasificar";
 
 export type PlanUnit = "mm" | "cm" | "dm" | "m" | "in" | "ft";
@@ -89,3 +90,85 @@ export const DEFAULT_PLAN_OPTIONS: PlanOptions = {
 
 /** Número de conductores de un circuito monofásico de vivienda: fase, neutro y protección. */
 export const SINGLE_PHASE_CONDUCTORS = 3;
+
+// ---------------------------------------------------------------------------
+// Edificios, locales y oficinas
+// ---------------------------------------------------------------------------
+
+/** Altura de suelo a suelo entre plantas, en metros (criterio de partida). */
+export const DEFAULT_FLOOR_HEIGHT_M = 3;
+
+/** Circuitos de locales, oficinas, garajes y zonas comunes. */
+export type PremisesCircuitKind =
+  | "lighting"
+  | "emergency"
+  | "sockets"
+  | "wetSockets"
+  | "cooker"
+  | "washer"
+  | "heating"
+  | "airConditioning"
+  | "dryer"
+  | "automation";
+
+export interface PremisesCircuitSpec {
+  name: string;
+  /** Código corto para el nombre del circuito («A1», «AE1», «T1»...). */
+  prefix: string;
+  /**
+   * Fila de la tabla 1 de la ITC-BT-25 de la que toma calibre, sección y tubo.
+   * En locales y oficinas esa tabla no es obligatoria: se usa como punto de partida.
+   */
+  basis: DwellingCircuitCode;
+  /** Puntos como máximo por circuito (`null` = sin límite). */
+  maxPoints: number | null;
+  /** Límite de caída de tensión de la ITC-BT-19 que le corresponde: alumbrado o demás usos. */
+  use: "lighting" | "power";
+}
+
+/**
+ * Criterios de partida para los circuitos que no son de vivienda: los mismos
+ * calibres, secciones, tubos y puntos máximos que la tabla de viviendas,
+ * salvo el alumbrado de emergencia (12 puntos por línea, ITC-BT-28 apdo. 3.4.2).
+ * Se pueden cambiar en pantalla los puntos máximos de alumbrado y de tomas.
+ */
+export const PREMISES_CIRCUITS: Record<PremisesCircuitKind, PremisesCircuitSpec> = {
+  lighting: { name: "Alumbrado", prefix: "A", basis: "C1", maxPoints: 30, use: "lighting" },
+  emergency: { name: "Alumbrado de emergencia", prefix: "AE", basis: "C1", maxPoints: 12, use: "lighting" },
+  sockets: { name: "Tomas de corriente", prefix: "T", basis: "C2", maxPoints: 20, use: "power" },
+  wetSockets: { name: "Tomas de aseo y office", prefix: "TH", basis: "C5", maxPoints: 6, use: "power" },
+  cooker: { name: "Cocina y horno", prefix: "CH", basis: "C3", maxPoints: 2, use: "power" },
+  washer: { name: "Lavavajillas, lavadora y termo", prefix: "LV", basis: "C4", maxPoints: 3, use: "power" },
+  heating: { name: "Calefacción eléctrica", prefix: "CF", basis: "C8", maxPoints: null, use: "power" },
+  airConditioning: { name: "Climatización", prefix: "AA", basis: "C9", maxPoints: null, use: "power" },
+  dryer: { name: "Secadora", prefix: "S", basis: "C10", maxPoints: 1, use: "power" },
+  automation: { name: "Automatización y seguridad", prefix: "AU", basis: "C11", maxPoints: null, use: "power" },
+};
+
+/** Orden de los circuitos de locales en las listas. */
+export const PREMISES_CIRCUIT_ORDER: PremisesCircuitKind[] = [
+  "lighting",
+  "emergency",
+  "sockets",
+  "wetSockets",
+  "cooker",
+  "washer",
+  "heating",
+  "airConditioning",
+  "dryer",
+  "automation",
+];
+
+/** Alturas de montaje de las tomas de telecomunicaciones y del registro de terminación de red, en metros (criterio). */
+export const DEFAULT_TELECOM_HEIGHTS_M = {
+  /** Registro de terminación de red (PAU). */
+  pau: 0.5,
+  /** Registros de toma (RJ45, TV, fibra...). */
+  outlet: 0.3,
+} as const;
+
+/** Altura de la centralización de contadores y de la caja general de protección, en metros (criterio). */
+export const DEFAULT_LINK_HEIGHTS_M = {
+  meters: 1.2,
+  cgp: 2.5,
+} as const;

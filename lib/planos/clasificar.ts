@@ -142,7 +142,11 @@ const SYMBOL_RULES: ReadonlyArray<SymbolRule> = [
   { kind: "panel", strong: true, pattern: /\b(cgmp|cgd|icp|cuadros?|subcuadro|quadre|consumer unit|distribution board)\b/ },
   { kind: "panel", strong: false, pattern: /\b(panel|db)\b/ },
   { kind: "ignored", strong: false, pattern: /\b(cajas?|registro|cgp|derivacion|empalme|junction)\b/ },
-  { kind: "telecom", strong: true, pattern: /\b(rtv|rj ?45|rj ?11|coaxial|ethernet|pau|toma (de )?(tv|television|telefono|datos|antena|red))\b/ },
+  {
+    kind: "telecom",
+    strong: true,
+    pattern: /\b(rtv|rj ?45|rj ?11|coaxial|ethernet|pau|rtr|tba|catv|ftth|ptro|toma (de )?(tv|television|telefono|datos|antena|red|fibra( optica)?|tba|rtv))\b/,
+  },
   { kind: "telecom", strong: false, pattern: /\b(tv|television|antena|telefon\w*|datos|data|tf|tlf|fibra|internet|ict|sat|voz)\b/ },
   { kind: "ev", strong: false, pattern: /\b(vehiculo\w*|ve|recarga|irve|wallbox|ev|charger)\b/ },
   // Una base de 16 A «de cocina» es una toma de encimera (C5), no la toma de la cocina (C3).

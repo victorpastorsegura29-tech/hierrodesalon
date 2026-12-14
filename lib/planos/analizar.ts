@@ -34,6 +34,7 @@ import {
   type PointKind,
 } from "./clasificar";
 import { parseDxf, type DxfDocument, type Point2 } from "./dxf";
+import { classifyBuildingSymbol } from "./simbolos-edificio";
 import { buildFloorMap, evaluateClosure, labelFloorZones, nearInside, paintClosure, rasterizeSegments, roomAt, roomsWithDeepAnchor, zoneNear, type FloorMap, type Room, type RoomLabel } from "./estancias";
 import { DEFAULT_OPENING_OPTIONS, findWallOpenings, type WallOpening } from "./huecos";
 import {
@@ -44,6 +45,7 @@ import {
   UNIT_NAMES,
   type PlanOptions,
   type PlanUnit,
+  type PremisesCircuitKind,
   type WiredKind,
 } from "./parametros";
 import { buildRouteGraph, routeTree, type RouteGraph } from "./trazado";
@@ -120,7 +122,15 @@ export interface PlanCircuit {
   /** Trazado en planta, para dibujarlo. */
   segments: Segment[];
   warnings: CalcWarning[];
+  /** En edificios: tipo de circuito (de vivienda o de local) y unidad a la que pertenece. */
+  category?: CircuitCategory;
+  unitKey?: string;
+  /** En edificios, si el circuito pasa por varias plantas: metros de toda la línea (los demás campos son los de esta planta). */
+  whole?: { conduitM: number; conduitOrderM: number; cableOrderM: number; horizontalM: number; verticalM: number; points: number; floors: number };
 }
+
+/** Tipo de circuito: de vivienda (tabla de la ITC-BT-25) o de local, oficina o zonas comunes. */
+export type CircuitCategory = "dwelling" | PremisesCircuitKind;
 
 export interface LayerInfo {
   name: string;
@@ -205,7 +215,7 @@ const MAX_SHAPE_SYMBOL_RADIUS_M = 0.5;
 const DUPLICATE_DISTANCE_M = 0.005;
 const MAX_UNKNOWN_BLOCKS = 40;
 /** Un símbolo a más de esta distancia de la planta no pertenece a ella (leyenda, cajetín...). */
-const OUTSIDE_SYMBOL_M = 1;
+export const OUTSIDE_SYMBOL_M = 1;
 /** Distancia a la que se mira qué estancia hay a cada lado de un hueco dudoso. */
 const WEAK_OPENING_PROBE_M = 0.12;
 /** Giro mínimo del plano para enderezarlo (0,005°: 2 mm de desvío a 20 m). */
@@ -225,7 +235,7 @@ function isDoorArc(arc: FlatArc): boolean {
 }
 
 /** «1 toma» o «3 tomas»: el número con la palabra en singular o en plural. */
-function countOf(count: number, singular: string, plural: string): string {
+export function countOf(count: number, singular: string, plural: string): string {
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
@@ -331,7 +341,7 @@ function detectUnit(
 }
 
 /** Reparte los puntos en `groups` grupos compactos de tamaños parecidos, cortando por el lado más largo. */
-function splitByPosition<T extends { position: Point2 }>(items: T[], groups: number): T[][] {
+export function splitByPosition<T extends { position: Point2 }>(items: T[], groups: number): T[][] {
   if (groups <= 1 || items.length <= 1) return [items];
   let minX = Infinity;
   let maxX = -Infinity;
@@ -353,12 +363,12 @@ function splitByPosition<T extends { position: Point2 }>(items: T[], groups: num
 }
 
 /** Código del circuito adicional que corresponde a cada circuito básico (C1 → C6...). */
-const ADDITIONAL_OF: Partial<Record<DwellingCircuitCode, string>> = Object.fromEntries(
+export const ADDITIONAL_OF: Partial<Record<DwellingCircuitCode, string>> = Object.fromEntries(
   Object.entries(ADDITIONAL_DWELLING_CIRCUITS).map(([additional, base]) => [base, additional]),
 );
 
 /** Fila de la tabla de la ITC-BT-25 que corresponde a un código escrito a mano (C6 → C1...). */
-function baseCodeOf(code: string): DwellingCircuitCode | null {
+export function baseCodeOf(code: string): DwellingCircuitCode | null {
   if (code in DWELLING_CIRCUITS) return code as DwellingCircuitCode;
   if (code in ADDITIONAL_DWELLING_CIRCUITS) return ADDITIONAL_DWELLING_CIRCUITS[code as keyof typeof ADDITIONAL_DWELLING_CIRCUITS];
   return null;
@@ -433,6 +443,8 @@ export interface FloorReading {
   points: PlanPoint[];
   /** Circuito escrito a mano en cada punto ("C5"), en el orden de `points`. */
   explicit: Array<string | null>;
+  /** Inserción de bloque de la que sale cada punto (índice en `plan.inserts`, −1 si no sale de un bloque). */
+  pointInserts: number[];
   /** Avisos de la planta. */
   warnings: CalcWarning[];
   /** Ancho y alto de los muros de la planta, en metros. */
@@ -514,9 +526,22 @@ export function preparePlan(source: string | DxfDocument, partialOptions: Partia
   });
   // Un bloque que contiene otros bloques (el plano entero metido en un bloque,
   // una referencia externa enlazada) no es un símbolo: no se ofrece para asignar.
+  const parents = new Set<number>();
   for (const insert of raw.inserts) {
-    if (insert.parent >= 0) unknown.delete(raw.inserts[insert.parent].name);
+    if (insert.parent >= 0) {
+      unknown.delete(raw.inserts[insert.parent].name);
+      parents.add(insert.parent);
+    }
   }
+  // Símbolos de edificio (caja general de protección, contadores, recintos de
+  // teleco): no son puntos de la vivienda, pero su dibujo tampoco es muro.
+  raw.inserts.forEach((insert, index) => {
+    if (insertRole[index] !== "" || parents.has(index)) return;
+    if (insert.parent >= 0 && insertRole[insert.parent] !== "") return;
+    if (!classifyBuildingSymbol(insert.name, insert.layer, insert.attributes)) return;
+    insertRole[index] = "symbol";
+    unknown.delete(insert.name);
+  });
 
   // ----- Para qué sirve cada capa -----
   const layerCounts = new Map<string, number>();
@@ -666,14 +691,23 @@ function inRegion(region: FloorRegion | null, point: Point2): boolean {
   return region === null || (point.x >= region.minX && point.x <= region.maxX && point.y >= region.minY && point.y <= region.maxY);
 }
 
+/** Para leer una planta de un archivo que trae varias. */
+export interface FloorFilter {
+  /** Dice si un punto del dibujo es de esta planta (lo que cae entre dos plantas se cuenta en una sola). */
+  belongs?: (point: Point2) => boolean;
+  /** Textos que no son rótulos de estancia (los títulos de planta), por su índice en `plan.texts`. */
+  skipTexts?: ReadonlySet<number>;
+}
+
 /**
  * Paso 2: saca la planta, las estancias y los puntos de lo dibujado dentro de
  * `region` (o de todo el dibujo si es `null`).
  */
-export function readFloor(prepared: PreparedPlan, region: FloorRegion | null): FloorReading {
+export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, filter: FloorFilter = {}): FloorReading {
   const { options, plan, insertRole, symbolKind, pieceRole, roleOf } = prepared;
   const warnings: CalcWarning[] = [];
-  const inside = (point: Point2) => inRegion(region, point);
+  const { belongs, skipTexts } = filter;
+  const inside = (point: Point2) => inRegion(region, point) && (!belongs || belongs(point));
   const middleOf = (segment: Segment): Point2 => ({ x: (segment.a.x + segment.b.x) / 2, y: (segment.a.y + segment.b.y) / 2 });
 
   // ----- Geometría: muros, carpintería y cierres de hueco -----
@@ -805,13 +839,13 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null): F
   // ----- Planta y estancias -----
   const labels: RoomLabel[] = [];
   const texts: FloorReading["texts"] = [];
-  for (const text of plan.texts) {
-    if (text.owner >= 0 && insertRole[text.owner] === "symbol") continue;
-    if (!inside(text.position)) continue;
+  plan.texts.forEach((text, index) => {
+    if (text.owner >= 0 && insertRole[text.owner] === "symbol") return;
+    if (!inside(text.position) || skipTexts?.has(index)) return;
     texts.push({ text: text.text, position: text.position });
     const type = classifyRoomLabel(text.text);
     if (type) labels.push({ text: text.text, type, position: text.position });
-  }
+  });
   // Símbolos eléctricos: una zona con alguno dentro es una estancia aunque no tenga rótulo.
   const anchors: Point2[] = [];
   for (const index of symbolKind.keys()) {
@@ -922,6 +956,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null): F
   const points: PlanPoint[] = [];
   const bodyCenters: Point2[] = [];
   const explicit: Array<string | null> = [];
+  const pointInserts: number[] = [];
   const seen = new Map<string, Point2[]>();
   let duplicates = 0;
   let outsideSymbols = 0;
@@ -934,6 +969,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null): F
     layer: string,
     matchedBy: PlanPoint["matchedBy"],
     circuit: string | null,
+    insertIndex = -1,
   ) => {
     // Lo que queda lejos de la planta es la leyenda del plano o un dibujo aparte.
     if (hasFloor && !nearInside(floor, position, OUTSIDE_SYMBOL_M)) {
@@ -965,6 +1001,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null): F
     });
     bodyCenters.push(body);
     explicit.push(circuit);
+    pointInserts.push(insertIndex);
   };
 
   plan.inserts.forEach((insert, index) => {
@@ -1008,6 +1045,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null): F
       insert.layer,
       symbol.matchedBy,
       explicitCircuit(insert.name, insert.layer, insert.attributes),
+      index,
     );
   });
 
@@ -1036,9 +1074,9 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null): F
   }
   // Si no hay bloque de cuadro, vale un rótulo "CGMP" o "CUADRO".
   if (!points.some((point) => point.kind === "panel")) {
-    for (const text of plan.texts) {
+    for (const [index, text] of plan.texts.entries()) {
       if (text.owner >= 0 && insertRole[text.owner] === "symbol") continue;
-      if (text.text.length > 40 || !inside(text.position)) continue;
+      if (text.text.length > 40 || !inside(text.position) || skipTexts?.has(index)) continue;
       const match = classifySymbol(text.text, "ELECTRICIDAD");
       if (match?.kind === "panel") addPoint("panel", text.position, text.position, null, text.layer, "text", null);
     }
@@ -1103,6 +1141,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null): F
     texts,
     points,
     explicit,
+    pointInserts,
     warnings,
     sizeM,
     hasWalls,
@@ -1333,7 +1372,7 @@ export function finishFloorAnalysis(prepared: PreparedPlan, reading: FloorReadin
 }
 
 /** Coste del recorrido desde `root` hasta un punto (para elegir cuadro). */
-function routeTreeCost(graph: RouteGraph, root: Point2, target: Point2): number {
+export function routeTreeCost(graph: RouteGraph, root: Point2, target: Point2): number {
   const tree = routeTree(graph, root, [target]);
   // Lo que cae fuera de la planta pesa mucho más.
   return tree.pathM[0] + tree.outsideM * 1000;
