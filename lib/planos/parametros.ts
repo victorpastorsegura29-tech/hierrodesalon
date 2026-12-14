@@ -66,7 +66,9 @@ export const DEFAULT_PLAN_OPTIONS: PlanOptions = {
   ceilingHeightM: 2.5,
   routeLevel: "ceiling",
   heightsM: {
-    // La ITC-BT-17 pide que los dispositivos del cuadro de una vivienda queden entre 1,4 y 2 m. VERIFICAR
+    // ITC-BT-17, apartado 1.1: en viviendas, los dispositivos de mando y protección
+    // quedan entre 1,4 y 2 m del suelo (comprobado el 2026-12-14 con el texto de la
+    // instrucción y con la guía técnica del Ministerio). 1,6 m es criterio de la herramienta.
     panel: 1.6,
     switch: 1.1,
     socket: 0.3,
