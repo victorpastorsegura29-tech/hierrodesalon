@@ -1,0 +1,40 @@
+// Colores de los circuitos en el visor y en la leyenda. Se reparten por el
+// código del circuito, así C1 siempre es del mismo color aunque falte alguno.
+
+import type { PointKind } from "@/lib/planos/clasificar";
+
+const CIRCUIT_COLORS: Record<string, string> = {
+  C1: "#e11d48",
+  C2: "#16a34a",
+  C3: "#2563eb",
+  C4: "#ea580c",
+  C5: "#9333ea",
+  C6: "#f43f5e",
+  C7: "#22c55e",
+  C8: "#0891b2",
+  C9: "#0ea5e9",
+  C10: "#c026d3",
+  C11: "#ca8a04",
+  C12: "#7c3aed",
+};
+
+/** Color de un circuito a partir de su nombre ("C2", "C7 (2)", "Cuadro 2 · C1"...). */
+export function circuitColor(code: string): string {
+  return CIRCUIT_COLORS[code] ?? "#64748b";
+}
+
+/** Color de cada tipo de punto. */
+export function pointColor(kind: PointKind): string {
+  switch (kind) {
+    case "panel":
+      return "#0f172a";
+    case "light":
+      return "#f59e0b";
+    case "switch":
+      return "#e11d48";
+    case "telecom":
+      return "#64748b";
+    default:
+      return "#2563eb";
+  }
+}
