@@ -13,6 +13,7 @@ import type { DocumentSet } from "@/lib/documentos/documentos";
 import type { DocFile } from "@/lib/documentos/pagina";
 import type { Dossier } from "@/lib/documentos/tipos";
 import { cn } from "@/lib/utils";
+import { SaveError, saveFile } from "./descargar";
 import { PagePreview } from "./vista-pagina";
 
 type TabId = "mtd" | "unifilar" | "calculos" | "certificado";
@@ -26,19 +27,6 @@ function slug(text: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
-}
-
-function saveBytes(bytes: Uint8Array, fileName: string): void {
-  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-  const url = URL.createObjectURL(new Blob([buffer], { type: "application/pdf" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  // El navegador necesita un momento para empezar la descarga antes de soltar la dirección
-  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 interface DocumentsViewProps {
@@ -79,9 +67,10 @@ export function DocumentsView({ set, dossier, assetBase, className }: DocumentsV
         },
         { author: dossier.installer.company || dossier.installer.installerName || undefined, subject: "Instalación eléctrica en baja tensión" },
       );
-      saveBytes(bytes, fileName);
-    } catch {
-      setError("No se ha podido generar el PDF. Comprueba la conexión y vuelve a intentarlo.");
+      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      await saveFile(fileName, new Blob([buffer], { type: "application/pdf" }));
+    } catch (cause) {
+      setError(cause instanceof SaveError ? cause.message : "No se ha podido generar el PDF. Comprueba la conexión y vuelve a intentarlo.");
     } finally {
       setBusy(null);
     }

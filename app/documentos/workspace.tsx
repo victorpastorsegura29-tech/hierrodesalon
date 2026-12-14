@@ -22,6 +22,7 @@ import type { Dossier } from "@/lib/documentos/tipos";
 import { cn } from "@/lib/utils";
 import { FormSection, StatusDot } from "./campos";
 import { CircuitsSection } from "./circuitos";
+import { SaveError, saveFile } from "./descargar";
 import { DocumentsView } from "./documentos-vista";
 import { BoardSection, HolderSection, InstallerSection, KindSection, LinkSection, SignatureSection, SiteSection, SpecialSection, VerificationSection } from "./formulario";
 import type { UpdateDossier } from "./tipos";
@@ -199,15 +200,14 @@ function Editor({ assetBase }: { assetBase: string }) {
 
   const loadExample = (name: ExampleName) => replaceDossier({ ...exampleDossier(name), region: dossier.region }, ["tipo", "circuitos"]);
 
-  const saveCopy = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(dossier, null, 2)], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `expediente-${(dossier.holder.name || "sin-titular").toLowerCase().replace(/[^a-z0-9áéíóúüñ]+/gi, "-")}.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  const saveCopy = async () => {
+    setFileError(null);
+    const fileName = `expediente-${(dossier.holder.name || "sin-titular").toLowerCase().replace(/[^a-z0-9áéíóúüñ]+/gi, "-")}.json`;
+    try {
+      await saveFile(fileName, new Blob([JSON.stringify(dossier, null, 2)], { type: "application/json" }));
+    } catch (cause) {
+      setFileError(cause instanceof SaveError ? cause.message : "No se ha podido guardar la copia.");
+    }
   };
 
   const openCopy = async (file: File | undefined) => {
