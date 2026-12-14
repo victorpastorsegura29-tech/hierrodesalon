@@ -83,6 +83,8 @@ const MIN_JAMB = 0.03;
 const MIN_FREE_WALL = 0.25;
 /** Holgura para comparar medidas que pueden coincidir justo con un límite (1 mm). */
 const EPSILON = 0.001;
+/** Dos caras de muro están en línea si se desvían menos que esto (criterio de la herramienta). */
+const FLUSH_TOLERANCE_M = 0.012;
 
 function sub(a: Point2, b: Point2): Point2 {
   return { x: a.x - b.x, y: a.y - b.y };
@@ -550,7 +552,16 @@ export function findWallOpenings(walls: Segment[], options: OpeningOptions = DEF
       }
       if (first.kind === "free") lines.push({ a: first.a, b: distance(first.a, second.a) > distance(first.a, second.b) ? second.a : second.b });
     }
-    drafts.push({ lines, facing: true, widthM: pairing.gap, sources: [pairing.first, pairing.second], doubtful: false, inline: true, trimmed: false });
+    // Las dos jambas de un hueco son del mismo muro: al menos una cara coincide.
+    // Dos salientes enfrentados pero desplazados (ninguna cara en línea) son, más
+    // bien, dos pilares adosados a paredes opuestas. Solo cambia el orden cuando
+    // los dos extremos son dudosos.
+    const lateralOf = (point: Point2): number => cross(sub(point, first.a), first.outward);
+    const flush =
+      first.kind !== "jamb" ||
+      second.kind !== "jamb" ||
+      [first.a, first.b].some((p) => [second.a, second.b].some((q) => Math.abs(lateralOf(p) - lateralOf(q)) <= FLUSH_TOLERANCE_M));
+    drafts.push({ lines, facing: true, widthM: pairing.gap, sources: [pairing.first, pairing.second], doubtful: false, inline: flush, trimmed: false });
   }
 
   // ----- 3. Extremos frente a una pared (puerta en esquina o en T) -----

@@ -94,6 +94,10 @@ const REGRESSIONS: ReadonlyArray<{ seed: number; what: string }> = [
   { seed: 12918, what: "patio abierto con una ventana ancha sin dibujar pegada a la esquina de su boca" },
   { seed: 13146, what: "pilar adosado a la altura de la jamba de una ventana que arranca de una esquina con puerta" },
   { seed: 14223, what: "ventanal de pared a pared que acaba en un machón de esquina más largo que el muro, con una puerta al pie" },
+  { seed: 14853, what: "dos pilares enfrentados y desplazados dentro de un aseo con un ventanal sin dibujar" },
+  { seed: 15057, what: "patio abierto con ventanas pegadas a las dos esquinas de la boca, todo en una sola capa" },
+  { seed: 15264, what: "patio abierto con ventanas pegadas a las dos esquinas de la boca (boca de 2 m)" },
+  { seed: 15323, what: "patinillo estrecho con el cuadro dibujado en la cara de fuera de la pared de entrada" },
 ];
 
 describe("planos difíciles que fallaron alguna vez", () => {

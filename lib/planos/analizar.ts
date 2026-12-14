@@ -34,8 +34,8 @@ import {
   type PointKind,
 } from "./clasificar";
 import { parseDxf, type DxfDocument, type Point2 } from "./dxf";
-import { buildFloorMap, evaluateClosure, labelFloorZones, nearInside, paintClosure, rasterizeSegments, roomAt, zoneNear, type FloorMap, type Room, type RoomLabel } from "./estancias";
-import { findWallOpenings, type WallOpening } from "./huecos";
+import { buildFloorMap, evaluateClosure, labelFloorZones, nearInside, paintClosure, rasterizeSegments, roomAt, roomsWithDeepAnchor, zoneNear, type FloorMap, type Room, type RoomLabel } from "./estancias";
+import { DEFAULT_OPENING_OPTIONS, findWallOpenings, type WallOpening } from "./huecos";
 import {
   DEFAULT_PLAN_OPTIONS,
   INSUNITS_CODES,
@@ -706,6 +706,25 @@ export function analyzePlan(source: string | DxfDocument, partialOptions: Partia
     acceptedWeak++;
   }
   if (acceptedWeak > 0) floor = buildFloor(acceptedOpenings);
+  // Boca de patio: un hueco sin dibujar más ancho que una puerta, que da a la
+  // calle, y detrás una zona sin rótulo y sin ningún punto eléctrico bien
+  // dentro. Es un patio o un porche abierto y no una estancia: se deja abierto.
+  // Solo si el plano trae rótulos (si no, que falte uno no quiere decir nada).
+  if (labels.length > 0) {
+    for (;;) {
+      const anchored = roomsWithDeepAnchor(floor, anchors);
+      const mouth = acceptedOpenings.findIndex((opening) => {
+        if (opening.widthM <= DEFAULT_OPENING_OPTIONS.maxSideWidthM + 0.001) return false;
+        const sides = probesOf(opening).map((probe) => ({ room: roomAt(floor, probe, 0.1), outside: !nearInside(floor, probe, 0.1) }));
+        const behind = sides.find((side) => side.room > 0);
+        if (!behind || !sides.some((side) => side.outside)) return false;
+        return floor.rooms[behind.room - 1].labels.length === 0 && !anchored.has(behind.room);
+      });
+      if (mouth < 0) break;
+      acceptedOpenings.splice(mouth, 1);
+      floor = buildFloor(acceptedOpenings);
+    }
+  }
   const closures = [...doorClosures, ...acceptedOpenings.flatMap((opening) => opening.lines)];
   if (floor.coarse) {
     warnings.push({

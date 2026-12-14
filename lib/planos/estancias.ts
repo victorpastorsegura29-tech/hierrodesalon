@@ -138,6 +138,32 @@ export function roomAt(map: FloorMap, point: Point2, searchM = 0.5): number {
   return bestDistance <= radius * radius ? best : 0;
 }
 
+/**
+ * Estancias que tienen algún punto «bien dentro»: el punto cae en la estancia
+ * y también lo que hay a `marginM` metros en las cuatro direcciones. Un
+ * mecanismo dibujado sobre una pared no cuenta: puede estar en la cara de fuera
+ * (un pulsador de timbre en un porche) y no dice de qué lado está la estancia.
+ */
+export function roomsWithDeepAnchor(map: FloorMap, anchors: Point2[], marginM = 0.12): Set<number> {
+  const { grid, roomIds } = map;
+  const reach = Math.max(1, Math.ceil(marginM / grid.cell));
+  const found = new Set<number>();
+  for (const anchor of anchors) {
+    const { ix, iy } = cellOf(grid, anchor);
+    if (!inGrid(grid, ix, iy)) continue;
+    const id = roomIds[iy * grid.nx + ix];
+    if (id === 0) continue;
+    const deep = [
+      [reach, 0],
+      [-reach, 0],
+      [0, reach],
+      [0, -reach],
+    ].every(([dx, dy]) => inGrid(grid, ix + dx, iy + dy) && roomIds[(iy + dy) * grid.nx + ix + dx] === id);
+    if (deep) found.add(id);
+  }
+  return found;
+}
+
 /** `true` si hay planta a menos de `radiusM` metros del punto. */
 export function nearInside(map: FloorMap, point: Point2, radiusM: number): boolean {
   const { grid, inside } = map;
@@ -732,13 +758,10 @@ export function buildFloorMap(
 
   // Un entrante estrecho de la fachada (un porche, un patinillo abierto) queda
   // «cerrado» por el paso 2 igual que una puerta sin dibujar. Si una zona
-  // abierta al exterior no tiene rótulo ni ningún punto eléctrico, es exterior.
+  // abierta al exterior no tiene rótulo ni ningún punto eléctrico bien dentro
+  // (un punto de luz en el techo, no un mecanismo sobre la pared), es exterior.
   if (open.size > 0) {
-    const anchored = new Set<number>();
-    for (const anchor of anchors) {
-      const id = roomAt(map, anchor, 0.5);
-      if (id > 0) anchored.add(id);
-    }
+    const anchored = roomsWithDeepAnchor(map, anchors);
     const dropped = new Set(kept.filter((room) => open.has(room) && room.labels.length === 0 && !anchored.has(room.id)).map((room) => room.id));
     if (dropped.size > 0) {
       const renumber = new Int32Array(kept.length + 1);
