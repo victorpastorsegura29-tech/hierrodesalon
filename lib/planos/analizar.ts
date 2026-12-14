@@ -365,19 +365,108 @@ function baseCodeOf(code: string): DwellingCircuitCode | null {
 }
 
 // ---------------------------------------------------------------------------
-// Análisis
+// Pasos del análisis
 // ---------------------------------------------------------------------------
+//
+// El análisis va en tres pasos, para poder repetir los dos últimos en cada
+// planta de un archivo que trae varias:
+//   1. `preparePlan`: leer el archivo entero, reconocer capas y bloques, pasar
+//      a metros y enderezar.
+//   2. `readFloor`: sacar la planta, las estancias y los puntos de una zona
+//      del dibujo (o del dibujo entero).
+//   3. Cablear: repartir los puntos en circuitos y medirlos.
+
+/** Tipo de punto de cada inserción de bloque reconocida como símbolo. */
+export interface SymbolInfo {
+  kind: PointKind;
+  matchedBy: PlanPoint["matchedBy"];
+}
+
+/** El archivo ya leído, en metros y enderezado, con lo que se ha reconocido de cada capa y bloque. */
+export interface PreparedPlan {
+  options: PlanOptions;
+  /** Dibujo en metros y enderezado. */
+  plan: FlatPlan;
+  /** Papel de cada inserción de bloque (mismo orden que `plan.inserts`). */
+  insertRole: Array<"symbol" | "opening" | "">;
+  symbolKind: Map<number, SymbolInfo>;
+  /** Papel de una pieza del dibujo según su capa y el bloque en el que va. */
+  pieceRole: (layer: string, owner: number) => LayerRole | "symbol";
+  roleOf: (layer: string) => LayerRole;
+  hasWalls: boolean;
+  unit: PlanUnit;
+  unitSource: PlanAnalysis["unitSource"];
+  alignment: PlanAnalysis["alignment"];
+  /** Ancho y alto de todo el dibujo de muros, en metros. */
+  sizeM: { width: number; height: number };
+  layers: LayerInfo[];
+  unknownBlocks: UnknownBlock[];
+  /** Avisos del archivo que van delante (unidad y capas de muros). */
+  leadWarnings: CalcWarning[];
+  /** Avisos del archivo que van detrás (referencias externas y capas apagadas). */
+  tailWarnings: CalcWarning[];
+}
+
+/** Rectángulo del dibujo, en metros (coordenadas ya enderezadas). */
+export interface FloorRegion {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Una planta leída: geometría, estancias y puntos, todavía sin circuitos. */
+export interface FloorReading {
+  region: FloorRegion | null;
+  walls: Segment[];
+  openings: Segment[];
+  /** Cierres de hueco: los de las puertas dibujadas y los de los huecos sin dibujar. */
+  closures: Segment[];
+  /** Solo los cierres de las puertas dibujadas (con su arco). */
+  doorClosures: Segment[];
+  doorLeaves: Segment[];
+  floor: FloorMap;
+  /** Rótulos de estancia. */
+  labels: RoomLabel[];
+  /** Textos sueltos de la zona (para reconocer nombres de vivienda, local...). */
+  texts: Array<{ text: string; position: Point2 }>;
+  points: PlanPoint[];
+  /** Circuito escrito a mano en cada punto ("C5"), en el orden de `points`. */
+  explicit: Array<string | null>;
+  /** Avisos de la planta. */
+  warnings: CalcWarning[];
+  /** Ancho y alto de los muros de la planta, en metros. */
+  sizeM: { width: number; height: number };
+  /** `true` si hay muros dibujados. */
+  hasWalls: boolean;
+}
+
+/** Opciones completas a partir de las que se cambian. */
+export function resolvePlanOptions(partialOptions: Partial<PlanOptions> = {}): PlanOptions {
+  return {
+    ...DEFAULT_PLAN_OPTIONS,
+    ...partialOptions,
+    heightsM: { ...DEFAULT_PLAN_OPTIONS.heightsM, ...partialOptions.heightsM },
+  };
+}
 
 /**
  * Analiza un plano DXF y devuelve estancias, puntos, circuitos y mediciones.
  * Lanza `DxfError` si el archivo no se puede leer.
  */
 export function analyzePlan(source: string | DxfDocument, partialOptions: Partial<PlanOptions> = {}): PlanAnalysis {
-  const options: PlanOptions = {
-    ...DEFAULT_PLAN_OPTIONS,
-    ...partialOptions,
-    heightsM: { ...DEFAULT_PLAN_OPTIONS.heightsM, ...partialOptions.heightsM },
-  };
+  const prepared = preparePlan(source, partialOptions);
+  const reading = readFloor(prepared, null);
+  const wiring = wireFloor(reading, prepared.options);
+  return finishFloorAnalysis(prepared, reading, wiring.circuits, wiring.warnings);
+}
+
+/**
+ * Paso 1: lee el archivo, reconoce capas y bloques, deduce la unidad y endereza
+ * el dibujo. Lanza `DxfError` si el archivo no se puede leer.
+ */
+export function preparePlan(source: string | DxfDocument, partialOptions: Partial<PlanOptions> = {}): PreparedPlan {
+  const options = resolvePlanOptions(partialOptions);
   const warnings: CalcWarning[] = [];
   const document = typeof source === "string" ? parseDxf(source) : source;
   const raw = flattenDxf(document, { includeHiddenLayers: options.includeHiddenLayers });
@@ -520,12 +609,79 @@ export function analyzePlan(source: string | DxfDocument, partialOptions: Partia
       message: `El archivo no dice en qué unidad está dibujado. Por el tamaño se ha supuesto que son ${UNIT_NAMES[detected.unit]}: comprueba que las medidas de las estancias son correctas.`,
     });
   }
+  if (!hasWalls) {
+    warnings.push({
+      code: "no-walls",
+      message: "No se ha encontrado ningún muro en el plano. Los recorridos se miden en línea recta en ángulo, sin tener en cuenta la planta.",
+    });
+  } else if (!hasWallLayer) {
+    warnings.push({
+      code: "walls-guessed",
+      message: "No se ha reconocido ninguna capa de muros por su nombre. Se han tomado como muros las capas sin clasificar: revisa abajo la lista de capas.",
+    });
+  }
+
+  const tailWarnings: CalcWarning[] = [];
+  if (raw.missingBlocks.length > 0) {
+    tailWarnings.push({
+      code: "missing-blocks",
+      message: `El archivo usa ${countOf(raw.missingBlocks.length, "bloque que no trae definido (una referencia externa)", "bloques que no trae definidos (referencias externas)")}. Lo que hubiera dentro no se ha leído.`,
+    });
+  }
+  if (raw.hiddenLayers.length > 0) {
+    tailWarnings.push({
+      code: "hidden-layers",
+      message: `No se ${raw.hiddenLayers.length === 1 ? "ha" : "han"} leído ${countOf(raw.hiddenLayers.length, "capa apagada o inutilizada", "capas apagadas o inutilizadas")}: ${raw.hiddenLayers.slice(0, 6).join(", ")}${raw.hiddenLayers.length > 6 ? "..." : ""}.`,
+    });
+  }
+
+  const layers: LayerInfo[] = [...layerCounts.entries()]
+    .map(([name, entities]) => {
+      const role = roleOf(name);
+      return { name, role: role === "other" && !hasWallLayer ? ("wall" as LayerRole) : role, entities };
+    })
+    .sort((a, b) => b.entities - a.entities);
+
+  return {
+    options,
+    plan,
+    insertRole,
+    symbolKind,
+    pieceRole,
+    roleOf,
+    hasWalls,
+    unit: detected.unit,
+    unitSource: detected.source,
+    alignment,
+    sizeM,
+    layers,
+    unknownBlocks: [...unknown.values()].sort((a, b) => b.count - a.count).slice(0, MAX_UNKNOWN_BLOCKS),
+    leadWarnings: warnings,
+    tailWarnings,
+  };
+}
+
+/** `true` si el punto cae dentro del rectángulo (o si no hay rectángulo). */
+function inRegion(region: FloorRegion | null, point: Point2): boolean {
+  return region === null || (point.x >= region.minX && point.x <= region.maxX && point.y >= region.minY && point.y <= region.maxY);
+}
+
+/**
+ * Paso 2: saca la planta, las estancias y los puntos de lo dibujado dentro de
+ * `region` (o de todo el dibujo si es `null`).
+ */
+export function readFloor(prepared: PreparedPlan, region: FloorRegion | null): FloorReading {
+  const { options, plan, insertRole, symbolKind, pieceRole, roleOf } = prepared;
+  const warnings: CalcWarning[] = [];
+  const inside = (point: Point2) => inRegion(region, point);
+  const middleOf = (segment: Segment): Point2 => ({ x: (segment.a.x + segment.b.x) / 2, y: (segment.a.y + segment.b.y) / 2 });
 
   // ----- Geometría: muros, carpintería y cierres de hueco -----
   const walls: Segment[] = [];
   const openings: Segment[] = [];
   const doorClosures: Segment[] = [];
   for (const segment of plan.segments) {
+    if (!inside(middleOf(segment))) continue;
     const role = pieceRole(segment.layer, segment.owner);
     if (role === "wall") walls.push({ a: segment.a, b: segment.b });
     else if (role === "opening") openings.push({ a: segment.a, b: segment.b });
@@ -604,6 +760,7 @@ export function analyzePlan(source: string | DxfDocument, partialOptions: Partia
   };
   const doorArcs: Array<{ arc: (typeof plan.arcs)[number]; role: "wall" | "opening" }> = [];
   for (const arc of plan.arcs) {
+    if (!inside(arc.center)) continue;
     const role = pieceRole(arc.layer, arc.owner);
     if (role !== "wall" && role !== "opening") continue;
     if (!isDoorArc(arc)) {
@@ -640,31 +797,26 @@ export function analyzePlan(source: string | DxfDocument, partialOptions: Partia
     }
   }
   for (const circle of plan.circles) {
+    if (!inside(circle.center)) continue;
     if (pieceRole(circle.layer, circle.owner) === "wall") walls.push(...pathSegments(tessellateCircle(circle)));
-  }
-  if (!hasWalls) {
-    warnings.push({
-      code: "no-walls",
-      message: "No se ha encontrado ningún muro en el plano. Los recorridos se miden en línea recta en ángulo, sin tener en cuenta la planta.",
-    });
-  } else if (!hasWallLayer) {
-    warnings.push({
-      code: "walls-guessed",
-      message: "No se ha reconocido ninguna capa de muros por su nombre. Se han tomado como muros las capas sin clasificar: revisa abajo la lista de capas.",
-    });
   }
   const wallOpenings = findWallOpenings(walls);
 
   // ----- Planta y estancias -----
   const labels: RoomLabel[] = [];
+  const texts: FloorReading["texts"] = [];
   for (const text of plan.texts) {
     if (text.owner >= 0 && insertRole[text.owner] === "symbol") continue;
+    if (!inside(text.position)) continue;
+    texts.push({ text: text.text, position: text.position });
     const type = classifyRoomLabel(text.text);
     if (type) labels.push({ text: text.text, type, position: text.position });
   }
   // Símbolos eléctricos: una zona con alguno dentro es una estancia aunque no tenga rótulo.
   const anchors: Point2[] = [];
-  for (const index of symbolKind.keys()) anchors.push(plan.inserts[index].position);
+  for (const index of symbolKind.keys()) {
+    if (inside(plan.inserts[index].position)) anchors.push(plan.inserts[index].position);
+  }
   // Huecos dudosos: un pilar adosado a la pared se parece mucho al arranque de
   // un tabique junto a una puerta. Solo se dan por buenos si separan dos
   // estancias que tienen cada una su rótulo, o una estancia con rótulo del exterior.
@@ -756,6 +908,9 @@ export function analyzePlan(source: string | DxfDocument, partialOptions: Partia
       message: "El plano es muy grande y se ha analizado con menos detalle. Si contiene varias plantas, sube cada una en un archivo aparte para afinar la medición.",
     });
   }
+  // Con la planta entera vale lo que se vio al preparar el archivo; con una zona,
+  // si dentro de ella hay muros.
+  const hasWalls = region === null ? prepared.hasWalls : walls.length > 0;
   if (hasWalls && floor.rooms.length === 0) {
     warnings.push({
       code: "no-rooms",
@@ -814,7 +969,7 @@ export function analyzePlan(source: string | DxfDocument, partialOptions: Partia
 
   plan.inserts.forEach((insert, index) => {
     const symbol = symbolKind.get(index);
-    if (!symbol) return;
+    if (!symbol || !inside(insert.position)) return;
     // Centro del dibujo del símbolo: dice hacia qué lado de la pared está.
     let bodyMinX = Infinity;
     let bodyMinY = Infinity;
@@ -860,14 +1015,14 @@ export function analyzePlan(source: string | DxfDocument, partialOptions: Partia
   let shapeSymbols = 0;
   const shapeKind = (layer: string): PointKind | null => (roleOf(layer) === "electrical" ? layerPointKind(layer) : null);
   for (const circle of plan.circles) {
-    if (circle.owner >= 0 || circle.radius > MAX_SHAPE_SYMBOL_RADIUS_M) continue;
+    if (circle.owner >= 0 || circle.radius > MAX_SHAPE_SYMBOL_RADIUS_M || !inside(circle.center)) continue;
     const kind = shapeKind(circle.layer);
     if (!kind || kind === "telecom") continue;
     addPoint(kind, circle.center, circle.center, null, circle.layer, "shape", explicitCircuit("", circle.layer));
     shapeSymbols++;
   }
   for (const point of plan.points) {
-    if (point.owner >= 0) continue;
+    if (point.owner >= 0 || !inside(point.position)) continue;
     const kind = shapeKind(point.layer);
     if (!kind || kind === "telecom") continue;
     addPoint(kind, point.position, point.position, null, point.layer, "shape", explicitCircuit("", point.layer));
@@ -883,7 +1038,7 @@ export function analyzePlan(source: string | DxfDocument, partialOptions: Partia
   if (!points.some((point) => point.kind === "panel")) {
     for (const text of plan.texts) {
       if (text.owner >= 0 && insertRole[text.owner] === "symbol") continue;
-      if (text.text.length > 40) continue;
+      if (text.text.length > 40 || !inside(text.position)) continue;
       const match = classifySymbol(text.text, "ELECTRICIDAD");
       if (match?.kind === "panel") addPoint("panel", text.position, text.position, null, text.layer, "text", null);
     }
@@ -922,6 +1077,45 @@ export function analyzePlan(source: string | DxfDocument, partialOptions: Partia
     }
     point.wet = isWetRoom(type);
   });
+
+  // Tamaño de lo dibujado en esta planta.
+  let sizeM = prepared.sizeM;
+  if (region !== null) {
+    const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    for (const wall of walls) {
+      box.minX = Math.min(box.minX, wall.a.x, wall.b.x);
+      box.maxX = Math.max(box.maxX, wall.a.x, wall.b.x);
+      box.minY = Math.min(box.minY, wall.a.y, wall.b.y);
+      box.maxY = Math.max(box.maxY, wall.a.y, wall.b.y);
+    }
+    sizeM = Number.isFinite(box.minX) ? { width: box.maxX - box.minX, height: box.maxY - box.minY } : { width: 0, height: 0 };
+  }
+
+  return {
+    region,
+    walls,
+    openings,
+    closures,
+    doorClosures,
+    doorLeaves,
+    floor,
+    labels,
+    texts,
+    points,
+    explicit,
+    warnings,
+    sizeM,
+    hasWalls,
+  };
+}
+
+/**
+ * Paso 3 (plano de una sola planta): reparte los puntos en circuitos y los mide.
+ */
+export function wireFloor(reading: FloorReading, options: PlanOptions): { circuits: PlanCircuit[]; warnings: CalcWarning[] } {
+  const { points, explicit, floor, hasWalls } = reading;
+  const warnings: CalcWarning[] = [];
+  const hasFloor = floor.rooms.length > 0;
 
   // ----- Circuitos -----
   const panels = points.filter((point) => point.kind === "panel");
@@ -1067,79 +1261,73 @@ export function analyzePlan(source: string | DxfDocument, partialOptions: Partia
       message: `${formatNumber(outside, 1)} m de recorrido caen fuera de la planta detectada (puntos dibujados fuera de los muros, o muros sin cerrar). Revisa esos circuitos.`,
     });
   }
-  if (raw.missingBlocks.length > 0) {
-    warnings.push({
-      code: "missing-blocks",
-      message: `El archivo usa ${countOf(raw.missingBlocks.length, "bloque que no trae definido (una referencia externa)", "bloques que no trae definidos (referencias externas)")}. Lo que hubiera dentro no se ha leído.`,
-    });
-  }
-  if (raw.hiddenLayers.length > 0) {
-    warnings.push({
-      code: "hidden-layers",
-      message: `No se ${raw.hiddenLayers.length === 1 ? "ha" : "han"} leído ${countOf(raw.hiddenLayers.length, "capa apagada o inutilizada", "capas apagadas o inutilizadas")}: ${raw.hiddenLayers.slice(0, 6).join(", ")}${raw.hiddenLayers.length > 6 ? "..." : ""}.`,
-    });
-  }
+  return { circuits, warnings };
+}
 
-  // ----- Totales -----
+/** Totales de material de unos circuitos. */
+export function totalsOf(circuits: PlanCircuit[]): PlanTotals {
   const cableBySection = new Map<number, number>();
   const conduitByDiameter = new Map<number, number>();
   for (const circuit of circuits) {
     cableBySection.set(circuit.sectionMm2, (cableBySection.get(circuit.sectionMm2) ?? 0) + circuit.cableOrderM);
     conduitByDiameter.set(circuit.conduitMm, (conduitByDiameter.get(circuit.conduitMm) ?? 0) + circuit.conduitOrderM);
   }
-  const totals: PlanTotals = {
+  return {
     cableBySection: [...cableBySection.entries()].sort((a, b) => a[0] - b[0]).map(([sectionMm2, meters]) => ({ sectionMm2, meters })),
     conduitByDiameter: [...conduitByDiameter.entries()].sort((a, b) => a[0] - b[0]).map(([diameterMm, meters]) => ({ diameterMm, meters })),
     cableM: circuits.reduce((sum, circuit) => sum + circuit.cableOrderM, 0),
     conduitM: circuits.reduce((sum, circuit) => sum + circuit.conduitOrderM, 0),
   };
+}
 
-  // ----- Resumen de la vivienda (ITC-BT-25) -----
+/**
+ * Circuitos mínimos, grado de electrificación y diferenciales de una vivienda
+ * según la ITC-BT-25, a partir de su superficie y de sus circuitos medidos.
+ * `null` si no hay datos suficientes.
+ */
+export function dwellingSummary(usefulAreaM2: number, circuits: PlanCircuit[], evCharging: boolean): DwellingCircuitsResult | null {
+  const inCircuit = (base: DwellingCircuitCode) =>
+    circuits.filter((circuit) => circuit.baseCode === base).reduce((sum, circuit) => sum + circuit.countedPoints, 0);
+  return usefulAreaM2 > 0 && circuits.length > 0
+    ? calculateDwellingCircuits({
+        surfaceM2: usefulAreaM2,
+        lightPoints: inCircuit("C1"),
+        generalSockets: inCircuit("C2"),
+        wetSockets: inCircuit("C5"),
+        electricHeating: inCircuit("C8") > 0,
+        airConditioning: inCircuit("C9") > 0,
+        dryer: inCircuit("C10") > 0,
+        automation: inCircuit("C11") > 0,
+        evCharging,
+      })
+    : null;
+}
+
+/** Junta lo leído y lo medido de una planta en el resultado completo. */
+export function finishFloorAnalysis(prepared: PreparedPlan, reading: FloorReading, circuits: PlanCircuit[], wiringWarnings: CalcWarning[]): PlanAnalysis {
+  const { points, floor } = reading;
   const counts: Partial<Record<PointKind, number>> = {};
   for (const point of points) counts[point.kind] = (counts[point.kind] ?? 0) + 1;
   const usefulAreaM2 = floor.rooms.reduce((sum, room) => sum + room.areaM2, 0);
-  const inCircuit = (base: DwellingCircuitCode) =>
-    circuits.filter((circuit) => circuit.baseCode === base).reduce((sum, circuit) => sum + circuit.countedPoints, 0);
-  const dwelling =
-    usefulAreaM2 > 0 && circuits.length > 0
-      ? calculateDwellingCircuits({
-          surfaceM2: usefulAreaM2,
-          lightPoints: inCircuit("C1"),
-          generalSockets: inCircuit("C2"),
-          wetSockets: inCircuit("C5"),
-          electricHeating: inCircuit("C8") > 0,
-          airConditioning: inCircuit("C9") > 0,
-          dryer: inCircuit("C10") > 0,
-          automation: inCircuit("C11") > 0,
-          evCharging: ev > 0,
-        })
-      : null;
-
-  const layers: LayerInfo[] = [...layerCounts.entries()]
-    .map(([name, entities]) => {
-      const role = roleOf(name);
-      return { name, role: role === "other" && !hasWallLayer ? ("wall" as LayerRole) : role, entities };
-    })
-    .sort((a, b) => b.entities - a.entities);
-
+  const ev = points.some((point) => point.kind === "ev");
   return {
-    unit: detected.unit,
-    unitSource: detected.source,
-    sizeM,
-    alignment,
+    unit: prepared.unit,
+    unitSource: prepared.unitSource,
+    sizeM: reading.sizeM,
+    alignment: prepared.alignment,
     usefulAreaM2,
     rooms: floor.rooms,
     points,
     circuits,
-    totals,
-    dwelling,
+    totals: totalsOf(circuits),
+    dwelling: dwellingSummary(usefulAreaM2, circuits, ev),
     counts,
-    layers,
-    unknownBlocks: [...unknown.values()].sort((a, b) => b.count - a.count).slice(0, MAX_UNKNOWN_BLOCKS),
-    warnings,
-    geometry: { walls, openings, closures, doorLeaves },
+    layers: prepared.layers,
+    unknownBlocks: prepared.unknownBlocks,
+    warnings: [...prepared.leadWarnings, ...reading.warnings, ...wiringWarnings, ...prepared.tailWarnings],
+    geometry: { walls: reading.walls, openings: reading.openings, closures: reading.closures, doorLeaves: reading.doorLeaves },
     floor,
-    options,
+    options: prepared.options,
     normativeVersion: NORMATIVE_VERSION,
   };
 }
