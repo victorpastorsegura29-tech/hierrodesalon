@@ -8,7 +8,7 @@ import { ResultPanel } from "@/components/calculadora/result-panel";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { calculateOutlets, outletsInputSchema, PROPERTY_TYPE_NAMES, type PropertyType } from "@/lib/calc/tomas-vivienda";
 import { parseDecimal } from "@/lib/formato";
-import { DWELLING_OUTLET_RULES } from "@/lib/normativa/ict";
+import { DWELLING_OUTLET_RULES, PREMISES_OUTLET_RULES } from "@/lib/normativa/ict";
 
 const propertyOptions = (Object.keys(PROPERTY_TYPE_NAMES) as PropertyType[]).map((value) => ({
   value,
@@ -39,8 +39,14 @@ export function OutletsCalculator() {
   const roomCount = parseDecimal(rooms);
   const isDwelling = propertyType === "dwelling";
 
+  const layoutDefined = layout === "defined";
+  const showRooms = isDwelling || layoutDefined;
   const parsed = outletsInputSchema.safeParse(
-    isDwelling ? { propertyType, rooms: roomCount } : { propertyType, layoutDefined: layout === "defined" },
+    isDwelling
+      ? { propertyType, rooms: roomCount }
+      : layoutDefined
+        ? { propertyType, layoutDefined, rooms: roomCount }
+        : { propertyType, layoutDefined },
   );
   const result = parsed.success ? calculateOutlets(parsed.data).result : null;
 
@@ -73,15 +79,33 @@ export function OutletsCalculator() {
             ],
           },
           {
+            key: "fiber",
+            cells: ["Fibra óptica", registers(result.fiberRegisters), "En una estancia principal, preferiblemente el salón"],
+          },
+          {
             key: "configurable",
             cells: ["Configurable", registers(result.configurableRegisters), "Junto al punto de acceso al usuario (PAU)"],
           },
         ]
-      : [
-          { key: "pairs", cells: ["Pares trenzados (RJ45)", registers(result.twistedPairRegisters), "Uno por tipo de cable"] },
-          { key: "tba", cells: ["Coaxial de TBA (banda ancha)", registers(result.tbaRegisters), "Uno por tipo de cable"] },
-          { key: "rtv", cells: ["Coaxial de RTV (radio y televisión)", registers(result.rtvRegisters), "Uno por tipo de cable"] },
-        ]
+      : layoutDefined
+        ? [
+            {
+              key: "pairs",
+              cells: [
+                "Pares trenzados (RJ45)",
+                registers(result.twistedPairRegisters),
+                `${PREMISES_OUTLET_RULES.withLayout.twistedPairPerRoom} por estancia, con base doble`,
+              ],
+            },
+            { key: "tba", cells: ["Coaxial de TBA (banda ancha)", registers(result.tbaRegisters), "Uno en el local"] },
+            { key: "rtv", cells: ["Coaxial de RTV (radio y televisión)", registers(result.rtvRegisters), "Uno en el local"] },
+          ]
+        : [
+            {
+              key: "none",
+              cells: ["Red interior de usuario", registers(0), "No se instala hasta que la propiedad defina las estancias"],
+            },
+          ]
     : [];
 
   return (
@@ -90,18 +114,24 @@ export function OutletsCalculator() {
         <>
           <SegmentedField label="Tipo de inmueble" options={propertyOptions} value={propertyType} onChange={setPropertyType} />
 
-          {isDwelling ? (
+          {!isDwelling ? (
+            <SegmentedField label="Distribución en planta" options={layoutOptions} value={layout} onChange={setLayout} />
+          ) : null}
+
+          {showRooms ? (
             <NumberField
               label="Número de estancias"
               unit="uds"
               value={rooms}
               onChange={setRooms}
-              help="Cuenta el salón, los dormitorios, la cocina y el resto de estancias. No cuentes los baños ni los trasteros."
+              help={
+                isDwelling
+                  ? "Cuenta el salón, los dormitorios, la cocina y el resto de estancias. No cuentes los baños ni los trasteros."
+                  : "Estancias del local u oficina según su distribución. No cuentes los baños ni los trasteros. Si es diáfano, pon 1."
+              }
               warning={roomsWarning}
             />
-          ) : (
-            <SegmentedField label="Distribución en planta" options={layoutOptions} value={layout} onChange={setLayout} />
-          )}
+          ) : null}
         </>
       }
       detailTitle="Registros de toma mínimos"
@@ -140,7 +170,12 @@ export function OutletsCalculator() {
                   { label: "Pares trenzados", value: `${result.twistedPairRegisters}` },
                   { label: "Coaxial de TBA", value: `${result.tbaRegisters}` },
                   { label: "Coaxial de RTV", value: `${result.rtvRegisters}` },
-                  ...(isDwelling ? [{ label: "Configurable junto al PAU", value: `${result.configurableRegisters}` }] : []),
+                  ...(isDwelling
+                    ? [
+                        { label: "Fibra óptica", value: `${result.fiberRegisters}` },
+                        { label: "Configurable junto al PAU", value: `${result.configurableRegisters}` },
+                      ]
+                    : []),
                 ]
               : []
           }

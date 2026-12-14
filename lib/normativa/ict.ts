@@ -2,8 +2,9 @@
 // Regla del proyecto: los valores normativos viven aquí, con su referencia al
 // lado, y nunca escritos dentro de la lógica de cálculo.
 //
-// Comprobado el 13/12/2026 contra el BOE: RD 346/2011 (texto consolidado) y
-// Orden ITC/1644/2011 (BOE núm. 143, de 16/06/2011). Lo que solo se ha podido
+// Comprobado el 13 y 14/12/2026 contra el BOE: RD 346/2011 (texto consolidado),
+// Orden ITC/1644/2011 (BOE núm. 143, de 16/06/2011) y Orden ECE/983/2019
+// (BOE núm. 238, de 03/10/2019), que modifica los anexos II y III. Lo que solo se ha podido
 // contrastar con fuentes secundarias sigue marcado con `// VERIFICAR`.
 
 /** Impedancia característica de la red de RTV, en ohmios. RD 346/2011, Anexo I, apdos. 4.3 y 4.4.1. */
@@ -40,17 +41,20 @@ export const RTV_DEFAULT_FREQUENCIES_MHZ = {
  * Registros de toma mínimos en VIVIENDAS. Las estancias se cuentan sin baños
  * ni trasteros.
  *
- * Fuente: Orden ITC/1644/2011, Anexo II, apdo. 1.2.E.f (lista de lo que se
- * comprueba en la ICT), que recoge la regla del Anexo III del RD 346/2011:
+ * Fuente: RD 346/2011, Anexo III, apdo. 5.13.a, en la redacción de la Orden
+ * ECE/983/2019 (y lista de comprobación de la Orden ITC/1644/2011, Anexo II,
+ * apdo. 1.2.E):
  *   a) En cada una de las dos estancias principales: 2 registros para tomas de
- *      cables de pares trenzados (se admite un registro con una base de acceso
- *      terminal de 2 tomas), 1 registro para toma de coaxial de servicios de
- *      TBA y 1 registro para toma de coaxial de servicios de RTV.
+ *      cables de pares trenzados, 1 registro para toma de coaxial de servicios
+ *      de TBA y 1 registro para toma de coaxial de servicios de RTV.
+ *      En una de ellas, preferiblemente el salón, 1 registro para toma de fibra.
  *   b) En el resto de las estancias: 1 registro para pares trenzados y
  *      1 registro para coaxial de RTV.
  *   c) En la cercanía del PAU: 1 registro para toma configurable.
- * Y el RD 346/2011, Anexo I, apdo. 3.5.1: tomas de RTV, una por estancia,
- * excluidos baños y trasteros, con un mínimo de dos.
+ * Anexo II, apdo. 3.5.1.a (misma Orden): los registros de pares llevan base de
+ * acceso terminal (BAT) de dos tomas; en el salón, al menos dos, y una de
+ * ellas a menos de 50 cm de la toma de fibra.
+ * Anexo I, apdo. 3.5.1: tomas de RTV, una por estancia, mínimo dos.
  */
 export const DWELLING_OUTLET_RULES = {
   /** Estancias que el reglamento llama "principales". */
@@ -59,6 +63,8 @@ export const DWELLING_OUTLET_RULES = {
   perMainRoom: { twistedPair: 2, tba: 1, rtv: 1 },
   /** Por cada una del resto de estancias. */
   perOtherRoom: { twistedPair: 1, tba: 0, rtv: 1 },
+  /** Registros para toma de fibra óptica en la vivienda (en una estancia principal). */
+  fiber: 1,
   /** Mínimo de tomas de RTV en la vivienda. */
   rtvMinimum: 2,
   /** Registros de toma configurables junto al PAU. */
@@ -67,15 +73,18 @@ export const DWELLING_OUTLET_RULES = {
 
 /**
  * Registros de toma mínimos en LOCALES y OFICINAS.
- *  - Con la distribución en planta definida: un mínimo de tres registros, uno
- *    para cada tipo de cable (pares trenzados, coaxial de TBA y coaxial de RTV).
- *  - Sin la distribución definida: no se instalan registros de toma; los pone
- *    la propiedad cuando defina la distribución.
- * VERIFICAR: regla del Anexo III del RD 346/2011 contrastada solo con fuentes
- * secundarias (guías de fabricantes y proyectos tipo); el texto del BOE no se
- * ha podido leer completo.
+ *  - Con la distribución en planta definida: un registro de pares trenzados
+ *    (con BAT de dos tomas) por cada estancia, excluidos baños y trasteros
+ *    (RD 346/2011, Anexo II, apdo. 3.5.1.b, redacción de la Orden ECE/983/2019).
+ *    Coaxial de TBA y de RTV: uno de cada.
+ *  - Sin la distribución definida: no se instala red interior de usuario; la
+ *    diseña la propiedad cuando defina la distribución (apdo. 3.5.1.c).
  */
 export const PREMISES_OUTLET_RULES = {
-  withLayout: { twistedPair: 1, tba: 1, rtv: 1 }, // VERIFICAR
-  withoutLayout: { twistedPair: 0, tba: 0, rtv: 0 }, // VERIFICAR
+  withLayout: {
+    twistedPairPerRoom: 1,
+    /** VERIFICAR: uno de cada tipo de coaxial; solo contrastado con fuentes secundarias. */
+    tba: 1, // VERIFICAR
+    rtv: 1, // VERIFICAR
+  },
 } as const;

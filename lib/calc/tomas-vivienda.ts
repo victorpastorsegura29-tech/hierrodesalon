@@ -2,9 +2,10 @@
 //
 // Vivienda: a partir del número de estancias (sin contar baños ni trasteros)
 // devuelve los registros de toma de cada red: pares trenzados, coaxial de TBA
-// (banda ancha por cable) y coaxial de RTV (radio y televisión), más el
-// registro configurable junto al PAU.
-// Local u oficina: depende solo de si la distribución en planta está definida.
+// (banda ancha por cable), coaxial de RTV (radio y televisión) y fibra óptica,
+// más el registro configurable junto al PAU.
+// Local u oficina: depende de si la distribución en planta está definida y,
+// si lo está, del número de estancias.
 //
 // Las reglas salen de /lib/normativa/ict.ts.
 
@@ -17,21 +18,20 @@ import type { CalcResult, CalcStep, CalcWarning } from "./tipos";
 // Datos de entrada
 // ---------------------------------------------------------------------------
 
-export const outletsInputSchema = z.discriminatedUnion("propertyType", [
-  z.object({
-    propertyType: z.literal("dwelling"),
-    /** Estancias de la vivienda, sin contar baños ni trasteros. */
-    rooms: z.number().int().min(1).finite(),
-  }),
-  z.object({
-    propertyType: z.literal("premises"),
-    /** ¿Está definida la distribución en planta del local? */
-    layoutDefined: z.boolean(),
-  }),
-  z.object({
-    propertyType: z.literal("office"),
-    layoutDefined: z.boolean(),
-  }),
+/** Estancias, sin contar baños ni trasteros. */
+const rooms = z.number().int().min(1).finite();
+
+/** Local u oficina: si la distribución está definida, hace falta el número de estancias. */
+const premisesSchema = <T extends "premises" | "office">(propertyType: T) =>
+  z.discriminatedUnion("layoutDefined", [
+    z.object({ propertyType: z.literal(propertyType), layoutDefined: z.literal(true), rooms }),
+    z.object({ propertyType: z.literal(propertyType), layoutDefined: z.literal(false) }),
+  ]);
+
+export const outletsInputSchema = z.union([
+  z.object({ propertyType: z.literal("dwelling"), rooms }),
+  premisesSchema("premises"),
+  premisesSchema("office"),
 ]);
 
 export type OutletsInput = z.infer<typeof outletsInputSchema>;
@@ -60,6 +60,8 @@ export interface OutletsResult extends CalcResult {
   tbaRegisters: number;
   /** Registros para toma de coaxial de servicios de RTV. */
   rtvRegisters: number;
+  /** Registros para toma de fibra óptica. */
+  fiberRegisters: number;
   /** Registros de toma configurables junto al PAU. */
   configurableRegisters: number;
   /** Registros de toma en total (igual que `value`). */
@@ -84,8 +86,9 @@ function dwellingOutlets(rooms: number): OutletsResult {
   const tbaRegisters = mainRooms * rules.perMainRoom.tba + otherRooms * rules.perOtherRoom.tba;
   const rtvByRooms = mainRooms * rules.perMainRoom.rtv + otherRooms * rules.perOtherRoom.rtv;
   const rtvRegisters = Math.max(rtvByRooms, rules.rtvMinimum);
+  const fiberRegisters = rules.fiber;
   const configurableRegisters = rules.configurableNearPau;
-  const totalRegisters = twistedPairRegisters + tbaRegisters + rtvRegisters + configurableRegisters;
+  const totalRegisters = twistedPairRegisters + tbaRegisters + rtvRegisters + fiberRegisters + configurableRegisters;
 
   const steps: CalcStep[] = [
     {
@@ -113,9 +116,15 @@ function dwellingOutlets(rooms: number): OutletsResult {
       result: `${rtvRegisters} registros`,
     },
     {
+      title: "Registro de fibra óptica",
+      formula: "en una de las estancias principales, preferiblemente el salón",
+      substitution: `${fiberRegisters}`,
+      result: `${fiberRegisters} ${plural(fiberRegisters, "registro", "registros")}`,
+    },
+    {
       title: "Registros de toma en total",
-      formula: "pares + TBA + RTV + configurable junto al PAU",
-      substitution: `${twistedPairRegisters} + ${tbaRegisters} + ${rtvRegisters} + ${configurableRegisters}`,
+      formula: "pares + TBA + RTV + fibra + configurable junto al PAU",
+      substitution: `${twistedPairRegisters} + ${tbaRegisters} + ${rtvRegisters} + ${fiberRegisters} + ${configurableRegisters}`,
       result: `${totalRegisters} registros`,
     },
   ];
@@ -150,30 +159,56 @@ function dwellingOutlets(rooms: number): OutletsResult {
     twistedPairRegisters,
     tbaRegisters,
     rtvRegisters,
+    fiberRegisters,
     configurableRegisters,
     totalRegisters,
   };
 }
 
-function premisesOutlets(propertyType: "premises" | "office", layoutDefined: boolean): OutletsResult {
-  const rule = layoutDefined ? PREMISES_OUTLET_RULES.withLayout : PREMISES_OUTLET_RULES.withoutLayout;
-  const totalRegisters = rule.twistedPair + rule.tba + rule.rtv;
+function premisesOutlets(propertyType: "premises" | "office", roomCount: number | null): OutletsResult {
+  const rule = PREMISES_OUTLET_RULES.withLayout;
+  const layoutDefined = roomCount !== null;
+  const twistedPairRegisters = layoutDefined ? roomCount * rule.twistedPairPerRoom : 0;
+  const tbaRegisters = layoutDefined ? rule.tba : 0;
+  const rtvRegisters = layoutDefined ? rule.rtv : 0;
+  const totalRegisters = twistedPairRegisters + tbaRegisters + rtvRegisters;
   const name = PROPERTY_TYPE_NAMES[propertyType].toLowerCase();
 
-  const steps: CalcStep[] = [
-    {
-      title: layoutDefined ? "Distribución en planta definida" : "Distribución en planta sin definir",
-      formula: layoutDefined ? "un registro para cada tipo de cable: pares + TBA + RTV" : "no se instalan registros de toma",
-      substitution: layoutDefined ? `${rule.twistedPair} + ${rule.tba} + ${rule.rtv}` : "—",
-      result: `${totalRegisters} ${plural(totalRegisters, "registro", "registros")}`,
-    },
-  ];
+  const steps: CalcStep[] = layoutDefined
+    ? [
+        {
+          title: "Registros de pares trenzados",
+          formula: `${rule.twistedPairPerRoom} por estancia, con base doble`,
+          substitution: `${rule.twistedPairPerRoom} × ${roomCount}`,
+          result: `${twistedPairRegisters} ${plural(twistedPairRegisters, "registro", "registros")}`,
+        },
+        {
+          title: "Registros de coaxial",
+          formula: "TBA + RTV",
+          substitution: `${rule.tba} + ${rule.rtv}`,
+          result: `${tbaRegisters + rtvRegisters} registros`,
+        },
+        {
+          title: "Registros de toma en total",
+          formula: "pares + TBA + RTV",
+          substitution: `${twistedPairRegisters} + ${tbaRegisters} + ${rtvRegisters}`,
+          result: `${totalRegisters} registros`,
+        },
+      ]
+    : [
+        {
+          title: "Distribución en planta sin definir",
+          formula: "no se instala red interior de usuario",
+          substitution: "—",
+          result: "0 registros",
+        },
+      ];
 
   const warnings: CalcWarning[] = [];
   if (!layoutDefined) {
     warnings.push({
       code: "layout-undefined",
-      message: `Sin la distribución definida, los registros de toma del ${name} los diseña e instala la propiedad cuando la defina. La ICT llega hasta el registro de terminación de red.`,
+      message: `Sin la distribución definida no se instala red interior en el ${name}: la diseña y la ejecuta la propiedad cuando defina las estancias. La ICT llega hasta el registro de terminación de red.`,
     });
   }
 
@@ -187,12 +222,13 @@ function premisesOutlets(propertyType: "premises" | "office", layoutDefined: boo
     warnings,
     normativeVersion: NORMATIVE_VERSION,
     propertyType,
-    rooms: null,
+    rooms: roomCount,
     mainRooms: 0,
     otherRooms: 0,
-    twistedPairRegisters: rule.twistedPair,
-    tbaRegisters: rule.tba,
-    rtvRegisters: rule.rtv,
+    twistedPairRegisters,
+    tbaRegisters,
+    rtvRegisters,
+    fiberRegisters: 0,
     configurableRegisters: 0,
     totalRegisters,
   };
@@ -206,6 +242,6 @@ export function calculateOutlets(input: OutletsInput): OutletsOutcome {
   const result =
     input.propertyType === "dwelling"
       ? dwellingOutlets(input.rooms)
-      : premisesOutlets(input.propertyType, input.layoutDefined);
+      : premisesOutlets(input.propertyType, input.layoutDefined ? input.rooms : null);
   return { ok: true, result };
 }
