@@ -36,9 +36,16 @@ function sweepBuildings(first: number, last: number, forced: RandomBuildingOptio
  */
 const REGRESSIONS = [2, 13, 30, 35, 44, 47, 120, 209];
 
+/**
+ * Los que fallaron en un barrido con una opción forzada (su edificio sale de
+ * la semilla y de la opción): un ático retranqueado en su propio archivo que
+ * no se superponía porque su fachada delantera casaba también con la de abajo.
+ */
+const FORCED_REGRESSIONS: Array<{ seed: number; forced: RandomBuildingOptions }> = [{ seed: 193, forced: { arrangement: "files" } }];
+
 describe("edificios al azar contra su medida exacta", () => {
   it("edificios que fallaron alguna vez", () => {
-    expect(REGRESSIONS.flatMap((seed) => sweepBuildings(seed, seed))).toEqual([]);
+    expect([...REGRESSIONS.flatMap((seed) => sweepBuildings(seed, seed)), ...FORCED_REGRESSIONS.flatMap(({ seed, forced }) => sweepBuildings(seed, seed, forced))]).toEqual([]);
   }, LONG);
 
   it("bloques de pisos con locales, garaje y ático", () => {

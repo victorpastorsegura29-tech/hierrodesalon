@@ -46,6 +46,15 @@ export const ALIGN_MIN_SHARE = 0.2;
  */
 const ALIGN_MIN_MATCHES = 8;
 const ALIGN_MARGIN = 2;
+/**
+ * O, sin llegar al doble, si gana con claridad por las dos cosas a la vez:
+ * pesa un 30 % más y casan la mitad más de puntas que en cualquier otra
+ * posición. Es lo que pasa con un ático retranqueado: en su sitio casan la
+ * fachada de atrás, las medianeras y el núcleo de escalera (muchas puntas);
+ * corrido hasta la fachada delantera solo casa esa fachada (pocas puntas,
+ * aunque de muros largos).
+ */
+const ALIGN_CLEAR_MARGIN = { weight: 1.3, count: 1.5 };
 /** Dos propuestas a menos de esto son la misma posición. */
 const ALIGN_SAME_M = 0.25;
 
@@ -694,8 +703,12 @@ export function alignWalls(reference: Segment[], moving: Segment[]): FloorAlignm
   if (!best) return { offset: centered, share, matched: false };
   if (share < ALIGN_MIN_SHARE) {
     const winner = best;
-    const runnerUp = Math.max(0, ...tried.filter((item) => Math.hypot(item.offset.x - winner.offset.x, item.offset.y - winner.offset.y) > ALIGN_SAME_M).map((item) => item.weight));
-    if (winner.count < ALIGN_MIN_MATCHES || winner.weight < ALIGN_MARGIN * runnerUp) return { offset: centered, share, matched: false };
+    const others = tried.filter((item) => Math.hypot(item.offset.x - winner.offset.x, item.offset.y - winner.offset.y) > ALIGN_SAME_M);
+    const runnerUp = Math.max(0, ...others.map((item) => item.weight));
+    const runnerUpCount = Math.max(0, ...others.map((item) => item.count));
+    const clear =
+      winner.weight >= ALIGN_MARGIN * runnerUp || (winner.weight >= ALIGN_CLEAR_MARGIN.weight * runnerUp && winner.count >= ALIGN_CLEAR_MARGIN.count * runnerUpCount);
+    if (winner.count < ALIGN_MIN_MATCHES || !clear) return { offset: centered, share, matched: false };
   }
   return { offset: best.offset, share, matched: true };
 }
