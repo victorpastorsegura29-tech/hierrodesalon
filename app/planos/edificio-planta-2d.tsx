@@ -3,21 +3,25 @@
 // Vista en planta del edificio: las plantas elegidas una junto a otra, con el
 // suelo de cada vivienda, local u oficina de su color y uno de los dos
 // modelos: los circuitos con las derivaciones individuales, o la red de
-// telecomunicaciones. Se acerca con la rueda o con dos dedos, se mueve
-// arrastrando y, como en el 3D, tocar una unidad la elige. Aquí no se calcula
-// ningún metro: se dibuja lo que ha salido de la medición (/lib/planos).
+// telecomunicaciones. Se mueve como el 3D (arrastrar, rueda, dos dedos, doble
+// toque, teclado e inercia: `visor/plano-movimiento.ts`), lleva los mismos
+// rótulos y lo que se elige (una unidad, un circuito o un mecanismo) es lo
+// mismo que en el 3D. Aquí no se calcula ningún metro: se dibuja lo que ha
+// salido de la medición (/lib/planos).
 
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { formatNumber } from "@/lib/formato";
 import type { Segment } from "@/lib/planos/aplanar";
-import type { PointKind } from "@/lib/planos/clasificar";
+import { POINT_KIND_NAMES, type PointKind } from "@/lib/planos/clasificar";
 import type { BuildingAnalysis, BuildingFloor } from "@/lib/planos/edificio";
 import { cellIndexAt } from "@/lib/planos/escena";
 import { cableOfService, type TelecomCable } from "@/lib/planos/teleco";
 import { UNIT_TYPE_NAMES, type UnitType } from "@/lib/planos/unidades";
 import { circuitColor, LINK_COLORS, pointColor, TELECOM_COLORS, UNIT_TYPE_COLORS } from "./colores";
-import type { BuildingModelKind, BuildingViewerApi } from "./edificio-visor-3d";
-import { watchWheelGestures } from "./gesto-rueda";
+import { viewStore } from "./visor/estado";
+import { paintPlanOverlay, PlanMotion, type PlanFrame } from "./visor/plano-movimiento";
+import { floorLabelText, LabelLayer, unitLabelRoom, unitLabelText, type LabelSpec } from "./visor/rotulos";
+import type { BuildingModelKind, ModelSelection, ViewerApi } from "./visor-tipos";
 
 interface BuildingPlan2DProps {
   building: BuildingAnalysis;
@@ -27,7 +31,12 @@ interface BuildingPlan2DProps {
   /** Unidad resaltada (clave), o `null`. */
   selectedUnit: string | null;
   onSelectUnit: (key: string | null) => void;
-  apiRef: RefObject<BuildingViewerApi | null>;
+  /** Circuito o mecanismo elegido (el mismo que en el 3D). */
+  selection: ModelSelection | null;
+  onSelect: (selection: ModelSelection | null) => void;
+  /** Tocar el nombre de una planta la deja sola (como en el 3D). */
+  onIsolateFloor: (key: string) => void;
+  apiRef: RefObject<ViewerApi | null>;
   /** Píxeles que tapa por la izquierda la ficha de la unidad elegida (0 si no tapa nada). */
   coverLeft?: number;
 }
@@ -42,22 +51,18 @@ const TINT_PX = 512;
 /** Cuánto color lleva el suelo de cada unidad: normal, la elegida y las demás cuando hay una elegida. */
 const TINT_ALPHA = { normal: 0.34, chosen: 0.72, others: 0.1 };
 const MAX_SCALE_PX_M = 500;
-const TAP_MOVE_PX = 7;
-const TAP_TIME_MS = 450;
-const DOUBLE_TAP_MS = 320;
-const DOUBLE_TAP_ZOOM = 2.2;
 /** Parte de la unidad elegida que tiene que verse para no mover la hoja. */
 const REVEAL_VISIBLE_SHARE = 0.85;
+/** Margen para acertar con un tubo o un mecanismo: con el ratón y con el dedo, en píxeles. */
+const HIT_MOUSE_PX = 7;
+const HIT_TOUCH_PX = 20;
+/** Lo que resalta el aro del mecanismo elegido, en píxeles. */
+const RING_PX = 11;
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
-const easeInOut = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const short = (value: number): string => String(Math.round(value * 1e4) / 1e4);
 
-interface Frame {
-  cx: number;
-  cy: number;
-  zoom: number;
-}
+type Frame = PlanFrame;
 
 interface Size {
   width: number;
@@ -314,11 +319,13 @@ interface FloorsProps {
   sheet: Sheet;
   model: BuildingModelKind;
   selectedUnit: string | null;
+  /** Circuito elegido (se resalta y los demás se apagan), o `null`. */
+  chosenCircuit: string | null;
   tints: ReadonlyMap<string, string | null>;
 }
 
 /** Las plantas dibujadas: no se vuelven a pintar al mover la vista, solo al cambiar lo que enseñan. */
-const Floors = memo(function Floors({ building, sheet, model, selectedUnit, tints }: FloorsProps) {
+const Floors = memo(function Floors({ building, sheet, model, selectedUnit, chosenCircuit, tints }: FloorsProps) {
   const drawn = useMemo(
     () =>
       sheet.placed.map((placed) => ({
@@ -353,19 +360,23 @@ const Floors = memo(function Floors({ building, sheet, model, selectedUnit, tint
             ) : null}
             <path d={walls} fill="none" stroke="var(--foreground)" strokeWidth={1.5} strokeLinecap="round" opacity={0.85} vectorEffect="non-scaling-stroke" />
             <path d={openings} fill="none" stroke="var(--muted-foreground)" strokeWidth={1} opacity={0.65} vectorEffect="non-scaling-stroke" />
-            {strokes.map((stroke) => (
-              <path
-                key={stroke.key}
-                d={stroke.d}
-                fill="none"
-                stroke={stroke.color}
-                strokeWidth={stroke.widthPx}
-                strokeLinecap={stroke.square ? "square" : "round"}
-                strokeLinejoin="round"
-                opacity={selectedUnit && stroke.unitKey && stroke.unitKey !== selectedUnit ? 0.18 : 0.95}
-                vectorEffect="non-scaling-stroke"
-              />
-            ))}
+            {strokes.map((stroke) => {
+              const chosen = chosenCircuit !== null && stroke.key === `c-${chosenCircuit}`;
+              const dimmed = (chosenCircuit !== null && stroke.key.startsWith("c-") && !chosen) || (selectedUnit !== null && stroke.unitKey !== null && stroke.unitKey !== selectedUnit);
+              return (
+                <path
+                  key={stroke.key}
+                  d={stroke.d}
+                  fill="none"
+                  stroke={stroke.color}
+                  strokeWidth={chosen ? stroke.widthPx * 1.9 : stroke.widthPx}
+                  strokeLinecap={stroke.square ? "square" : "round"}
+                  strokeLinejoin="round"
+                  opacity={chosen ? 1 : dimmed ? 0.18 : 0.95}
+                  vectorEffect="non-scaling-stroke"
+                />
+              );
+            })}
           </g>
         );
       })}
@@ -373,27 +384,127 @@ const Floors = memo(function Floors({ building, sheet, model, selectedUnit, tint
   );
 });
 
-/** Estancia más grande de cada unidad en cada planta: donde va su rótulo. */
-function unitSpots(building: BuildingAnalysis, sheet: Sheet) {
+/**
+ * Rótulos de la hoja: el nombre de cada planta colgado del borde de arriba de
+ * su casilla (así cabe entero también en la fila de arriba) y cada unidad en
+ * su estancia más grande. Los mismos textos que en el 3D.
+ */
+function sheetLabels(building: BuildingAnalysis, sheet: Sheet, onIsolateFloor: (key: string) => void): LabelSpec[] {
   const unitByKey = new Map(building.units.map((unit) => [unit.key, unit]));
-  return sheet.placed.flatMap((placed) => {
+  return sheet.placed.flatMap((placed, floorIndex) => {
     const { x, y } = toSheet(placed);
-    return placed.floor.unitKeys.flatMap((unitKey) => {
+    const floor = placed.floor;
+    const units = floor.unitKeys.flatMap((unitKey): LabelSpec[] => {
       const unit = unitByKey.get(unitKey);
-      if (!unit) return [];
-      const rooms = unit.parts.filter((part) => part.floorKey === placed.floor.key).flatMap((part) => part.rooms);
-      const biggest = rooms.map((id) => placed.floor.analysis.floor.rooms[id - 1]).sort((a, b) => b.areaM2 - a.areaM2)[0];
-      if (!biggest) return [];
-      return [{ key: `${placed.floor.key}-${unit.key}`, unitKey: unit.key, name: unit.name, x: x(biggest.center.x), y: y(biggest.center.y), widthM: biggest.max.x - biggest.min.x }];
+      const biggest = unit ? unitLabelRoom(unit, floor) : undefined;
+      if (!unit || !biggest) return [];
+      return [{ id: `unit:${floor.key}:${unit.key}`, kind: "unit", ...unitLabelText(unit, floor), x: x(biggest.center.x), y: 0, z: y(biggest.center.y), floorIndex }];
     });
+    const title: LabelSpec = {
+      id: `floor:${floor.key}`,
+      kind: "floor",
+      ...floorLabelText(floor),
+      x: placed.left + sheet.cellWidth / 2,
+      y: 0,
+      z: placed.top,
+      floorIndex,
+      hang: true,
+      onClick: sheet.placed.length > 1 ? () => onIsolateFloor(floor.key) : undefined,
+      actionLabel: `Ver solo ${floor.name}`,
+    };
+    return [title, ...units];
   });
 }
 
-export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSelectUnit, apiRef, coverLeft = 0 }: BuildingPlan2DProps) {
+/** Distancia de un punto a un tramo. */
+function distanceToSegment(px: number, py: number, segment: Segment): number {
+  const dx = segment.b.x - segment.a.x;
+  const dy = segment.b.y - segment.a.y;
+  const length = dx * dx + dy * dy;
+  const t = length < 1e-12 ? 0 : clamp(((px - segment.a.x) * dx + (py - segment.a.y) * dy) / length, 0, 1);
+  return Math.hypot(px - (segment.a.x + dx * t), py - (segment.a.y + dy * t));
+}
+
+/** Lo que hay en un sitio de la hoja: un mecanismo, un tubo o una unidad. */
+type Hit =
+  | { kind: "point"; id: number; floor: BuildingFloor; name: string; detail: string }
+  | { kind: "circuit"; id: string; floor: BuildingFloor; at: { x: number; y: number; h: number }; name: string; detail: string }
+  | { kind: "unit"; unitKey: string; floor: BuildingFloor };
+
+function hitOnSheet(building: BuildingAnalysis, sheet: Sheet, model: BuildingModelKind, sx: number, sy: number, toleranceM: number): Hit | null {
+  for (const placed of sheet.placed) {
+    if (sx < placed.left || sx > placed.left + sheet.cellWidth || sy < placed.top || sy > placed.top + sheet.cellHeight) continue;
+    const floor = placed.floor;
+    const x = sx - placed.left - PAD_M + placed.minX;
+    const y = placed.maxY - (sy - placed.top - placed.titleM - PAD_M);
+    // Mecanismos del modelo que se ve.
+    let point: (typeof floor.analysis.points)[number] | null = null;
+    let best = toleranceM;
+    for (const item of floor.analysis.points) {
+      if (item.kind === "ignored" || (model === "electric") === (item.kind === "telecom")) continue;
+      const gap = Math.hypot(item.position.x - x, item.position.y - y);
+      if (gap <= best) {
+        best = gap;
+        point = item;
+      }
+    }
+    if (point) return { kind: "point", id: point.id, floor, name: POINT_KIND_NAMES[point.kind], detail: [point.roomName, point.circuitId].filter(Boolean).join(" · ") };
+    // Tubos de los circuitos (en teleco no se eligen, como en el 3D).
+    if (model === "electric") {
+      let circuit: (typeof floor.analysis.circuits)[number] | null = null;
+      best = toleranceM;
+      for (const item of floor.analysis.circuits) {
+        for (const segment of item.segments) {
+          const gap = distanceToSegment(x, y, segment);
+          if (gap <= best) {
+            best = gap;
+            circuit = item;
+          }
+        }
+      }
+      if (circuit) {
+        const { options } = floor.analysis;
+        return { kind: "circuit", id: circuit.id, floor, at: { x, y, h: options.routeLevel === "ceiling" ? options.ceilingHeightM : 0 }, name: circuit.id, detail: circuit.name };
+      }
+    }
+    const cell = cellIndexAt(floor.analysis.floor, x, y);
+    const room = cell >= 0 ? floor.analysis.floor.roomIds[cell] : 0;
+    const unitKey = room > 0 ? floor.roomUnits[room] : undefined;
+    return unitKey ? { kind: "unit", unitKey, floor } : null;
+  }
+  return null;
+}
+
+/** Sitio de un mecanismo en la hoja, o `null` si su planta no se ve. */
+function pointOnSheet(sheet: Sheet, selection: ModelSelection | null): { x: number; y: number } | null {
+  if (selection?.kind !== "point") return null;
+  const placed = sheet.placed.find((item) => item.floor.key === selection.floorKey);
+  const point = placed?.floor.analysis.points.find((item) => item.id === selection.id);
+  if (!placed || !point) return null;
+  const { x, y } = toSheet(placed);
+  return { x: x(point.position.x), y: y(point.position.y) };
+}
+
+
+/** Sube el rótulo de la unidad elegida por encima de los demás (como en el 3D). */
+function boostOf(selectedUnit: string | null): (spec: LabelSpec) => number {
+  return (spec) => (spec.kind === "unit" && selectedUnit !== null && spec.id.endsWith(`:${selectedUnit}`) ? 200 : 0);
+}
+
+/** Vista en planta del edificio: las plantas elegidas una junto a otra. */
+export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSelectUnit, selection, onSelect, onIsolateFloor, apiRef, coverLeft = 0 }: BuildingPlan2DProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const barTextRef = useRef<HTMLSpanElement>(null);
+  const motionRef = useRef<PlanMotion | null>(null);
+  const labelsRef = useRef<LabelLayer | null>(null);
+  /** Zona que dejó la vista Planta del 3D, a la espera de saber el tamaño de la vista. */
+  const linkRef = useRef<ReturnType<typeof viewStore.takePlanLink>>(null);
   const revealRef = useRef<((unitKey: string) => void) | null>(null);
   const [size, setSize] = useState<Size | null>(null);
+  // `null` = todas las plantas a la vista.
   const [frame, setFrame] = useState<Frame | null>(null);
 
   const keysText = floorKeys.join("|");
@@ -411,7 +522,7 @@ export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSel
     for (const floor of floors) map.set(floor.key, tintImage(floor, typeOf, selectedUnit));
     return map;
   }, [floors, typeOf, selectedUnit]);
-  const spots = useMemo(() => (sheet ? unitSpots(building, sheet) : []), [building, sheet]);
+  const labels = useMemo(() => (sheet ? sheetLabels(building, sheet, onIsolateFloor) : []), [building, sheet, onIsolateFloor]);
 
   // Otras plantas u otra forma de colocarlas: se enseñan enteras.
   const [shownFor, setShownFor] = useState(sheet);
@@ -421,9 +532,10 @@ export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSel
   }
 
   const current: Frame | null = sheet ? (frame && size ? clampFrame(frame, sheet, size, coverLeft) : { cx: sheet.width / 2, cy: sheet.height / 2, zoom: 1 }) : null;
-  const latest = useRef({ frame: current, size, sheet, building, selectedUnit, onSelectUnit, coverLeft });
-  useEffect(() => {
-    latest.current = { frame: current, size, sheet, building, selectedUnit, onSelectUnit, coverLeft };
+  // Lo último de todo, para que los gestos no tengan que volver a engancharse.
+  const latest = useRef({ frame: current, size, sheet, building, model, selectedUnit, onSelectUnit, selection, onSelect, coverLeft });
+  useLayoutEffect(() => {
+    latest.current = { frame: current, size, sheet, building, model, selectedUnit, onSelectUnit, selection, onSelect, coverLeft };
   });
   const hasSheet = sheet !== null;
   const sized = size !== null;
@@ -431,285 +543,253 @@ export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSel
   useEffect(() => {
     const root = rootRef.current;
     if (!root || !hasSheet) return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let frameRequest = 0;
-    let animation = 0;
-    let pending: Frame | null = null;
+    const labelLayer = new LabelLayer();
+    labelsRef.current = labelLayer;
+    root.appendChild(labelLayer.element);
     const observer = new ResizeObserver(() => {
       if (root.clientWidth > 0 && root.clientHeight > 0) setSize({ width: root.clientWidth, height: root.clientHeight });
     });
     observer.observe(root);
 
-    const context = () => {
-      const { frame: now, size: box, sheet: area } = latest.current;
-      return now && box && area ? { now, box, area, fit: fitScale(area, box) } : null;
+    const scaleOf = (): number | null => {
+      const { size: box, sheet: area } = latest.current;
+      return box && area ? fitScale(area, box) : null;
     };
-    const commit = (next: Frame) => {
-      const state = context();
-      if (!state) return;
-      pending = clampFrame(next, state.area, state.box, latest.current.coverLeft);
-      latest.current.frame = pending;
-      if (!frameRequest) {
-        frameRequest = requestAnimationFrame(() => {
-          frameRequest = 0;
-          if (pending) setFrame(pending);
-          pending = null;
-        });
-      }
+    const paint = (now: Frame) => {
+      const { size: box, selectedUnit: unit } = latest.current;
+      const fit = scaleOf();
+      if (!box || !fit) return;
+      paintPlanOverlay({ labels: labelLayer, bar: barRef.current, text: barTextRef.current }, { width: box.width, height: box.height, scale: fit * now.zoom, frame: now }, undefined, boostOf(unit), true);
     };
-    const zoomAt = (clientX: number, clientY: number, factor: number, from: Frame): Frame => {
-      const state = context();
-      if (!state) return from;
-      const zoom = clamp(from.zoom * factor, 1, Math.max(4, MAX_SCALE_PX_M / state.fit));
-      const bounds = root.getBoundingClientRect();
-      const px = clientX - bounds.left - bounds.width / 2;
-      const py = clientY - bounds.top - bounds.height / 2;
-      const before = state.fit * from.zoom;
-      const after = state.fit * zoom;
-      return { cx: from.cx + px / before - px / after, cy: from.cy + py / before - py / after, zoom };
+    /** Lo que hay en un sitio de la pantalla; con el dedo se apunta con más margen. */
+    const hitAt = (clientX: number, clientY: number, touch: boolean): Hit | null => {
+      const { sheet: area, building: plan, model: kind } = latest.current;
+      const spot = motion.toSheet(clientX, clientY);
+      const fit = scaleOf();
+      const now = motion.current();
+      if (!area || !spot || !fit || !now) return null;
+      return hitOnSheet(plan, area, kind, spot.x, spot.y, (touch ? HIT_TOUCH_PX : HIT_MOUSE_PX) / (fit * now.zoom));
     };
-    const stopAnimation = () => {
-      if (animation) cancelAnimationFrame(animation);
-      animation = 0;
-    };
-    const animateTo = (target: Frame, duration: number) => {
-      stopAnimation();
-      const state = context();
-      if (!state) return;
-      const from = state.now;
-      const goal = clampFrame(target, state.area, state.box, latest.current.coverLeft);
-      if (reducedMotion || duration <= 0) {
-        commit(goal);
-        return;
-      }
-      const start = performance.now();
-      const step = (time: number) => {
-        const t = Math.min(1, (time - start) / duration);
-        const k = easeInOut(t);
-        const zoom = from.zoom * Math.pow(goal.zoom / from.zoom, k);
-        const share = Math.abs(goal.zoom - from.zoom) < 1e-6 ? k : (1 / from.zoom - 1 / zoom) / (1 / from.zoom - 1 / goal.zoom);
-        commit({ cx: from.cx + (goal.cx - from.cx) * share, cy: from.cy + (goal.cy - from.cy) * share, zoom });
-        animation = t < 1 ? requestAnimationFrame(step) : 0;
-      };
-      animation = requestAnimationFrame(step);
-    };
-    const centerOf = () => {
-      const bounds = root.getBoundingClientRect();
-      return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
-    };
-
-    /** Unidad que hay en un sitio de la pantalla. */
-    const unitAt = (clientX: number, clientY: number): { unitKey: string; floor: BuildingFloor } | null => {
-      const state = context();
-      if (!state) return null;
-      const bounds = root.getBoundingClientRect();
-      const scale = state.fit * state.now.zoom;
-      const sx = state.now.cx + (clientX - bounds.left - bounds.width / 2) / scale;
-      const sy = state.now.cy + (clientY - bounds.top - bounds.height / 2) / scale;
-      for (const placed of state.area.placed) {
-        if (sx < placed.left || sx > placed.left + state.area.cellWidth || sy < placed.top || sy > placed.top + state.area.cellHeight) continue;
-        const x = sx - placed.left - PAD_M + placed.minX;
-        const y = placed.maxY - (sy - placed.top - placed.titleM - PAD_M);
-        const cell = cellIndexAt(placed.floor.analysis.floor, x, y);
-        const room = cell >= 0 ? placed.floor.analysis.floor.roomIds[cell] : 0;
-        const unitKey = room > 0 ? placed.floor.roomUnits[room] : undefined;
-        return unitKey ? { unitKey, floor: placed.floor } : null;
-      }
-      return null;
-    };
-    const showTip = (found: { unitKey: string; floor: BuildingFloor } | null, clientX: number, clientY: number) => {
+    const showTip = (hit: Hit | null, clientX: number, clientY: number) => {
       const tip = tipRef.current;
       if (!tip) return;
-      const unit = found ? latest.current.building.units.find((item) => item.key === found.unitKey) : undefined;
-      root.dataset.hover = unit?.key ?? "";
-      if (!unit || !found) {
+      const unit = hit?.kind === "unit" ? latest.current.building.units.find((item) => item.key === hit.unitKey) : undefined;
+      root.dataset.hover = hit ? (hit.kind === "unit" ? hit.unitKey : hit.kind === "point" ? `punto-${hit.id}` : hit.id) : "";
+      root.dataset.hit = hit && hit.kind !== "unit" ? "true" : "";
+      let title = "";
+      let detail = "";
+      if (hit?.kind === "unit" && unit) {
+        title = unit.name;
+        detail = `${UNIT_TYPE_NAMES[unit.type]} · ${hit.floor.name}${unit.type === "common" ? "" : ` · ${formatNumber(unit.areaM2, 1)} m²`}`;
+      } else if (hit && hit.kind !== "unit") {
+        title = hit.name;
+        detail = [hit.detail, hit.floor.name].filter(Boolean).join(" · ");
+      }
+      if (!title) {
         tip.style.display = "none";
         return;
       }
-      (tip.firstElementChild as HTMLElement).textContent = unit.name;
-      (tip.lastElementChild as HTMLElement).textContent = `${UNIT_TYPE_NAMES[unit.type]} · ${found.floor.name}${unit.type === "common" ? "" : ` · ${formatNumber(unit.areaM2, 1)} m²`}`;
+      (tip.firstElementChild as HTMLElement).textContent = title;
+      (tip.lastElementChild as HTMLElement).textContent = detail;
       tip.style.display = "";
       const box = root.getBoundingClientRect();
       const x = Math.min(box.width - tip.offsetWidth - 8, Math.max(8, clientX - box.left + 14));
       const y = Math.min(box.height - tip.offsetHeight - 8, Math.max(8, clientY - box.top + 16));
       tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     };
+    /**
+     * Elige lo que hay en ese sitio, como en el 3D: un mecanismo o un tubo; si
+     * no, la unidad (tocar la misma la suelta); en el vacío se suelta lo elegido.
+     * Con doble toque solo se eligen mecanismos y tubos (y se acerca ahí).
+     */
+    const choose = (clientX: number, clientY: number, touch: boolean, double: boolean) => {
+      const hit = hitAt(clientX, clientY, touch);
+      const now = latest.current;
+      if (hit?.kind === "point") {
+        now.onSelect({ kind: "point", id: hit.id, floorKey: hit.floor.key });
+        return;
+      }
+      if (hit?.kind === "circuit") {
+        now.onSelect({ kind: "circuit", id: hit.id, at: hit.at, floorKey: hit.floor.key });
+        return;
+      }
+      if (double) return;
+      if (hit?.kind === "unit") {
+        if (now.selection) now.onSelect(null);
+        now.onSelectUnit(hit.unitKey !== now.selectedUnit ? hit.unitKey : null);
+        return;
+      }
+      if (now.selection) now.onSelect(null);
+      else if (now.selectedUnit) now.onSelectUnit(null);
+    };
+
+    const motion = new PlanMotion(root, {
+      surface: () => svgRef.current,
+      fitScale: scaleOf,
+      clamp: (next) => {
+        const { size: box, sheet: area, coverLeft: cover } = latest.current;
+        return box && area ? clampFrame(next, area, box, cover) : next;
+      },
+      home: () => {
+        const area = latest.current.sheet;
+        return area ? { cx: area.width / 2, cy: area.height / 2, zoom: 1 } : { cx: 0, cy: 0, zoom: 1 };
+      },
+      onMove: paint,
+      onSettle: (next) => setFrame(next),
+      onTap: (clientX, clientY, touch) => choose(clientX, clientY, touch, false),
+      onDoubleTap: (clientX, clientY, touch) => choose(clientX, clientY, touch, true),
+      onHover: (clientX, clientY) => showTip(hitAt(clientX, clientY, false), clientX, clientY),
+      onLeave: () => showTip(null, 0, 0),
+      onGestureStart: () => showTip(null, 0, 0),
+      onEscape: () => {
+        const now = latest.current;
+        if (now.selection) now.onSelect(null);
+        else if (now.selectedUnit) now.onSelectUnit(null);
+        else return false;
+        return true;
+      },
+    });
+    motionRef.current = motion;
+    if (latest.current.frame) motion.sync(latest.current.frame);
+    // Si se viene de la vista Planta del 3D, la misma zona con el mismo zoom.
+    const link = viewStore.takePlanLink();
+    linkRef.current = link && latest.current.sheet?.placed.some((placed) => placed.floor.key === link.floorKey) ? link : null;
+
+    /** Encuadre que enseña una zona de la hoja con algo de aire, sin quedar debajo de la ficha. */
+    const around = (left: number, right: number, top: number, bottom: number): Frame | null => {
+      const { size: box, coverLeft: coverPx } = latest.current;
+      const fit = scaleOf();
+      if (!box || !fit) return null;
+      const width = Math.max(right - left, 0.5) + 1.2;
+      const height = Math.max(bottom - top, 0.5) + 1.2;
+      const zoom = Math.min(box.width / width, box.height / height) / fit;
+      const cover = clamp(coverPx, 0, box.width / 2) / (fit * zoom);
+      return { cx: (left + right) / 2 - cover / 2, cy: (top + bottom) / 2, zoom };
+    };
+    const placedOf = (floorKey: string | undefined): Placed | undefined => latest.current.sheet?.placed.find((placed) => placed.floor.key === floorKey);
 
     /** Si la unidad elegida queda tapada por la ficha o fuera de la vista, se mueve la hoja hasta verla. */
     revealRef.current = (unitKey) => {
-      const state = context();
-      if (!state) return;
-      const box = unitBoxOnSheet(state.area, latest.current.building, unitKey);
-      if (!box) return;
-      const scale = state.fit * state.now.zoom;
-      const cover = clamp(latest.current.coverLeft, 0, state.box.width / 2) / scale;
-      const halfWidth = state.box.width / scale / 2;
-      const halfHeight = state.box.height / scale / 2;
-      const view = { minX: state.now.cx - halfWidth + cover, maxX: state.now.cx + halfWidth, minY: state.now.cy - halfHeight, maxY: state.now.cy + halfHeight };
-      const overlapX = Math.max(0, Math.min(box.maxX, view.maxX) - Math.max(box.minX, view.minX));
-      const overlapY = Math.max(0, Math.min(box.maxY, view.maxY) - Math.max(box.minY, view.minY));
-      const area = Math.max(1e-6, (box.maxX - box.minX) * (box.maxY - box.minY));
-      if ((overlapX * overlapY) / area >= REVEAL_VISIBLE_SHARE) return;
-      const tallEnough = overlapY >= Math.min(box.maxY - box.minY, view.maxY - view.minY) * REVEAL_VISIBLE_SHARE;
-      animateTo({ cx: (box.minX + box.maxX) / 2 - cover / 2, cy: tallEnough ? state.now.cy : (box.minY + box.maxY) / 2, zoom: state.now.zoom }, 420);
+      const now = motion.current();
+      const { size: box, sheet: area, building: plan, coverLeft: coverPx } = latest.current;
+      const fit = scaleOf();
+      if (!now || !box || !area || !fit) return;
+      const target = unitBoxOnSheet(area, plan, unitKey);
+      if (!target) return;
+      const scale = fit * now.zoom;
+      const cover = clamp(coverPx, 0, box.width / 2) / scale;
+      const halfWidth = box.width / scale / 2;
+      const halfHeight = box.height / scale / 2;
+      const view = { minX: now.cx - halfWidth + cover, maxX: now.cx + halfWidth, minY: now.cy - halfHeight, maxY: now.cy + halfHeight };
+      const overlapX = Math.max(0, Math.min(target.maxX, view.maxX) - Math.max(target.minX, view.minX));
+      const overlapY = Math.max(0, Math.min(target.maxY, view.maxY) - Math.max(target.minY, view.minY));
+      const share = Math.max(1e-6, (target.maxX - target.minX) * (target.maxY - target.minY));
+      if ((overlapX * overlapY) / share >= REVEAL_VISIBLE_SHARE) return;
+      const tallEnough = overlapY >= Math.min(target.maxY - target.minY, view.maxY - view.minY) * REVEAL_VISIBLE_SHARE;
+      motion.animateTo({ cx: (target.minX + target.maxX) / 2 - cover / 2, cy: tallEnough ? now.cy : (target.minY + target.maxY) / 2, zoom: now.zoom }, 420);
     };
 
     apiRef.current = {
-      zoomBy: (factor) => {
-        const state = context();
-        if (!state) return;
-        const center = centerOf();
-        animateTo(zoomAt(center.x, center.y, factor, state.now), 220);
-      },
-      reset: () => {
-        const state = context();
-        if (state) animateTo({ cx: state.area.width / 2, cy: state.area.height / 2, zoom: 1 }, 380);
-      },
-    };
-
-    const pointers = new Map<number, { x: number; y: number }>();
-    let drag: { id: number; x: number; y: number; from: Frame; moved: boolean; time: number } | null = null;
-    let pinch: { gap: number; x: number; y: number; from: Frame } | null = null;
-    let lastTap: { x: number; y: number; time: number } | null = null;
-    const wheelGestures = watchWheelGestures(root);
-
-    const onWheel = (event: WheelEvent) => {
-      const state = context();
-      if (!state || wheelGestures.belongsToPage()) return;
-      if (event.deltaY > 0 && state.now.zoom <= 1.0001) {
-        wheelGestures.handToPage();
-        return;
-      }
-      event.preventDefault();
-      stopAnimation();
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
-      commit(zoomAt(event.clientX, event.clientY, Math.exp(-event.deltaY * unit * (event.ctrlKey ? 0.01 : 0.0016)), state.now));
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      const state = context();
-      if (!state || (event.pointerType === "mouse" && event.button !== 0)) return;
-      stopAnimation();
-      root.setPointerCapture(event.pointerId);
-      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      if (pointers.size === 1) {
-        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, from: state.now, moved: false, time: performance.now() };
-      } else if (pointers.size === 2) {
-        const [first, second] = [...pointers.values()];
-        drag = null;
-        pinch = { gap: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)), x: (first.x + second.x) / 2, y: (first.y + second.y) / 2, from: state.now };
-      }
-    };
-    let hoverFrame = 0;
-    const onPointerMove = (event: PointerEvent) => {
-      const state = context();
-      if (!state) return;
-      if (!pointers.has(event.pointerId)) {
-        if (event.pointerType !== "mouse") return;
-        const { clientX, clientY } = event;
-        if (hoverFrame) cancelAnimationFrame(hoverFrame);
-        hoverFrame = requestAnimationFrame(() => {
-          hoverFrame = 0;
-          showTip(unitAt(clientX, clientY), clientX, clientY);
-        });
-        return;
-      }
-      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      if (pinch && pointers.size === 2) {
-        const [first, second] = [...pointers.values()];
-        const middle = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
-        const zoomed = zoomAt(pinch.x, pinch.y, Math.hypot(first.x - second.x, first.y - second.y) / pinch.gap, pinch.from);
-        const scale = state.fit * zoomed.zoom;
-        commit({ ...zoomed, cx: zoomed.cx - (middle.x - pinch.x) / scale, cy: zoomed.cy - (middle.y - pinch.y) / scale });
-      } else if (drag && drag.id === event.pointerId) {
-        const dx = event.clientX - drag.x;
-        const dy = event.clientY - drag.y;
-        if (!drag.moved && Math.hypot(dx, dy) > TAP_MOVE_PX) {
-          drag.moved = true;
-          root.dataset.dragging = "true";
-          showTip(null, 0, 0);
+      zoomBy: (factor) => motion.zoomBy(factor),
+      reset: () => motion.reset(),
+      closeUp: (target) => {
+        const placed = placedOf(target.floorKey);
+        const half = 1;
+        if (target.kind === "point") {
+          const point = placed?.floor.analysis.points.find((item) => item.id === target.id);
+          if (!placed || !point) return;
+          const { x, y } = toSheet(placed);
+          const goal = around(x(point.position.x) - half, x(point.position.x) + half, y(point.position.y) - half, y(point.position.y) + half);
+          if (goal) motion.animateTo(goal, 520);
+          return;
         }
-        if (drag.moved) {
-          const scale = state.fit * drag.from.zoom;
-          commit({ ...drag.from, cx: drag.from.cx - dx / scale, cy: drag.from.cy - dy / scale });
+        if (target.at && placed) {
+          const { x, y } = toSheet(placed);
+          const goal = around(x(target.at.x) - half, x(target.at.x) + half, y(target.at.y) - half, y(target.at.y) + half);
+          if (goal) motion.animateTo(goal, 520);
+          return;
         }
-      }
-    };
-    const onTap = (clientX: number, clientY: number) => {
-      const state = context();
-      if (!state) return;
-      const time = performance.now();
-      const double = lastTap !== null && time - lastTap.time < DOUBLE_TAP_MS && Math.hypot(lastTap.x - clientX, lastTap.y - clientY) < 28;
-      lastTap = double ? null : { x: clientX, y: clientY, time };
-      if (double) {
-        animateTo(zoomAt(clientX, clientY, DOUBLE_TAP_ZOOM, state.now), 280);
-        return;
-      }
-      const found = unitAt(clientX, clientY);
-      latest.current.onSelectUnit(found && found.unitKey !== latest.current.selectedUnit ? found.unitKey : null);
-    };
-    const onPointerUp = (event: PointerEvent) => {
-      if (!pointers.delete(event.pointerId)) return;
-      if (pointers.size < 2) pinch = null;
-      const state = context();
-      if (pointers.size === 1 && state) {
-        const [[id, rest]] = [...pointers.entries()];
-        drag = { id, x: rest.x, y: rest.y, from: state.now, moved: true, time: 0 };
-        return;
-      }
-      const started = drag;
-      drag = null;
-      delete root.dataset.dragging;
-      if (!started || started.id !== event.pointerId || event.type === "pointercancel") return;
-      if (started.moved || performance.now() - started.time > TAP_TIME_MS) return;
-      onTap(event.clientX, event.clientY);
-    };
-    const onPointerLeave = () => showTip(null, 0, 0);
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
-      const state = context();
-      if (!state) return;
-      const { key } = event;
-      const center = centerOf();
-      const stride = 70 / (state.fit * state.now.zoom);
-      if (key === "+" || key === "=") animateTo(zoomAt(center.x, center.y, 1.5, state.now), 200);
-      else if (key === "-") animateTo(zoomAt(center.x, center.y, 1 / 1.5, state.now), 200);
-      else if (key === "0" || key === "Home") animateTo({ cx: state.area.width / 2, cy: state.area.height / 2, zoom: 1 }, 300);
-      else if (key === "ArrowLeft") commit({ ...state.now, cx: state.now.cx - stride });
-      else if (key === "ArrowRight") commit({ ...state.now, cx: state.now.cx + stride });
-      else if (key === "ArrowUp") commit({ ...state.now, cy: state.now.cy - stride });
-      else if (key === "ArrowDown") commit({ ...state.now, cy: state.now.cy + stride });
-      else if (key === "Escape" && latest.current.selectedUnit) {
-        event.stopPropagation();
-        latest.current.onSelectUnit(null);
-        return;
-      } else return;
-      event.preventDefault();
+        // El circuito entero, en las plantas que se ven.
+        let left = Infinity;
+        let right = -Infinity;
+        let top = Infinity;
+        let bottom = -Infinity;
+        for (const item of latest.current.sheet?.placed ?? []) {
+          const circuit = item.floor.analysis.circuits.find((entry) => entry.id === target.id);
+          if (!circuit) continue;
+          const { x, y } = toSheet(item);
+          for (const segment of circuit.segments) {
+            left = Math.min(left, x(segment.a.x), x(segment.b.x));
+            right = Math.max(right, x(segment.a.x), x(segment.b.x));
+            top = Math.min(top, y(segment.a.y), y(segment.b.y));
+            bottom = Math.max(bottom, y(segment.a.y), y(segment.b.y));
+          }
+        }
+        const goal = Number.isFinite(left) ? around(left, right, top, bottom) : null;
+        if (goal) motion.animateTo(goal, 520);
+      },
     };
 
-    root.addEventListener("wheel", onWheel, { passive: false });
-    root.addEventListener("pointerdown", onPointerDown);
-    root.addEventListener("pointermove", onPointerMove);
-    root.addEventListener("pointerup", onPointerUp);
-    root.addEventListener("pointercancel", onPointerUp);
-    root.addEventListener("pointerleave", onPointerLeave);
-    root.addEventListener("keydown", onKeyDown);
     return () => {
+      // La vista Planta del 3D abrirá la misma zona con el mismo zoom, si aquí
+      // se ha acercado a algo (con todas las plantas a la vista no hay una zona).
+      // Si la zona que dejó el 3D no se llegó a usar (la vista se quita antes
+      // de saber su tamaño), se deja para la próxima vez.
+      const pending = linkRef.current;
+      linkRef.current = null;
+      const now = motion.current();
+      const { size: box, sheet: area } = latest.current;
+      const fit = scaleOf();
+      if (pending) viewStore.leavePlanLink(pending);
+      else if (now && box && area && fit && (now.zoom > 1.01 || area.placed.length === 1)) {
+        // La planta que hay en el centro de la vista (o la más cercana).
+        let placed = area.placed[0];
+        let best = Infinity;
+        for (const item of area.placed) {
+          const dx = Math.max(item.left - now.cx, 0, now.cx - (item.left + area.cellWidth));
+          const dy = Math.max(item.top - now.cy, 0, now.cy - (item.top + area.cellHeight));
+          if (Math.hypot(dx, dy) < best) {
+            best = Math.hypot(dx, dy);
+            placed = item;
+          }
+        }
+        viewStore.leavePlanLink({
+          floorKey: placed.floor.key,
+          x: now.cx - placed.left - PAD_M + placed.minX,
+          y: placed.maxY - (now.cy - placed.top - placed.titleM - PAD_M),
+          metersPerPixel: 1 / (fit * now.zoom),
+        });
+      }
       observer.disconnect();
-      stopAnimation();
-      if (frameRequest) cancelAnimationFrame(frameRequest);
-      if (hoverFrame) cancelAnimationFrame(hoverFrame);
+      motion.dispose();
+      motionRef.current = null;
+      labelLayer.element.remove();
+      labelsRef.current = null;
       apiRef.current = null;
       revealRef.current = null;
-      root.removeEventListener("wheel", onWheel);
-      root.removeEventListener("pointerdown", onPointerDown);
-      root.removeEventListener("pointermove", onPointerMove);
-      root.removeEventListener("pointerup", onPointerUp);
-      root.removeEventListener("pointercancel", onPointerUp);
-      root.removeEventListener("pointerleave", onPointerLeave);
-      root.removeEventListener("keydown", onKeyDown);
-      wheelGestures.dispose();
     };
   }, [apiRef, hasSheet]);
+
+  // Después de pintar: el movimiento sabe qué encuadre tiene el dibujo y los rótulos se recolocan.
+  useLayoutEffect(() => {
+    const motion = motionRef.current;
+    const root = rootRef.current;
+    if (!motion || !root || !current || !size || !sheet) return;
+    // Rótulos: los mismos que en el 3D (los que ya están se reutilizan).
+    labelsRef.current?.setLabels(labels);
+    motion.sync(current);
+    const link = linkRef.current;
+    const placed = link ? sheet.placed.find((item) => item.floor.key === link.floorKey) : undefined;
+    linkRef.current = null;
+    if (link && placed) {
+      const { x, y } = toSheet(placed);
+      root.dataset.planLink = link.floorKey;
+      motion.jumpTo({ cx: x(link.x), cy: y(link.y), zoom: 1 / (link.metersPerPixel * fitScale(sheet, size)) });
+      return;
+    }
+    const live = motion.current() ?? current;
+    paintPlanOverlay({ labels: labelsRef.current, bar: barRef.current, text: barTextRef.current }, { width: size.width, height: size.height, scale: fitScale(sheet, size) * live.zoom, frame: live }, undefined, boostOf(selectedUnit));
+  });
 
   // Al elegir una unidad (aquí, en la lista o en el 3D), que no quede debajo de su ficha.
   useEffect(() => {
@@ -724,45 +804,39 @@ export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSel
   const halfWidth = size && scale ? size.width / scale / 2 : sheet.width / 2;
   const halfHeight = size && scale ? size.height / scale / 2 : sheet.height / 2;
   const viewBox = size ? `${short(current.cx - halfWidth)} ${short(current.cy - halfHeight)} ${short(halfWidth * 2)} ${short(halfHeight * 2)}` : `0 0 ${short(sheet.width)} ${short(sheet.height)}`;
+  /** Metros de la hoja que ocupa un píxel. */
   const pixel = scale ? 1 / scale : 0.02;
-  const titleSize = Math.min(14 * pixel, sheet.placed[0].titleM * 0.6);
-  const labelSize = 11.5 * pixel;
+  const ring = pointOnSheet(sheet, selection);
+  // Con un mecanismo elegido se resalta su circuito (como en la vivienda).
+  const pointCircuit =
+    selection?.kind === "point" && model === "electric"
+      ? (sheet.placed.find((placed) => placed.floor.key === selection.floorKey)?.floor.analysis.points.find((point) => point.id === selection.id)?.circuitId ?? null)
+      : null;
+  const chosenCircuit = selection?.kind === "circuit" ? selection.id : pointCircuit;
 
   return (
     <div
       ref={rootRef}
-      className="relative h-full w-full cursor-grab touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[dragging=true]:cursor-grabbing"
+      className="relative h-full w-full cursor-grab touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[dragging=true]:cursor-grabbing data-[hit=true]:cursor-pointer"
       tabIndex={0}
       role="group"
-      aria-label="Plantas del edificio en planta. Rueda o dos dedos para acercar, arrastrar para mover y más o menos en el teclado. Toca una vivienda o un local para ver sus datos."
+      aria-label="Plantas del edificio en planta. Rueda o dos dedos para acercar, arrastrar para mover y más o menos en el teclado. Toca una vivienda, un local, un tubo o un mecanismo para ver sus datos."
       data-zoom={current.zoom.toFixed(2)}
       data-floors={sheet.placed.length}
-      data-selected={selectedUnit ?? ""}
+      data-selected={selection ? (selection.kind === "circuit" ? selection.id : `punto-${selection.id}`) : (selectedUnit ?? "")}
     >
-      <svg viewBox={viewBox} role="img" aria-label="Plantas del edificio una junto a otra" className="block h-full w-full" preserveAspectRatio="xMidYMid meet">
-        <Floors building={building} sheet={sheet} model={model} selectedUnit={selectedUnit} tints={tints} />
-        <g fill="var(--foreground)" stroke="var(--card)" strokeLinejoin="round" paintOrder="stroke" pointerEvents="none">
-          {sheet.placed.map((placed) => (
-            <text key={placed.floor.key} x={placed.left + 0.05} y={placed.top + placed.titleM * 0.72} fontSize={titleSize} fontWeight={700} strokeWidth={titleSize * 0.2}>
-              {placed.floor.repeat > 1 ? `${placed.floor.name} ×${placed.floor.repeat}` : placed.floor.name}
-            </text>
-          ))}
-          {spots.map((spot) => {
-            // Solo si el rótulo cabe en su estancia: si no, estorba más que ayuda.
-            const fits = scale !== null && spot.widthM * scale >= Math.min(spot.name.length, 18) * 11.5 * 0.56;
-            if (!fits) return null;
-            const dimmed = selectedUnit !== null && spot.unitKey !== selectedUnit;
-            return (
-              <text key={spot.key} x={spot.x} y={spot.y} fontSize={labelSize} fontWeight={600} textAnchor="middle" strokeWidth={labelSize * 0.24} opacity={dimmed ? 0.45 : 1}>
-                {spot.name}
-              </text>
-            );
-          })}
-        </g>
+      <svg ref={svgRef} viewBox={viewBox} role="img" aria-label="Plantas del edificio una junto a otra" className="block h-full w-full" preserveAspectRatio="xMidYMid meet">
+        <Floors building={building} sheet={sheet} model={model} selectedUnit={selectedUnit} chosenCircuit={chosenCircuit} tints={tints} />
+        {ring ? <circle cx={ring.x} cy={ring.y} r={RING_PX * pixel} fill="none" stroke="var(--primary)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" pointerEvents="none" /> : null}
       </svg>
-      <div ref={tipRef} className="pointer-events-none absolute top-0 left-0 max-w-64 rounded-control bg-foreground px-2.5 py-1.5 text-background shadow-raised" style={{ display: "none" }}>
+      <div ref={tipRef} className="pointer-events-none absolute top-0 left-0 z-[2] max-w-64 rounded-control bg-foreground px-2.5 py-1.5 text-background shadow-raised" style={{ display: "none" }}>
         <p className="text-sm leading-snug font-semibold" />
         <p className="text-xs leading-snug opacity-80" />
+      </div>
+      {/* Escala: cuánto mide en la realidad lo que se está viendo (la recoloca el movimiento). */}
+      <div data-label-block className="pointer-events-none absolute bottom-3 left-3 z-[1] flex items-end gap-2 rounded-control bg-card/85 px-2 py-1 shadow-card" style={{ display: size ? undefined : "none" }}>
+        <div ref={barRef} className="h-1.5 border-x-2 border-b-2 border-foreground" />
+        <span ref={barTextRef} className="font-mono text-xs leading-none font-medium text-foreground" />
       </div>
     </div>
   );

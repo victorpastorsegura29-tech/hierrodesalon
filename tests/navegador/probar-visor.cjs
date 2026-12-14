@@ -1,0 +1,865 @@
+// Pruebas del visor 3D y de la planta 2D en un navegador de verdad
+// (Playwright): cada gesto, cada vista, el corte, los modos, el recorrido,
+// «Ver de cerca», la pantalla completa, el enlace entre el 3D y la planta, lo
+// elegido en una y otra, la inercia y los rótulos, y los errores de la consola.
+//
+// No entra en `npx vitest run`. Se lanza a mano con la web en marcha
+// (`npx next build && npx next start`, o `npm run dev`):
+//
+//   node tests/navegador/probar-visor.cjs --url http://localhost:3000
+//   node tests/navegador/probar-visor.cjs --url http://localhost:3000 --movil
+//
+// Opciones: --movil (390 × 844, CPU cuatro veces más lenta y toques de
+// verdad con uno y dos dedos), --solo vivienda|edificio (una sola parte) y
+// --cabeza (abre la ventana del navegador). Escribe «bien» o «FALLO» en cada
+// comprobación y termina con error si alguna falla. En un equipo sin tarjeta
+// gráfica el 3D va con SwiftShader: es lento, pero las comprobaciones no
+// dependen del tiempo de cada imagen.
+
+const { chromium } = require("playwright");
+
+function option(name, fallback) {
+  const index = process.argv.indexOf(`--${name}`);
+  if (index < 0) return fallback;
+  const value = process.argv[index + 1];
+  return value === undefined || value.startsWith("--") ? true : value;
+}
+
+const BASE = String(option("url", "http://localhost:3000")).replace(/\/$/, "");
+const MOBILE = option("movil", false) === true;
+const ONLY = option("solo", null);
+const HEADED = option("cabeza", false) === true;
+
+const DWELLING_EXAMPLE = "Piso de 3 dormitorios";
+const BUILDING_EXAMPLE = "Edificio de cuatro plantas";
+
+const results = [];
+function check(name, ok, detail = "") {
+  results.push({ name, ok: Boolean(ok) });
+  console.log(`${ok ? "bien " : "FALLO"}  ${name}${detail ? `  (${detail})` : ""}`);
+}
+
+/** Cuenta los contextos WebGL que se crean (tiene que haber uno solo). */
+function instrument() {
+  const stats = { contexts: 0, draws: 0 };
+  window.__prueba = stats;
+  const seen = new WeakSet();
+  const original = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+    const context = original.call(this, type, ...rest);
+    if (context && /webgl/i.test(String(type)) && !seen.has(context)) {
+      seen.add(context);
+      stats.contexts++;
+    }
+    return context;
+  };
+  const proto = window.WebGL2RenderingContext?.prototype;
+  if (proto) {
+    for (const name of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) {
+      const draw = proto[name];
+      proto[name] = function (...args) {
+        stats.draws++;
+        return draw.apply(this, args);
+      };
+    }
+  }
+}
+
+function parseCamera(text) {
+  const [x, y, z, yaw, pitch, half] = String(text).split(",");
+  return { x: Number(x), y: Number(y), z: Number(z), yaw: Number(yaw), pitch: Number(pitch), half: half === "p" ? null : Number(half) };
+}
+
+const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
+const moved = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const sameCamera = (a, b, tolerance = 0.02) => moved(a, b) <= tolerance * 10 && near(a.yaw, b.yaw, tolerance) && near(a.pitch, b.pitch, tolerance) && (a.half === null) === (b.half === null) && (a.half === null || near(a.half, b.half, tolerance * 10));
+
+class Viewer {
+  constructor(page, card) {
+    this.page = page;
+    this.card = card;
+    this.root = card.locator("[role=application]").first();
+  }
+
+  async data(name) {
+    return this.root.getAttribute(`data-${name}`);
+  }
+
+  async camera() {
+    return parseCamera(await this.data("camera"));
+  }
+
+  async box() {
+    return this.root.boundingBox();
+  }
+
+  /** Espera a que la cámara se quede quieta (un vuelo o una inercia han terminado). */
+  async settle(quietMs = 700, maxMs = 12000) {
+    const start = Date.now();
+    let last = await this.data("camera");
+    let since = Date.now();
+    while (Date.now() - start < maxMs) {
+      await this.page.waitForTimeout(100);
+      const now = await this.data("camera");
+      if (now !== last) {
+        last = now;
+        since = Date.now();
+      } else if (Date.now() - since >= quietMs) return true;
+    }
+    return false;
+  }
+
+  /** Espera a que el visor haya pintado al menos dos imágenes más. */
+  async frames(count = 2) {
+    await this.page.evaluate(
+      (n) =>
+        new Promise((resolve) => {
+          let left = n;
+          const step = () => (--left <= 0 ? resolve() : requestAnimationFrame(step));
+          requestAnimationFrame(step);
+        }),
+      count,
+    );
+  }
+
+  /** Lo que hay bajo el ratón en (x, y) (tubo o mecanismo), o "". */
+  async hoverAt(x, y) {
+    await this.page.mouse.move(x + 1, y);
+    await this.page.mouse.move(x, y);
+    await this.frames(3);
+    return (await this.data("hover")) ?? "";
+  }
+
+  /** Busca un tubo en pantalla recorriendo una rejilla. */
+  async findTube(wantCircuit = true) {
+    const box = await this.box();
+    for (const fy of [0.5, 0.4, 0.6, 0.3, 0.7, 0.45, 0.55, 0.35, 0.65]) {
+      for (let fx = 0.2; fx <= 0.8; fx += 0.025) {
+        const x = Math.round(box.x + box.width * fx);
+        const y = Math.round(box.y + box.height * fy);
+        const hover = await this.hoverAt(x, y);
+        if (hover && (!wantCircuit || !hover.startsWith("punto-"))) return { x, y, hover };
+      }
+    }
+    return null;
+  }
+
+  async key(name) {
+    await this.root.focus();
+    await this.page.keyboard.press(name);
+  }
+}
+
+async function openExample(page, name, cardId) {
+  await page.goto(`${BASE}/planos`, { waitUntil: "networkidle", timeout: 180000 });
+  await page.locator("li", { hasText: name }).getByRole("button", { name: "Ver este ejemplo" }).click();
+  const card = page.locator(cardId);
+  await card.locator("[role=application][data-ready=true]").first().waitFor({ timeout: 180000 });
+  await card.scrollIntoViewIfNeeded();
+  const viewer = new Viewer(page, card);
+  await viewer.settle();
+  return viewer;
+}
+
+/** Toques con varios dedos por el protocolo de Chrome (Playwright solo trae toques de un dedo). */
+async function touch(cdp, type, points) {
+  await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id, radiusX: 4, radiusY: 4, force: 1 })) });
+}
+
+/**
+ * Arrastre rápido con el ratón con la hora de cada evento puesta a mano: con
+ * SwiftShader cada imagen tarda mucho y, sin esto, los eventos saldrían
+ * separados por lo que tarda la imagen y no por lo que tarda la mano.
+ */
+async function flick(cdp, from, to, ms = 40, steps = 4) {
+  const t0 = Date.now() / 1000;
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", buttons: 1, clickCount: 1, timestamp: t0 });
+  for (let i = 1; i <= steps; i++) {
+    const k = i / steps;
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + (to[0] - from[0]) * k, y: from[1] + (to[1] - from[1]) * k, button: "left", buttons: 1, timestamp: t0 + (ms / 1000) * k });
+  }
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", buttons: 0, clickCount: 1, timestamp: t0 + ms / 1000 + 0.004 });
+}
+
+async function fingers(cdp, from, to, steps = 8) {
+  await touch(cdp, "touchStart", from);
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    await touch(
+      cdp,
+      "touchMove",
+      from.map(([x, y], k) => [x + (to[k][0] - x) * t, y + (to[k][1] - y) * t]),
+    );
+  }
+  await touch(cdp, "touchEnd", []);
+}
+
+// ---------------------------------------------------------------------------
+// Vivienda: gestos, vistas, corte, modos, recorrido, «Ver de cerca»
+// ---------------------------------------------------------------------------
+
+async function dwellingDesktop(page) {
+  const viewer = await openExample(page, DWELLING_EXAMPLE, "#modelo-de-la-instalacion");
+  const card = viewer.card;
+  const page_ = page;
+  await viewer.key("Home");
+  await viewer.settle();
+  const home = await viewer.camera();
+  check("La vivienda se abre en perspectiva", (await viewer.data("view")) === "perspective" && home.half === null);
+
+  // Girar alrededor de lo señalado: lo que hay bajo el ratón sigue ahí después de girar.
+  const tube = await viewer.findTube();
+  check("Se encuentra un tubo bajo el ratón", tube !== null, tube?.hover);
+  if (tube) {
+    const before = await viewer.camera();
+    await page_.mouse.move(tube.x, tube.y);
+    await page_.mouse.down();
+    await page_.mouse.move(tube.x + 110, tube.y + 45, { steps: 14 });
+    await page_.waitForTimeout(250);
+    await page_.mouse.up();
+    await viewer.settle();
+    const after = await viewer.camera();
+    const still = await viewer.hoverAt(tube.x, tube.y);
+    check("Arrastrar gira el modelo", Math.abs(after.yaw - before.yaw) > 0.3, `giro ${(after.yaw - before.yaw).toFixed(2)} rad`);
+    check("El giro es alrededor de lo señalado (el tubo sigue bajo el ratón)", still === tube.hover, `${tube.hover} → ${still || "nada"}`);
+
+    // Acercar hacia el cursor: lo que hay bajo el ratón sigue ahí y la cámara está más cerca.
+    const far = await viewer.camera();
+    await page_.mouse.move(tube.x, tube.y);
+    for (let i = 0; i < 3; i++) {
+      await page_.mouse.wheel(0, -100);
+      await page_.waitForTimeout(250);
+    }
+    await viewer.settle();
+    const closer = await viewer.camera();
+    const stillAfterZoom = await viewer.hoverAt(tube.x, tube.y);
+    check("La rueda acerca", moved(closer, far) > 0.3, `${moved(closer, far).toFixed(2)} m`);
+    check("Se acerca hacia el cursor (el tubo sigue bajo el ratón)", stillAfterZoom === tube.hover, `${tube.hover} → ${stillAfterZoom || "nada"}`);
+  }
+
+  // Desplazar con el botón derecho y con Mayús: la cámara se mueve sin girar.
+  const box = await viewer.box();
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  for (const how of ["botón derecho", "Mayús y arrastrar"]) {
+    await viewer.key("Home");
+    await viewer.settle();
+    const before = await viewer.camera();
+    await page_.mouse.move(cx, cy);
+    if (how === "Mayús y arrastrar") await page_.keyboard.down("Shift");
+    await page_.mouse.down({ button: how === "botón derecho" ? "right" : "left" });
+    await page_.mouse.move(cx + 120, cy + 30, { steps: 10 });
+    await page_.waitForTimeout(250);
+    await page_.mouse.up({ button: how === "botón derecho" ? "right" : "left" });
+    if (how === "Mayús y arrastrar") await page_.keyboard.up("Shift");
+    await viewer.settle();
+    const after = await viewer.camera();
+    check(`Desplazar con ${how}`, moved(after, before) > 0.3 && near(after.yaw, before.yaw, 0.002) && near(after.pitch, before.pitch, 0.002), `${moved(after, before).toFixed(2)} m, giro ${(after.yaw - before.yaw).toFixed(3)}`);
+  }
+
+  // Inercia: al soltar un arrastre rápido, el giro sigue un poco más.
+  const cdp = await page_.context().newCDPSession(page_);
+  await viewer.key("Home");
+  await viewer.settle();
+  {
+    const before = await viewer.camera();
+    await flick(cdp, [cx - 60, cy], [cx, cy]);
+    await viewer.settle();
+    const after = await viewer.camera();
+    // Sin inercia, 60 píxeles giran 2π · 60 · 0,9 / alto.
+    const drag = (2 * Math.PI * 60 * 0.9) / box.height;
+    check("Inercia corta al soltar", Math.abs(after.yaw - before.yaw) > drag * 1.05, `arrastre ${drag.toFixed(2)} rad, giro total ${Math.abs(after.yaw - before.yaw).toFixed(2)} rad`);
+  }
+  // Tocar para la inercia.
+  await viewer.key("Home");
+  await viewer.settle();
+  {
+    await flick(cdp, [cx - 60, cy], [cx, cy]);
+    await page_.mouse.move(cx, cy);
+    await page_.mouse.down({ button: "right" });
+    const stopped = await viewer.camera();
+    await page_.waitForTimeout(600);
+    const later = await viewer.camera();
+    await page_.mouse.up({ button: "right" });
+    check("Un toque para la inercia", near(stopped.yaw, later.yaw, 0.03), `${(later.yaw - stopped.yaw).toFixed(3)} rad después de tocar`);
+  }
+
+  // Teclado.
+  await viewer.key("Home");
+  await viewer.settle();
+  {
+    const start = await viewer.camera();
+    await viewer.key("ArrowLeft");
+    await viewer.frames(3);
+    const turned = await viewer.camera();
+    check("Las flechas giran", near(Math.abs(turned.yaw - start.yaw), 0.12, 0.01), `${(turned.yaw - start.yaw).toFixed(3)} rad`);
+    await viewer.key("Shift+ArrowLeft");
+    await viewer.frames(3);
+    const panned = await viewer.camera();
+    check("Mayús y flechas desplazan", moved(panned, turned) > 0.05 && near(panned.yaw, turned.yaw, 0.001));
+    const beforeZoom = await viewer.camera();
+    await viewer.key("+");
+    await viewer.settle();
+    const zoomed = await viewer.camera();
+    await viewer.key("-");
+    await viewer.settle();
+    const unzoomed = await viewer.camera();
+    check("+ acerca y − aleja", Number(await viewer.data("distance")) > 0 && moved(zoomed, beforeZoom) > 0.2 && moved(unzoomed, zoomed) > 0.2);
+    await viewer.key("Home");
+    await viewer.settle();
+    check("Inicio recoloca", sameCamera(await viewer.camera(), home), JSON.stringify(await viewer.camera()));
+    const views = ["perspective", "top", "front", "back", "left", "right", "iso"];
+    for (let i = 0; i < views.length; i++) {
+      await viewer.key(String(i + 1));
+      await viewer.settle();
+      const view = await viewer.data("view");
+      const projection = await viewer.data("projection");
+      check(`Tecla ${i + 1}: ${views[i]}`, view === views[i] && projection === (i === 0 ? "perspective" : "ortho"), `${view}, ${projection}`);
+    }
+  }
+
+  // El mismo paso de zoom con la rueda, con el trackpad y con el teclado (en planta se mide justo).
+  await viewer.key("2");
+  await viewer.settle();
+  {
+    const base = await viewer.camera();
+    await page_.mouse.move(cx, cy);
+    await page_.mouse.wheel(0, -100);
+    await viewer.settle();
+    const wheel = await viewer.camera();
+    for (let i = 0; i < 10; i++) await page_.mouse.wheel(0, -10);
+    await viewer.settle();
+    const pad = await viewer.camera();
+    check("Un golpe de rueda acerca un 20 %", near(base.half / wheel.half, 1.2, 0.03), (base.half / wheel.half).toFixed(3));
+    check("El trackpad acerca lo mismo con saltos pequeños", near(wheel.half / pad.half, 1.2, 0.03), (wheel.half / pad.half).toFixed(3));
+  }
+
+  // Doble clic: sobre algo se acerca y lo elige; en el vacío vuelve al encuadre.
+  await viewer.key("1");
+  await viewer.key("Home");
+  await viewer.settle();
+  {
+    const found = await viewer.findTube();
+    if (found) {
+      const before = await viewer.camera();
+      await page_.mouse.dblclick(found.x, found.y);
+      await viewer.settle();
+      const after = await viewer.camera();
+      check("Doble clic sobre un tubo: lo elige y se acerca", (await viewer.data("selected")) !== "" && moved(after, before) > 0.3, await viewer.data("selected"));
+      await viewer.key("Escape");
+      await viewer.frames(2);
+      check("Esc suelta lo elegido", ((await viewer.data("selected")) ?? "") === "");
+    } else check("Doble clic sobre un tubo", false, "no se encontró ningún tubo");
+    // Desde otro punto de vista (girado un poco), doble clic en una esquina vacía.
+    await viewer.key("Home");
+    await viewer.settle();
+    await viewer.key("ArrowLeft");
+    await viewer.key("ArrowLeft");
+    await viewer.settle();
+    const turned = await viewer.camera();
+    await page_.mouse.dblclick(box.x + 16, box.y + 16);
+    await viewer.settle();
+    check("Doble clic en el vacío vuelve al encuadre", !sameCamera(turned, home, 0.03) && sameCamera(await viewer.camera(), home, 0.03));
+  }
+
+  // Selector de vistas y cubo.
+  await card.getByRole("button", { name: /^Vista:/ }).click();
+  await card.getByRole("menuitemradio", { name: /Alzado frontal/ }).click();
+  await viewer.settle();
+  check("El desplegable elige el alzado frontal", (await viewer.data("view")) === "front");
+  await viewer.key("1");
+  await viewer.settle();
+  await card.locator('[title="Planta"]').click({ force: true });
+  await viewer.settle();
+  check("La cara «Planta» del cubo lleva a la planta", (await viewer.data("view")) === "top");
+
+  // Corte por altura.
+  await card.getByRole("button", { name: "Corte", exact: true }).click();
+  await viewer.frames(3);
+  check("El corte empieza a 1,20 m", (await viewer.data("cut")) === "1.20", await viewer.data("cut"));
+  await card.getByLabel(/Altura del corte/).focus();
+  for (let i = 0; i < 4; i++) await page_.keyboard.press("ArrowRight");
+  await viewer.frames(3);
+  check("El deslizador sube el corte", (await viewer.data("cut")) === "1.40", await viewer.data("cut"));
+
+  // Modos.
+  for (const [name, value] of [["Rayos X", "xray"], ["Solo instalación", "install"], ["Normal", "normal"]]) {
+    await card.getByRole("button", { name, exact: true }).click();
+    await viewer.frames(2);
+    check(`Modo ${name}`, (await viewer.data("display")) === value);
+  }
+
+  // Vista, corte y modo se recuerdan al pasar a la planta y volver.
+  await card.getByRole("button", { name: "Rayos X", exact: true }).click();
+  await viewer.key("3");
+  await viewer.settle();
+  await card.getByRole("button", { name: "Planta", exact: true }).first().click();
+  await page_.waitForTimeout(800);
+  await card.getByRole("button", { name: "3D", exact: true }).click();
+  await card.locator("[role=application][data-ready=true]").first().waitFor({ timeout: 60000 });
+  await viewer.settle();
+  check(
+    "Vista, corte y modo se recuerdan al volver de la planta",
+    (await viewer.data("view")) === "front" && (await viewer.data("cut")) === "1.40" && (await viewer.data("display")) === "xray",
+    `${await viewer.data("view")}, ${await viewer.data("cut")}, ${await viewer.data("display")}`,
+  );
+  await card.getByRole("button", { name: "Corte", exact: true }).click();
+  await card.getByRole("button", { name: "Normal", exact: true }).click();
+  await viewer.key("1");
+  await viewer.key("Home");
+  await viewer.settle();
+
+  // Recorrido por dentro.
+  await card.getByRole("button", { name: "Recorrer por dentro" }).click();
+  await viewer.settle(900);
+  check("Recorrer por dentro", (await viewer.data("mode")) === "walk" && ((await viewer.data("room")) ?? "") !== "", await viewer.data("room"));
+  {
+    const before = await viewer.camera();
+    await viewer.root.focus();
+    await page_.keyboard.down("ArrowUp");
+    await page_.waitForTimeout(700);
+    await page_.keyboard.up("ArrowUp");
+    await viewer.settle();
+    check("Andar con las flechas", moved(await viewer.camera(), before) > 0.2);
+  }
+  await card.getByRole("button", { name: "Salir", exact: true }).click();
+  await viewer.settle();
+  check("Salir del recorrido", (await viewer.data("mode")) === "orbit");
+
+  // «Ver de cerca»: se ven los conductores dentro del tubo.
+  await viewer.key("Home");
+  await viewer.settle();
+  {
+    const found = await viewer.findTube();
+    if (found) {
+      await page_.mouse.click(found.x, found.y);
+      await card.getByRole("button", { name: "Ver de cerca" }).click();
+      await viewer.settle(900);
+      check("«Ver de cerca» enseña los conductores", ((await viewer.data("detalle")) ?? "").includes("conductores"), await viewer.data("detalle"));
+      await card.getByRole("button", { name: "Cerrar la ficha" }).click();
+    } else check("«Ver de cerca»", false, "no se encontró ningún tubo");
+  }
+
+  // Pantalla completa.
+  await card.getByRole("button", { name: "Pantalla completa" }).click();
+  await page_.waitForTimeout(500);
+  const full = await card.getByRole("button", { name: "Salir de pantalla completa" }).isVisible();
+  await page_.keyboard.press("Escape");
+  await page_.waitForTimeout(500);
+  check("Pantalla completa y salir con Esc", full && (await card.getByRole("button", { name: "Pantalla completa" }).isVisible()));
+
+  // Tema: no se vuelve a montar nada.
+  const theme = page_.getByRole("button", { name: "Cambiar entre modo claro y modo oscuro" }).locator("visible=true").first();
+  await theme.click();
+  await viewer.frames(3);
+  await theme.click();
+  await viewer.frames(3);
+  check("Un solo contexto WebGL tras cambiar de tema", (await page_.evaluate(() => window.__prueba.contexts)) === 1);
+
+  // Llamadas de dibujo por imagen.
+  await viewer.key("Home");
+  await viewer.settle();
+  const draws = await page_.evaluate(async () => {
+    const stats = window.__prueba;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    stats.draws = 0;
+    document.querySelector("#modelo-de-la-instalacion [role=application]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return stats.draws;
+  });
+  check("Menos de 40 llamadas de dibujo por imagen en la vivienda", draws > 0 && draws < 40, `${draws}`);
+}
+
+// ---------------------------------------------------------------------------
+// Edificio: rótulos de planta, separar, corte por planta, filtros, recorrido
+// ---------------------------------------------------------------------------
+
+async function buildingDesktop(page) {
+  const viewer = await openExample(page, BUILDING_EXAMPLE, "#modelo-del-edificio");
+  const card = viewer.card;
+  check("El edificio se abre con sus 4 plantas", (await viewer.data("floors")) === "4");
+
+  // Rótulos: ningún título repetido como subtítulo y ninguno encima de otro.
+  const labels = await shownLabels(viewer.root);
+  const repeated = labels.filter((label) => label.subtitle && label.subtitle.trim() === label.title.trim());
+  const overlaps = overlapsOf(labels);
+  check("Rótulos sin título repetido", labels.length > 0 && repeated.length === 0, `${labels.length} rótulos`);
+  check("Rótulos sin solaparse", overlaps === 0, `${overlaps} solapes`);
+
+  // Tocar el rótulo de una planta la deja sola; un botón vuelve al edificio.
+  await viewer.root.locator("button", { hasText: "Planta 1ª" }).first().click();
+  await viewer.settle();
+  check("Tocar el rótulo de una planta la deja sola", (await viewer.data("floors")) === "1");
+  await card.getByRole("button", { name: "Volver al edificio" }).click();
+  await viewer.settle();
+  check("«Volver al edificio»", (await viewer.data("floors")) === "4");
+
+  // Corte en la planta de arriba y, separadas, en cada planta.
+  await card.getByRole("button", { name: "Corte", exact: true }).click();
+  await viewer.frames(3);
+  const floorName = await card.getByLabel(/Altura del corte/).evaluate((input) => document.querySelector(`label[for="${input.id}"]`)?.textContent ?? "");
+  check("El corte dice en qué planta corta", /Ático/.test(floorName), floorName);
+  await card.getByRole("button", { name: "Separar plantas" }).click();
+  await viewer.settle();
+  const everyFloor = await card.getByLabel(/Altura del corte/).evaluate((input) => document.querySelector(`label[for="${input.id}"]`)?.textContent ?? "");
+  check("Con las plantas separadas se corta cada una", /cada planta/.test(everyFloor), everyFloor);
+  await card.getByRole("button", { name: "Separar plantas" }).click();
+  await card.getByRole("button", { name: "Corte", exact: true }).click();
+  await viewer.settle();
+
+  // Filtros por circuito.
+  const chip = card.getByRole("list", { name: "Circuitos que se dibujan" }).getByRole("button").first();
+  const pressedBefore = await chip.getAttribute("aria-pressed");
+  await chip.click();
+  const pressedAfter = await chip.getAttribute("aria-pressed");
+  await chip.click();
+  check("Los filtros por circuito se encienden y se apagan", pressedBefore !== pressedAfter);
+
+  // Recorrido por dentro del edificio.
+  await card.getByRole("button", { name: "Recorrer por dentro" }).click();
+  await viewer.settle(900);
+  check("Recorrer por dentro en el edificio", (await viewer.data("mode")) === "walk" && ((await viewer.data("room")) ?? "") !== "", await viewer.data("room"));
+  await card.getByRole("button", { name: "Salir", exact: true }).click();
+  await viewer.settle();
+
+  // Telecomunicaciones: el mismo visor, sin montar otro.
+  await page.locator("label", { hasText: "Telecomunicaciones" }).first().click();
+  await viewer.frames(3);
+  await viewer.settle();
+  check("Cambiar a teleco sin montar otro visor", (await viewer.data("model")) === "telecom" && (await page.evaluate(() => window.__prueba.contexts)) === 1);
+  await page.locator("label", { hasText: "Electricidad" }).first().click();
+  await viewer.settle();
+
+  // Enlace del 3D y la planta: la misma zona con el mismo zoom.
+  await viewer.key("2");
+  await viewer.settle();
+  const box = await viewer.box();
+  await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.4);
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.wheel(0, -100);
+    await page.waitForTimeout(200);
+  }
+  await viewer.settle();
+  const top = await viewer.camera();
+  await card.getByRole("button", { name: "Planta", exact: true }).first().click();
+  await page.waitForTimeout(800);
+  const plan = await card.locator("[data-plan-link]").first().getAttribute("data-plan-link").catch(() => null);
+  check("La pestaña Planta abre la zona que se veía en el 3D", plan !== null, plan ?? "sin enlace");
+  await card.getByRole("button", { name: "3D", exact: true }).click();
+  await card.locator("[role=application][data-ready=true]").first().waitFor({ timeout: 60000 });
+  await viewer.settle();
+  const back = await viewer.camera();
+  check("Al volver al 3D se ve la misma zona", (await viewer.data("view")) === "top" && Math.hypot(back.x - top.x, back.z - top.z) < 0.5 && near(back.half, top.half, top.half * 0.08), `${JSON.stringify(top)} → ${JSON.stringify(back)}`);
+  await viewer.key("1");
+  await viewer.key("Home");
+  await viewer.settle();
+
+  const draws = await page.evaluate(async () => {
+    const stats = window.__prueba;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    stats.draws = 0;
+    document.querySelector("#modelo-del-edificio [role=application]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return stats.draws;
+  });
+  check("Menos de 60 llamadas de dibujo por imagen en el edificio", draws > 0 && draws < 60, `${draws}`);
+
+  await buildingPlan(page, viewer);
+}
+
+// ---------------------------------------------------------------------------
+// Planta 2D del edificio: movimiento con transform, inercia, rótulos y lo
+// elegido compartido con el 3D
+// ---------------------------------------------------------------------------
+
+/** Rótulos que se ven dentro de un elemento: título, subtítulo y caja. */
+function shownLabels(root) {
+  return root.evaluate((element) =>
+    [...element.querySelectorAll(".pointer-events-none.absolute.inset-0 > *:not(svg):not([aria-hidden=true])")]
+      .filter((label) => label.style.opacity !== "0" && label.style.display !== "none" && label.offsetParent !== null)
+      .map((label) => {
+        const spans = label.querySelectorAll("span");
+        const r = label.getBoundingClientRect();
+        return { title: spans[0]?.textContent ?? "", subtitle: spans[1]?.textContent ?? "", box: [r.left, r.top, r.right, r.bottom] };
+      }),
+  );
+}
+
+function overlapsOf(labels) {
+  let overlaps = 0;
+  for (let i = 0; i < labels.length; i++)
+    for (let j = i + 1; j < labels.length; j++) {
+      const [a, b] = [labels[i].box, labels[j].box];
+      if (a[0] < b[2] - 1 && b[0] < a[2] - 1 && a[1] < b[3] - 1 && b[1] < a[3] - 1) overlaps++;
+    }
+  return overlaps;
+}
+
+async function buildingPlan(page, viewer) {
+  const card = viewer.card;
+  const cdp = await page.context().newCDPSession(page);
+  await card.getByRole("button", { name: "Planta", exact: true }).first().click();
+  const plan = card.locator('[role=group][aria-label^="Plantas del edificio en planta"]');
+  await plan.waitFor({ timeout: 60000 });
+  await page.waitForTimeout(700);
+  const read = () =>
+    plan.evaluate((root) => {
+      const svg = root.querySelector("svg");
+      return { viewBox: svg.getAttribute("viewBox"), transform: svg.style.transform, zoom: Number(root.dataset.zoom), selected: root.dataset.selected ?? "", floors: root.dataset.floors, hover: root.dataset.hover ?? "" };
+    });
+  const start = await read();
+  check("Planta: se ven las 4 plantas", start.floors === "4");
+  const labels = await shownLabels(plan);
+  const box = await plan.boundingBox();
+  const inside = labels.every(({ box: [left, top, right, bottom] }) => left >= box.x - 1 && top >= box.y - 1 && right <= box.x + box.width + 1 && bottom <= box.y + box.height + 1);
+  check("Planta: rótulos sin título repetido y sin solaparse", labels.length > 0 && overlapsOf(labels) === 0 && labels.every((label) => !label.subtitle || label.subtitle.trim() !== label.title.trim()), `${labels.length} rótulos`);
+  check("Planta: ningún rótulo cortado por el borde", inside);
+
+  // La rueda acerca hacia el cursor.
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.wheel(0, -100);
+    await page.waitForTimeout(120);
+  }
+  await page.waitForTimeout(600);
+  const zoomed = await read();
+  check("Planta: la rueda acerca con el paso de 1,2", near(zoomed.zoom, 1.2 ** 4, 0.08), `${start.zoom} → ${zoomed.zoom}`);
+
+  // Arrastrar: durante el gesto se mueve con transform (el SVG no se repinta) y al soltar se fija el viewBox.
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx - 60, cy - 20, { steps: 6 });
+  await page.waitForTimeout(150);
+  const during = await read();
+  await page.mouse.move(cx - 120, cy - 40, { steps: 6 });
+  // Quieto un momento antes de soltar: sin inercia.
+  await page.waitForTimeout(300);
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+  const dragged = await read();
+  check("Planta: al arrastrar se mueve con transform, sin repintar el SVG", during.transform !== "" && during.viewBox === zoomed.viewBox, during.transform || "sin transform");
+  check("Planta: al soltar se fija el viewBox y se quita el transform", dragged.viewBox !== zoomed.viewBox && dragged.transform === "");
+
+  // Inercia: un arrastre rápido sigue un poco después de soltar.
+  const centerOf = (viewBox) => {
+    const [x, y, width] = viewBox.split(" ").map(Number);
+    return { x: x + width / 2, y, width };
+  };
+  const beforeFlick = centerOf(dragged.viewBox);
+  await flick(cdp, [cx + 40, cy], [cx - 40, cy], 40, 4);
+  await page.waitForTimeout(1000);
+  const afterFlick = centerOf((await read()).viewBox);
+  const travelled = ((afterFlick.x - beforeFlick.x) * box.width) / beforeFlick.width;
+  check("Planta: inercia al soltar un arrastre rápido", travelled > 100, `${travelled.toFixed(0)} px por 80 px de arrastre`);
+
+  /** Busca con el ratón algo en la planta (lo dice `data-hover`). */
+  const findOnPlan = async (want) => {
+    const area = await plan.boundingBox();
+    for (const fy of [0.5, 0.4, 0.6, 0.3, 0.7, 0.45, 0.55, 0.35, 0.65]) {
+      for (let fx = 0.15; fx <= 0.85; fx += 0.02) {
+        const x = Math.round(area.x + area.width * fx);
+        const y = Math.round(area.y + area.height * fy);
+        await page.mouse.move(x, y);
+        await viewer.frames(2);
+        const found = await plan.evaluate((root) => ({ hover: root.dataset.hover ?? "", hit: root.dataset.hit === "true" }));
+        if (want(found.hover, found.hit)) return { x, y, hover: found.hover };
+      }
+    }
+    return null;
+  };
+
+  // Un tubo: se elige, sale su ficha, «Ver de cerca» acerca y en el 3D queda elegido el mismo.
+  const tube = await findOnPlan((hover, hit) => hit && hover !== "" && !hover.startsWith("punto-"));
+  check("Planta: se encuentra un tubo bajo el ratón", tube !== null, tube?.hover);
+  if (tube) {
+    await page.mouse.click(tube.x, tube.y);
+    await page.waitForTimeout(700);
+    const chosen = await read();
+    check("Planta: tocar un tubo lo elige", chosen.selected === tube.hover, `${tube.hover} → ${chosen.selected}`);
+    check("Planta: sale la ficha del circuito", await card.getByRole("region", { name: "Ficha de lo elegido" }).isVisible());
+    await card.getByRole("button", { name: "Ver de cerca" }).click();
+    await page.waitForTimeout(1000);
+    const close = await read();
+    check("Planta: «Ver de cerca» acerca al tubo", close.zoom > chosen.zoom * 1.2, `${chosen.zoom} → ${close.zoom}`);
+    await card.getByRole("button", { name: "3D", exact: true }).click();
+    await card.locator("[role=application][data-ready=true]").first().waitFor({ timeout: 60000 });
+    await viewer.settle();
+    check("Lo elegido en la planta queda elegido en el 3D", (await viewer.data("selected")) === tube.hover, await viewer.data("selected"));
+    await card.getByRole("button", { name: "Planta", exact: true }).first().click();
+    await plan.waitFor({ timeout: 60000 });
+    await page.waitForTimeout(700);
+    check("Y al volver a la planta sigue elegido", (await read()).selected === tube.hover);
+    await plan.focus();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    check("Planta: Esc suelta lo elegido", (await read()).selected === "");
+  }
+
+  // Una vivienda o un local: tocarlo lo elige y sale su ficha.
+  await plan.focus();
+  await page.keyboard.press("0");
+  await page.waitForTimeout(700);
+  const unit = await findOnPlan((hover, hit) => !hit && hover !== "");
+  check("Planta: se encuentra una unidad bajo el ratón", unit !== null, unit?.hover);
+  if (unit) {
+    await page.mouse.click(unit.x, unit.y);
+    await page.waitForTimeout(700);
+    check("Planta: tocar una unidad la elige", (await read()).selected === unit.hover, `${unit.hover} → ${(await read()).selected}`);
+    check("Planta: sale la ficha de la unidad", await card.getByRole("region", { name: "Ficha de la unidad elegida" }).isVisible());
+    await plan.focus();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(500);
+    check("Planta: Esc suelta la unidad", (await read()).selected === "");
+  }
+
+  // Doble clic acerca ahí.
+  await plan.focus();
+  await page.keyboard.press("0");
+  await page.waitForTimeout(700);
+  const home = await read();
+  await page.mouse.dblclick(cx, cy);
+  await page.waitForTimeout(900);
+  check("Planta: doble clic acerca", (await read()).zoom > home.zoom * 1.8, `${home.zoom} → ${(await read()).zoom}`);
+
+  // El nombre de una planta la deja sola, como en el 3D.
+  await plan.focus();
+  await page.keyboard.press("0");
+  await page.waitForTimeout(700);
+  await plan.locator("button", { hasText: "Planta 1ª" }).first().click();
+  await page.waitForTimeout(700);
+  check("Planta: tocar el nombre de una planta la deja sola", (await read()).floors === "1");
+  await card.getByRole("button", { name: "Volver al edificio" }).click();
+  await page.waitForTimeout(700);
+  check("Planta: «Volver al edificio»", (await read()).floors === "4");
+  await card.getByRole("button", { name: "3D", exact: true }).click();
+  await card.locator("[role=application][data-ready=true]").first().waitFor({ timeout: 60000 });
+}
+
+// ---------------------------------------------------------------------------
+// Móvil: toques de uno y dos dedos y la página que se desplaza fuera del visor
+// ---------------------------------------------------------------------------
+
+async function dwellingMobile(page, cdp) {
+  const viewer = await openExample(page, DWELLING_EXAMPLE, "#modelo-de-la-instalacion");
+  const box = await viewer.box();
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await viewer.key("Home");
+  await viewer.settle();
+  const home = await viewer.camera();
+
+  // Un dedo dentro del visor gira y no mueve la página.
+  {
+    const scroll = await page.evaluate(() => window.scrollY);
+    const before = await viewer.camera();
+    await fingers(cdp, [[cx - 80, cy]], [[cx + 40, cy]], 10);
+    await viewer.settle();
+    const after = await viewer.camera();
+    check("Un dedo gira el modelo", Math.abs(after.yaw - before.yaw) > 0.3, `${(after.yaw - before.yaw).toFixed(2)} rad`);
+    check("Arrastrar en el visor no mueve la página", near(await page.evaluate(() => window.scrollY), scroll, 2));
+  }
+  // Un dedo fuera del visor desplaza la página.
+  {
+    const scroll = await page.evaluate(() => window.scrollY);
+    const startY = Math.max(40, box.y - 60);
+    await fingers(cdp, [[cx, startY]], [[cx, startY - 120]], 6);
+    await page.waitForTimeout(600);
+    const after = await page.evaluate(() => window.scrollY);
+    check("Fuera del visor la página se desplaza", Math.abs(after - scroll) > 20, `${scroll} → ${after}`);
+    await page.evaluate((y) => window.scrollTo(0, y), scroll);
+    await page.waitForTimeout(300);
+  }
+  const fresh = await viewer.box();
+  const mx = fresh.x + fresh.width / 2;
+  const my = fresh.y + fresh.height / 2;
+
+  // En planta: pellizco con el mismo paso que la rueda, dos dedos desplazan y girar los dedos gira.
+  await viewer.key("2");
+  await viewer.settle();
+  {
+    const before = await viewer.camera();
+    await fingers(cdp, [[mx - 50, my], [mx + 50, my]], [[mx - 60, my], [mx + 60, my]], 8);
+    await viewer.settle();
+    const pinched = await viewer.camera();
+    check("Pellizcar acerca lo mismo que separan los dedos", near(before.half / pinched.half, 1.2, 0.04), (before.half / pinched.half).toFixed(3));
+    await fingers(cdp, [[mx - 50, my], [mx + 50, my]], [[mx - 50 + 70, my + 30], [mx + 50 + 70, my + 30]], 8);
+    await viewer.settle();
+    const panned = await viewer.camera();
+    check("Dos dedos desplazan", moved(panned, pinched) > 0.3 && near(panned.yaw, pinched.yaw, 0.02), `${moved(panned, pinched).toFixed(2)} m`);
+    const angle = Math.PI / 6;
+    const r = 60;
+    await fingers(cdp, [[mx - r, my], [mx + r, my]], [[mx - r * Math.cos(angle), my - r * Math.sin(angle)], [mx + r * Math.cos(angle), my + r * Math.sin(angle)]], 10);
+    await viewer.settle();
+    const rotated = await viewer.camera();
+    check("Girar los dedos gira la planta", near(Math.abs(rotated.yaw - panned.yaw), angle, 0.08), `${(rotated.yaw - panned.yaw).toFixed(2)} rad`);
+  }
+
+  // Doble toque en el vacío: vuelve al encuadre de la vista.
+  await viewer.key("1");
+  await viewer.settle();
+  await fingers(cdp, [[mx - 60, my]], [[mx + 20, my - 30]], 6);
+  await viewer.settle();
+  await page.touchscreen.tap(fresh.x + 24, fresh.y + 60);
+  await page.waitForTimeout(120);
+  await page.touchscreen.tap(fresh.x + 24, fresh.y + 60);
+  await viewer.settle();
+  check("Doble toque en el vacío vuelve al encuadre", sameCamera(await viewer.camera(), home, 0.03));
+
+  // Tocar un tubo lo elige (la ficha sale debajo en el móvil).
+  const found = await viewer.findTube();
+  if (found) {
+    await page.touchscreen.tap(found.x, found.y);
+    // Un toque espera un momento por si es doble.
+    await page.waitForTimeout(700);
+    check("Tocar un tubo lo elige", ((await viewer.data("selected")) ?? "") !== "", await viewer.data("selected"));
+  } else check("Tocar un tubo lo elige", false, "no se encontró ningún tubo");
+}
+
+(async () => {
+  const browser = await chromium.launch({ headless: !HEADED, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const context = await browser.newContext(
+    MOBILE
+      ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, reducedMotion: "no-preference" }
+      : { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, reducedMotion: "no-preference" },
+  );
+  await context.addInitScript(instrument);
+  const errors = [];
+  const watch = (page) => {
+    page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(`console: ${message.text()}`);
+    });
+  };
+  try {
+    if (MOBILE) {
+      const page = await context.newPage();
+      watch(page);
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+      if (ONLY !== "edificio") await dwellingMobile(page, cdp);
+      await page.close();
+    } else {
+      if (ONLY !== "edificio") {
+        const page = await context.newPage();
+        watch(page);
+        await dwellingDesktop(page);
+        await page.close();
+      }
+      if (ONLY !== "vivienda") {
+        const page = await context.newPage();
+        watch(page);
+        await buildingDesktop(page);
+        await page.close();
+      }
+    }
+  } catch (error) {
+    check("La prueba llega al final", false, String(error?.message ?? error).split("\n")[0]);
+  }
+  check("Ningún error en la consola", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await browser.close();
+  const failed = results.filter((result) => !result.ok);
+  console.log(`\n${results.length - failed.length} de ${results.length} comprobaciones bien.`);
+  process.exit(failed.length ? 1 : 0);
+})();

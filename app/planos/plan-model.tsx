@@ -6,28 +6,29 @@
 // salen de la medición (/lib/planos): aquí no se calcula nada.
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Box, Footprints, Map as MapIcon, Maximize2, Minimize2, Minus, Plus, RotateCcw, ScanSearch, X } from "lucide-react";
-import { StatusLight } from "@/components/calculadora/status-light";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { formatNumber } from "@/lib/formato";
-import { SINGLE_PHASE_CONDUCTOR_IDENTIFICATION } from "@/lib/normativa/conductores";
-import type { PlanAnalysis, PlanCircuit, PlanPoint } from "@/lib/planos/analizar";
+import type { BuildingAnalysis } from "@/lib/planos/edificio";
 import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
 import { cn } from "@/lib/utils";
-import { circuitColor, CONDUCTOR_DRAW_COLORS, PROTECTION_STRIPE_COLOR } from "./colores";
+import { circuitColor } from "./colores";
+import { BUTTON_ZOOM, CircuitSheet, PointSheet, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover } from "./fichas";
 import { PlanView2D } from "./plan-view-2d";
+import { OrientationCube, ViewToolbar } from "./visor/barra-vistas";
 import type { ModelSelection, ViewerApi, ViewMode } from "./visor-tipos";
 
 // El visor 3D pesa (three.js) y solo funciona en el navegador: se carga aparte.
-const PlanViewer3D = dynamic(() => import("./plan-viewer-3d"), {
+const Visor3D = dynamic(() => import("./visor/visor-3d"), {
   ssr: false,
   loading: () => <p className="grid h-full place-items-center text-sm text-muted-foreground">Cargando el visor 3D…</p>,
 });
 
 interface PlanModelProps {
-  analysis: PlanAnalysis;
+  /** Medición de una vivienda suelta (un edificio de una planta). */
+  building: BuildingAnalysis;
   /** Circuitos que no se dibujan. */
   hidden: ReadonlySet<string>;
   onToggleCircuit: (id: string) => void;
@@ -38,110 +39,13 @@ interface PlanModelProps {
   id?: string;
 }
 
-/** Lo que acerca o aleja cada pulsación de los botones. */
-const BUTTON_ZOOM = 1.7;
-/** Fondo del modelo: más claro arriba, como un plató. Usa los colores del tema. */
-const STAGE_BACKGROUND = "radial-gradient(120% 85% at 50% 0%, var(--card) 0%, var(--muted) 100%)";
+const NO_UNIT = () => {};
+const VIEWER_LABEL = "Modelo 3D de la planta con el recorrido de los circuitos. Flechas para girar o caminar, más y menos para acercar o alejar, 1 a 7 para cambiar de vista.";
 
-const section = (value: number): string => formatNumber(value, value % 1 === 0 ? 0 : 1);
-
-/** Botón redondo que va encima del modelo. */
-function StageButton({ label, pressed, onClick, children }: { label: string; pressed?: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={pressed}
-      onClick={onClick}
-      className="grid size-11 place-items-center text-foreground transition-colors hover:bg-muted active:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground [&_svg]:size-5"
-    >
-      {children}
-    </button>
-  );
-}
-
-/** Rejilla de las fichas: el dato no se parte en dos líneas; si falta sitio, se parte el nombre. */
-const SHEET_GRID = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-sm";
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="text-right font-medium whitespace-nowrap text-foreground">{children}</dd>
-    </>
-  );
-}
-
-/** Ficha del circuito elegido: lo que lleva su tubo y lo que mide. */
-function CircuitSheet({ circuit, marginPercent }: { circuit: PlanCircuit; marginPercent: number }) {
-  const margin = formatNumber(marginPercent, 0);
-  return (
-    <>
-      <dl className={SHEET_GRID}>
-        <Row label="Tubo">
-          Ø {circuit.conduitMm} mm · {formatNumber(circuit.conduitM, 1)} m
-        </Row>
-        <Row label="Conductores">
-          {circuit.conductors} × {section(circuit.sectionMm2)} mm²
-        </Row>
-        <Row label="Automático">{circuit.breakerA} A</Row>
-        <Row label="Puntos">{circuit.pointIds.length}</Row>
-        <Row label="Tubo con margen">
-          {formatNumber(circuit.conduitOrderM, 1)} m <span className="font-normal text-muted-foreground">(+{margin} %)</span>
-        </Row>
-        <Row label="Conductor con margen">
-          {formatNumber(circuit.cableOrderM, 1)} m <span className="font-normal text-muted-foreground">(+{margin} %)</span>
-        </Row>
-        {/* Ocupa las dos columnas para que el semáforo no estreche la de los nombres. */}
-        <div className="col-span-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <dt className="text-muted-foreground">Caída de tensión</dt>
-          <dd className="inline-flex items-center gap-2 font-medium whitespace-nowrap text-foreground">
-            {formatNumber(circuit.dropPercent, 2)} %
-            <StatusLight status={circuit.status} size="sm" />
-          </dd>
-        </div>
-      </dl>
-      <ul className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-2.5 text-xs text-muted-foreground" aria-label="Conductores que lleva el tubo">
-        {SINGLE_PHASE_CONDUCTOR_IDENTIFICATION.map((conductor) => (
-          <li key={conductor.role} className="inline-flex items-center gap-1.5">
-            <span
-              aria-hidden
-              className="h-2.5 w-5 rounded-full"
-              style={{
-                background:
-                  conductor.role === "protection"
-                    ? `repeating-linear-gradient(90deg, ${CONDUCTOR_DRAW_COLORS.protection} 0 5px, ${PROTECTION_STRIPE_COLOR} 5px 10px)`
-                    : CONDUCTOR_DRAW_COLORS[conductor.role],
-              }}
-            />
-            {conductor.name}: {conductor.colorName}
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
-/** Ficha del punto elegido: qué es, dónde está y de qué circuito cuelga. */
-function PointSheet({ point, circuits }: { point: PlanPoint; circuits: number }) {
-  return (
-    <dl className={SHEET_GRID}>
-      <Row label="Estancia">{point.roomName || "Fuera de las estancias"}</Row>
-      <Row label="Altura de montaje">{formatNumber(point.heightM, 2)} m</Row>
-      {point.kind === "panel" ? (
-        <Row label="Circuitos que salen">{circuits}</Row>
-      ) : (
-        <>
-          <Row label="Circuito">{point.circuitId ?? "No se cablea"}</Row>
-          {point.lengthM !== null ? <Row label="Tubo desde el cuadro">{formatNumber(point.lengthM, 1)} m</Row> : null}
-        </>
-      )}
-    </dl>
-  );
-}
-
-export function PlanModel({ analysis, hidden, onToggleCircuit, selection, onSelect, id }: PlanModelProps) {
+export function PlanModel({ building, hidden, onToggleCircuit, selection, onSelect, id }: PlanModelProps) {
+  const analysis = building.floors[0].analysis;
+  // Una vivienda suelta es un edificio de una planta.
+  const floorKeys = useMemo(() => building.floors.map((floor) => floor.key), [building]);
   const [view, setView] = useState<"3d" | "2d">("3d");
   const [canUse3D, setCanUse3D] = useState(true);
   const [mode, setMode] = useState<ViewMode>("orbit");
@@ -154,27 +58,15 @@ export function PlanModel({ analysis, hidden, onToggleCircuit, selection, onSele
   const showing3D = view === "3d" && canUse3D;
   const walking = showing3D && mode === "walk";
 
-  // A pantalla completa la página de debajo no se mueve, y Escape vuelve a la página.
-  useEffect(() => {
-    if (!expanded) return;
-    const page = document.documentElement;
-    const before = page.style.overflow;
-    page.style.overflow = "hidden";
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setExpanded(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      page.style.overflow = before;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [expanded]);
+  const exitFullscreen = useCallback(() => setExpanded(false), []);
+  useFullscreen(expanded, exitFullscreen);
 
   // Lo elegido solo vale si sigue existiendo en la medición de ahora.
   const chosenCircuit = selection?.kind === "circuit" ? analysis.circuits.find((circuit) => circuit.id === selection.id) : undefined;
   const chosenPoint = selection?.kind === "point" ? analysis.points.find((point) => point.id === selection.id) : undefined;
   const active = chosenCircuit || chosenPoint ? selection : null;
   const pointCircuit = chosenPoint?.circuitId ? analysis.circuits.find((circuit) => circuit.id === chosenPoint.circuitId) : undefined;
+  const coverLeft = useSheetCover(Boolean(active));
 
   const toggle = (circuitId: string) => {
     // Al ocultar el circuito elegido, su ficha se cierra.
@@ -217,27 +109,38 @@ export function PlanModel({ analysis, hidden, onToggleCircuit, selection, onSele
           ) : null}
         </div>
       </div>
+      {showing3D ? <ViewToolbar className={cn("px-4 pb-3 sm:px-6", expanded && "max-sm:pb-2")} /> : null}
 
       <div className={cn("relative", expanded && "flex min-h-0 flex-1 flex-col")}>
         <div ref={stageRef} className={cn("relative border-y border-border", expanded ? "min-h-0 flex-1" : "h-[22rem] sm:h-[32rem]")} style={{ background: STAGE_BACKGROUND }}>
           {showing3D ? (
-            <PlanViewer3D
-              analysis={analysis}
+            <Visor3D
+              building={building}
+              floorKeys={floorKeys}
+              model="electric"
+              separated={false}
               hidden={hidden}
-              mode={mode}
-              onModeChange={setMode}
+              filterBy="circuit"
+              highlight={highlight}
               selection={active}
               onSelect={onSelect}
-              highlight={highlight}
+              selectedUnit={null}
+              onSelectUnit={NO_UNIT}
+              mode={mode}
+              onModeChange={setMode}
+              onIsolateFloor={NO_UNIT}
+              coverLeft={coverLeft}
               apiRef={apiRef}
               onUnavailable={() => setCanUse3D(false)}
+              label={VIEWER_LABEL}
             />
           ) : (
-            <PlanView2D analysis={analysis} hidden={hidden} selection={active} onSelect={onSelect} highlight={highlight} apiRef={apiRef} />
+            <PlanView2D analysis={analysis} floorKey={building.floors[0].key} hidden={hidden} selection={active} onSelect={onSelect} highlight={highlight} apiRef={apiRef} />
           )}
 
           {/* Botones encima del modelo. */}
-          <div className="absolute top-3 right-3 flex flex-col overflow-hidden rounded-control border border-border bg-card shadow-card">
+          {showing3D ? <OrientationCube className="absolute top-3 right-[4.125rem] z-10" /> : null}
+          <div data-label-block className="absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-control border border-border bg-card shadow-card">
             <StageButton label={expanded ? "Salir de pantalla completa" : "Pantalla completa"} onClick={() => setExpanded((value) => !value)}>
               {expanded ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
             </StageButton>
@@ -246,7 +149,7 @@ export function PlanModel({ analysis, hidden, onToggleCircuit, selection, onSele
               <RotateCcw aria-hidden />
             </StageButton>
           </div>
-          <div className="absolute right-3 bottom-3 flex flex-col overflow-hidden rounded-control border border-border bg-card shadow-card">
+          <div data-label-block className="absolute right-3 bottom-3 z-10 flex flex-col overflow-hidden rounded-control border border-border bg-card shadow-card">
             <StageButton label="Acercar" onClick={() => apiRef.current?.zoomBy(BUTTON_ZOOM)}>
               <Plus aria-hidden />
             </StageButton>
@@ -256,7 +159,7 @@ export function PlanModel({ analysis, hidden, onToggleCircuit, selection, onSele
             </StageButton>
           </div>
           {walking ? (
-            <div className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-control border border-border bg-card py-1 pr-1 pl-3 text-sm font-medium whitespace-nowrap text-foreground shadow-card">
+            <div data-label-block className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-control border border-border bg-card py-1 pr-1 pl-3 text-sm font-medium whitespace-nowrap text-foreground shadow-card">
               Recorrido interior
               <button type="button" onClick={() => setMode("orbit")} className="min-h-9 rounded-[7px] px-2.5 text-primary transition-colors hover:bg-muted">
                 Salir
@@ -269,8 +172,9 @@ export function PlanModel({ analysis, hidden, onToggleCircuit, selection, onSele
         {active && (chosenCircuit || chosenPoint) ? (
           <section
             aria-label="Ficha de lo elegido"
+            data-label-block
             className={cn(
-              "border-b border-border bg-card p-4 md:absolute md:top-3 md:left-3 md:max-h-[calc(100%-4.5rem)] md:w-[21.5rem] md:overflow-y-auto md:rounded-control md:border md:shadow-raised",
+              "border-b border-border bg-card p-4 md:absolute md:top-3 md:left-3 md:z-20 md:max-h-[calc(100%-4.5rem)] md:w-[21.5rem] md:overflow-y-auto md:rounded-control md:border md:shadow-raised",
               // A pantalla completa, debajo del modelo, no puede comérselo: se desliza dentro de su sitio.
               expanded && "max-md:max-h-[42%] max-md:shrink-0 max-md:overflow-y-auto",
             )}
@@ -324,7 +228,7 @@ export function PlanModel({ analysis, hidden, onToggleCircuit, selection, onSele
           {walking
             ? "Arrastra para mirar alrededor y toca el suelo para ir hasta ese sitio. Con teclado, las flechas o W, A, S y D. La rueda acerca la vista."
             : showing3D
-              ? "Arrastra para girar y usa la rueda o dos dedos para acercarte: de cerca se ven los conductores dentro de cada tubo. Toca un tubo o un mecanismo para ver sus datos."
+              ? "Arrastra para girar alrededor de lo que tocas y usa la rueda o dos dedos para acercarte: de cerca se ven los conductores dentro de cada tubo. Con el botón derecho, Mayús o dos dedos se mueve la vista; con doble toque se va hasta ese sitio. Toca un tubo o un mecanismo para ver sus datos."
               : "Usa la rueda o dos dedos para acercarte y arrastra para moverte por el plano. Toca un circuito o un punto para ver sus datos."}
         </p>
         {analysis.circuits.length > 0 ? (

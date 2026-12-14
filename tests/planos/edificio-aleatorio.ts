@@ -35,6 +35,11 @@ export interface RandomBuildingOptions {
   arrangement?: BuildingLayout["arrangement"];
   /** Con títulos de planta (por defecto, casi siempre). */
   titles?: boolean;
+  /**
+   * Plantas de pisos encima de la baja, todas dibujadas (sin planta tipo).
+   * Por defecto, de 1 a 3. Sirve para probar edificios altos en el navegador.
+   */
+  upperFloors?: number;
 }
 
 const r2 = (value: number): number => Math.round(value * 100) / 100;
@@ -418,7 +423,7 @@ const GROUND_CORRIDOR = ["VESTÍBULO", "ZAGUÁN", "HALL", "VESTÍBULO GENERAL", 
 const UPPER_CORRIDOR = ["RELLANO", "DISTRIBUIDOR", "PASILLO", "ZONA COMÚN", "RELLANO DE ESCALERA", "PASILLO COMÚN"];
 const STAIR_LABELS = ["ESCALERA", "ESCALERAS", "CAJA DE ESCALERA", "ESCALERA COMÚN"];
 
-const ORDINALS = ["", "PRIMERA", "SEGUNDA", "TERCERA", "CUARTA", "QUINTA", "SEXTA"];
+const ORDINALS = ["", "PRIMERA", "SEGUNDA", "TERCERA", "CUARTA", "QUINTA", "SEXTA", "SÉPTIMA", "OCTAVA", "NOVENA"];
 
 /** Título de la planta `rank` (1, 2, 3...) con una de varias formas de escribirlo. */
 function upperTitle(random: Random, rank: number): string {
@@ -426,7 +431,7 @@ function upperTitle(random: Random, rank: number): string {
 }
 
 /** Bloque de pisos (o de oficinas) con portal, locales en la baja y, a veces, garaje en el sótano y ático. */
-function residentialPlan(random: Random, offices: boolean, titles: boolean): Plan | null {
+function residentialPlan(random: Random, offices: boolean, titles: boolean, upperFloors?: number): Plan | null {
   const width = r2(random.range(13, 20));
   const front = r2(random.range(7.6, 9.4));
   const corridorWidth = r2(random.range(1.5, 2.0));
@@ -442,8 +447,9 @@ function residentialPlan(random: Random, offices: boolean, titles: boolean): Pla
   };
   const floors: LayoutFloor[] = [];
   const withBasement = random.chance(0.35);
-  const upperCount = random.int(1, 3);
-  const typical = titles && upperCount >= 2 && random.chance(0.4);
+  const drawnUpper = random.int(1, 3);
+  const upperCount = upperFloors ?? drawnUpper;
+  const typical = titles && upperCount >= 2 && random.chance(0.4) && upperFloors === undefined;
   const attic = random.chance(0.35);
   const labelUnits = random.chance(0.7);
   const stairLabel = pick(random, STAIR_LABELS);
@@ -762,7 +768,7 @@ export function randomBuilding(seed: number, forced: RandomBuildingOptions = {})
     const random = createRandom(seed * 7919 + attempt * 104_729 + 17);
     const kind: BuildingKind = forced.kind ?? pick(random, ["residential", "residential", "residential", "offices", "house"] as const);
     const titles = forced.titles ?? random.chance(0.85);
-    const plan = kind === "house" ? housePlan(random, titles) : residentialPlan(random, kind === "offices", titles);
+    const plan = kind === "house" ? housePlan(random, titles) : residentialPlan(random, kind === "offices", titles, forced.upperFloors);
     if (!plan) continue;
     const naming = NAMING_STYLES[forced.naming ?? random.int(0, NAMING_STYLES.length - 1)];
     const symbols = SYMBOL_STYLES[forced.symbols ?? random.int(0, SYMBOL_STYLES.length - 1)];

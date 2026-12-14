@@ -8,7 +8,7 @@
 // Aquí no se calcula ningún metro: todo sale de la medición (/lib/planos).
 
 import { useState, type ReactNode } from "react";
-import { Download, ScanSearch, X } from "lucide-react";
+import { Download, ScanSearch } from "lucide-react";
 import { DataTable } from "@/components/calculadora/data-table";
 import { Notice } from "@/components/calculadora/notice";
 import { NumberField } from "@/components/calculadora/number-field";
@@ -41,9 +41,7 @@ import { Tile } from "./casilla";
 import { circuitColor, UNIT_TYPE_COLORS } from "./colores";
 import { csvNumber, downloadText, toCsvText } from "./descargar";
 import { BuildingModel, unitFloorNames, unitTypeLabel } from "./edificio-modelo";
-import type { BuildingModelKind } from "./edificio-visor-3d";
-import { PlanModel } from "./plan-model";
-import type { ModelSelection } from "./visor-tipos";
+import type { BuildingModelKind, ModelSelection } from "./visor-tipos";
 
 interface BuildingViewProps {
   building: BuildingAnalysis;
@@ -276,31 +274,6 @@ function telecomCsv(building: BuildingAnalysis, floors: BuildingFloor[]): string
 // ---------------------------------------------------------------------------
 // Partes
 // ---------------------------------------------------------------------------
-
-/** Una planta en detalle, circuito a circuito, con el visor de siempre. */
-function FloorDetail({ floor, onClose }: { floor: BuildingFloor; onClose: () => void }) {
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
-  const [selection, setSelection] = useState<ModelSelection | null>(null);
-  const toggle = (id: string) =>
-    setHidden((previous) => {
-      const next = new Set(previous);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  return (
-    <section aria-label={`${floor.name} en detalle`} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-[0.9375rem] font-semibold text-foreground">{floor.name}, circuito a circuito</h2>
-        <Button variant="ghost" size="compact" onClick={onClose}>
-          <X aria-hidden />
-          Cerrar el detalle
-        </Button>
-      </div>
-      <PlanModel analysis={floor.analysis} hidden={hidden} onToggleCircuit={toggle} selection={selection} onSelect={setSelection} />
-    </section>
-  );
-}
 
 /** Una vivienda, local u oficina con sus circuitos y sus ajustes. */
 function UnitItem({
@@ -939,7 +912,10 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
   const [chosen, setChosen] = useState<string[] | null>(null);
   const [model, setModel] = useState<BuildingModelKind>("electric");
   const [selectedUnit, setSelectedUnit] = useState<string | null>(null);
-  const [detailKey, setDetailKey] = useState<string | null>(null);
+  // Circuito o punto elegido en el modelo (con su planta).
+  const [selection, setSelection] = useState<ModelSelection | null>(null);
+  // Plantas que se veían antes de tocar el rótulo de una planta para verla sola.
+  const [isolatedFrom, setIsolatedFrom] = useState<{ chosen: string[] | null } | null>(null);
 
   const allKeys = building.floors.map((floor) => floor.key);
   const kept = chosen ? allKeys.filter((key) => chosen.includes(key)) : [];
@@ -955,7 +931,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
   const activeUnit = selectedUnit && building.units.some((unit) => unit.key === selectedUnit) ? selectedUnit : null;
 
   const toggleFloor = (key: string) => {
-    setDetailKey(null);
+    setIsolatedFrom(null);
     if (isAll) {
       setChosen([key]);
       return;
@@ -964,7 +940,21 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
     setChosen(next.length === 0 || next.length === allKeys.length ? null : next);
   };
 
+  // Tocar el rótulo de una planta en el 3D la deja sola; «Volver» enseña lo que se veía antes.
+  const isolateFloor = (key: string) => {
+    if (keys.length === 1 && keys[0] === key) return;
+    setIsolatedFrom({ chosen });
+    setChosen([key]);
+  };
+  const leaveIsolated = isolatedFrom
+    ? () => {
+        setChosen(isolatedFrom.chosen);
+        setIsolatedFrom(null);
+      }
+    : null;
+
   const showUnit = (key: string) => {
+    setSelection(null);
     setSelectedUnit(key);
     document.getElementById(MODEL_CARD_ID)?.scrollIntoView({
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
@@ -978,7 +968,6 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
     building,
   );
   const unitsByFloor = new Map(building.floors.map((floor) => [floor.key, floor.unitKeys.length]));
-  const single = floors.length === 1 ? floors[0] : null;
   const telecomCable = CABLES.reduce((sum, cable) => sum + telecomTotals.cablesOrderM[cable], 0);
 
   const generalWarnings = uniqueWarnings([building.warnings]);
@@ -1003,7 +992,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
                   aria-pressed={isAll}
                   onClick={() => {
                     setChosen(null);
-                    setDetailKey(null);
+                    setIsolatedFrom(null);
                   }}
                   className={cn(
                     "inline-flex min-h-11 items-center rounded-control border px-3.5 text-[0.9375rem] font-medium transition-colors",
@@ -1091,20 +1080,24 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
       </div>
 
       {/* ----- Modelo ----- */}
-      <BuildingModel id={MODEL_CARD_ID} building={building} floorKeys={keys} model={model} selectedUnit={activeUnit} onSelectUnit={setSelectedUnit} />
-
-      {single && model === "electric" ? (
-        detailKey === single.key ? (
-          <FloorDetail key={single.key} floor={single} onClose={() => setDetailKey(null)} />
-        ) : (
-          <div>
-            <Button variant="outline" onClick={() => setDetailKey(single.key)}>
-              <ScanSearch aria-hidden />
-              Ver {single.name.toLowerCase()} circuito a circuito
-            </Button>
-          </div>
-        )
-      ) : null}
+      <BuildingModel
+        id={MODEL_CARD_ID}
+        building={building}
+        floorKeys={keys}
+        model={model}
+        selectedUnit={activeUnit}
+        onSelectUnit={(key) => {
+          if (key) setSelection(null);
+          setSelectedUnit(key);
+        }}
+        selection={selection}
+        onSelect={(next) => {
+          if (next) setSelectedUnit(null);
+          setSelection(next);
+        }}
+        onIsolateFloor={isolateFloor}
+        onLeaveIsolated={leaveIsolated}
+      />
 
       {/* ----- Avisos ----- */}
       {generalWarnings.map((warning) => (

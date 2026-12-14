@@ -481,7 +481,7 @@ export function PlanWorkspace() {
         </p>
       ) : null}
 
-      {analysis ? (
+      {analysis && building ? (
         <>
           {/* ----- Resumen ----- */}
           <div className={cn("grid grid-cols-2 gap-3 transition-opacity lg:grid-cols-6", busy && "opacity-60")} aria-busy={busy}>
@@ -494,7 +494,7 @@ export function PlanWorkspace() {
           </div>
 
           {/* ----- Modelo ----- */}
-          <PlanModel id={MODEL_CARD_ID} analysis={analysis} hidden={hidden} onToggleCircuit={toggleCircuit} selection={selection} onSelect={setSelection} />
+          <PlanModel id={MODEL_CARD_ID} building={building} hidden={hidden} onToggleCircuit={toggleCircuit} selection={selection} onSelect={setSelection} />
 
           {/* ----- Avisos ----- */}
           {Math.abs(analysis.alignment.angleDeg) >= 0.05 ? (

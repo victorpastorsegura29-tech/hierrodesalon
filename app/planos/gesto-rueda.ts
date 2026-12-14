@@ -12,6 +12,32 @@
 /** Pausa que separa un gesto de rueda del siguiente, en milisegundos. */
 const WHEEL_GESTURE_GAP_MS = 280;
 
+/** Un golpe de rueda (o lo mismo con el trackpad o con los dedos) acerca un 20 %. */
+export const ZOOM_STEP = 1.2;
+
+/** Píxeles que dice mover un giro de rueda (las líneas y las páginas, pasadas a píxeles). */
+export function wheelPixels(event: WheelEvent): number {
+  return event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1);
+}
+
+/**
+ * Cuánto acerca un giro de rueda (más de 1, acerca). La rueda del ratón da
+ * saltos grandes: un paso por golpe. El trackpad da saltos pequeños y
+ * seguidos: los mismos 100 píxeles son un paso. Pellizcar en el trackpad llega
+ * como rueda con Ctrl: sigue a los dedos.
+ */
+export function wheelZoomFactor(event: WheelEvent): number {
+  const pixels = wheelPixels(event);
+  if (event.ctrlKey) return Math.exp(-pixels / 100);
+  if (Math.abs(pixels) >= 40) return Math.pow(ZOOM_STEP, -Math.sign(pixels) * Math.min(3, Math.max(1, Math.round(Math.abs(pixels) / 100))));
+  return Math.pow(ZOOM_STEP, -pixels / 100);
+}
+
+/** Si es un golpe de la rueda del ratón (salto grande) y no un trackpad. */
+export function isMouseWheelNotch(event: WheelEvent): boolean {
+  return !event.ctrlKey && Math.abs(wheelPixels(event)) >= 40;
+}
+
 export interface WheelGestures {
   /** Dice si el gesto de rueda en curso es de la página. */
   belongsToPage(): boolean;

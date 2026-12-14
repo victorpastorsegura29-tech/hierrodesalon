@@ -1,28 +1,32 @@
 "use client";
 
 // Tarjeta del modelo del edificio: el 3D (plantas apiladas o separadas) o la
-// planta (las plantas una junto a otra), sus botones, la ficha de la unidad
-// elegida y la leyenda del modelo que se está viendo (electricidad o
-// telecomunicaciones). Todo lo que enseña sale de la medición (/lib/planos).
+// planta (las plantas una junto a otra), sus botones, la ficha de lo elegido
+// (una unidad, un circuito o un mecanismo) y la leyenda del modelo que se está
+// viendo (electricidad o telecomunicaciones), que sirve también de filtro.
+// Todo lo que enseña sale de la medición (/lib/planos).
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Box, Layers, Map as MapIcon, Maximize2, Minimize2, Minus, Plus, RotateCcw, X } from "lucide-react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Box, Footprints, Layers, Map as MapIcon, Maximize2, Minimize2, Minus, Plus, RotateCcw, ScanSearch, X } from "lucide-react";
 import { StatusLight } from "@/components/calculadora/status-light";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { formatNumber } from "@/lib/formato";
+import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
 import type { BuildingAnalysis, BuildingUnit } from "@/lib/planos/edificio";
 import { TELECOM_SERVICE_NAMES } from "@/lib/planos/simbolos-edificio";
 import { TELECOM_CABLE_NAMES } from "@/lib/planos/teleco";
 import { UNIT_TYPE_NAMES, type UnitType } from "@/lib/planos/unidades";
 import { cn } from "@/lib/utils";
-import { LINK_COLORS, TELECOM_COLORS, UNIT_TYPE_COLORS } from "./colores";
+import { circuitColor, LINK_COLORS, TELECOM_COLORS, UNIT_TYPE_COLORS } from "./colores";
 import { BuildingPlan2D } from "./edificio-planta-2d";
-import type { BuildingModelKind, BuildingViewerApi } from "./edificio-visor-3d";
+import { BUTTON_ZOOM, CircuitSheet, PointSheet, Row, SHEET_GRID, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover } from "./fichas";
+import { OrientationCube, ViewToolbar } from "./visor/barra-vistas";
+import type { BuildingModelKind, ModelSelection, ViewerApi, ViewMode } from "./visor-tipos";
 
 // El visor 3D pesa (three.js) y solo funciona en el navegador: se carga aparte.
-const BuildingViewer3D = dynamic(() => import("./edificio-visor-3d"), {
+const Visor3D = dynamic(() => import("./visor/visor-3d"), {
   ssr: false,
   loading: () => <p className="grid h-full place-items-center text-sm text-muted-foreground">Cargando el visor 3D…</p>,
 });
@@ -34,51 +38,32 @@ interface BuildingModelProps {
   model: BuildingModelKind;
   selectedUnit: string | null;
   onSelectUnit: (key: string | null) => void;
+  /** Circuito o mecanismo elegido (con su planta). */
+  selection: ModelSelection | null;
+  onSelect: (selection: ModelSelection | null) => void;
+  /** Se ha tocado el rótulo de una planta en el 3D: verla sola. */
+  onIsolateFloor: (key: string) => void;
+  /** Si hay una planta sola por haber tocado su rótulo: volver a lo de antes. */
+  onLeaveIsolated: (() => void) | null;
   /** Para poder llevar la página hasta la tarjeta. */
   id?: string;
 }
 
-const BUTTON_ZOOM = 1.7;
-const STAGE_BACKGROUND = "radial-gradient(120% 85% at 50% 0%, var(--card) 0%, var(--muted) 100%)";
-const SHEET_GRID = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-sm";
-
 const section = (value: number): string => formatNumber(value, value % 1 === 0 ? 0 : 1);
 
-// En pantallas medianas y grandes la ficha de la unidad va encima del modelo,
-// arriba a la izquierda (md:left-3 y md:w-[21.5rem]): lo que tapa, con su
-// margen, es lo que los visores dejan libre a la izquierda.
-const SHEET_BESIDE_QUERY = "(min-width: 48rem)";
-const SHEET_COVER_REM = 0.75 + 21.5 + 0.75;
+const VIEWER_LABEL =
+  "Modelo 3D del edificio por plantas. Flechas para girar, más y menos para acercar o alejar, 1 a 7 para cambiar de vista. Toca una vivienda, un tubo o un mecanismo para ver sus datos.";
 
-function subscribeSheetBeside(onChange: () => void): () => void {
-  const query = window.matchMedia(SHEET_BESIDE_QUERY);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
+/** Redes de telecomunicaciones que se pueden apagar en el modelo. */
+const TELECOM_FILTERS: Array<{ key: string; label: string; color: string }> = [
+  { key: "utp", label: "Pares trenzados", color: TELECOM_COLORS.utp },
+  { key: "coax", label: "Coaxial", color: TELECOM_COLORS.coax },
+  { key: "fiber", label: "Fibra óptica", color: TELECOM_COLORS.fiber },
+  { key: "canalizaciones", label: "Canalizaciones", color: TELECOM_COLORS.secondary },
+];
 
-/** Píxeles que tapa la ficha por la izquierda cuando va encima del modelo (0 en móvil, donde va debajo). */
-function sheetCoverPx(): number {
-  if (!window.matchMedia(SHEET_BESIDE_QUERY).matches) return 0;
-  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  return Math.round(SHEET_COVER_REM * rem);
-}
-
-function StageButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" aria-label={label} title={label} onClick={onClick} className="grid size-11 place-items-center text-foreground transition-colors hover:bg-muted active:bg-muted [&_svg]:size-5">
-      {children}
-    </button>
-  );
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="text-right font-medium whitespace-nowrap text-foreground">{children}</dd>
-    </>
-  );
-}
+/** Orden natural de los códigos: C2 antes que C10. */
+const compareCodes = (a: string, b: string) => a.localeCompare(b, "es", { numeric: true });
 
 /** Nombre del tipo de una unidad, con la pública concurrencia si la tiene. */
 export function unitTypeLabel(unit: BuildingUnit): string {
@@ -173,54 +158,114 @@ function LegendSwatch({ color, label, square }: { color: string; label: string; 
   );
 }
 
-export function BuildingModel({ building, floorKeys, model, selectedUnit, onSelectUnit, id }: BuildingModelProps) {
+/** Botón de la leyenda que enciende o apaga una parte de la instalación. */
+function FilterChip({ label, title, color, shown, onToggle, onHighlight, children }: { label: string; title?: string; color: string; shown: boolean; onToggle: () => void; onHighlight: (on: boolean) => void; children?: ReactNode }) {
+  return (
+    <li>
+      <button
+        type="button"
+        aria-pressed={shown}
+        title={title}
+        onClick={onToggle}
+        onPointerEnter={() => onHighlight(shown)}
+        onPointerLeave={() => onHighlight(false)}
+        onFocus={() => onHighlight(shown)}
+        onBlur={() => onHighlight(false)}
+        className={cn(
+          "inline-flex min-h-10 items-center gap-2 rounded-control border px-3 text-sm font-medium whitespace-nowrap transition-colors",
+          shown ? "border-input bg-card text-foreground hover:bg-muted" : "border-border bg-muted text-muted-foreground line-through",
+        )}
+      >
+        <span aria-hidden className="size-3 rounded-full" style={{ backgroundColor: shown ? color : "transparent", border: `2px solid ${color}` }} />
+        {label}
+        {children}
+      </button>
+    </li>
+  );
+}
+
+export function BuildingModel({ building, floorKeys, model, selectedUnit, onSelectUnit, selection, onSelect, onIsolateFloor, onLeaveIsolated, id }: BuildingModelProps) {
   const [view, setView] = useState<"3d" | "2d">("3d");
   const [canUse3D, setCanUse3D] = useState(true);
   const [separated, setSeparated] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const apiRef = useRef<BuildingViewerApi | null>(null);
+  const [mode, setMode] = useState<ViewMode>("orbit");
+  // Partes de la instalación apagadas (tipos de circuito, derivaciones o redes) y la que se resalta.
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const apiRef = useRef<ViewerApi | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   const showing3D = view === "3d" && canUse3D;
+  const walking = showing3D && mode === "walk";
   const several = floorKeys.length > 1;
 
-  useEffect(() => {
-    if (!expanded) return;
-    const page = document.documentElement;
-    const before = page.style.overflow;
-    page.style.overflow = "hidden";
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setExpanded(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      page.style.overflow = before;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [expanded]);
+  const exitFullscreen = useCallback(() => setExpanded(false), []);
+  useFullscreen(expanded, exitFullscreen);
 
+  // Lo elegido solo vale si sigue existiendo en la medición y en las plantas de ahora.
   const unit = selectedUnit ? building.units.find((item) => item.key === selectedUnit) : undefined;
-  const sheetCover = useSyncExternalStore(subscribeSheetBeside, sheetCoverPx, () => 0);
-  const coverLeft = unit ? sheetCover : 0;
+  const chosenCircuit = selection?.kind === "circuit" && model === "electric" ? building.circuits.find((circuit) => circuit.id === selection.id && circuit.floorKeys.some((key) => floorKeys.includes(key))) : undefined;
+  const pointFloor = selection?.kind === "point" ? building.floors.find((floor) => floor.key === selection.floorKey && floorKeys.includes(floor.key)) : undefined;
+  const chosenPoint = selection?.kind === "point" ? pointFloor?.analysis.points.find((point) => point.id === selection.id) : undefined;
+  const active = chosenCircuit || chosenPoint ? selection : null;
+  const pointCircuit = chosenPoint?.circuitId ? building.circuits.find((circuit) => circuit.id === chosenPoint.circuitId) : undefined;
+  const sheetOpen = Boolean(active) || Boolean(unit);
+  const coverLeft = useSheetCover(sheetOpen);
+
   const types = (Object.keys(UNIT_TYPE_COLORS) as UnitType[]).filter((type) => building.units.some((item) => item.type === type && item.parts.some((part) => floorKeys.includes(part.floorKey))));
   const title = model === "electric" ? "Modelo eléctrico del edificio" : "Modelo de telecomunicaciones del edificio";
+  const codes = [...new Set(building.circuits.filter((circuit) => circuit.floorKeys.some((key) => floorKeys.includes(key))).map((circuit) => circuit.code))].sort(compareCodes);
+
+  const toggle = (key: string) => {
+    // Al apagar lo que lleva lo elegido, su ficha se cierra.
+    const owner = chosenCircuit?.code ?? pointCircuit?.code ?? null;
+    if (!hidden.has(key) && owner === key) onSelect(null);
+    setHidden((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const highlightOf = (key: string) => (on: boolean) => setHighlight(on ? key : null);
 
   return (
     <Card id={id} className={cn("overflow-hidden", expanded && "fixed inset-0 z-[45] flex flex-col rounded-none border-0")} data-expanded={expanded}>
       <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-4 sm:px-6", expanded && "max-sm:py-2")}>
         <h2 className={cn("label-instrument text-muted-foreground", expanded && "max-sm:sr-only")}>{title}</h2>
         <div className="flex flex-wrap gap-2">
+          {onLeaveIsolated ? (
+            <Button variant="outline" size="compact" onClick={onLeaveIsolated}>
+              <ArrowLeft aria-hidden />
+              Volver al edificio
+            </Button>
+          ) : null}
           {canUse3D ? (
             <>
               <Button variant={showing3D ? "primary" : "outline"} size="compact" aria-pressed={showing3D} onClick={() => setView("3d")}>
                 <Box aria-hidden />
                 3D
               </Button>
-              <Button variant={showing3D ? "outline" : "primary"} size="compact" aria-pressed={!showing3D} onClick={() => setView("2d")}>
+              <Button
+                variant={showing3D ? "outline" : "primary"}
+                size="compact"
+                aria-pressed={!showing3D}
+                onClick={() => {
+                  setView("2d");
+                  setMode("orbit");
+                }}
+              >
                 <MapIcon aria-hidden />
                 Planta
               </Button>
             </>
+          ) : null}
+          {showing3D ? (
+            <Button variant={walking ? "primary" : "outline"} size="compact" aria-pressed={walking} onClick={() => setMode(walking ? "orbit" : "walk")}>
+              <Footprints aria-hidden />
+              Recorrer por dentro
+            </Button>
           ) : null}
           {showing3D && several ? (
             <Button variant={separated ? "primary" : "outline"} size="compact" aria-pressed={separated} onClick={() => setSeparated((value) => !value)}>
@@ -230,20 +275,30 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
           ) : null}
         </div>
       </div>
+      {showing3D ? <ViewToolbar className={cn("px-4 pb-3 sm:px-6", expanded && "max-sm:pb-2")} /> : null}
 
       <div className={cn("relative", expanded && "flex min-h-0 flex-1 flex-col")}>
         <div ref={stageRef} className={cn("relative border-y border-border", expanded ? "min-h-0 flex-1" : "h-[24rem] sm:h-[34rem]")} style={{ background: STAGE_BACKGROUND }}>
           {showing3D ? (
-            <BuildingViewer3D
+            <Visor3D
               building={building}
               floorKeys={floorKeys}
-              separated={separated}
               model={model}
+              separated={separated}
+              hidden={hidden}
+              filterBy={model === "electric" ? "code" : "network"}
+              highlight={highlight}
+              selection={active}
+              onSelect={onSelect}
               selectedUnit={selectedUnit}
               onSelectUnit={onSelectUnit}
-              apiRef={apiRef}
+              mode={mode}
+              onModeChange={setMode}
+              onIsolateFloor={onIsolateFloor}
               coverLeft={coverLeft}
+              apiRef={apiRef}
               onUnavailable={() => setCanUse3D(false)}
+              label={VIEWER_LABEL}
             />
           ) : (
             <BuildingPlan2D
@@ -252,12 +307,16 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
               model={model}
               selectedUnit={selectedUnit}
               onSelectUnit={onSelectUnit}
+              selection={active}
+              onSelect={onSelect}
+              onIsolateFloor={onIsolateFloor}
               apiRef={apiRef}
               coverLeft={coverLeft}
             />
           )}
 
-          <div className="absolute top-3 right-3 flex flex-col overflow-hidden rounded-control border border-border bg-card shadow-card">
+          {showing3D ? <OrientationCube className="absolute top-3 right-[4.125rem] z-10" /> : null}
+          <div data-label-block className="absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-control border border-border bg-card shadow-card">
             <StageButton label={expanded ? "Salir de pantalla completa" : "Pantalla completa"} onClick={() => setExpanded((value) => !value)}>
               {expanded ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
             </StageButton>
@@ -266,7 +325,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
               <RotateCcw aria-hidden />
             </StageButton>
           </div>
-          <div className="absolute right-3 bottom-3 flex flex-col overflow-hidden rounded-control border border-border bg-card shadow-card">
+          <div data-label-block className="absolute right-3 bottom-3 z-10 flex flex-col overflow-hidden rounded-control border border-border bg-card shadow-card">
             <StageButton label="Acercar" onClick={() => apiRef.current?.zoomBy(BUTTON_ZOOM)}>
               <Plus aria-hidden />
             </StageButton>
@@ -275,13 +334,76 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
               <Minus aria-hidden />
             </StageButton>
           </div>
+          {walking ? (
+            <div data-label-block className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-control border border-border bg-card py-1 pr-1 pl-3 text-sm font-medium whitespace-nowrap text-foreground shadow-card">
+              Recorrido interior
+              <button type="button" onClick={() => setMode("orbit")} className="min-h-9 rounded-[7px] px-2.5 text-primary transition-colors hover:bg-muted">
+                Salir
+              </button>
+            </div>
+          ) : null}
         </div>
 
-        {unit ? (
+        {/* Ficha de lo elegido: sobre el modelo en pantallas anchas y debajo en las estrechas. */}
+        {active && (chosenCircuit || chosenPoint) ? (
+          <section
+            aria-label="Ficha de lo elegido"
+            data-label-block
+            className={cn(
+              "border-b border-border bg-card p-4 md:absolute md:top-3 md:left-3 md:z-20 md:max-h-[calc(100%-4.5rem)] md:w-[21.5rem] md:overflow-y-auto md:rounded-control md:border md:shadow-raised",
+              expanded && "max-md:max-h-[42%] max-md:shrink-0 max-md:overflow-y-auto",
+            )}
+          >
+            <div className="mb-2.5 flex items-start justify-between gap-3">
+              <h3 className="flex min-w-0 items-start gap-2 text-[0.9375rem] leading-snug font-semibold text-foreground">
+                {chosenCircuit ? (
+                  <>
+                    <span aria-hidden className="mt-1.5 size-2.5 shrink-0 rounded-full" style={{ backgroundColor: circuitColor(chosenCircuit.code) }} />
+                    <span>
+                      {chosenCircuit.id}
+                      <span className="block text-sm font-normal text-muted-foreground">
+                        {chosenCircuit.name} · {building.floors.filter((floor) => chosenCircuit.floorKeys.includes(floor.key)).map((floor) => floor.name).join(", ")}
+                      </span>
+                    </span>
+                  </>
+                ) : chosenPoint && pointFloor ? (
+                  <span>
+                    {POINT_KIND_NAMES[chosenPoint.kind]}
+                    <span className="block text-sm font-normal text-muted-foreground">{pointFloor.name}</span>
+                  </span>
+                ) : null}
+              </h3>
+              <button type="button" aria-label="Cerrar la ficha" onClick={() => onSelect(null)} className="-mt-1.5 -mr-1.5 grid size-9 shrink-0 place-items-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                <X aria-hidden className="size-5" />
+              </button>
+            </div>
+            {chosenCircuit ? <CircuitSheet circuit={chosenCircuit} marginPercent={building.options.plan.marginPercent} /> : null}
+            {chosenPoint && pointFloor ? <PointSheet point={chosenPoint} circuits={pointFloor.analysis.circuits.filter((circuit) => circuit.panelId === chosenPoint.id).length} /> : null}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                size="compact"
+                onClick={() => {
+                  apiRef.current?.closeUp(active);
+                  // En el móvil la ficha va debajo del modelo: que se vea el modelo mientras se acerca.
+                  stageRef.current?.scrollIntoView({ block: "nearest" });
+                }}
+              >
+                <ScanSearch aria-hidden />
+                Ver de cerca
+              </Button>
+              {pointCircuit && model === "electric" ? (
+                <Button variant="outline" size="compact" onClick={() => onSelect({ kind: "circuit", id: pointCircuit.id, at: null, floorKey: selection?.floorKey })}>
+                  Ver su circuito
+                </Button>
+              ) : null}
+            </div>
+          </section>
+        ) : unit ? (
           <section
             aria-label="Ficha de la unidad elegida"
+            data-label-block
             className={cn(
-              "border-b border-border bg-card p-4 md:absolute md:top-3 md:left-3 md:max-h-[calc(100%-4.5rem)] md:w-[21.5rem] md:overflow-y-auto md:rounded-control md:border md:shadow-raised",
+              "border-b border-border bg-card p-4 md:absolute md:top-3 md:left-3 md:z-20 md:max-h-[calc(100%-4.5rem)] md:w-[21.5rem] md:overflow-y-auto md:rounded-control md:border md:shadow-raised",
               expanded && "max-md:max-h-[42%] max-md:shrink-0 max-md:overflow-y-auto",
             )}
           >
@@ -312,30 +434,59 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
       <div className={cn("p-4 sm:px-6", expanded && "max-h-[32%] overflow-y-auto max-sm:py-3")}>
         {!canUse3D ? <p className="mb-3 text-sm text-muted-foreground">Este navegador no puede dibujar en 3D: se muestra la vista en planta.</p> : null}
         <p className={cn("mb-3 text-sm leading-relaxed text-muted-foreground", expanded && "max-sm:hidden")}>
-          {showing3D
-            ? `Arrastra para girar y usa la rueda o dos dedos para acercarte. Toca una vivienda, un local o una oficina para ver sus datos.${several ? " Con «Separar plantas» se ve cada planta por dentro." : ""}`
-            : "Usa la rueda o dos dedos para acercarte y arrastra para moverte. Toca una vivienda, un local o una oficina para ver sus datos."}
+          {walking
+            ? "Arrastra para mirar alrededor y toca el suelo para ir hasta ese sitio. Con teclado, las flechas o W, A, S y D. La rueda acerca la vista."
+            : showing3D
+              ? `Arrastra para girar alrededor de lo que tocas y usa la rueda o dos dedos para acercarte. Toca una vivienda, un local, un tubo o un mecanismo para ver sus datos.${several ? " Toca el nombre de una planta para verla sola; con «Separar plantas» se ve cada una por dentro." : ""}`
+              : `Usa la rueda o dos dedos para acercarte y arrastra para moverte. Toca una vivienda, un local, una oficina, un tubo o un mecanismo para ver sus datos.${several ? " Toca el nombre de una planta para verla sola." : ""}`}
         </p>
+        {showing3D ? (
+          <ul className={cn("mb-3 flex flex-wrap gap-2", expanded && "max-sm:flex-nowrap max-sm:overflow-x-auto")} aria-label={model === "electric" ? "Circuitos que se dibujan" : "Redes que se dibujan"}>
+            {model === "electric" ? (
+              <>
+                {codes.map((code) => (
+                  <FilterChip key={code} label={code} color={circuitColor(code)} shown={!hidden.has(code)} onToggle={() => toggle(code)} onHighlight={highlightOf(code)} />
+                ))}
+                {building.links.lines.length > 0 ? (
+                  <FilterChip label="Derivaciones" title="Derivaciones individuales" color={LINK_COLORS.individual} shown={!hidden.has("di")} onToggle={() => toggle("di")} onHighlight={highlightOf("di")} />
+                ) : null}
+                {building.links.general ? (
+                  <FilterChip label="LGA" title="Línea general de alimentación" color={LINK_COLORS.general} shown={!hidden.has("lga")} onToggle={() => toggle("lga")} onHighlight={highlightOf("lga")} />
+                ) : null}
+              </>
+            ) : (
+              TELECOM_FILTERS.filter((item) => item.key !== "canalizaciones" || building.telecom.secondaryRegisters.length > 0 || building.telecom.riser).map((item) => (
+                <FilterChip key={item.key} label={item.label} color={item.color} shown={!hidden.has(item.key)} onToggle={() => toggle(item.key)} onHighlight={highlightOf(item.key)} />
+              ))
+            )}
+          </ul>
+        ) : null}
         <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-muted-foreground" aria-label="Leyenda del modelo">
           {types.map((type) => (
             <LegendSwatch key={type} color={UNIT_TYPE_COLORS[type]} label={UNIT_TYPE_NAMES[type]} square />
           ))}
           {model === "electric" ? (
-            <>
-              <li className="inline-flex items-center gap-1.5">
-                <span aria-hidden className="h-1.5 w-5 rounded-full" style={{ background: "linear-gradient(90deg, #e11d48, #16a34a, #2563eb, #ea580c)" }} />
-                Circuitos (un color por tipo)
-              </li>
-              {building.links.lines.length > 0 ? <LegendSwatch color={LINK_COLORS.individual} label="Derivaciones individuales" /> : null}
-              {building.links.general ? <LegendSwatch color={LINK_COLORS.general} label="Línea general de alimentación" /> : null}
-            </>
+            showing3D ? null : (
+              <>
+                <li className="inline-flex items-center gap-1.5">
+                  <span aria-hidden className="h-1.5 w-5 rounded-full" style={{ background: "linear-gradient(90deg, #e11d48, #16a34a, #2563eb, #ea580c)" }} />
+                  Circuitos (un color por tipo)
+                </li>
+                {building.links.lines.length > 0 ? <LegendSwatch color={LINK_COLORS.individual} label="Derivaciones individuales" /> : null}
+                {building.links.general ? <LegendSwatch color={LINK_COLORS.general} label="Línea general de alimentación" /> : null}
+              </>
+            )
           ) : (
             <>
-              <LegendSwatch color={TELECOM_COLORS.utp} label="Pares trenzados" />
-              <LegendSwatch color={TELECOM_COLORS.coax} label="Coaxial" />
-              <LegendSwatch color={TELECOM_COLORS.fiber} label="Fibra óptica" />
+              {showing3D ? null : (
+                <>
+                  <LegendSwatch color={TELECOM_COLORS.utp} label="Pares trenzados" />
+                  <LegendSwatch color={TELECOM_COLORS.coax} label="Coaxial" />
+                  <LegendSwatch color={TELECOM_COLORS.fiber} label="Fibra óptica" />
+                </>
+              )}
               <LegendSwatch color={TELECOM_COLORS.pau} label="PAU" square />
-              {building.telecom.secondaryRegisters.length > 0 ? <LegendSwatch color={TELECOM_COLORS.secondary} label="Canalización secundaria" /> : null}
+              {!showing3D && building.telecom.secondaryRegisters.length > 0 ? <LegendSwatch color={TELECOM_COLORS.secondary} label="Canalización secundaria" /> : null}
               {building.telecom.riser ? <LegendSwatch color={TELECOM_COLORS.principal} label="Canalización principal y recintos" /> : null}
             </>
           )}

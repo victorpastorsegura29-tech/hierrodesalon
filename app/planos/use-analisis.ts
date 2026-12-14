@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { DxfError, parseDxf, type DxfDocument } from "@/lib/planos/dxf";
 import { analyzeBuilding, type BuildingAnalysis, type BuildingOptionsInput } from "@/lib/planos/edificio";
 import type { AnalysisRequest, AnalysisResponse, WorkerFile } from "./analisis-worker";
+import { forgetWorker, linkBuildingToWorker, receiveFloorData, type GeometryWorker } from "./visor/fuente";
 
 export interface PlanFile extends WorkerFile {
   /** Tamaño del archivo, en bytes. */
@@ -55,6 +56,8 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
   useEffect(() => {
     let disposed = false;
     let worker: Worker | null = null;
+    // El mismo trabajador prepara las piezas del visor 3D de lo que ha medido.
+    let geometry: GeometryWorker | null = null;
     let broken = typeof Worker === "undefined";
     let sentFiles: PlanFile[] | null = null;
     let running: (Job & { id: number }) | null = null;
@@ -102,10 +105,17 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
     };
     const onMessage = (event: MessageEvent<AnalysisResponse>) => {
       const response = event.data;
+      if ("geometry" in response) {
+        receiveFloorData(response);
+        return;
+      }
       if (!running || response.id !== running.id) return;
       const job = running;
       running = null;
-      if ("building" in response) finish(job, response.building, null);
+      if ("building" in response) {
+        if (geometry) linkBuildingToWorker(response.building, geometry, response.id);
+        finish(job, response.building, null);
+      }
       else finish(job, null, { message: response.error, dxf: response.dxf, fileId: response.fileId });
       next();
     };
@@ -115,6 +125,8 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
       broken = true;
       worker?.terminate();
       worker = null;
+      if (geometry) forgetWorker(geometry);
+      geometry = null;
       sentFiles = null;
       if (running) {
         const job = running;
@@ -127,9 +139,17 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
       running = { ...job, id: nextId++ };
       if (!broken && !worker) {
         try {
-          worker = new Worker(new URL("./analisis-worker.ts", import.meta.url), { type: "module" });
-          worker.addEventListener("message", onMessage);
-          worker.addEventListener("error", onError);
+          const created = new Worker(new URL("./analisis-worker.ts", import.meta.url), { type: "module" });
+          created.addEventListener("message", onMessage);
+          created.addEventListener("error", onError);
+          worker = created;
+          geometry = {
+            alive: true,
+            send(id, analysisId, request) {
+              const message: AnalysisRequest = { type: "geometry", id, analysisId, request };
+              created.postMessage(message);
+            },
+          };
         } catch {
           broken = true;
           worker = null;
@@ -159,6 +179,7 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
       engineRef.current = null;
       if (timer) window.clearTimeout(timer);
       worker?.terminate();
+      if (geometry) forgetWorker(geometry);
     };
   }, []);
 

@@ -1,0 +1,272 @@
+// Geometría que crece: los trozos de cada planta se van añadiendo a unas pocas
+// piezas grandes (una por tipo), sin rehacer lo que ya estaba. Así todo el
+// edificio se pinta con unas pocas llamadas de dibujo, tenga las plantas que
+// tenga.
+
+import * as THREE from "three";
+import type { InstanceChunk, MeshChunk } from "./datos";
+
+type Drawable = THREE.Mesh | THREE.LineSegments | THREE.Points;
+
+/** Trozo de una planta (y de un modelo, si es de la instalación) dentro de una pieza. */
+interface ChunkRange {
+  start: number;
+  count: number;
+  floorIndex: number;
+  model: string | null;
+}
+
+/**
+ * Pieza hecha de trozos de varias plantas (muros, tubos, líneas...). Solo se
+ * dibujan los trozos que pasan el filtro (plantas a la vista y modelo puesto):
+ * los seguidos van en una sola llamada de dibujo.
+ */
+export class MergedLayer {
+  geometry = new THREE.BufferGeometry();
+  vertexCount = 0;
+  indexCount = 0;
+  private vertexCapacity = 0;
+  private indexCapacity = 0;
+  private arrays = new Map<string, { array: Float32Array; size: number }>();
+  private index: Uint32Array | null;
+  private chunks: ChunkRange[] = [];
+  private filter: ((floorIndex: number, model: string | null) => boolean) | null = null;
+  /** Si se quiere la pieza entera y cada una de sus pasadas. */
+  private wanted = true;
+  private passWanted: boolean[];
+
+  constructor(
+    spec: Record<string, number>,
+    indexed: boolean,
+    readonly objects: Drawable[],
+  ) {
+    this.passWanted = objects.map(() => true);
+    for (const [name, size] of Object.entries(spec)) this.arrays.set(name, { array: new Float32Array(0), size });
+    this.index = indexed ? new Uint32Array(0) : null;
+    this.grow(256, indexed ? 512 : 0);
+  }
+
+  private grow(vertexCapacity: number, indexCapacity: number) {
+    const geometry = new THREE.BufferGeometry();
+    for (const [name, entry] of this.arrays) {
+      const next = new Float32Array(vertexCapacity * entry.size);
+      next.set(entry.array.subarray(0, this.vertexCount * entry.size));
+      entry.array = next;
+      const attribute = new THREE.BufferAttribute(next, entry.size);
+      attribute.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute(name, attribute);
+    }
+    if (this.index) {
+      const next = new Uint32Array(indexCapacity);
+      next.set(this.index.subarray(0, this.indexCount));
+      this.index = next;
+      const attribute = new THREE.BufferAttribute(next, 1);
+      attribute.setUsage(THREE.DynamicDrawUsage);
+      geometry.setIndex(attribute);
+    }
+    this.vertexCapacity = vertexCapacity;
+    this.indexCapacity = indexCapacity;
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
+    const old = this.geometry;
+    this.geometry = geometry;
+    for (const object of this.objects) object.geometry = geometry;
+    old.dispose();
+    this.updateRange();
+  }
+
+  private updateRange() {
+    const geometry = this.geometry;
+    const total = this.index ? this.indexCount : this.vertexCount;
+    geometry.setDrawRange(0, total);
+    geometry.clearGroups();
+    let drawn = 0;
+    let runStart = -1;
+    let runEnd = -1;
+    const close = () => {
+      if (runStart < 0) return;
+      geometry.addGroup(runStart, runEnd - runStart, 0);
+      drawn += runEnd - runStart;
+      runStart = -1;
+    };
+    for (const chunk of this.chunks) {
+      if (this.filter && !this.filter(chunk.floorIndex, chunk.model)) {
+        close();
+        continue;
+      }
+      if (runStart < 0 || chunk.start !== runEnd) {
+        close();
+        runStart = chunk.start;
+      }
+      runEnd = chunk.start + chunk.count;
+    }
+    close();
+    this.objects.forEach((object, index) => {
+      object.visible = drawn > 0 && this.wanted && this.passWanted[index];
+    });
+  }
+
+  /** Enseña u oculta la pieza entera (si tiene algo que pintar). */
+  setWanted(wanted: boolean) {
+    if (wanted === this.wanted) return;
+    this.wanted = wanted;
+    this.updateRange();
+  }
+
+  /** Enseña u oculta una de las pasadas de la pieza. */
+  setObjectWanted(index: number, wanted: boolean) {
+    if (index >= this.passWanted.length || this.passWanted[index] === wanted) return;
+    this.passWanted[index] = wanted;
+    this.updateRange();
+  }
+
+  /** Qué trozos se dibujan: los de las plantas y el modelo que deje pasar el filtro. */
+  setFilter(filter: (floorIndex: number, model: string | null) => boolean) {
+    this.filter = filter;
+    this.updateRange();
+  }
+
+  /**
+   * Añade un trozo de la planta `floorIndex` (y del modelo `model`, si es de la
+   * instalación). `remap` cambia los canales del trozo por los del visor.
+   */
+  append(chunk: MeshChunk, floorIndex: number, model: string | null, remap?: (local: number) => number) {
+    if (chunk.count === 0) return;
+    const neededVertices = this.vertexCount + chunk.count;
+    const neededIndices = this.indexCount + (chunk.index?.length ?? 0);
+    if (neededVertices > this.vertexCapacity || (this.index && neededIndices > this.indexCapacity)) {
+      this.grow(Math.max(neededVertices, Math.ceil(this.vertexCapacity * 1.6)), this.index ? Math.max(neededIndices, Math.ceil(this.indexCapacity * 1.6)) : 0);
+    }
+    for (const [name, entry] of this.arrays) {
+      const source = chunk.attributes[name];
+      const start = this.vertexCount * entry.size;
+      if (!source) {
+        entry.array.fill(0, start, start + chunk.count * entry.size);
+      } else if (name === "aChannel" && remap) {
+        for (let i = 0; i < chunk.count; i++) entry.array[start + i] = source[i] < 0 ? source[i] : remap(source[i]);
+      } else {
+        entry.array.set(source.subarray(0, chunk.count * entry.size), start);
+      }
+      const attribute = this.geometry.getAttribute(name) as THREE.BufferAttribute;
+      attribute.addUpdateRange(start, chunk.count * entry.size);
+      attribute.needsUpdate = true;
+    }
+    if (this.index && chunk.index) {
+      const offset = this.vertexCount;
+      const start = this.indexCount;
+      for (let i = 0; i < chunk.index.length; i++) this.index[start + i] = chunk.index[i] + offset;
+      const attribute = this.geometry.getIndex()!;
+      attribute.addUpdateRange(start, chunk.index.length);
+      attribute.needsUpdate = true;
+      this.indexCount += chunk.index.length;
+      this.chunks.push({ start, count: chunk.index.length, floorIndex, model });
+    } else if (!this.index) {
+      this.chunks.push({ start: this.vertexCount, count: chunk.count, floorIndex, model });
+    }
+    this.vertexCount = neededVertices;
+    this.updateRange();
+  }
+
+  dispose() {
+    this.geometry.dispose();
+  }
+}
+
+/** Copias de una pieza (caja, cilindro...) de todas las plantas, en una o dos pasadas. */
+export class InstanceBatch {
+  readonly meshes: THREE.InstancedMesh[];
+  count = 0;
+  private capacity = 0;
+  private geometry: THREE.BufferGeometry;
+  private wanted = true;
+
+  constructor(base: THREE.BufferGeometry, materials: THREE.Material[], renderOrders: number[]) {
+    this.geometry = base.clone();
+    this.meshes = materials.map((material, index) => {
+      const mesh = new THREE.InstancedMesh(this.geometry, material, 1);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = renderOrders[index] ?? 0;
+      mesh.count = 0;
+      mesh.visible = false;
+      return mesh;
+    });
+    this.grow(16);
+  }
+
+  private grow(capacity: number) {
+    const copy = (old: THREE.BufferAttribute | null | undefined, size: number) => {
+      const array = new Float32Array(capacity * size);
+      if (old) array.set((old.array as Float32Array).subarray(0, this.count * size));
+      const attribute = new THREE.InstancedBufferAttribute(array, size);
+      attribute.setUsage(THREE.DynamicDrawUsage);
+      return attribute;
+    };
+    const first = this.meshes[0];
+    const matrix = copy(this.capacity > 0 ? first.instanceMatrix : null, 16);
+    const color = copy(this.capacity > 0 ? first.instanceColor : null, 3);
+    for (const name of ["aChannel", "aFloor", "aOpacity"]) {
+      this.geometry.setAttribute(name, copy(this.capacity > 0 ? (this.geometry.getAttribute(name) as THREE.BufferAttribute) : null, 1));
+    }
+    for (const mesh of this.meshes) {
+      mesh.instanceMatrix = matrix;
+      mesh.instanceColor = color;
+    }
+    this.capacity = capacity;
+  }
+
+  setWanted(wanted: boolean) {
+    this.wanted = wanted;
+    for (const mesh of this.meshes) mesh.visible = wanted && this.count > 0;
+  }
+
+  /** Añade las copias de un trozo y devuelve dónde empiezan. */
+  append(chunk: InstanceChunk, remap?: (local: number) => number): number {
+    const start = this.count;
+    if (chunk.count === 0) return start;
+    if (this.count + chunk.count > this.capacity) this.grow(Math.max(this.count + chunk.count, Math.ceil(this.capacity * 1.6)));
+    const first = this.meshes[0];
+    const write = (attribute: THREE.BufferAttribute, source: Float32Array, size: number, map?: (value: number) => number) => {
+      const array = attribute.array as Float32Array;
+      if (map) for (let i = 0; i < chunk.count; i++) array[start + i] = map(source[i]);
+      else array.set(source.subarray(0, chunk.count * size), start * size);
+      attribute.addUpdateRange(start * size, chunk.count * size);
+      attribute.needsUpdate = true;
+    };
+    write(first.instanceMatrix, chunk.matrices, 16);
+    write(first.instanceColor!, chunk.colors, 3);
+    write(this.geometry.getAttribute("aChannel") as THREE.BufferAttribute, chunk.channels, 1, remap ? (value) => (value < 0 ? value : remap(value)) : undefined);
+    write(this.geometry.getAttribute("aFloor") as THREE.BufferAttribute, chunk.floors, 1);
+    write(this.geometry.getAttribute("aOpacity") as THREE.BufferAttribute, chunk.opacity, 1);
+    this.count += chunk.count;
+    for (const mesh of this.meshes) {
+      mesh.count = this.count;
+      mesh.visible = this.wanted && this.count > 0;
+    }
+    return start;
+  }
+
+  /** Cambia la opacidad de unas copias (hojas de puerta que se aclaran). */
+  setOpacity(index: number, opacity: number) {
+    const attribute = this.geometry.getAttribute("aOpacity") as THREE.BufferAttribute;
+    (attribute.array as Float32Array)[index] = opacity;
+    attribute.addUpdateRange(index, 1);
+    attribute.needsUpdate = true;
+  }
+
+  /** Cambia el color de una copia (piezas que siguen al tema). */
+  setColor(index: number, color: THREE.Color) {
+    const attribute = this.meshes[0].instanceColor!;
+    (attribute.array as Float32Array).set([color.r, color.g, color.b], index * 3);
+    attribute.addUpdateRange(index * 3, 3);
+    attribute.needsUpdate = true;
+  }
+
+  /** Canal de una copia (para saber qué copias siguen al tema). */
+  channelAt(index: number): number {
+    return (this.geometry.getAttribute("aChannel").array as Float32Array)[index];
+  }
+
+  dispose() {
+    this.geometry.dispose();
+    for (const mesh of this.meshes) mesh.dispose();
+  }
+}

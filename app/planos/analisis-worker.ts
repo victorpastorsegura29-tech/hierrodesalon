@@ -5,9 +5,15 @@
 //
 // Los archivos se mandan una vez y se quedan aquí ya leídos; cada cambio de
 // ajustes solo manda las opciones.
+//
+// También prepara las piezas del visor 3D de cada planta: los últimos
+// edificios medidos se quedan aquí y el visor pide sus plantas de una en una
+// (primero las que se ven).
 
 import { DxfError, parseDxf, type DxfDocument } from "@/lib/planos/dxf";
 import { analyzeBuilding, type BuildingAnalysis, type BuildingOptionsInput } from "@/lib/planos/edificio";
+import { buildFloorData, SceneCache, transferablesOf, type FloorRequest } from "./visor/datos";
+import type { GeometryResponse } from "./visor/fuente";
 
 export interface WorkerFile {
   id: number;
@@ -18,19 +24,42 @@ export interface WorkerFile {
 export type AnalysisRequest =
   /** Archivos que hay ahora (los que no vengan se olvidan). */
   | { type: "files"; files: WorkerFile[] }
-  | { type: "analyze"; id: number; fileIds: number[]; options: BuildingOptionsInput };
+  | { type: "analyze"; id: number; fileIds: number[]; options: BuildingOptionsInput }
+  /** Piezas del visor de una planta de un análisis ya hecho. */
+  | { type: "geometry"; id: number; analysisId: number; request: FloorRequest };
 
 export type AnalysisResponse =
   | { id: number; building: BuildingAnalysis }
   /** `fileId`: archivo que no se ha podido leer, si el fallo es de un archivo. */
-  | { id: number; error: string; dxf: boolean; fileId: number | null };
+  | { id: number; error: string; dxf: boolean; fileId: number | null }
+  | GeometryResponse;
 
-const scope = self as unknown as { onmessage: ((event: MessageEvent<AnalysisRequest>) => void) | null; postMessage: (message: AnalysisResponse) => void };
+const scope = self as unknown as {
+  onmessage: ((event: MessageEvent<AnalysisRequest>) => void) | null;
+  postMessage: (message: AnalysisResponse, transfer?: Transferable[]) => void;
+};
 
 const files = new Map<number, { name: string; text: string; document: DxfDocument | null }>();
+/** Últimos edificios medidos, con sus plantas ya preparadas para el visor. */
+const KEPT_ANALYSES = 2;
+const analyses = new Map<number, { building: BuildingAnalysis; scenes: SceneCache }>();
 
 scope.onmessage = (event) => {
   const request = event.data;
+  if (request.type === "geometry") {
+    const analysis = analyses.get(request.analysisId);
+    if (!analysis) {
+      scope.postMessage({ geometry: request.id, missing: true });
+      return;
+    }
+    try {
+      const data = buildFloorData(analysis.building, request.request, analysis.scenes);
+      scope.postMessage({ geometry: request.id, data }, transferablesOf(data));
+    } catch (problem) {
+      scope.postMessage({ geometry: request.id, error: problem instanceof Error ? problem.message : String(problem) });
+    }
+    return;
+  }
   if (request.type === "files") {
     const keep = new Set(request.files.map((file) => file.id));
     for (const id of [...files.keys()]) if (!keep.has(id)) files.delete(id);
@@ -48,7 +77,10 @@ scope.onmessage = (event) => {
       return { name: file.name, source: file.document };
     });
     current = null;
-    scope.postMessage({ id, building: analyzeBuilding(sources, options) });
+    const building = analyzeBuilding(sources, options);
+    analyses.set(id, { building, scenes: new SceneCache(building) });
+    for (const old of [...analyses.keys()].slice(0, -KEPT_ANALYSES)) analyses.delete(old);
+    scope.postMessage({ id, building });
   } catch (problem) {
     scope.postMessage({ id, error: problem instanceof Error ? problem.message : String(problem), dxf: problem instanceof DxfError, fileId: current });
   }

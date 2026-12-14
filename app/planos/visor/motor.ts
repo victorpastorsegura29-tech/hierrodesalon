@@ -1,0 +1,2562 @@
+// Motor del visor 3D: uno solo para la vivienda y para el edificio (una
+// vivienda es un edificio de una planta), con un único contexto WebGL y una
+// única escena mientras la página está abierta.
+//
+// Cambiar de plantas, de modelo, de tema o de selección cambia tablas y
+// colores, nunca vuelve a montar nada. Las piezas de cada planta y modelo se
+// piden al trabajador la primera vez que hacen falta y se guardan. La cámara
+// se queda donde está salvo que se pida otra cosa.
+
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { formatNumber } from "@/lib/formato";
+import type { BuildingAnalysis, BuildingFloor } from "@/lib/planos/edificio";
+import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
+import { cellIndexAt, roomIdAt } from "@/lib/planos/escena";
+import { TELECOM_CABLE_NAMES } from "@/lib/planos/teleco";
+import { UNIT_TYPE_COLORS } from "../colores";
+import { isMouseWheelNotch, watchWheelGestures, wheelPixels, wheelZoomFactor } from "../gesto-rueda";
+import type { ModelSelection, ViewMode } from "../visor-tipos";
+import { CameraRig, isFlatView, ORTHO_MAX_SHARE, VIEW_ANGLES, type Pose } from "./camara";
+import { InstanceBatch, MergedLayer } from "./capas";
+import { buildingFrame, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorInstall, type InstanceKind, type ModelKind } from "./datos";
+import { VIEW_ORDER, viewStore, type DisplayMode, type PlanLink, type ViewName, type ViewState } from "./estado";
+import { requestFloorData } from "./fuente";
+import {
+  applySurfaceTheme,
+  CHANNEL_TABLE_WIDTH,
+  CONDUIT_MIN_RADIUS_PX,
+  createChannelTable,
+  createConduitMaterial,
+  createDotsMaterial,
+  createGlassMaterial,
+  createGroundShadowMaterial,
+  createHaloMaterial,
+  createInstanceMaterials,
+  createLineMaterial,
+  createSharedUniforms,
+  createSurfaceMaterial,
+  createSurfaceTheme,
+  createWallMaterials,
+  createWireMaterial,
+  DOOR_GHOST_OPACITY,
+  FLOOR_TABLE_SIZE,
+  readPalette,
+  type LineStyles,
+  type Palette,
+  type SurfaceFloor,
+} from "./materiales";
+import { floorLabelText, LabelLayer, roomLabelText, unitLabelRoom, unitLabelText, type LabelSpec } from "./rotulos";
+
+// ---------------------------------------------------------------------------
+// Criterios del visor (solo dibujo)
+// ---------------------------------------------------------------------------
+
+const ORBIT_FOV = 42;
+const WALK_FOV = 64;
+const WALK_FOV_MIN = 12;
+const WALK_FOV_MAX = 78;
+const EYE_HEIGHT_M = 1.6;
+const BODY_RADIUS_M = 0.16;
+const WALK_SPEED_M_S = 2.4;
+const TURN_SPEED_RAD_S = 1.7;
+const WALK_PIVOT_M = 0.01;
+/** Desde dónde se mira al empezar: una vivienda desde arriba y un poco de lado; un edificio, más bajo. */
+const HOME = { dwelling: { direction: new THREE.Vector3(-0.32, 1, 0.8), fill: 0.86 }, building: { direction: new THREE.Vector3(-0.5, 0.72, 0.9), fill: 0.88 } };
+/** Intensidad de cada luz desde fuera (maqueta) o por dentro. */
+const LIGHTING = {
+  outside: { sky: 1.6, sun: 1.75, bounce: 0.6, sunShadow: 0.42 },
+  inside: { sky: 1.75, sun: 1.3, bounce: 0.9, sunShadow: 0 },
+  environment: 0.12,
+  darkFactor: 0.86,
+};
+const CLOSE_UP_TUBE_PX = 92;
+/** Una imagen que tarda más que esto mientras se mueve es lenta (no da para ir suave). */
+const SLOW_FRAME_MS = 40;
+/** Ancho del tubo en pantalla a partir del cual se aclara y se ven los conductores. */
+const WIRE_REVEAL_PX = 16;
+/** Ancho del tubo en pantalla a partir del cual se dibuja con todo su detalle. */
+const NEAR_CONDUIT_PX = 7;
+/** Margen de las dos distancias anteriores (antes de tiempo mejor que tarde). */
+const DETAIL_MARGIN = 1.4;
+/** Al cambiar de vista se sigue en la zona mirada si se ve menos de esta parte de lo que se vería entero. */
+const KEEP_FOCUS_SHARE = 0.6;
+const DOOR_GHOST_RANGE_M = 2.5;
+/** Altura del corte cuando no hay corte (más que cualquier edificio). */
+const NO_CUT = 1e6;
+const HOVER_TOLERANCE_PX = 7;
+const TOUCH_TOLERANCE_PX = 20;
+const TAP_MOVE_PX = 7;
+const TAP_TIME_MS = 450;
+const DOUBLE_TAP_MS = 320;
+/** Velocidad de giro al arrastrar: una pantalla de alto son 0,9 vueltas. */
+const ORBIT_SPEED = 0.9;
+const KEY_ZOOM = 1.5;
+/** Separación entre plantas al separarlas. */
+const separationGap = (span: number, heightM: number) => THREE.MathUtils.clamp(span * 0.22, heightM * 0.9, heightM * 2.4);
+/** Cuánto del color de la unidad lleva el suelo en un edificio: normal, elegida y las demás si hay una elegida. */
+const UNIT_TINT = { normal: 0.5, chosen: 0.72, others: 0.08 };
+/** Muestras del gesto que cuentan para la velocidad al soltar. */
+const SAMPLE_WINDOW_MS = 100;
+/** Si el dedo lleva quieto más que esto al soltar, no hay inercia. */
+const STILL_BEFORE_RELEASE_MS = 60;
+
+interface GestureSample {
+  t: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * Hora del gesto en milisegundos (como `performance.now()`). Es la del
+ * propio evento: con imágenes lentas, los movimientos llegan juntos y la hora
+ * a la que se atienden no dice lo rápido que iba el dedo.
+ */
+function eventTime(event: Event): number {
+  return event.timeStamp > 0 ? event.timeStamp : performance.now();
+}
+
+/** Velocidad al soltar (píxeles por segundo): de la última muestra a la más vieja de la última décima. */
+export function releaseSpeed(samples: GestureSample[], end: number): { vx: number; vy: number } | null {
+  if (samples.length < 2) return null;
+  const last = samples[samples.length - 1];
+  if (end - last.t > STILL_BEFORE_RELEASE_MS) return null;
+  let first = samples.length - 2;
+  while (first > 0 && last.t - samples[first - 1].t <= SAMPLE_WINDOW_MS) first--;
+  const from = samples[first];
+  const span = Math.max(16, last.t - from.t) / 1000;
+  return { vx: (last.x - from.x) / span, vy: (last.y - from.y) / span };
+}
+
+export interface VisorProps {
+  building: BuildingAnalysis;
+  floorKeys: readonly string[];
+  model: ModelKind;
+  separated: boolean;
+  /** Filtros ocultos: circuitos (vivienda), códigos de circuito (edificio) o redes (telecomunicaciones). */
+  hidden: ReadonlySet<string>;
+  filterBy: "circuit" | "code" | "network";
+  /** Filtro resaltado desde la leyenda. */
+  highlight: string | null;
+  selection: ModelSelection | null;
+  selectedUnit: string | null;
+  mode: ViewMode;
+  coverLeft: number;
+}
+
+export interface VisorEvents {
+  onSelect: (selection: ModelSelection | null) => void;
+  onSelectUnit: (key: string | null) => void;
+  onModeChange: (mode: ViewMode) => void;
+  onIsolateFloor: (key: string) => void;
+  onUnavailable: () => void;
+}
+
+export interface VisorDom {
+  root: HTMLDivElement;
+  host: HTMLDivElement;
+  scaleBar: HTMLDivElement | null;
+  scaleText: HTMLSpanElement | null;
+  place: HTMLDivElement | null;
+  tip: HTMLDivElement | null;
+}
+
+interface Pick {
+  kind: "circuit" | "point";
+  channel: number;
+  circuitId: string | null;
+  pointId: number | null;
+  floorIndex: number;
+  at: THREE.Vector3;
+  depth: number;
+}
+
+interface SurfaceHit {
+  at: THREE.Vector3;
+  depth: number;
+  floorIndex: number;
+  onFloor: boolean;
+  pick: Pick | null;
+}
+
+const easeInOut = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+function lengthLabel(meters: number): string {
+  if (meters >= 1) return `${formatNumber(meters, 0)} m`;
+  if (meters >= 0.01) return `${formatNumber(meters * 100, 0)} cm`;
+  return `${formatNumber(meters * 1000, 0)} mm`;
+}
+
+// ---------------------------------------------------------------------------
+// Contenido de un edificio
+// ---------------------------------------------------------------------------
+
+interface FloorSlot {
+  floor: BuildingFloor;
+  base: FloorBase | null;
+  /** Caja de la planta (aproximada hasta que llega su base). */
+  bounds: THREE.Box3;
+  surface: { mesh: THREE.Mesh; shadow: THREE.Mesh; uniforms: SurfaceFloor; tints: THREE.DataTexture } | null;
+  installs: Partial<Record<ModelKind, { segments: Float32Array; points: FloorInstall["points"] }>>;
+  doors: number[];
+  requested: Set<string>;
+}
+
+interface DoorState {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  toM: number;
+  floorIndex: number;
+  opacity: number;
+  panel: number;
+  metals: number[];
+}
+
+/** Lo que se ha preparado de un edificio: piezas, tablas y datos para apuntar. */
+class Content {
+  readonly group = new THREE.Group();
+  readonly frame: BuildingFrame;
+  readonly slots: FloorSlot[];
+  readonly layers: Record<"walls" | "lines" | "glass" | "conduits" | "conduitsFar" | "wires" | "dots" | "halos", MergedLayer>;
+  readonly batches: Record<InstanceKind, InstanceBatch>;
+  readonly channels: ChannelInfo[] = [];
+  readonly channelIndex = new Map<string, number>();
+  readonly doors: DoorState[] = [];
+  readonly labels: LabelSpec[] = [];
+  readonly circuitCode = new Map<string, string>();
+  /** Copias que siguen al tema (cantos de forjado): lote y posición. */
+  readonly themed: Array<{ batch: InstanceKind; index: number }> = [];
+  readonly span: number;
+  readonly lowest: number;
+  /** Radio del tubo más gordo que lleva conductores dibujados (para saber cuándo hace falta dibujarlos). */
+  maxWireRadius = 0;
+  /** Radio del tubo más gordo (para saber cuándo hace falta el tubo con todo su detalle). */
+  maxConduitRadius = 0;
+
+  constructor(
+    readonly building: BuildingAnalysis,
+    private engine: Engine,
+  ) {
+    this.frame = buildingFrame(building);
+    for (const circuit of building.circuits) this.circuitCode.set(circuit.id, circuit.code);
+    this.lowest = Math.min(...building.floors.map((floor) => floor.elevationM));
+    this.slots = building.floors.map((floor) => ({ floor, base: null, bounds: footprintOf(floor, this.frame), surface: null, installs: {}, doors: [], requested: new Set() }));
+    const whole = new THREE.Box3();
+    for (const slot of this.slots) whole.union(slot.bounds);
+    const size = whole.getSize(new THREE.Vector3());
+    this.span = Math.max(size.x, size.z, 6);
+    const m = engine.materials;
+    // Cada pieza lleva su material en una lista: así se dibuja por tramos (las plantas que se ven).
+    const mesh = (material: THREE.Material, order: number) => {
+      const object = new THREE.Mesh(new THREE.BufferGeometry(), [material]);
+      object.frustumCulled = false;
+      object.renderOrder = order;
+      return object;
+    };
+    const wallSolid = mesh(m.wallSolid, 0);
+    const wallVeil = mesh(m.wallVeil, 2);
+    const lines = new THREE.LineSegments(new THREE.BufferGeometry(), [m.lines]);
+    lines.frustumCulled = false;
+    lines.renderOrder = 1;
+    const conduitA = mesh(m.conduitA, 5);
+    const conduitB = mesh(m.conduitB, 7);
+    const conduitFarA = mesh(m.conduitFarA, 5);
+    const conduitFarB = mesh(m.conduitFarB, 7);
+    const dots = new THREE.Points(new THREE.BufferGeometry(), [m.dots]);
+    dots.frustumCulled = false;
+    dots.renderOrder = 6;
+    const halos = new THREE.Points(new THREE.BufferGeometry(), [m.halos]);
+    halos.frustumCulled = false;
+    halos.renderOrder = 4;
+    this.layers = {
+      walls: new MergedLayer({ position: 3, normal: 3, aShade: 1, aKind: 1, aFloor: 1 }, true, [wallSolid, wallVeil]),
+      lines: new MergedLayer({ position: 3, aRole: 1, aFloor: 1 }, false, [lines]),
+      glass: new MergedLayer({ position: 3, aFloor: 1 }, true, [mesh(m.glass, 3)]),
+      conduits: new MergedLayer({ position: 3, normal: 3, aAxis: 3, aAlong: 1, aChannel: 1, aFloors: 1 }, true, [conduitA, conduitB]),
+      conduitsFar: new MergedLayer({ position: 3, normal: 3, aAxis: 3, aAlong: 1, aChannel: 1, aFloors: 1 }, true, [conduitFarA, conduitFarB]),
+      wires: new MergedLayer({ position: 3, normal: 3, aChannel: 1, aFloors: 1, aWire: 1 }, true, [mesh(m.wire, 0)]),
+      dots: new MergedLayer({ position: 3, aColor: 3, aSize: 1, aChannel: 1, aFloor: 1, aPanel: 1 }, false, [dots]),
+      halos: new MergedLayer({ position: 3, aChannel: 1, aFloor: 1 }, false, [halos]),
+    };
+    const g = engine.unitGeometries;
+    this.batches = {
+      litBox: new InstanceBatch(g.box, [m.instances.lit], [0]),
+      litCylinder: new InstanceBatch(g.cylinder, [m.instances.lit], [0]),
+      unlitBox: new InstanceBatch(g.box, [m.instances.unlit], [0]),
+      unlitSphere: new InstanceBatch(g.sphere, [m.instances.unlit], [0]),
+      glassBox: new InstanceBatch(g.box, [m.instances.glass], [3]),
+      doorPanel: new InstanceBatch(g.box, [m.instances.door, m.instances.doorGhost], [0, 2]),
+      doorMetal: new InstanceBatch(g.box, [m.instances.door, m.instances.doorGhost], [0, 2]),
+    };
+    for (const layer of Object.values(this.layers)) for (const object of layer.objects) this.group.add(object);
+    for (const batch of Object.values(this.batches)) for (const item of batch.meshes) this.group.add(item);
+    this.buildLabels();
+  }
+
+  /** Índice de un canal en las tablas del visor (lo registra si es nuevo). */
+  channel(info: ChannelInfo): number {
+    let index = this.channelIndex.get(info.key);
+    if (index === undefined) {
+      index = this.channels.length;
+      this.channels.push(info);
+      this.channelIndex.set(info.key, index);
+    }
+    return index;
+  }
+
+  addBase(base: FloorBase) {
+    const slot = this.slots[base.floorIndex];
+    if (slot.base) return;
+    slot.base = base;
+    slot.bounds.set(new THREE.Vector3(base.bounds.minX, base.elevation, base.bounds.minZ), new THREE.Vector3(base.bounds.maxX, base.elevation + Math.max(base.ceilingM, slot.floor.clearHeightM), base.bounds.maxZ));
+    this.layers.walls.append(base.walls, base.floorIndex, null);
+    this.layers.lines.append(base.lines, base.floorIndex, null);
+    this.layers.glass.append(base.glass, base.floorIndex, null);
+    // Puertas: cada hoja con sus copias (hoja y manetas) para poder aclararlas.
+    const doorStart = this.doors.length;
+    const panelStart = base.instances.doorPanel ? this.batches.doorPanel.append(base.instances.doorPanel) : 0;
+    const metalStart = base.instances.doorMetal ? this.batches.doorMetal.append(base.instances.doorMetal) : 0;
+    const metals = base.instances.doorMetal;
+    for (let i = 0; i < base.doors.length / 5; i++) {
+      const state: DoorState = { ax: base.doors[i * 5], az: base.doors[i * 5 + 1], bx: base.doors[i * 5 + 2], bz: base.doors[i * 5 + 3], toM: base.doors[i * 5 + 4], floorIndex: base.floorIndex, opacity: 1, panel: panelStart + i, metals: [] };
+      if (metals) for (let j = 0; j < metals.count; j++) if (metals.channels[j] === i) state.metals.push(metalStart + j);
+      this.doors.push(state);
+      slot.doors.push(doorStart + i);
+    }
+    for (const kind of ["litBox", "glassBox"] as const) {
+      const chunk = base.instances[kind];
+      if (!chunk) continue;
+      const start = this.batches[kind].append(chunk);
+      for (let j = 0; j < chunk.count; j++) if (chunk.channels[j] === -2) this.themed.push({ batch: kind, index: start + j });
+    }
+    // Suelo, techo y remates de esta planta, con sus imágenes de datos.
+    const surface = base.surface;
+    const data = new THREE.DataTexture(surface.data, surface.width, surface.height, THREE.RGBAFormat);
+    const units = new THREE.DataTexture(surface.units, surface.width, surface.height, THREE.RedFormat);
+    const tints = new THREE.DataTexture(new Uint8Array(256 * 4), 256, 1, THREE.RGBAFormat);
+    for (const texture of [data, units, tints]) {
+      texture.magFilter = THREE.NearestFilter;
+      texture.minFilter = THREE.NearestFilter;
+      texture.generateMipmaps = false;
+      texture.needsUpdate = true;
+    }
+    const sizeX = surface.width * surface.texel;
+    const sizeZ = surface.height * surface.texel;
+    const uniforms: SurfaceFloor = { uSurface: { value: data }, uUnits: { value: units }, uUnitTints: { value: tints }, uSurfaceSize: { value: new THREE.Vector2(sizeX, sizeZ) }, uSectionY: { value: -1e6 } };
+    const geometry = surfaceGeometry(surface.x0, surface.z0, sizeX, sizeZ, base.elevation, base.ceilingM, base.floorIndex);
+    const meshObject = new THREE.Mesh(geometry, createSurfaceMaterial(this.engine.shared, this.engine.surfaceTheme, uniforms));
+    meshObject.frustumCulled = false;
+    const shadowGeometry = surfaceGeometry(surface.x0, surface.z0, sizeX, sizeZ, base.elevation - 0.03, 0, base.floorIndex, true);
+    const shadow = new THREE.Mesh(shadowGeometry, createGroundShadowMaterial(this.engine.shared, this.engine.surfaceTheme, uniforms));
+    shadow.frustumCulled = false;
+    shadow.renderOrder = -1;
+    shadow.visible = false;
+    this.group.add(meshObject, shadow);
+    slot.surface = { mesh: meshObject, shadow, uniforms, tints };
+  }
+
+  addInstall(install: FloorInstall) {
+    const slot = this.slots[install.floorIndex];
+    if (slot.installs[install.model]) return;
+    const map = install.channels.map((info) => this.channel(info));
+    for (const info of install.channels) {
+      this.maxConduitRadius = Math.max(this.maxConduitRadius, info.radiusM);
+      if (info.key.startsWith("c:")) this.maxWireRadius = Math.max(this.maxWireRadius, info.radiusM);
+    }
+    const remap = (local: number) => map[local] ?? local;
+    for (const [layer, chunk] of [
+      [this.layers.conduits, install.conduits],
+      [this.layers.conduitsFar, install.conduitsFar],
+      [this.layers.wires, install.wires],
+      [this.layers.dots, install.dots],
+      [this.layers.halos, install.halos],
+    ] as const) {
+      layer.append(chunk, install.floorIndex, install.model, remap);
+    }
+    for (const [kind, chunk] of Object.entries(install.instances) as Array<[InstanceKind, NonNullable<FloorInstall["instances"][InstanceKind]>]>) this.batches[kind].append(chunk, remap);
+    // Datos para apuntar, ya con los canales del visor.
+    const segments = install.segments;
+    for (let i = 0; i < segments.length; i += SEGMENT_STRIDE) segments[i + 6] = remap(segments[i + 6]);
+    const points = install.points.map((point) => ({ ...point, channel: point.channel < 0 ? point.channel : remap(point.channel) }));
+    slot.installs[install.model] = { segments, points };
+  }
+
+  private buildLabels() {
+    const { building } = this;
+    const unitByKey = new Map(building.units.map((unit) => [unit.key, unit]));
+    building.floors.forEach((floor, floorIndex) => {
+      const x = (planX: number) => planX + floor.offset.x - this.frame.originX;
+      const z = (planY: number) => -(planY + floor.offset.y - this.frame.originY);
+      const y = floor.elevationM - this.frame.baseM;
+      for (const room of floor.analysis.rooms) {
+        this.labels.push({ id: `room:${floor.key}:${room.id}`, kind: "room", ...roomLabelText(room), x: x(room.center.x), y: y + 0.05, z: z(room.center.y), floorIndex });
+      }
+      if (building.single) return;
+      for (const unitKey of floor.unitKeys) {
+        const unit = unitByKey.get(unitKey);
+        const biggest = unit ? unitLabelRoom(unit, floor) : undefined;
+        if (!unit || !biggest) continue;
+        this.labels.push({ id: `unit:${floor.key}:${unit.key}`, kind: "unit", ...unitLabelText(unit, floor), x: x(biggest.center.x), y: y + 0.12, z: z(biggest.center.y), floorIndex });
+      }
+      const slot = this.slots[floorIndex];
+      this.labels.push({
+        id: `floor:${floor.key}`,
+        kind: "floor",
+        ...floorLabelText(floor),
+        x: slot.bounds.min.x - 1.2,
+        y: y + floor.clearHeightM / 2,
+        z: (slot.bounds.min.z + slot.bounds.max.z) / 2,
+        floorIndex,
+        onClick: () => this.engine.isolateFloor(floor.key),
+        actionLabel: `Ver solo ${floor.name}`,
+      });
+    });
+    for (const enclosure of building.telecom.enclosures) {
+      const floorIndex = building.floors.findIndex((floor) => floor.key === enclosure.floorKey);
+      if (floorIndex < 0) continue;
+      const floor = building.floors[floorIndex];
+      this.labels.push({
+        id: `enclosure:${enclosure.kind}:${enclosure.floorKey}`,
+        kind: "enclosure",
+        title: enclosure.kind.toUpperCase(),
+        subtitle: "Recinto de telecomunicaciones",
+        x: enclosure.position.x + floor.offset.x - this.frame.originX,
+        y: floor.elevationM - this.frame.baseM + 2.2,
+        z: -(enclosure.position.y + floor.offset.y - this.frame.originY),
+        floorIndex,
+        priority: 70,
+      });
+    }
+  }
+
+  dispose() {
+    for (const layer of Object.values(this.layers)) layer.dispose();
+    for (const batch of Object.values(this.batches)) batch.dispose();
+    for (const slot of this.slots) {
+      if (!slot.surface) continue;
+      slot.surface.mesh.geometry.dispose();
+      (slot.surface.mesh.material as THREE.Material).dispose();
+      slot.surface.shadow.geometry.dispose();
+      (slot.surface.shadow.material as THREE.Material).dispose();
+      slot.surface.uniforms.uSurface.value.dispose();
+      slot.surface.uniforms.uUnits.value.dispose();
+      slot.surface.tints.dispose();
+    }
+    this.group.removeFromParent();
+  }
+}
+
+/** Caja aproximada de una planta (por su cuadrícula), antes de tener su base. */
+function footprintOf(floor: BuildingFloor, frame: BuildingFrame): THREE.Box3 {
+  const { grid, inside } = floor.analysis.floor;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let iy = 0; iy < grid.ny; iy += 4) {
+    for (let ix = 0; ix < grid.nx; ix += 4) {
+      if (inside[iy * grid.nx + ix] !== 1) continue;
+      minX = Math.min(minX, ix);
+      maxX = Math.max(maxX, ix);
+      minY = Math.min(minY, iy);
+      maxY = Math.max(maxY, iy);
+    }
+  }
+  if (!Number.isFinite(minX)) {
+    minX = 0;
+    minY = 0;
+    maxX = grid.nx;
+    maxY = grid.ny;
+  }
+  const x = (cell: number) => grid.originX + cell * grid.cell + floor.offset.x - frame.originX;
+  const z = (cell: number) => -(grid.originY + cell * grid.cell + floor.offset.y - frame.originY);
+  const y = floor.elevationM - frame.baseM;
+  return new THREE.Box3(new THREE.Vector3(x(minX), y, z(maxY + 4)), new THREE.Vector3(x(maxX + 4), y + floor.clearHeightM, z(minY)));
+}
+
+/** Cuatro cuadrados sobre la imagen de la planta: suelo, techo (mira hacia abajo), remate y remate del corte. */
+function surfaceGeometry(x0: number, z0: number, sizeX: number, sizeZ: number, elevation: number, ceiling: number, floorIndex: number, single = false): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const kinds: number[] = [];
+  const index: number[] = [];
+  const quad = (y: number, kind: number, down: boolean) => {
+    const first = positions.length / 3;
+    // Esquinas: (x0, z0) es la esquina de la Y del plano más baja (la Z más alta).
+    const corners: Array<[number, number, number, number]> = [
+      [x0, z0, 0, 0],
+      [x0 + sizeX, z0, 1, 0],
+      [x0 + sizeX, z0 - sizeZ, 1, 1],
+      [x0, z0 - sizeZ, 0, 1],
+    ];
+    for (const [x, z, u, v] of corners) {
+      positions.push(x, y, z);
+      normals.push(0, down ? -1 : 1, 0);
+      uvs.push(u, v);
+      kinds.push(kind);
+    }
+    if (down) index.push(first, first + 2, first + 1, first, first + 3, first + 2);
+    else index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+  };
+  quad(elevation, 0, false);
+  if (!single) {
+    quad(elevation + ceiling, 1, true);
+    quad(elevation + ceiling + 0.003, 2, false);
+    quad(elevation, 3, false);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute("aKind", new THREE.Float32BufferAttribute(kinds, 1));
+  geometry.setAttribute("aFloor", new THREE.Float32BufferAttribute(new Array(kinds.length).fill(floorIndex), 1));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+// ---------------------------------------------------------------------------
+// Motor
+// ---------------------------------------------------------------------------
+
+
+export class Engine {
+  renderer: THREE.WebGLRenderer | null = null;
+  available = true;
+  readonly scene = new THREE.Scene();
+  readonly shared = createSharedUniforms();
+  readonly surfaceTheme = createSurfaceTheme();
+  readonly lineStyles: LineStyles = { uEdgeStyle: { value: new THREE.Vector4() }, uFrameStyle: { value: new THREE.Vector4() }, uMarkStyle: { value: new THREE.Vector4() } };
+  readonly materials;
+  readonly unitGeometries = {
+    box: new THREE.BoxGeometry(1, 1, 1),
+    cylinder: new THREE.CylinderGeometry(1, 1, 1, 16),
+    sphere: new THREE.SphereGeometry(1, 12, 8),
+  };
+  readonly rig = new CameraRig();
+  private content: Content | null = null;
+  private props: VisorProps | null = null;
+  private events: VisorEvents | null = null;
+  private dom: VisorDom | null = null;
+  private labels = new LabelLayer();
+  private palette: Palette | null = null;
+  private lights = { sky: new THREE.HemisphereLight(0xf4f7ff, 0xe9edf3, 1), sun: new THREE.DirectionalLight(0xfff3e0, 1), bounce: new THREE.DirectionalLight(0xffffff, 1) };
+  // Estado de la escena.
+  private lifts: number[] = [];
+  private liftGoal: number[] = [];
+  private liftAnimation: { from: number[]; elapsed: number } | null = null;
+  private visibleFloors = new Set<number>();
+  private interior = false;
+  private viewMode: ViewMode = "orbit";
+  private walkFloor = 0;
+  private moved = false;
+  private homePending = true;
+  private hover: Pick | null = null;
+  private cover = { goal: 0, shown: 0 };
+  // Pintado bajo demanda.
+  private frame = 0;
+  private lastTime = 0;
+  private needsRender = true;
+  private animations = new Set<(dt: number) => boolean>();
+  private resizeObserver: ResizeObserver | null = null;
+  private themeObserver: MutationObserver | null = null;
+  private reducedMotion = false;
+  private pixelRatio = 1;
+  private lowRes = false;
+  private slowFrames = 0;
+  private lastFrameAt = 0;
+  private wiresShown = true;
+  private nearConduits = true;
+  private settleTimer = 0;
+  private interactionUntil = 0;
+  private detachEvents: (() => void) | null = null;
+  // Recorrido interior.
+  private keys = new Set<string>();
+  private walkGoal: THREE.Vector3 | null = null;
+  // Gestos.
+  private pointers = new Map<number, { x: number; y: number; type: string }>();
+  private drag: { id: number; startX: number; startY: number; lastX: number; lastY: number; time: number; mode: "orbit" | "pan" | "look"; pivot: THREE.Vector3; depth: number; samples: GestureSample[] } | null = null;
+  private twoFinger: { gap: number; angle: number; cx: number; cy: number; pivot: THREE.Vector3; depth: number; fov: number } | null = null;
+  private lastTap: { x: number; y: number; time: number } | null = null;
+  /** Elegir algo con un toque espera a ver si es un doble toque. */
+  private tapTimer = 0;
+  private wheelZoom: { factor: number; point: THREE.Vector3; left: number } | null = null;
+  private hoverFrame = 0;
+
+  constructor() {
+    const instances = createInstanceMaterials(this.shared);
+    const walls = createWallMaterials(this.shared);
+    this.materials = {
+      wallSolid: walls.solid,
+      wallVeil: walls.veil,
+      lines: createLineMaterial(this.shared, this.lineStyles),
+      glass: createGlassMaterial(this.shared),
+      instances,
+      conduitA: createConduitMaterial(this.shared, 0),
+      conduitB: createConduitMaterial(this.shared, 1),
+      conduitFarA: createConduitMaterial(this.shared, 0, true),
+      conduitFarB: createConduitMaterial(this.shared, 1, true),
+      wire: createWireMaterial(this.shared),
+      dots: createDotsMaterial(this.shared),
+      halos: createHaloMaterial(this.shared),
+    };
+    this.lights.bounce.position.set(0.3, -1, -0.25);
+    this.scene.add(this.lights.sky, this.lights.sun, this.lights.bounce);
+    this.lifts = new Array(FLOOR_TABLE_SIZE).fill(0);
+    this.liftGoal = new Array(FLOOR_TABLE_SIZE).fill(0);
+  }
+
+  // ----- Estado de las vistas (lo guarda `viewStore`, que lee la barra de herramientas) -----
+
+  private get viewState(): ViewState {
+    return viewStore.get();
+  }
+
+  private setViewState(patch: Partial<ViewState>) {
+    const view = this.viewState.view;
+    viewStore.set(patch);
+    // En planta y en alzados no se pinta la sombra del sol: se leen como un plano.
+    if (patch.view !== undefined && patch.view !== view) this.applyLighting();
+  }
+
+  // ----- Montar y desmontar -----
+
+  /** Pone el lienzo dentro de la página. Devuelve `false` si el navegador no puede dibujar en 3D. */
+  mount(dom: VisorDom, props: VisorProps, events: VisorEvents): boolean {
+    if (!this.available) return false;
+    if (!this.renderer) {
+      try {
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      } catch {
+        this.available = false;
+        return false;
+      }
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.domElement.style.display = "block";
+      this.renderer.domElement.style.touchAction = "none";
+      this.renderer.domElement.style.width = "100%";
+      this.renderer.domElement.style.height = "100%";
+      // Reflejos suaves para tubos, conductores y mecanismos (una sola vez).
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const room = new RoomEnvironment();
+      this.scene.environment = pmrem.fromScene(room, 0.04).texture;
+      room.dispose();
+      pmrem.dispose();
+    }
+    this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.dom = dom;
+    this.events = events;
+    dom.host.appendChild(this.renderer.domElement);
+    dom.root.appendChild(this.labels.element);
+    this.pixelRatio = Math.min(window.devicePixelRatio, 2);
+    this.renderer.setPixelRatio(this.pixelRatio);
+    this.lowRes = false;
+    this.applyTheme();
+    this.themeObserver = new MutationObserver(() => {
+      this.applyTheme();
+      this.invalidate();
+    });
+    this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(dom.host);
+    this.attachEvents();
+    viewStore.connect({ setView: (view) => this.setView(view), setDisplay: (display) => this.setDisplay(display), setCut: (height) => this.setCut(height) });
+    this.update(props, events);
+    // Al volver a montarse con lo mismo, `update` no pide nada: aquí se dice si ya está todo.
+    this.requestVisible();
+    this.applyDisplay();
+    this.resize();
+    // Al volver de la pestaña «Planta» con la vista en planta puesta: la misma zona y el mismo zoom.
+    const link = viewStore.takePlanLink();
+    if (link && this.viewState.view === "top") this.showPlanLink(link);
+    return true;
+  }
+
+  unmount(dom: VisorDom) {
+    if (this.dom !== dom) return;
+    viewStore.leavePlanLink(this.planLinkNow());
+    viewStore.connect(null);
+    this.detachEvents?.();
+    this.detachEvents = null;
+    this.resizeObserver?.disconnect();
+    this.themeObserver?.disconnect();
+    if (this.frame) cancelAnimationFrame(this.frame);
+    if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+    this.cancelPendingTap();
+    this.frame = 0;
+    this.keys.clear();
+    this.pointers.clear();
+    this.drag = null;
+    this.twoFinger = null;
+    this.rig.stopFlight();
+    this.rig.stopInertia();
+    this.renderer?.domElement.remove();
+    this.labels.element.remove();
+    dom.root.dataset.ready = "false";
+    this.dom = null;
+    this.events = null;
+  }
+
+  // ----- Propiedades de la página -----
+
+  update(props: VisorProps, events: VisorEvents) {
+    const previous = this.props;
+    this.props = props;
+    this.events = events;
+    if (!previous || previous.building !== props.building) this.setBuilding(props.building);
+    const floorsChanged = !previous || previous.building !== props.building || previous.floorKeys.join("|") !== props.floorKeys.join("|");
+    if (floorsChanged || previous.separated !== props.separated) this.updateFloors(!previous || previous.building !== props.building);
+    if (!previous || previous.model !== props.model || floorsChanged) {
+      this.refreshLayerFilter();
+      this.requestVisible();
+    }
+    this.refreshChannels();
+    if (!previous || previous.selectedUnit !== props.selectedUnit || previous.building !== props.building) this.refreshUnitTints();
+    if (!previous || previous.coverLeft !== props.coverLeft) this.setCover(props.coverLeft);
+    if (previous && previous.mode !== props.mode) this.setMode(props.mode);
+    else if (!previous && props.mode === "walk") this.setMode("walk");
+    if (this.dom) {
+      const selection = props.selection;
+      this.dom.root.dataset.selected = selection ? (selection.kind === "circuit" ? selection.id : `punto-${selection.id}`) : (props.selectedUnit ?? "");
+      this.dom.root.dataset.floors = String(this.visibleFloors.size);
+      this.dom.root.dataset.model = props.model;
+    }
+    this.updateCutState();
+    this.invalidate();
+  }
+
+  private setBuilding(building: BuildingAnalysis) {
+    this.content?.dispose();
+    this.content = new Content(building, this);
+    this.scene.add(this.content.group);
+    this.labels.setLabels(this.content.labels);
+    this.lifts.fill(0);
+    this.liftGoal.fill(0);
+    this.liftAnimation = null;
+    this.homePending = true;
+    this.moved = false;
+    this.hover = null;
+    this.cancelPendingTap();
+    this.doorsChanged = true;
+    if (this.viewMode === "walk") this.leaveWalk(false);
+    const sizes = this.content.slots.map((slot) => slot.bounds.getSize(new THREE.Vector3()).length());
+    this.rig.sceneRadius = Math.max(4, ...sizes);
+  }
+
+  // ----- Plantas visibles y separación -----
+
+  private updateFloors(fresh: boolean) {
+    const content = this.content!;
+    const props = this.props!;
+    const keys = new Set(props.floorKeys);
+    this.visibleFloors = new Set(content.slots.map((slot, index) => (keys.has(slot.floor.key) ? index : -1)).filter((index) => index >= 0));
+    if (this.visibleFloors.size === 0) this.visibleFloors.add(0);
+    // Al separar, cada planta sube tantos huecos como plantas visibles tiene debajo.
+    const gap = separationGap(content.span, content.slots[0]?.floor.heightM ?? 3);
+    let below = 0;
+    content.slots.forEach((_slot, index) => {
+      this.liftGoal[index] = props.separated ? below * gap : 0;
+      if (this.visibleFloors.has(index)) below++;
+    });
+    if (fresh || this.reducedMotion) {
+      for (let i = 0; i < content.slots.length; i++) this.lifts[i] = this.liftGoal[i];
+      this.liftAnimation = null;
+    } else if (content.slots.some((_slot, index) => this.lifts[index] !== this.liftGoal[index])) {
+      this.liftAnimation = { from: this.lifts.slice(), elapsed: 0 };
+      if (!this.moved) this.homePending = true;
+    }
+    this.writeFloorTable();
+    this.refreshLayerFilter();
+    // Sombra de apoyo: solo bajo la planta visible más baja.
+    const lowest = Math.min(...this.visibleFloors);
+    content.slots.forEach((slot, index) => {
+      if (slot.surface) slot.surface.shadow.visible = index === lowest && this.viewState.display !== "install";
+    });
+    // Si lo que se ve queda del todo fuera de la pantalla, la cámara va a buscarlo.
+    if (!fresh && !this.homePending && this.dom && this.contentOffScreen()) this.goHome(650);
+  }
+
+  /**
+   * Qué trozos de cada pieza se dibujan: los de las plantas entre la más baja
+   * y la más alta que se ven (por ellas pasan los montantes) y, de la
+   * instalación, solo los del modelo puesto.
+   */
+  private refreshLayerFilter() {
+    const content = this.content;
+    const props = this.props;
+    if (!content || !props) return;
+    const visible = [...this.visibleFloors];
+    const low = Math.min(...visible);
+    const high = Math.max(...visible);
+    const model = props.model;
+    const filter = (floorIndex: number, chunkModel: string | null) => floorIndex >= low && floorIndex <= high && (chunkModel === null || chunkModel === model);
+    for (const layer of Object.values(content.layers)) layer.setFilter(filter);
+    content.slots.forEach((slot, index) => {
+      if (!slot.surface) return;
+      const structure = this.viewState.display !== "install";
+      slot.surface.mesh.visible = structure && this.visibleFloors.has(index);
+    });
+  }
+
+  private writeFloorTable() {
+    const content = this.content;
+    if (!content) return;
+    const table = this.shared.uFloorTable.value;
+    const data = table.image.data as Float32Array;
+    data.fill(0);
+    const visible = [...this.visibleFloors];
+    const low = Math.min(...visible);
+    const high = Math.max(...visible);
+    content.slots.forEach((_slot, index) => {
+      if (index >= FLOOR_TABLE_SIZE) return;
+      data[index * 4] = this.lifts[index];
+      data[index * 4 + 1] = this.visibleFloors.has(index) ? 1 : 0;
+      // Entre la más baja y la más alta que se ven: los montantes pasan por ellas.
+      data[index * 4 + 2] = index >= low && index <= high ? 1 : 0;
+      data[index * 4 + 3] = this.cutWorldAt(index);
+    });
+    table.needsUpdate = true;
+  }
+
+  /** Pide las piezas que faltan de las plantas que se ven (primero las bases). */
+  private requestVisible() {
+    const content = this.content;
+    const props = this.props;
+    if (!content || !props) return;
+    const wanted: Array<{ index: number; part: "base" | ModelKind }> = [];
+    for (const index of [...this.visibleFloors].sort((a, b) => a - b)) wanted.push({ index, part: "base" });
+    for (const index of [...this.visibleFloors].sort((a, b) => a - b)) wanted.push({ index, part: props.model });
+    let pending = 0;
+    for (const { index, part } of wanted) {
+      const slot = content.slots[index];
+      const loaded = part === "base" ? slot.base !== null : slot.installs[part] !== undefined;
+      if (loaded) continue;
+      pending++;
+      if (slot.requested.has(part)) continue;
+      slot.requested.add(part);
+      requestFloorData(content.building, part === "base" ? { floorIndex: index, part: "base" } : { floorIndex: index, part })
+        .then((data) => {
+          if (this.content !== content) return;
+          if (data.part === "base") content.addBase(data.base);
+          else content.addInstall(data.install);
+          this.refreshChannels();
+          this.refreshUnitTints();
+          this.updateFloors(false);
+          this.updateCutState();
+          this.applyDisplay();
+          this.requestVisible();
+          this.invalidate();
+        })
+        .catch(() => {
+          slot.requested.delete(part);
+        });
+    }
+    if (this.dom) this.dom.root.dataset.ready = pending === 0 ? "true" : "false";
+    if (pending === 0 && this.homePending && this.rig.width > 1) {
+      this.homePending = false;
+      this.goHome(0);
+    }
+  }
+
+  // ----- Canales: color, oculto y resaltado -----
+
+  private channelFilter(key: string): string | null {
+    const props = this.props!;
+    if (key.startsWith("c:")) {
+      const id = key.slice(2);
+      return props.filterBy === "circuit" ? id : (this.content?.circuitCode.get(id) ?? id);
+    }
+    if (key === "link:individual" || key === "link:shaft") return "di";
+    if (key === "link:general") return "lga";
+    if (key === "tel:secondary" || key === "tel:principal") return "canalizaciones";
+    if (key.startsWith("tel:")) return key.slice(4);
+    return null;
+  }
+
+  private channelModel(key: string): ModelKind {
+    return key.startsWith("tel:") || key === "none:telecom" ? "telecom" : "electric";
+  }
+
+  /** Circuito (canal) que lleva lo elegido. */
+  private chosenChannel(): string | null {
+    const selection = this.props?.selection;
+    if (!selection) return null;
+    if (selection.kind === "circuit") return `c:${selection.id}`;
+    const point = this.findPoint(selection.id, selection.floorKey);
+    return point?.circuitId ? `c:${point.circuitId}` : null;
+  }
+
+  private refreshChannels() {
+    const content = this.content;
+    const props = this.props;
+    if (!content || !props) return;
+    const rows = Math.ceil(Math.max(1, content.channels.length) / CHANNEL_TABLE_WIDTH) * 2;
+    let table = this.shared.uChannelTable.value;
+    if (table.image.height < rows) {
+      table.dispose();
+      table = createChannelTable(rows);
+      this.shared.uChannelTable.value = table;
+    }
+    const data = table.image.data as Float32Array;
+    const chosen = this.chosenChannel();
+    const hoverKey = this.hover ? (content.channels[this.hover.channel]?.key ?? null) : null;
+    const highlight = props.highlight;
+    let emphasis = false;
+    const color = new THREE.Color();
+    content.channels.forEach((info, index) => {
+      const column = index % CHANNEL_TABLE_WIDTH;
+      const block = Math.floor(index / CHANNEL_TABLE_WIDTH);
+      const row0 = (block * 2 * CHANNEL_TABLE_WIDTH + column) * 4;
+      const row1 = ((block * 2 + 1) * CHANNEL_TABLE_WIDTH + column) * 4;
+      color.set(info.color);
+      data[row0] = color.r;
+      data[row0 + 1] = color.g;
+      data[row0 + 2] = color.b;
+      data[row0 + 3] = info.radiusM;
+      const filter = this.channelFilter(info.key);
+      const hidden = this.channelModel(info.key) !== props.model || (filter !== null && props.hidden.has(filter));
+      const strong = !hidden && chosen === info.key;
+      const soft = !hidden && !strong && (hoverKey === info.key || (highlight !== null && filter === highlight));
+      if (strong || soft) emphasis = true;
+      data[row1] = hidden ? 1 : 0;
+      data[row1 + 1] = strong ? 2 : soft ? 1 : 0;
+      data[row1 + 2] = 1;
+    });
+    // Atenuar los demás: más si hay uno elegido que si solo se pasa por encima.
+    const anySoft = hoverKey !== null || highlight !== null;
+    content.channels.forEach((info, index) => {
+      const column = index % CHANNEL_TABLE_WIDTH;
+      const block = Math.floor(index / CHANNEL_TABLE_WIDTH);
+      const row1 = ((block * 2 + 1) * CHANNEL_TABLE_WIDTH + column) * 4;
+      if (data[row1 + 1] > 0.5) return;
+      data[row1 + 2] = chosen ? 0.2 : anySoft && emphasis ? 0.45 : 1;
+    });
+    table.needsUpdate = true;
+    this.shared.uEmphasisActive.value = emphasis ? 1 : 0;
+    this.shared.uChosenActive.value = chosen ? 1 : 0;
+    this.materials.conduitA.depthWrite = !emphasis;
+    this.materials.conduitFarA.depthWrite = !emphasis;
+    // La segunda pasada (lo resaltado por encima) solo hace falta si hay algo resaltado.
+    content.layers.conduits.setObjectWanted(1, emphasis);
+    content.layers.conduitsFar.setObjectWanted(1, emphasis);
+    this.invalidate();
+  }
+
+  /** Color de cada unidad en el suelo (edificios). */
+  private refreshUnitTints() {
+    const content = this.content;
+    const props = this.props;
+    if (!content || !props) return;
+    const unitType = new Map(content.building.units.map((unit) => [unit.key, unit.type]));
+    const color = new THREE.Color();
+    for (const slot of content.slots) {
+      if (!slot.surface) continue;
+      const data = slot.surface.tints.image.data as Uint8Array;
+      data.fill(0);
+      if (!content.building.single) {
+        slot.floor.unitKeys.forEach((key, index) => {
+          const share = props.selectedUnit === null ? UNIT_TINT.normal : key === props.selectedUnit ? UNIT_TINT.chosen : UNIT_TINT.others;
+          color.set(UNIT_TYPE_COLORS[unitType.get(key) ?? "common"]);
+          data.set([Math.round(color.r * 255), Math.round(color.g * 255), Math.round(color.b * 255), Math.round(share * 255)], (index + 1) * 4);
+        });
+      }
+      slot.surface.tints.needsUpdate = true;
+    }
+    this.invalidate();
+  }
+
+  // ----- Tema -----
+
+  private applyTheme() {
+    const palette = readPalette();
+    this.palette = palette;
+    const dim = palette.dark ? LIGHTING.darkFactor : 1;
+    this.lights.sky.color.set(palette.dark ? 0xe6ecff : 0xf4f7ff);
+    this.lights.sky.groundColor.set(palette.dark ? 0x8793ad : 0xe9edf3);
+    this.lights.sun.color.set(palette.dark ? 0xffffff : 0xfff3e0);
+    this.scene.environmentIntensity = LIGHTING.environment * dim;
+    this.applyLighting();
+    applySurfaceTheme(this.surfaceTheme, palette);
+    this.materials.wallSolid.color.copy(palette.wall);
+    this.materials.wallVeil.color.copy(palette.dark ? palette.foreground : palette.mutedForeground);
+    this.materials.wallVeil.opacity = palette.dark ? 0.07 : 0.09;
+    this.materials.glass.color.copy(palette.glass);
+    const style = (target: THREE.Vector4, color: THREE.Color, alpha: number) => target.set(color.r, color.g, color.b, alpha);
+    style(this.lineStyles.uEdgeStyle.value, palette.foreground, palette.dark ? 0.32 : 0.42);
+    style(this.lineStyles.uFrameStyle.value, palette.glass, 0.85);
+    style(this.lineStyles.uMarkStyle.value, palette.mutedForeground, 0.55);
+    this.materials.dots.uniforms.uRing.value.copy(palette.card);
+    this.materials.dots.uniforms.uPanelColor.value.set(palette.dark ? "#e2e8f0" : "#0f172a");
+    this.materials.halos.uniforms.uOpacity.value = palette.dark ? 0.75 : 0.6;
+    const content = this.content;
+    if (content) for (const item of content.themed) content.batches[item.batch].setColor(item.index, palette.cap);
+    this.labels.remeasure();
+  }
+
+  private applyLighting() {
+    const palette = this.palette;
+    const mood = this.interior ? LIGHTING.inside : LIGHTING.outside;
+    const dim = palette?.dark ? LIGHTING.darkFactor : 1;
+    this.lights.sky.intensity = mood.sky * dim;
+    this.lights.sun.intensity = mood.sun * dim;
+    this.lights.bounce.intensity = mood.bounce * dim;
+    const sun = new THREE.Vector3(-0.38, 1, 0.3).normalize();
+    this.lights.sun.position.copy(sun);
+    this.surfaceTheme.uSunShadow.value = isFlatView(this.viewState.view) ? 0 : mood.sunShadow;
+  }
+
+  // ----- Vistas, modos y corte -----
+
+  setView(view: ViewName, animate = true) {
+    if (this.viewMode === "walk") this.leaveWalk(true);
+    this.setViewState({ view });
+    this.moved = true;
+    this.flyToView(view, animate ? 750 : 0);
+  }
+
+  setDisplay(display: DisplayMode) {
+    this.setViewState({ display });
+    this.applyDisplay();
+    this.invalidate();
+  }
+
+  private applyDisplay() {
+    const display = this.viewState.display;
+    this.shared.uXray.value = display === "xray" ? 1 : 0;
+    this.shared.uStructure.value = display === "install" ? 0 : 1;
+    const content = this.content;
+    if (!content) return;
+    const structure = display !== "install";
+    content.layers.walls.setWanted(structure);
+    content.layers.lines.setWanted(structure);
+    content.layers.glass.setWanted(structure);
+    content.batches.doorPanel.setWanted(structure);
+    content.batches.doorMetal.setWanted(structure);
+    const lowest = Math.min(...this.visibleFloors);
+    content.slots.forEach((slot, index) => {
+      if (!slot.surface) return;
+      slot.surface.mesh.visible = structure && this.visibleFloors.has(index);
+      slot.surface.shadow.visible = structure && index === lowest;
+    });
+    this.doorsChanged = true;
+  }
+
+  /** Planta que se está mirando: la única que se ve o la que tiene el centro de la cámara. */
+  private lookedFloorIndex(): number {
+    const content = this.content;
+    if (!content) return 0;
+    const visible = [...this.visibleFloors].sort((a, b) => a - b);
+    if (visible.length === 1) return visible[0];
+    const target = this.rig.target();
+    for (const index of visible) {
+      const slot = content.slots[index];
+      const base = slot.bounds.min.y + this.lifts[index];
+      if (target.y >= base - 0.2 && target.y <= base + slot.floor.heightM) return index;
+    }
+    return visible[visible.length - 1];
+  }
+
+  /**
+   * Planta en la que corta el corte (y la que se ve desde arriba): la única
+   * que se ve o, con varias apiladas, la de más arriba. Para cortar otra, se
+   * toca su rótulo y se queda sola.
+   */
+  private cutFloorIndex(): number {
+    return this.visibleFloors.size === 0 ? 0 : Math.max(...this.visibleFloors);
+  }
+
+  /** Plantas separadas: el corte se hace en cada una a su altura. */
+  private cutsEveryFloor(): boolean {
+    return this.props?.separated === true && this.visibleFloors.size > 1;
+  }
+
+  /** Altura libre de una planta (hasta el techo). */
+  private clearOf(slot: FloorSlot): number {
+    return slot.base?.ceilingM ?? slot.floor.clearHeightM;
+  }
+
+  /**
+   * Altura del corte en el mundo para lo de una planta. Con las plantas
+   * apiladas, todo se corta a la altura del corte en la planta elegida (lo de
+   * encima se quita y lo de debajo queda bajo su forjado); separadas, cada
+   * planta a su altura.
+   */
+  private cutWorldAt(index: number): number {
+    const content = this.content;
+    const cut = this.viewState.cut;
+    if (!content || cut === null) return NO_CUT;
+    const at = this.cutsEveryFloor() ? index : this.cutFloorIndex();
+    const slot = content.slots[at];
+    if (!slot) return NO_CUT;
+    return slot.bounds.min.y + this.lifts[at] + Math.min(cut, this.clearOf(slot));
+  }
+
+  setCut(height: number | null) {
+    this.setViewState({ cut: height });
+    this.updateCutState();
+    this.invalidate();
+  }
+
+  private updateCutState() {
+    const content = this.content;
+    if (!content) return;
+    const cut = this.viewState.cut;
+    const every = this.cutsEveryFloor();
+    const index = this.cutFloorIndex();
+    const cutMax = every ? Math.max(...[...this.visibleFloors].map((i) => this.clearOf(content.slots[i]))) : this.clearOf(content.slots[index]);
+    // El nombre de la planta solo hace falta si se ven varias.
+    const cutFloor = this.visibleFloors.size < 2 ? "" : every ? "cada planta" : content.slots[index].floor.name;
+    this.setViewState({ cutFloor, cutMax: Math.round(cutMax * 100) / 100 });
+    for (const [i, other] of content.slots.entries()) {
+      if (!other.surface) continue;
+      const cutsHere = cut !== null && (every ? this.visibleFloors.has(i) : i === index);
+      other.surface.uniforms.uSectionY.value = cutsHere ? other.bounds.min.y + Math.min(cut, this.clearOf(other)) - 0.003 : -1e6;
+    }
+    this.writeFloorTable();
+  }
+
+  /** Enseña solo una planta (al tocar su rótulo). */
+  isolateFloor(key: string) {
+    this.events?.onIsolateFloor(key);
+  }
+
+  private setMode(mode: ViewMode) {
+    if (mode === this.viewMode) return;
+    if (mode === "walk") this.enterWalk();
+    else this.leaveWalk(true);
+  }
+
+  // ----- Encuadres -----
+
+  /** Caja de lo que se ve ahora (plantas visibles, ya separadas). */
+  private visibleBox(): THREE.Box3 {
+    const box = new THREE.Box3();
+    const content = this.content;
+    if (!content) return box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(8, 3, 8));
+    for (const index of this.visibleFloors) {
+      const slot = content.slots[index];
+      const piece = slot.bounds.clone();
+      piece.max.y += (slot.floor.repeat - 1) * slot.floor.heightM;
+      piece.translate(new THREE.Vector3(0, this.liftGoal[index], 0));
+      box.union(piece);
+    }
+    if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(8, 3, 8));
+    return box;
+  }
+
+  private homePose(view: ViewName): Pose {
+    const box = this.visibleBox();
+    const single = this.content?.building.single ?? true;
+    const home = single ? HOME.dwelling : HOME.building;
+    if (view === "perspective") {
+      const direction = home.direction.clone().normalize().negate();
+      return this.rig.frame(box, Math.atan2(-direction.x, -direction.z), Math.asin(-direction.y), false, home.fill, ORBIT_FOV);
+    }
+    const angles = VIEW_ANGLES[view];
+    return this.rig.frame(box, angles.yaw, angles.pitch, true, 0.9);
+  }
+
+  private goHome(duration: number, onDone?: () => void) {
+    const pose = this.homePose(this.viewState.view);
+    this.rig.flyTo(pose, this.reducedMotion ? 0 : duration, onDone);
+    this.invalidate();
+  }
+
+  /**
+   * Vuelo a una vista. Si se estaba mirando de cerca una zona (bastante más
+   * cerca que el encuadre de todo), la vista nueva sigue en esa zona y con el
+   * mismo zoom; si no, enseña todo lo que se ve.
+   */
+  private flyToView(view: ViewName, duration: number) {
+    const pose = this.homePose(view);
+    const current = this.rig.target();
+    const currentHalf = this.rig.visibleHalf();
+    const homeHalf = pose.ortho ? pose.orthoHalf : pose.distance * Math.tan(THREE.MathUtils.degToRad(pose.fov) / 2);
+    const box = this.visibleBox().expandByScalar(0.5);
+    if (this.moved && box.containsPoint(current) && currentHalf < homeHalf * KEEP_FOCUS_SHARE) {
+      const forward = new THREE.Vector3(-Math.sin(pose.yaw) * Math.cos(pose.pitch), -Math.sin(pose.pitch), -Math.cos(pose.yaw) * Math.cos(pose.pitch));
+      pose.target.copy(current);
+      if (pose.ortho) {
+        // Lo mirado se queda en el centro; en altura (o en fondo), en mitad de lo que se ve.
+        pose.target.addScaledVector(forward, box.getCenter(new THREE.Vector3()).sub(current).dot(forward));
+        pose.orthoHalf = currentHalf;
+      } else pose.distance = Math.max(this.rig.minDistance, currentHalf / Math.tan(THREE.MathUtils.degToRad(pose.fov) / 2));
+    }
+    this.rig.flyTo(pose, this.reducedMotion ? 0 : duration);
+    this.invalidate();
+  }
+
+  private contentOffScreen(): boolean {
+    const box = this.visibleBox();
+    this.rig.apply();
+    const corners: THREE.Vector3[] = [];
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.rig.camera.projectionMatrix, this.rig.camera.matrixWorldInverse));
+    return !frustum.intersectsBox(box);
+  }
+
+  // ----- Tamaño y ficha -----
+
+  private resize() {
+    const dom = this.dom;
+    const renderer = this.renderer;
+    if (!dom || !renderer) return;
+    const width = dom.host.clientWidth;
+    const height = dom.host.clientHeight;
+    if (width === 0 || height === 0) return;
+    this.rig.width = width;
+    this.rig.height = height;
+    this.shared.uViewportHeight.value = height;
+    renderer.setSize(width, height, false);
+    this.shared.uPixelRatio.value = renderer.getPixelRatio();
+    if (this.homePending && this.allVisibleLoaded()) {
+      this.homePending = false;
+      this.goHome(0);
+    } else if (!this.moved && !this.rig.flying && this.viewMode === "orbit") {
+      this.goHome(0);
+    }
+    this.renderNow();
+  }
+
+  private allVisibleLoaded(): boolean {
+    const content = this.content;
+    const props = this.props;
+    if (!content || !props) return false;
+    return [...this.visibleFloors].every((index) => content.slots[index].base !== null && content.slots[index].installs[props.model] !== undefined);
+  }
+
+  private setCover(px: number) {
+    if (px === this.cover.goal) return;
+    this.cover.goal = px;
+    const from = this.cover.shown;
+    const duration = this.reducedMotion ? 0 : 420;
+    let elapsed = 0;
+    this.animations.add((dt) => {
+      if (this.cover.goal !== px) return false;
+      elapsed += dt * 1000;
+      const t = duration <= 0 ? 1 : Math.min(1, elapsed / duration);
+      this.cover.shown = from + (px - from) * easeInOut(t);
+      this.rig.cover = this.cover.shown;
+      this.needsRender = true;
+      return t < 1;
+    });
+    if (!this.moved) {
+      this.rig.cover = px;
+      const pose = this.homePose(this.viewState.view);
+      this.rig.cover = this.cover.shown;
+      this.rig.flyTo(pose, this.reducedMotion ? 0 : 420);
+    }
+    this.invalidate();
+  }
+
+  // ----- Pintado -----
+
+  invalidate() {
+    this.needsRender = true;
+    if (!this.frame && this.dom) this.frame = requestAnimationFrame(this.tick);
+  }
+
+  private renderNow() {
+    this.needsRender = true;
+    if (this.frame) cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.tick(performance.now());
+  }
+
+  private tick = (now: number) => {
+    this.frame = 0;
+    const dom = this.dom;
+    const renderer = this.renderer;
+    if (!dom || !renderer) return;
+    const elapsedMs = this.lastTime ? now - this.lastTime : 16;
+    const dt = Math.min(0.05, elapsedMs / 1000);
+    this.lastTime = now;
+    let active = false;
+    for (const animation of [...this.animations]) {
+      if (animation(dt)) active = true;
+      else this.animations.delete(animation);
+    }
+    if (this.rig.step(dt)) active = true;
+    if (this.stepWheelZoom(dt)) active = true;
+    if (this.walkStep(dt)) active = true;
+    if (this.stepLifts(dt)) active = true;
+    this.keepAboveGround();
+    this.updateSurroundings();
+    if (this.fadeDoors(dt)) active = true;
+    if (this.needsRender || active) {
+      this.needsRender = false;
+      this.adaptResolution(now, active || this.drag !== null || this.twoFinger !== null || this.keys.size > 0);
+      this.rig.apply();
+      this.updateDetail();
+      renderer.render(this.scene, this.rig.camera);
+      this.layoutLabels();
+      this.updateHud();
+    }
+    if (active && !this.frame) this.frame = requestAnimationFrame(this.tick);
+    if (!active) this.lastTime = 0;
+  };
+
+  /**
+   * Resolución adaptable: si mientras se mueve las imágenes tardan más de lo
+   * que da para ir suave, se dibuja a la mitad de resolución hasta que se para
+   * (entonces vuelve a la nítida).
+   */
+  private adaptResolution(now: number, moving: boolean) {
+    const renderer = this.renderer!;
+    const interval = now - this.lastFrameAt;
+    this.lastFrameAt = now;
+    if (!moving) return;
+    this.interactionUntil = now + 180;
+    // Solo cuentan las imágenes seguidas de un mismo movimiento.
+    if (interval < 400) {
+      if (interval > SLOW_FRAME_MS) this.slowFrames++;
+      else this.slowFrames = Math.max(0, this.slowFrames - 1);
+    }
+    if (!this.lowRes && this.slowFrames >= 2) {
+      this.lowRes = true;
+      renderer.setPixelRatio(Math.max(0.5, this.pixelRatio * 0.5));
+      this.shared.uPixelRatio.value = renderer.getPixelRatio();
+      if (this.dom) this.dom.root.dataset.resolution = "baja";
+    }
+    if (this.settleTimer) window.clearTimeout(this.settleTimer);
+    this.settleTimer = window.setTimeout(() => {
+      this.settleTimer = 0;
+      if (!this.lowRes) return;
+      if (performance.now() < this.interactionUntil || this.drag || this.twoFinger) {
+        this.invalidate();
+        return;
+      }
+      this.lowRes = false;
+      this.slowFrames = 0;
+      renderer.setPixelRatio(this.pixelRatio);
+      this.shared.uPixelRatio.value = this.pixelRatio;
+      if (this.dom) this.dom.root.dataset.resolution = "normal";
+      this.invalidate();
+    }, 220);
+  }
+
+  /**
+   * Detalle según lo cerca que está la cámara: de lejos los tubos van con
+   * menos caras y sin los conductores de dentro (que solo se ven cuando el tubo
+   * se aclara, de cerca).
+   */
+  private updateDetail() {
+    const content = this.content;
+    if (!content) return;
+    const heightPx = Math.max(1, this.rig.height) * this.pixelRatio;
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.rig.fov) / 2);
+    const inside = this.viewMode === "walk" || this.interior;
+    const distance = this.rig.ortho || inside ? 0 : this.visibleBox().distanceToPoint(this.rig.position);
+    // ¿Se ve algún tubo de radio `radius` con al menos `px` píxeles de ancho?
+    const reaches = (radius: number, px: number) => {
+      if (radius <= 0) return false;
+      if (inside) return true;
+      if (this.rig.ortho) return (this.rig.orthoHalf * 2) / heightPx <= ((2 * radius) / px) * DETAIL_MARGIN;
+      return distance <= ((radius * heightPx) / (px * tan)) * DETAIL_MARGIN;
+    };
+    const near = reaches(content.maxConduitRadius, NEAR_CONDUIT_PX);
+    if (near !== this.nearConduits) {
+      this.nearConduits = near;
+      content.layers.conduits.setWanted(near);
+      content.layers.conduitsFar.setWanted(!near);
+    }
+    const wires = reaches(content.maxWireRadius, WIRE_REVEAL_PX);
+    if (wires !== this.wiresShown) {
+      this.wiresShown = wires;
+      content.layers.wires.setWanted(wires);
+    }
+    if (this.dom) this.dom.root.dataset.detalle = `${near ? "cerca" : "lejos"}${wires ? "+conductores" : ""}`;
+  }
+
+  private stepLifts(dt: number): boolean {
+    const animation = this.liftAnimation;
+    const content = this.content;
+    if (!animation || !content) return false;
+    animation.elapsed += dt * 1000;
+    const t = Math.min(1, animation.elapsed / 650);
+    const k = easeInOut(t);
+    for (let i = 0; i < content.slots.length; i++) this.lifts[i] = animation.from[i] + (this.liftGoal[i] - animation.from[i]) * k;
+    this.updateCutState();
+    if (t < 1) return true;
+    this.liftAnimation = null;
+    if (this.homePending && !this.moved) {
+      this.homePending = false;
+      this.goHome(600);
+    }
+    return true;
+  }
+
+  private keepAboveGround() {
+    if (this.rig.ortho || this.viewMode === "walk") return;
+    if (this.rig.position.y < 0.04) {
+      const target = this.rig.target();
+      this.rig.position.y = 0.04;
+      const direction = target.sub(this.rig.position);
+      const length = direction.length();
+      if (length > 1e-6) {
+        this.rig.yaw = Math.atan2(-direction.x, -direction.z);
+        this.rig.pitch = Math.asin(THREE.MathUtils.clamp(-direction.y / length, -1, 1));
+        this.rig.distance = length;
+      }
+    }
+  }
+
+  private updateSurroundings() {
+    const content = this.content;
+    const dom = this.dom;
+    if (!content || !dom) return;
+    // Con la cámara dentro de una planta, los muros se pintan macizos.
+    let inside = false;
+    if (!this.rig.ortho) {
+      const position = this.rig.position;
+      for (const index of this.visibleFloors) {
+        const slot = content.slots[index];
+        const base = slot.bounds.min.y + this.lifts[index];
+        const ceiling = base + (slot.base?.ceilingM ?? slot.floor.clearHeightM);
+        if (position.y < base || position.y > ceiling) continue;
+        const cell = cellIndexAt(slot.floor.analysis.floor, this.planX(slot.floor, position.x), this.planY(slot.floor, position.z));
+        if (cell >= 0 && slot.floor.analysis.floor.inside[cell] === 1) {
+          inside = true;
+          break;
+        }
+      }
+    }
+    if (inside !== this.interior) {
+      this.interior = inside;
+      this.shared.uInterior.value = inside ? 1 : 0;
+      this.applyLighting();
+      dom.root.dataset.interior = String(inside);
+    }
+    this.rig.walkNear = this.viewMode === "walk";
+  }
+
+  private planX(floor: BuildingFloor, worldX: number): number {
+    return worldX + this.content!.frame.originX - floor.offset.x;
+  }
+
+  private planY(floor: BuildingFloor, worldZ: number): number {
+    return -worldZ + this.content!.frame.originY - floor.offset.y;
+  }
+
+  // ----- Rótulos y marcadores -----
+
+  private layoutLabels() {
+    const content = this.content;
+    const props = this.props;
+    if (!content || !props) return;
+    if (this.interior || this.viewMode === "walk") {
+      this.labels.hideAll();
+      return;
+    }
+    const scratch = new THREE.Vector3();
+    const point = new THREE.Vector3();
+    const single = content.building.single;
+    const oneFloor = this.visibleFloors.size === 1;
+    const topView = this.viewState.view === "top";
+    // Apiladas y vistas desde arriba (o cortadas), solo se ve por dentro la de más arriba.
+    const onlyFloor = !this.cutsEveryFloor() && !oneFloor && (topView || this.viewState.cut !== null) ? this.cutFloorIndex() : -1;
+    this.labels.layout(
+      {
+        width: this.rig.width,
+        height: this.rig.height,
+        project: (x, y, z, floorIndex) => {
+          point.set(x, y + this.lifts[floorIndex], z);
+          return this.rig.project(point, scratch);
+        },
+      },
+      (spec) => {
+        if (!this.visibleFloors.has(spec.floorIndex)) return false;
+        if (spec.y + this.lifts[spec.floorIndex] > this.cutWorldAt(spec.floorIndex) + 0.1) return false;
+        // Desde arriba, los rótulos de las plantas caerían uno encima de otro.
+        if (spec.kind === "floor") return !single && !oneFloor && !topView;
+        if (onlyFloor >= 0 && spec.floorIndex !== onlyFloor) return false;
+        if (spec.kind === "room") return single || oneFloor;
+        if (spec.kind === "enclosure") return props.model === "telecom";
+        return true;
+      },
+      (spec) => (spec.kind === "unit" && props.selectedUnit !== null && spec.id.endsWith(`:${props.selectedUnit}`) ? 200 : 0),
+    );
+    // Aro del mecanismo elegido.
+    const selection = props.selection;
+    if (selection?.kind === "point") {
+      const found = this.findPoint(selection.id, selection.floorKey);
+      if (found && this.visibleFloors.has(found.floorIndex)) {
+        point.set(found.x, found.y + this.lifts[found.floorIndex], found.z);
+        this.labels.setMarker(this.rig.project(point, scratch));
+      } else this.labels.setMarker(null);
+    } else this.labels.setMarker(null);
+  }
+
+  private updateHud() {
+    const dom = this.dom;
+    if (!dom) return;
+    const rig = this.rig;
+    dom.root.dataset.distance = rig.distance.toFixed(3);
+    dom.root.dataset.fov = rig.fov.toFixed(1);
+    dom.root.dataset.camera = `${rig.position.x.toFixed(2)},${rig.position.y.toFixed(2)},${rig.position.z.toFixed(2)},${rig.yaw.toFixed(3)},${rig.pitch.toFixed(3)},${rig.ortho ? rig.orthoHalf.toFixed(2) : "p"}`;
+    dom.root.dataset.view = this.viewState.view;
+    dom.root.dataset.cut = this.viewState.cut === null ? "" : this.viewState.cut.toFixed(2);
+    dom.root.dataset.display = this.viewState.display;
+    dom.root.dataset.projection = rig.ortho ? "ortho" : "perspective";
+    dom.root.dataset.labels = String(this.labels.shownCount());
+    // Cubo de orientación: gira como el edificio visto desde la cámara.
+    const cube = viewStore.cube();
+    if (cube) cube.style.transform = `rotateX(${(-rig.pitch).toFixed(4)}rad) rotateY(${(-rig.yaw).toFixed(4)}rad)`;
+    const bar = dom.scaleBar;
+    const text = dom.scaleText;
+    if (bar && text) {
+      bar.style.display = this.viewMode === "walk" ? "none" : "";
+      if (this.viewMode === "walk") {
+        text.textContent = `Zoom ×${formatNumber(Math.tan(THREE.MathUtils.degToRad(WALK_FOV) / 2) / Math.tan(THREE.MathUtils.degToRad(rig.fov) / 2), 1)}`;
+      } else {
+        const scale = rig.metersPerPixel(rig.distance);
+        const limit = scale * 120;
+        const power = Math.pow(10, Math.floor(Math.log10(limit)));
+        const nice = [5, 2, 1].map((digit) => digit * power).find((value) => value <= limit) ?? power;
+        bar.style.width = `${Math.round(nice / scale)}px`;
+        text.textContent = lengthLabel(nice);
+      }
+    }
+    const where = dom.place;
+    if (where) {
+      let name = "";
+      if (this.viewMode === "walk" && this.content) {
+        const slot = this.content.slots[this.walkFloor];
+        const id = roomIdAt(slot.floor.analysis.floor, this.planX(slot.floor, rig.position.x), this.planY(slot.floor, rig.position.z));
+        const room = id > 0 ? slot.floor.analysis.rooms.find((item) => item.id === id) : undefined;
+        name = room ? `${room.name} · ${formatNumber(room.areaM2, 1)} m²` : "";
+        dom.root.dataset.room = room ? room.name : "";
+      }
+      if (where.textContent !== name) where.textContent = name;
+      where.style.display = name ? "" : "none";
+    }
+  }
+
+  // ----- Datos para apuntar -----
+
+  private findPoint(id: number, floorKey?: string): (FloorInstall["points"][number] & { floorIndex: number }) | null {
+    const content = this.content;
+    if (!content) return null;
+    for (const slot of content.slots) {
+      if (floorKey && slot.floor.key !== floorKey) continue;
+      if (!floorKey && slot !== content.slots[0] && !content.building.single) continue;
+      for (const install of Object.values(slot.installs)) {
+        const found = install?.points.find((point) => point.id === id);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  private channelHidden(channel: number): boolean {
+    if (channel < 0) return false;
+    const table = this.shared.uChannelTable.value.image.data as Float32Array;
+    const column = channel % CHANNEL_TABLE_WIDTH;
+    const block = Math.floor(channel / CHANNEL_TABLE_WIDTH);
+    return table[((block * 2 + 1) * CHANNEL_TABLE_WIDTH + column) * 4] > 0.5;
+  }
+
+  /** Tubo o mecanismo bajo el cursor (los tubos son finos: se busca con margen). */
+  private pickAt(x: number, y: number, tolerancePx: number): Pick | null {
+    const content = this.content;
+    const props = this.props;
+    if (!content || !props) return null;
+    const ray = this.rig.ray(x, y);
+    let best: (Pick & { gap: number }) | null = null;
+    const consider = (candidate: Pick & { gap: number }) => {
+      if (!best || candidate.gap < best.gap - 0.5 || (Math.abs(candidate.gap - best.gap) <= 0.5 && candidate.depth < best.depth)) best = candidate;
+    };
+    const scratch = new THREE.Vector3();
+    const position = new THREE.Vector3();
+    for (const index of this.visibleFloors) {
+      const install = content.slots[index].installs[props.model];
+      if (!install) continue;
+      const lift = this.lifts[index];
+      const cutY = this.cutWorldAt(index);
+      for (const point of install.points) {
+        if (this.channelHidden(point.channel)) continue;
+        position.set(point.x, point.y + lift, point.z);
+        if (position.y > cutY) continue;
+        const screen = this.rig.project(position, scratch);
+        if (!screen) continue;
+        const gap = Math.hypot(screen.x - x, screen.y - y);
+        const depth = position.distanceTo(ray.origin);
+        const sizePx = (point.kind === "panel" ? 0.2 : 0.05) / this.rig.metersPerPixel(depth);
+        if (gap <= Math.max(tolerancePx + 3, sizePx)) {
+          consider({ kind: "point", channel: point.channel, circuitId: point.circuitId, pointId: point.id, floorIndex: index, at: position.clone(), depth, gap: Math.max(0, gap - sizePx) - 1 });
+        }
+      }
+      const segments = install.segments;
+      const a = new THREE.Vector3();
+      const b = new THREE.Vector3();
+      const along = new THREE.Vector3();
+      const between = new THREE.Vector3();
+      const closest = new THREE.Vector3();
+      for (let i = 0; i < segments.length; i += SEGMENT_STRIDE) {
+        const channel = segments[i + 6];
+        if (this.channelHidden(channel)) continue;
+        const floorB = segments[i + 9];
+        a.set(segments[i], segments[i + 1] + lift, segments[i + 2]);
+        b.set(segments[i + 3], segments[i + 4] + this.lifts[floorB] , segments[i + 5]);
+        along.subVectors(b, a);
+        between.subVectors(a, ray.origin);
+        const aa = along.dot(along);
+        const ab = along.dot(ray.direction);
+        const ac = along.dot(between);
+        const e = ray.direction.dot(between);
+        const denominator = aa - ab * ab;
+        const s = denominator < 1e-12 ? 0 : THREE.MathUtils.clamp((ab * e - ac) / denominator, 0, 1);
+        closest.copy(a).addScaledVector(along, s);
+        if (closest.y > cutY) continue;
+        const screen = this.rig.project(closest, scratch);
+        if (!screen) continue;
+        const gap = Math.hypot(screen.x - x, screen.y - y);
+        const depth = closest.distanceTo(ray.origin);
+        const radius = content.channels[channel]?.radiusM ?? 0.01;
+        const radiusPx = Math.max(CONDUIT_MIN_RADIUS_PX, radius / this.rig.metersPerPixel(depth));
+        if (gap <= radiusPx + tolerancePx) {
+          const key = content.channels[channel]?.key ?? "";
+          const pointId = segments[i + 7];
+          consider({ kind: "circuit", channel, circuitId: key.startsWith("c:") ? key.slice(2) : null, pointId: pointId >= 0 ? pointId : null, floorIndex: index, at: closest.clone(), depth, gap: Math.max(0, gap - radiusPx) });
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Lo que hay bajo el cursor: tubo, mecanismo, muro o suelo. */
+  private surfaceAt(x: number, y: number): SurfaceHit | null {
+    const content = this.content;
+    if (!content) return null;
+    const pick = this.pickAt(x, y, HOVER_TOLERANCE_PX);
+    const ray = this.rig.ray(x, y);
+    const structure = this.viewState.display !== "install";
+    const xray = this.viewState.display === "xray";
+    let hit: { at: THREE.Vector3; depth: number; floorIndex: number; onFloor: boolean } | null = null;
+    const point = new THREE.Vector3();
+    for (const index of this.visibleFloors) {
+      const slot = content.slots[index];
+      const base = slot.bounds.min.y + this.lifts[index];
+      const cutY = this.cutWorldAt(index);
+      // Suelo de la planta.
+      if (structure && Math.abs(ray.direction.y) > 1e-6) {
+        const t = (base - ray.origin.y) / ray.direction.y;
+        if (t > 0 && (!hit || t < hit.depth)) {
+          point.copy(ray.origin).addScaledVector(ray.direction, t);
+          const cell = cellIndexAt(slot.floor.analysis.floor, this.planX(slot.floor, point.x), this.planY(slot.floor, point.z));
+          if (cell >= 0 && slot.floor.analysis.floor.inside[cell] === 1 && point.y <= cutY) hit = { at: point.clone(), depth: t, floorIndex: index, onFloor: true };
+        }
+      }
+      // Muros: solo las caras macizas (desde fuera, la cara que da a su estancia).
+      const faces = slot.base?.faces;
+      if (!faces || !structure || xray) continue;
+      for (let i = 0; i < faces.length; i += 9) {
+        const kind = faces[i + 6];
+        const nx = faces[i + 7];
+        const nz = faces[i + 8];
+        if (!this.interior && kind > 1.5) continue;
+        if (!this.interior && kind < 0.5 && ray.direction.x * nx + ray.direction.z * nz > 0) continue;
+        const ax = faces[i];
+        const az = faces[i + 1];
+        const sx = faces[i + 2] - ax;
+        const sz = faces[i + 3] - az;
+        const denominator = ray.direction.x * sz - ray.direction.z * sx;
+        if (Math.abs(denominator) < 1e-12) continue;
+        const t = ((ax - ray.origin.x) * sz - (az - ray.origin.z) * sx) / denominator;
+        const u = ((ax - ray.origin.x) * ray.direction.z - (az - ray.origin.z) * ray.direction.x) / denominator;
+        if (t <= 0 || u < 0 || u > 1 || (hit && t >= hit.depth)) continue;
+        const h = ray.origin.y + ray.direction.y * t;
+        if (h < base + faces[i + 4] || h > base + faces[i + 5] || h > cutY) continue;
+        hit = { at: ray.origin.clone().addScaledVector(ray.direction, t), depth: t, floorIndex: index, onFloor: false };
+      }
+    }
+    if (pick && (!hit || pick.depth <= hit.depth + 0.05)) return { at: pick.at, depth: pick.depth, floorIndex: pick.floorIndex, onFloor: false, pick };
+    if (hit) return { ...hit, pick: null };
+    return null;
+  }
+
+  private unitAt(hit: SurfaceHit): string | null {
+    const content = this.content;
+    if (!content || !hit.onFloor) return null;
+    const slot = content.slots[hit.floorIndex];
+    const map = slot.floor.analysis.floor;
+    const cell = cellIndexAt(map, this.planX(slot.floor, hit.at.x), this.planY(slot.floor, hit.at.z));
+    const room = cell >= 0 ? map.roomIds[cell] : 0;
+    return room > 0 ? (slot.floor.roomUnits[room] ?? null) : null;
+  }
+
+  private describe(pick: Pick): [string, string] {
+    const content = this.content!;
+    const slot = content.slots[pick.floorIndex];
+    if (pick.kind === "point" && pick.pointId !== null) {
+      const point = slot.floor.analysis.points.find((item) => item.id === pick.pointId);
+      if (point) return [POINT_KIND_NAMES[point.kind], [point.roomName, point.circuitId].filter(Boolean).join(" · ")];
+    }
+    const key = content.channels[pick.channel]?.key ?? "";
+    if (pick.circuitId) {
+      const circuit = content.building.circuits.find((item) => item.id === pick.circuitId) ?? slot.floor.analysis.circuits.find((item) => item.id === pick.circuitId);
+      if (circuit) return [`${circuit.id} · ${circuit.name}`, `Tubo de ${circuit.conduitMm} mm · ${circuit.conductors} × ${formatNumber(circuit.sectionMm2, circuit.sectionMm2 % 1 === 0 ? 0 : 1)} mm²`];
+    }
+    const names: Record<string, [string, string]> = {
+      "link:individual": ["Derivación individual", "Del contador al cuadro de cada unidad"],
+      "link:shaft": ["Canaladura de las derivaciones", "Sube entre plantas"],
+      "link:general": ["Línea general de alimentación", "De la caja general a los contadores"],
+      "tel:secondary": ["Canalización secundaria", "Del registro secundario al PAU"],
+      "tel:principal": ["Canalización principal", "Une los recintos de telecomunicaciones"],
+    };
+    if (names[key]) return names[key];
+    if (key.startsWith("tel:")) {
+      const cable = key.slice(4) as keyof typeof TELECOM_CABLE_NAMES;
+      return [TELECOM_CABLE_NAMES[cable] ?? "Red interior", "Red interior de la unidad"];
+    }
+    return ["", ""];
+  }
+
+  private setHover(pick: Pick | null, x = 0, y = 0) {
+    const dom = this.dom;
+    if (!dom) return;
+    const before = this.hover;
+    const same = before?.kind === pick?.kind && before?.channel === pick?.channel && before?.pointId === pick?.pointId;
+    this.hover = pick;
+    if (this.renderer) this.renderer.domElement.style.cursor = pick ? "pointer" : "";
+    dom.root.dataset.hover = pick ? (pick.kind === "circuit" ? (pick.circuitId ?? this.content?.channels[pick.channel]?.key ?? "") : `punto-${pick.pointId}`) : "";
+    const tip = dom.tip;
+    if (tip) {
+      if (!pick) tip.style.display = "none";
+      else {
+        if (!same || tip.style.display === "none") {
+          const [title, detail] = this.describe(pick);
+          (tip.firstElementChild as HTMLElement).textContent = title;
+          (tip.lastElementChild as HTMLElement).textContent = detail;
+        }
+        tip.style.display = "";
+        const px = Math.min(this.rig.width - tip.offsetWidth - 8, Math.max(8, x + 14));
+        const py = Math.min(this.rig.height - tip.offsetHeight - 8, Math.max(8, y + 16));
+        tip.style.transform = `translate(${Math.round(px)}px, ${Math.round(py)}px)`;
+      }
+    }
+    if (!same) this.refreshChannels();
+  }
+
+  private toSelection(pick: Pick): ModelSelection | null {
+    const content = this.content!;
+    const slot = content.slots[pick.floorIndex];
+    const floorKey = content.building.single ? undefined : slot.floor.key;
+    if (pick.kind === "point" && pick.pointId !== null) return { kind: "point", id: pick.pointId, floorKey };
+    if (!pick.circuitId) return null;
+    return { kind: "circuit", id: pick.circuitId, at: { x: this.planX(slot.floor, pick.at.x), y: this.planY(slot.floor, pick.at.z), h: pick.at.y - slot.bounds.min.y - this.lifts[pick.floorIndex] }, floorKey };
+  }
+
+  // ----- Hojas de puerta que tapan lo que se mira -----
+
+  private doorsChanged = true;
+
+  /** Dice si la línea del ojo a lo que se mira cruza una pieza vertical (en el mundo). */
+  private sightCrosses(eye: THREE.Vector3, focus: THREE.Vector3, ax: number, az: number, bx: number, bz: number, fromY: number, toY: number): boolean {
+    const rx = focus.x - eye.x;
+    const rz = focus.z - eye.z;
+    const sx = bx - ax;
+    const sz = bz - az;
+    const denominator = rx * sz - rz * sx;
+    if (Math.abs(denominator) < 1e-12) return false;
+    const t = ((ax - eye.x) * sz - (az - eye.z) * sx) / denominator;
+    const u = ((ax - eye.x) * rz - (az - eye.z) * rx) / denominator;
+    if (t < 0 || t > 1 || u < 0 || u > 1) return false;
+    const height = eye.y + (focus.y - eye.y) * t;
+    return height >= fromY && height <= toY;
+  }
+
+  private fadeDoors(dt: number): boolean {
+    const content = this.content;
+    if (!content) return false;
+    const target = this.rig.target();
+    const near = this.viewMode !== "walk" && !this.rig.ortho && this.rig.distance <= DOOR_GHOST_RANGE_M;
+    let changing = false;
+    for (const door of content.doors) {
+      const base = content.slots[door.floorIndex].bounds.min.y + this.lifts[door.floorIndex];
+      const wanted = near && this.visibleFloors.has(door.floorIndex) && this.sightCrosses(this.rig.position, target, door.ax, door.az, door.bx, door.bz, base, base + door.toM) ? DOOR_GHOST_OPACITY : 1;
+      if (door.opacity === wanted && !this.doorsChanged) continue;
+      const next = door.opacity + (wanted - door.opacity) * (this.reducedMotion ? 1 : Math.min(1, dt * 9));
+      door.opacity = Math.abs(next - wanted) < 0.01 ? wanted : next;
+      content.batches.doorPanel.setOpacity(door.panel, door.opacity);
+      for (const metal of door.metals) content.batches.doorMetal.setOpacity(metal, door.opacity);
+      if (door.opacity !== wanted) changing = true;
+    }
+    // La pasada translúcida de las puertas solo se pinta si hay alguna aclarada.
+    const anyGhost = this.viewState.display === "xray" || content.doors.some((door) => door.opacity <= 0.98);
+    const structure = this.viewState.display !== "install";
+    for (const batch of [content.batches.doorPanel, content.batches.doorMetal]) {
+      batch.meshes[0].visible = structure && batch.count > 0 && this.viewState.display !== "xray";
+      batch.meshes[1].visible = structure && batch.count > 0 && anyGhost;
+    }
+    this.doorsChanged = false;
+    return changing;
+  }
+
+  // ----- Recorrido interior -----
+
+  private canStand(x: number, z: number): boolean {
+    const content = this.content;
+    if (!content) return false;
+    const slot = content.slots[this.walkFloor];
+    const walkable = slot.base?.walkable;
+    if (!walkable) return false;
+    for (let i = 0; i < 9; i++) {
+      const angle = (i / 8) * Math.PI * 2;
+      const reach = i === 8 ? 0 : BODY_RADIUS_M;
+      const cell = cellIndexAt(slot.floor.analysis.floor, this.planX(slot.floor, x + Math.cos(angle) * reach), this.planY(slot.floor, z + Math.sin(angle) * reach));
+      if (cell < 0 || walkable[cell] !== 1) return false;
+    }
+    return true;
+  }
+
+  private freeRun(x: number, z: number, angle: number): number {
+    const dx = Math.cos(angle);
+    const dz = Math.sin(angle);
+    let reach = 0;
+    while (reach < 14 && this.canStand(x + dx * (reach + 0.1), z + dz * (reach + 0.1))) reach += 0.1;
+    return reach;
+  }
+
+  private eyeHeight(): number {
+    const slot = this.content!.slots[this.walkFloor];
+    return slot.bounds.min.y + this.lifts[this.walkFloor] + Math.min(EYE_HEIGHT_M, (slot.base?.ceilingM ?? slot.floor.clearHeightM) - 0.35);
+  }
+
+  /** Planta por la que se camina: la única que se ve o la que se está mirando. */
+  private chooseWalkFloor(): number {
+    return this.lookedFloorIndex();
+  }
+
+  private walkPose(): Pose | null {
+    const content = this.content;
+    if (!content) return null;
+    this.walkFloor = this.chooseWalkFloor();
+    const slot = content.slots[this.walkFloor];
+    if (!slot.base) return null;
+    const floor = slot.floor;
+    const target = this.rig.target();
+    const looked = this.moved ? roomIdAt(floor.analysis.floor, this.planX(floor, target.x), this.planY(floor, target.z)) : 0;
+    const rooms = [...floor.analysis.rooms].sort((first, second) => (first.id === looked ? -1 : second.id === looked ? 1 : second.areaM2 - first.areaM2));
+    const eye = this.eyeHeight();
+    let start: THREE.Vector3 | null = null;
+    search: for (const room of rooms) {
+      const cx = room.center.x + floor.offset.x - content.frame.originX;
+      const cz = -(room.center.y + floor.offset.y - content.frame.originY);
+      for (const reach of [0, 0.3, 0.6, 1]) {
+        for (let i = 0; i < 8; i++) {
+          const angle = (i / 8) * Math.PI * 2;
+          const x = cx + Math.cos(angle) * reach;
+          const z = cz + Math.sin(angle) * reach;
+          if (this.canStand(x, z) && roomIdAt(floor.analysis.floor, this.planX(floor, x), this.planY(floor, z)) === room.id) {
+            start = new THREE.Vector3(x, eye, z);
+            break search;
+          }
+        }
+      }
+    }
+    if (!start) return null;
+    const forward = this.rig.forward();
+    let bestAngle = 0;
+    let bestScore = -Infinity;
+    for (let i = 0; i < 24; i++) {
+      const angle = (i / 24) * Math.PI * 2;
+      const score = this.freeRun(start.x, start.z, angle) + 0.4 * (Math.cos(angle) * forward.x + Math.sin(angle) * forward.z);
+      if (score > bestScore) {
+        bestScore = score;
+        bestAngle = angle;
+      }
+    }
+    const direction = new THREE.Vector3(Math.cos(bestAngle), 0, Math.sin(bestAngle));
+    return { target: start.clone().addScaledVector(direction, WALK_PIVOT_M), yaw: Math.atan2(-direction.x, -direction.z), pitch: 0, distance: WALK_PIVOT_M, fov: WALK_FOV, ortho: false, orthoHalf: 1 };
+  }
+
+  private enterWalk() {
+    const pose = this.walkPose();
+    if (!pose) {
+      this.events?.onModeChange("orbit");
+      return;
+    }
+    this.viewMode = "walk";
+    this.setViewState({ view: "perspective" });
+    if (this.dom) this.dom.root.dataset.mode = "walk";
+    this.moved = true;
+    this.rig.minDistance = WALK_PIVOT_M;
+    this.rig.flyTo(pose, this.reducedMotion ? 0 : 950);
+    this.invalidate();
+  }
+
+  private leaveWalk(fly: boolean) {
+    if (this.viewMode !== "walk") return;
+    this.viewMode = "orbit";
+    this.keys.clear();
+    this.walkGoal = null;
+    this.rig.minDistance = 0.045;
+    if (this.dom) this.dom.root.dataset.mode = "orbit";
+    this.events?.onModeChange("orbit");
+    if (fly) {
+      const pose = this.homePose("perspective");
+      this.rig.flyTo(pose, this.reducedMotion ? 0 : 950);
+    }
+    this.invalidate();
+  }
+
+  private tryMove(dx: number, dz: number): boolean {
+    for (const [mx, mz] of [
+      [dx, dz],
+      [dx, 0],
+      [0, dz],
+    ]) {
+      if ((mx === 0 && mz === 0) || !this.canStand(this.rig.position.x + mx, this.rig.position.z + mz)) continue;
+      this.rig.position.x += mx;
+      this.rig.position.z += mz;
+      return true;
+    }
+    return false;
+  }
+
+  private walkStep(dt: number): boolean {
+    if (this.viewMode !== "walk" || this.rig.flying) return false;
+    const forward = this.rig.forward();
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-8) forward.set(0, 0, -1);
+    forward.normalize();
+    const ahead = (this.keys.has("forward") ? 1 : 0) - (this.keys.has("back") ? 1 : 0);
+    const aside = (this.keys.has("right") ? 1 : 0) - (this.keys.has("left") ? 1 : 0);
+    const turning = (this.keys.has("turnRight") ? 1 : 0) - (this.keys.has("turnLeft") ? 1 : 0);
+    if (turning !== 0) this.rig.look(-turning * TURN_SPEED_RAD_S * dt, 0);
+    if (ahead !== 0 || aside !== 0) {
+      this.walkGoal = null;
+      const length = Math.hypot(ahead, aside);
+      const pace = (WALK_SPEED_M_S * dt) / length;
+      this.tryMove((forward.x * ahead - forward.z * aside) * pace, (forward.z * ahead + forward.x * aside) * pace);
+    } else if (this.walkGoal) {
+      const dx = this.walkGoal.x - this.rig.position.x;
+      const dz = this.walkGoal.z - this.rig.position.z;
+      const gap = Math.hypot(dx, dz);
+      const pace = Math.min(gap, WALK_SPEED_M_S * dt);
+      if (gap < 0.03 || !this.tryMove((dx / gap) * pace, (dz / gap) * pace)) this.walkGoal = null;
+    }
+    this.needsRender = true;
+    return this.keys.size > 0 || this.walkGoal !== null;
+  }
+
+  // ----- Ver de cerca -----
+
+  private standableAt(spot: THREE.Vector3, floorIndex: number): boolean {
+    const slot = this.content!.slots[floorIndex];
+    const walkable = slot.base?.walkable;
+    if (!walkable) return false;
+    const cell = cellIndexAt(slot.floor.analysis.floor, this.planX(slot.floor, spot.x), this.planY(slot.floor, spot.z));
+    return cell >= 0 && walkable[cell] === 1;
+  }
+
+  private clearOfWalls(eye: THREE.Vector3, focus: THREE.Vector3, floorIndex: number): boolean {
+    const slot = this.content!.slots[floorIndex];
+    const faces = slot.base?.faces;
+    if (!faces) return true;
+    const base = slot.bounds.min.y + this.lifts[floorIndex];
+    for (let i = 0; i < faces.length; i += 9) {
+      if (this.sightCrosses(eye, focus, faces[i], faces[i + 1], faces[i + 2], faces[i + 3], base + faces[i + 4], base + faces[i + 5])) return false;
+    }
+    return true;
+  }
+
+  private clearSight(eye: THREE.Vector3, focus: THREE.Vector3, floorIndex: number): boolean {
+    if (!this.clearOfWalls(eye, focus, floorIndex)) return false;
+    const content = this.content!;
+    const base = content.slots[floorIndex].bounds.min.y + this.lifts[floorIndex];
+    return !content.doors.some((door) => door.floorIndex === floorIndex && this.sightCrosses(eye, focus, door.ax, door.az, door.bx, door.bz, base, base + door.toM));
+  }
+
+  private leaveFlatViews() {
+    if (this.viewMode === "walk") {
+      this.viewMode = "orbit";
+      this.keys.clear();
+      this.walkGoal = null;
+      this.rig.minDistance = 0.045;
+      if (this.dom) this.dom.root.dataset.mode = "orbit";
+      this.events?.onModeChange("orbit");
+    }
+    if (this.viewState.view !== "perspective") this.setViewState({ view: "perspective" });
+  }
+
+  private closeUpCircuit(circuitId: string, at: THREE.Vector3 | null) {
+    const content = this.content;
+    const props = this.props;
+    if (!content || !props) return;
+    const channel = content.channelIndex.get(`c:${circuitId}`);
+    if (channel === undefined) return;
+    let chosen: { a: THREE.Vector3; b: THREE.Vector3; part: number; pointId: number; floorIndex: number } | null = null;
+    let focus = new THREE.Vector3();
+    let bestScore = Infinity;
+    for (const index of this.visibleFloors) {
+      const install = content.slots[index].installs[props.model];
+      if (!install) continue;
+      const segments = install.segments;
+      for (let i = 0; i < segments.length; i += SEGMENT_STRIDE) {
+        if (segments[i + 6] !== channel) continue;
+        const a = new THREE.Vector3(segments[i], segments[i + 1] + this.lifts[index], segments[i + 2]);
+        const b = new THREE.Vector3(segments[i + 3], segments[i + 4] + this.lifts[segments[i + 9]], segments[i + 5]);
+        if (at) {
+          const nearest = new THREE.Line3(a, b).closestPointToPoint(at, true, new THREE.Vector3());
+          const score = nearest.distanceTo(at);
+          if (score < bestScore) {
+            bestScore = score;
+            chosen = { a, b, part: segments[i + 8], pointId: segments[i + 7], floorIndex: index };
+            focus = nearest;
+          }
+        } else {
+          const score = -a.distanceTo(b) * (segments[i + 8] === 1 ? 1 : 0.25);
+          if (score < bestScore) {
+            bestScore = score;
+            chosen = { a, b, part: segments[i + 8], pointId: segments[i + 7], floorIndex: index };
+            focus = a.clone().lerp(b, 0.5);
+          }
+        }
+      }
+    }
+    if (!chosen) return;
+    const axis = chosen.b.clone().sub(chosen.a).normalize();
+    const radius = content.channels[channel]?.radiusM ?? 0.01;
+    const distance = THREE.MathUtils.clamp((2 * radius * this.rig.height) / (CLOSE_UP_TUBE_PX * 2 * Math.tan(THREE.MathUtils.degToRad(ORBIT_FOV) / 2)), 0.07, 0.4);
+    const options: THREE.Vector3[] = [];
+    if (Math.abs(axis.y) > 0.9) {
+      const point = chosen.pointId >= 0 ? content.slots[chosen.floorIndex].installs[props.model]?.points.find((item) => item.id === chosen!.pointId) : undefined;
+      const out = point && (point.fx !== 0 || point.fz !== 0) ? new THREE.Vector3(point.fx, 0, point.fz) : this.rig.position.clone().sub(focus).setY(0).normalize();
+      const aside = new THREE.Vector3(-out.z, 0, out.x);
+      for (const sign of [1, -1]) options.push(out.clone().addScaledVector(aside, 0.45 * sign).normalize());
+    } else {
+      const aside = new THREE.Vector3(-axis.z, 0, axis.x);
+      const lift = content.slots[chosen.floorIndex].base?.routeLevel === "ceiling" ? -0.42 : 0.5;
+      for (const sign of [1, -1]) options.push(aside.clone().multiplyScalar(sign).addScaledVector(axis, 0.4).setY(lift).normalize());
+    }
+    const spotOf = (direction: THREE.Vector3) => focus.clone().addScaledVector(direction, distance);
+    const floorIndex = chosen.floorIndex;
+    const direction =
+      options.find((option) => this.standableAt(spotOf(option), floorIndex) && this.clearSight(spotOf(option), focus, floorIndex)) ??
+      options.find((option) => this.standableAt(spotOf(option), floorIndex) && this.clearOfWalls(spotOf(option), focus, floorIndex)) ??
+      options.find((option) => this.standableAt(spotOf(option), floorIndex)) ??
+      options[0];
+    this.leaveFlatViews();
+    this.moved = true;
+    this.flyToLook(spotOf(direction), focus, 1100);
+  }
+
+  private closeUpPoint(id: number, floorKey?: string) {
+    const point = this.findPoint(id, floorKey);
+    if (!point) return;
+    const position = new THREE.Vector3(point.x, point.y + this.lifts[point.floorIndex], point.z);
+    const reach = point.kind === "panel" ? 1.1 : 0.55;
+    const options: Array<{ direction: THREE.Vector3; distance: number }> = [];
+    if (point.fx !== 0 || point.fz !== 0) {
+      const out = new THREE.Vector3(point.fx, 0, point.fz).normalize();
+      const aside = new THREE.Vector3(-out.z, 0, out.x);
+      for (const scale of [1, 0.7, 0.5]) for (const side of [0.35, -0.35, 0.9, -0.9, 0]) options.push({ direction: out.clone().addScaledVector(aside, side).setY(0.18).normalize(), distance: reach * scale });
+    } else if (point.kind === "light") {
+      for (const scale of [1, 0.7]) for (let turn = 0; turn < 4; turn++) options.push({ direction: new THREE.Vector3(0.5, -0.75, 0.45).applyAxisAngle(new THREE.Vector3(0, 1, 0), (turn * Math.PI) / 2).normalize(), distance: reach * scale });
+    } else {
+      options.push({ direction: this.rig.position.clone().sub(position).setY(0).normalize(), distance: reach });
+    }
+    const eyeOf = (option: { direction: THREE.Vector3; distance: number }) => position.clone().addScaledVector(option.direction, option.distance);
+    const view =
+      options.find((option) => this.standableAt(eyeOf(option), point.floorIndex) && this.clearSight(eyeOf(option), position, point.floorIndex)) ??
+      options.find((option) => this.standableAt(eyeOf(option), point.floorIndex) && this.clearOfWalls(eyeOf(option), position, point.floorIndex)) ??
+      options[0];
+    this.leaveFlatViews();
+    this.moved = true;
+    this.flyToLook(eyeOf(view), position, 1000);
+  }
+
+  /** Vuela para mirar un punto desde otro (en perspectiva). */
+  private flyToLook(eye: THREE.Vector3, focus: THREE.Vector3, duration: number) {
+    const direction = focus.clone().sub(eye);
+    const distance = Math.max(0.01, direction.length());
+    direction.divideScalar(distance);
+    this.rig.flyTo({ target: focus.clone(), yaw: Math.atan2(-direction.x, -direction.z), pitch: Math.asin(THREE.MathUtils.clamp(-direction.y, -1, 1)), distance, fov: ORBIT_FOV, ortho: false, orthoHalf: 1 }, this.reducedMotion ? 0 : duration);
+    this.invalidate();
+  }
+
+  // ----- Órdenes de la página -----
+
+  zoomBy(factor: number) {
+    this.moved = true;
+    if (this.viewMode === "walk") {
+      const from = this.rig.fov;
+      const to = THREE.MathUtils.clamp(from / factor, WALK_FOV_MIN, WALK_FOV_MAX);
+      let elapsed = 0;
+      this.animations.add((dt) => {
+        elapsed += dt;
+        const t = this.reducedMotion ? 1 : Math.min(1, elapsed / 0.22);
+        this.rig.fov = from + (to - from) * easeInOut(t);
+        this.needsRender = true;
+        return t < 1;
+      });
+      this.invalidate();
+      return;
+    }
+    this.wheelZoom = { factor, point: this.rig.target(), left: this.reducedMotion ? 0 : 0.26 };
+    if (this.reducedMotion) this.rig.dolly(factor, this.rig.target(), this.maxDistance());
+    this.invalidate();
+  }
+
+  reset() {
+    if (this.viewMode === "walk") {
+      this.moved = false;
+      const pose = this.walkPose();
+      this.moved = true;
+      if (pose) this.rig.flyTo(pose, this.reducedMotion ? 0 : 700);
+      this.invalidate();
+      return;
+    }
+    this.goHome(800, () => (this.moved = false));
+  }
+
+  closeUp(selection: ModelSelection) {
+    if (selection.kind === "point") this.closeUpPoint(selection.id, selection.floorKey);
+    else {
+      let at: THREE.Vector3 | null = null;
+      const content = this.content;
+      if (selection.at && content) {
+        const index = selection.floorKey ? content.slots.findIndex((slot) => slot.floor.key === selection.floorKey) : 0;
+        const slot = content.slots[Math.max(0, index)];
+        at = new THREE.Vector3(selection.at.x + slot.floor.offset.x - content.frame.originX, slot.bounds.min.y + this.lifts[Math.max(0, index)] + selection.at.h, -(selection.at.y + slot.floor.offset.y - content.frame.originY));
+      }
+      this.closeUpCircuit(selection.id, at);
+    }
+  }
+
+  /** Zona y zoom de la vista en planta 3D (si es la que hay puesta). */
+  /** Zona que se ve en la planta 3D, en el plano de la planta en la que corta (para abrir la pestaña «Planta» igual). */
+  private planLinkNow(): PlanLink | null {
+    const content = this.content;
+    if (!content || this.viewState.view !== "top" || !this.rig.ortho || this.viewMode === "walk" || this.rig.height < 1) return null;
+    const slot = content.slots[this.cutFloorIndex()];
+    const target = this.rig.target();
+    return { floorKey: slot.floor.key, x: this.planX(slot.floor, target.x), y: this.planY(slot.floor, target.z), metersPerPixel: this.rig.metersPerPixel(1) };
+  }
+
+  /** Pone la planta 3D en la zona y con el zoom con los que se ha dejado la pestaña «Planta». */
+  private showPlanLink(link: PlanLink) {
+    const content = this.content;
+    if (!content || this.rig.height < 1) return;
+    const index = content.slots.findIndex((slot) => slot.floor.key === link.floorKey);
+    if (index < 0 || !this.visibleFloors.has(index)) return;
+    const slot = content.slots[index];
+    const target = new THREE.Vector3(
+      link.x + slot.floor.offset.x - content.frame.originX,
+      slot.bounds.min.y + this.lifts[index] + slot.floor.clearHeightM / 2,
+      -(link.y + slot.floor.offset.y - content.frame.originY),
+    );
+    this.setViewState({ view: "top" });
+    const half = (link.metersPerPixel * this.rig.height) / 2;
+    this.rig.flyTo({ target, yaw: 0, pitch: Math.PI / 2, distance: Math.max(1, this.rig.sceneRadius * 1.5), fov: 5, ortho: true, orthoHalf: half }, 0);
+    this.moved = true;
+    this.homePending = false;
+    this.invalidate();
+  }
+
+  /** Mundo → plano de una planta (para la vista en planta). */
+  worldToPlan(floorKey: string, x: number, z: number): { x: number; y: number } | null {
+    const content = this.content;
+    const slot = content?.slots.find((item) => item.floor.key === floorKey);
+    if (!content || !slot) return null;
+    return { x: this.planX(slot.floor, x), y: this.planY(slot.floor, z) };
+  }
+
+  planToWorld(floorKey: string, x: number, y: number): { x: number; z: number } | null {
+    const content = this.content;
+    const slot = content?.slots.find((item) => item.floor.key === floorKey);
+    if (!content || !slot) return null;
+    return { x: x + slot.floor.offset.x - content.frame.originX, z: -(y + slot.floor.offset.y - content.frame.originY) };
+  }
+
+  /** Cajas de los rótulos que se ven (para las pruebas en el navegador). */
+  labelBoxes() {
+    return this.labels.shownBoxes();
+  }
+
+  private maxDistance(): number {
+    return Math.max(this.content ? this.content.span * 5 : 50, this.homePose("perspective").distance * 2);
+  }
+
+  // ----- Rueda, dedos, ratón y teclado -----
+
+  private local(event: { clientX: number; clientY: number }): { x: number; y: number } {
+    const bounds = this.dom!.host.getBoundingClientRect();
+    return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  }
+
+  /** Punto hacia el que se acerca la rueda o los dedos: lo que hay bajo el cursor, o a la distancia de lo que se mira. */
+  private anchorAt(x: number, y: number): { point: THREE.Vector3; depth: number } {
+    const hit = this.surfaceAt(x, y);
+    if (hit) return { point: hit.at.clone(), depth: hit.depth };
+    const ray = this.rig.ray(x, y);
+    // Sin nada debajo: el punto a la distancia de lo que se mira.
+    const depth = this.rig.distance;
+    return { point: ray.origin.clone().addScaledVector(ray.direction, depth), depth };
+  }
+
+  private stepWheelZoom(dt: number): boolean {
+    const zoom = this.wheelZoom;
+    if (!zoom) return false;
+    if (zoom.left <= 0) {
+      this.rig.dolly(zoom.factor, zoom.point, this.maxDistance());
+      this.wheelZoom = null;
+      return true;
+    }
+    // Se reparte el acercamiento en unas pocas imágenes: suave y sin retraso.
+    const share = Math.min(1, dt / zoom.left);
+    const part = Math.pow(zoom.factor, share);
+    this.rig.dolly(part, zoom.point, this.maxDistance());
+    zoom.factor /= part;
+    zoom.left -= dt;
+    if (zoom.left <= 1e-4 || Math.abs(zoom.factor - 1) < 1e-4) this.wheelZoom = null;
+    return true;
+  }
+
+  private attachEvents() {
+    const dom = this.dom!;
+    const root = dom.root;
+    const wheelGestures = watchWheelGestures(root);
+    const onWheel = (event: WheelEvent) => {
+      if (wheelGestures.belongsToPage()) {
+        event.stopPropagation();
+        return;
+      }
+      // Ya del todo lejos: seguir alejando es bajar por la página.
+      const atMax =
+        this.viewMode === "orbit" &&
+        event.deltaY > 0 &&
+        (this.rig.ortho ? this.rig.orthoHalf >= this.maxDistance() * ORTHO_MAX_SHARE * 0.999 : this.rig.position.distanceTo(this.rig.target()) >= this.maxDistance() * 0.999);
+      if (atMax) {
+        wheelGestures.handToPage();
+        event.stopPropagation();
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      this.rig.stopFlight();
+      this.rig.stopInertia();
+      this.moved = true;
+      if (this.viewMode === "walk") {
+        this.rig.fov = THREE.MathUtils.clamp(this.rig.fov * Math.exp(wheelPixels(event) * 0.0012), WALK_FOV_MIN, WALK_FOV_MAX);
+        this.invalidate();
+        return;
+      }
+      const factor = wheelZoomFactor(event);
+      const { x, y } = this.local(event);
+      const anchor = this.anchorAt(x, y);
+      if (this.wheelZoom && this.wheelZoom.point.distanceTo(anchor.point) < 1e-3) this.wheelZoom.factor *= factor;
+      else {
+        if (this.wheelZoom) this.rig.dolly(this.wheelZoom.factor, this.wheelZoom.point, this.maxDistance());
+        // Los golpes de rueda se reparten en unas centésimas; el trackpad va directo.
+        this.wheelZoom = { factor, point: anchor.point, left: isMouseWheelNotch(event) && !this.reducedMotion ? 0.12 : 0 };
+      }
+      this.invalidate();
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+      // Los rótulos que se pueden tocar (plantas) se encargan ellos.
+      if (event.target instanceof Element && event.target.closest("button")) return;
+      this.rig.stopFlight();
+      this.rig.stopInertia();
+      this.wheelZoom = null;
+      this.moved = true;
+      root.focus({ preventScroll: true });
+      this.setHover(null);
+      const { x, y } = this.local(event);
+      this.pointers.set(event.pointerId, { x, y, type: event.pointerType });
+      (event.target as Element).setPointerCapture?.(event.pointerId);
+      if (this.pointers.size === 2) {
+        this.drag = null;
+        const [first, second] = [...this.pointers.values()];
+        const cx = (first.x + second.x) / 2;
+        const cy = (first.y + second.y) / 2;
+        const anchor = this.anchorAt(cx, cy);
+        this.twoFinger = { gap: Math.hypot(first.x - second.x, first.y - second.y), angle: Math.atan2(second.y - first.y, second.x - first.x), cx, cy, pivot: anchor.point, depth: anchor.depth, fov: this.rig.fov };
+        return;
+      }
+      if (this.pointers.size > 2) return;
+      const panButton = event.button === 2 || event.button === 1 || (event.button === 0 && event.shiftKey);
+      const flat = isFlatView(this.viewState.view) && this.rig.ortho;
+      let mode: "orbit" | "pan" | "look" = this.viewMode === "walk" ? "look" : panButton || flat ? "pan" : "orbit";
+      if (event.button !== 0 && !panButton) mode = "pan";
+      const anchor = mode === "look" ? { point: this.rig.position.clone(), depth: 1 } : this.anchorAt(x, y);
+      this.drag = { id: event.pointerId, startX: x, startY: y, lastX: x, lastY: y, time: eventTime(event), mode, pivot: anchor.point, depth: anchor.depth, samples: [{ t: eventTime(event), x, y }] };
+      root.dataset.gesture = mode;
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+      const { x, y } = this.local(event);
+      const known = this.pointers.get(event.pointerId);
+      if (!known) {
+        // Sin botón pulsado: lo que hay bajo el cursor (como mucho una búsqueda por imagen).
+        if (event.pointerType === "touch" || event.buttons !== 0 || this.rig.flying) return;
+        if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+        this.hoverFrame = requestAnimationFrame(() => {
+          this.hoverFrame = 0;
+          if (this.dom) this.setHover(this.pickAt(x, y, HOVER_TOLERANCE_PX), x, y);
+        });
+        return;
+      }
+      known.x = x;
+      known.y = y;
+      if (this.twoFinger && this.pointers.size === 2) {
+        const [first, second] = [...this.pointers.values()];
+        const gap = Math.max(1, Math.hypot(first.x - second.x, first.y - second.y));
+        const angle = Math.atan2(second.y - first.y, second.x - first.x);
+        const cx = (first.x + second.x) / 2;
+        const cy = (first.y + second.y) / 2;
+        const finger = this.twoFinger;
+        if (this.viewMode === "walk") {
+          this.rig.fov = THREE.MathUtils.clamp(finger.fov * ((finger.gap / gap) * (this.rig.fov / finger.fov)), WALK_FOV_MIN, WALK_FOV_MAX);
+          finger.gap = gap;
+          finger.fov = this.rig.fov;
+        } else {
+          // Dos dedos: arrastrar mueve, pellizcar acerca y girar los dedos gira la vista.
+          const mpp = this.rig.metersPerPixel(finger.depth);
+          this.rig.pan(-(cx - finger.cx) * mpp, (cy - finger.cy) * mpp);
+          this.rig.dolly(gap / finger.gap, finger.pivot, this.maxDistance());
+          const turn = angle - finger.angle;
+          if (Math.abs(turn) > 1e-4 && (!this.rig.ortho || this.viewState.view === "top" || this.viewState.view === "iso")) this.rig.orbit(-turn, 0, finger.pivot);
+          finger.gap = gap;
+          finger.angle = angle;
+          finger.cx = cx;
+          finger.cy = cy;
+          finger.depth = this.rig.ortho ? finger.depth : Math.max(this.rig.minDistance, finger.pivot.clone().sub(this.rig.position).dot(this.rig.forward()));
+        }
+        this.invalidate();
+        return;
+      }
+      const drag = this.drag;
+      if (!drag || drag.id !== event.pointerId) return;
+      const dx = x - drag.lastX;
+      const dy = y - drag.lastY;
+      drag.lastX = x;
+      drag.lastY = y;
+      // Para la inercia: dónde estaba el dedo y cuándo (la hora del gesto, no la de la imagen).
+      const now = eventTime(event);
+      drag.samples.push({ t: now, x, y });
+      while (drag.samples.length > 2 && now - drag.samples[1].t > SAMPLE_WINDOW_MS) drag.samples.shift();
+      const height = this.rig.height;
+      if (drag.mode === "orbit") {
+        this.rig.orbit((-2 * Math.PI * dx * ORBIT_SPEED) / height, (2 * Math.PI * dy * ORBIT_SPEED) / height, drag.pivot);
+      } else if (drag.mode === "look") {
+        const speed = 0.55 * (this.rig.fov / WALK_FOV);
+        this.rig.look((2 * Math.PI * dx * speed) / height, (-2 * Math.PI * dy * speed) / height);
+      } else {
+        const mpp = this.rig.metersPerPixel(drag.depth);
+        this.rig.pan(-dx * mpp, dy * mpp);
+      }
+      this.invalidate();
+    };
+
+    const onPointerUp = (event: PointerEvent) => {
+      const known = this.pointers.get(event.pointerId);
+      this.pointers.delete(event.pointerId);
+      if (this.pointers.size < 2) this.twoFinger = null;
+      const drag = this.drag;
+      if (!known || !drag || drag.id !== event.pointerId) {
+        if (this.pointers.size === 0) this.drag = null;
+        return;
+      }
+      this.drag = null;
+      delete root.dataset.gesture;
+      if (event.type === "pointercancel") return;
+      const { x, y } = this.local(event);
+      const tap = Math.hypot(x - drag.startX, y - drag.startY) <= TAP_MOVE_PX && eventTime(event) - drag.time <= TAP_TIME_MS;
+      if (tap) {
+        this.onTap(x, y, known.type === "touch", eventTime(event));
+        return;
+      }
+      // Inercia corta con la velocidad de las últimas décimas de segundo.
+      if (this.reducedMotion) return;
+      const speed = releaseSpeed(drag.samples, eventTime(event));
+      if (!speed) return;
+      const { vx, vy } = speed;
+      if (Math.hypot(vx, vy) < 60) return;
+      const height = this.rig.height;
+      if (drag.mode === "orbit") this.rig.throwOrbit((-2 * Math.PI * vx * ORBIT_SPEED) / height, (2 * Math.PI * vy * ORBIT_SPEED) / height, drag.pivot);
+      else if (drag.mode === "pan") {
+        const mpp = this.rig.metersPerPixel(drag.depth);
+        this.rig.throwPan(this.rig.right().multiplyScalar(-vx * mpp).add(this.rig.up().multiplyScalar(vy * mpp)));
+      }
+      this.invalidate();
+    };
+
+    const onPointerLeave = () => this.setHover(null);
+    const onContextMenu = (event: Event) => event.preventDefault();
+
+    const KEY_ACTIONS: Record<string, string> = { ArrowUp: "forward", ArrowDown: "back", ArrowLeft: "turnLeft", ArrowRight: "turnRight", w: "forward", s: "back", a: "left", d: "right", q: "turnLeft", e: "turnRight" };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      if (key === "+" || key === "=" || key === "-") {
+        event.preventDefault();
+        this.zoomBy(key === "-" ? 1 / KEY_ZOOM : KEY_ZOOM);
+        return;
+      }
+      if (key === "Home") {
+        event.preventDefault();
+        this.reset();
+        return;
+      }
+      if (/^[1-7]$/.test(key) && this.viewMode !== "walk") {
+        event.preventDefault();
+        this.setView(VIEW_ORDER[Number(key) - 1]);
+        return;
+      }
+      if (key === "Escape" && (this.props?.selection || this.props?.selectedUnit)) {
+        event.stopPropagation();
+        if (this.props.selection) this.events?.onSelect(null);
+        else this.events?.onSelectUnit(null);
+        return;
+      }
+      const action = KEY_ACTIONS[key];
+      if (!action) return;
+      event.preventDefault();
+      this.rig.stopFlight();
+      this.moved = true;
+      if (this.viewMode === "walk") {
+        this.keys.add(action);
+        this.invalidate();
+        return;
+      }
+      if (!key.startsWith("Arrow")) return;
+      const stride = 0.12;
+      if (event.shiftKey || (isFlatView(this.viewState.view) && this.rig.ortho)) {
+        const step = this.rig.visibleHalf() * 0.2;
+        const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+        const [px, py] = moves[key];
+        this.rig.pan(px, py);
+      } else {
+        const turns: Record<string, [number, number]> = { ArrowLeft: [stride, 0], ArrowRight: [-stride, 0], ArrowUp: [0, -stride], ArrowDown: [0, stride] };
+        const [yaw, pitch] = turns[key];
+        this.rig.orbit(yaw, pitch, this.rig.target());
+      }
+      this.invalidate();
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      const action = KEY_ACTIONS[key];
+      if (action) this.keys.delete(action);
+    };
+    const onBlur = () => this.keys.clear();
+
+    root.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    root.addEventListener("pointerdown", onPointerDown, { capture: true });
+    root.addEventListener("pointermove", onPointerMove);
+    root.addEventListener("pointerup", onPointerUp);
+    root.addEventListener("pointercancel", onPointerUp);
+    root.addEventListener("pointerleave", onPointerLeave);
+    root.addEventListener("contextmenu", onContextMenu);
+    root.addEventListener("keydown", onKeyDown);
+    root.addEventListener("keyup", onKeyUp);
+    root.addEventListener("blur", onBlur);
+    this.detachEvents = () => {
+      root.removeEventListener("wheel", onWheel, { capture: true });
+      root.removeEventListener("pointerdown", onPointerDown, { capture: true });
+      root.removeEventListener("pointermove", onPointerMove);
+      root.removeEventListener("pointerup", onPointerUp);
+      root.removeEventListener("pointercancel", onPointerUp);
+      root.removeEventListener("pointerleave", onPointerLeave);
+      root.removeEventListener("contextmenu", onContextMenu);
+      root.removeEventListener("keydown", onKeyDown);
+      root.removeEventListener("keyup", onKeyUp);
+      root.removeEventListener("blur", onBlur);
+      wheelGestures.dispose();
+    };
+  }
+
+  private onTap(x: number, y: number, touch: boolean, now: number) {
+    const double = this.lastTap !== null && now - this.lastTap.time < DOUBLE_TAP_MS && Math.hypot(this.lastTap.x - x, this.lastTap.y - y) < 28;
+    this.lastTap = double ? null : { x, y, time: now };
+    this.cancelPendingTap();
+    const events = this.events;
+    const props = this.props;
+    const content = this.content;
+    if (!events || !props || !content) return;
+    const pick = this.pickAt(x, y, touch ? TOUCH_TOLERANCE_PX : HOVER_TOLERANCE_PX);
+    if (double && this.viewMode === "orbit") {
+      // Doble toque: acercarse a lo tocado y centrarlo; en el vacío, volver al inicio.
+      if (pick) {
+        const selection = this.toSelection(pick);
+        if (selection) events.onSelect(selection);
+        if (pick.kind === "point" && pick.pointId !== null) this.closeUpPoint(pick.pointId, content.building.single ? undefined : content.slots[pick.floorIndex].floor.key);
+        else if (pick.circuitId) this.closeUpCircuit(pick.circuitId, pick.at);
+        return;
+      }
+      const surface = this.surfaceAt(x, y);
+      if (!surface) {
+        this.goHome(700, () => (this.moved = false));
+        return;
+      }
+      if (this.rig.ortho) {
+        const pose = this.rig.pose();
+        pose.target.copy(surface.at);
+        pose.orthoHalf = Math.max(0.3, pose.orthoHalf * 0.5);
+        this.rig.flyTo(pose, this.reducedMotion ? 0 : 600);
+      } else {
+        const back = this.rig.position.clone().sub(surface.at);
+        const distance = Math.max(0.5, back.length() * 0.4);
+        this.flyToLook(surface.at.clone().addScaledVector(back.normalize(), distance), surface.at, 650);
+      }
+      this.invalidate();
+      return;
+    }
+    // Lo que abre una ficha espera un momento por si llega el segundo toque:
+    // la ficha aparece encima del modelo y se lo llevaría.
+    if (pick) {
+      const selection = this.toSelection(pick);
+      if (selection) {
+        this.afterDoubleTapWindow(() => this.events?.onSelect(selection));
+        return;
+      }
+    }
+    const surface = pick ? null : this.surfaceAt(x, y);
+    if (this.viewMode === "walk" && surface?.onFloor && surface.floorIndex === this.walkFloor) {
+      this.walkGoal = surface.at.clone();
+      this.invalidate();
+      return;
+    }
+    if (!content.building.single && surface) {
+      const unit = this.unitAt(surface);
+      if (unit && unit !== props.selectedUnit) {
+        this.afterDoubleTapWindow(() => {
+          if (this.props?.selection) this.events?.onSelect(null);
+          this.events?.onSelectUnit(unit);
+        });
+        return;
+      }
+      if (props.selection) events.onSelect(null);
+      events.onSelectUnit(null);
+      return;
+    }
+    if (props.selection) events.onSelect(null);
+    else if (props.selectedUnit) events.onSelectUnit(null);
+  }
+
+  private afterDoubleTapWindow(action: () => void) {
+    this.tapTimer = window.setTimeout(() => {
+      this.tapTimer = 0;
+      action();
+    }, DOUBLE_TAP_MS);
+  }
+
+  private cancelPendingTap() {
+    if (this.tapTimer) window.clearTimeout(this.tapTimer);
+    this.tapTimer = 0;
+  }
+}
+
+let engine: Engine | null = null;
+
+/** El motor de la página (uno solo, se crea la primera vez que hace falta). */
+export function getEngine(): Engine {
+  engine ??= new Engine();
+  return engine;
+}
+
