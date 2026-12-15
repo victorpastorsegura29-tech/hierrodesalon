@@ -2,7 +2,6 @@
 
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Info } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 type ToastKind = "ok" | "info";
 
@@ -40,11 +39,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         className="pointer-events-none fixed inset-x-0 bottom-28 z-50 flex justify-center px-4 lg:bottom-8"
       >
         {toast ? (
+          // Pantalla oscura en los dos temas, para que el icono flúor se vea siempre
           <div
             key={toast.id}
-            className={cn(
-              "toast-in pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-control bg-foreground px-4 py-3 text-sm font-medium text-background shadow-raised",
-            )}
+            data-theme="dark"
+            className="toast-in pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-control border border-display-line bg-display px-4 py-3 text-sm font-medium text-on-display shadow-raised"
           >
             {toast.kind === "ok" ? (
               <Check aria-hidden className="size-4 shrink-0 text-ok" />

@@ -117,7 +117,7 @@ function ViewMenu() {
                 aria-checked={checked}
                 onClick={() => choose(item)}
                 className={cn(
-                  "flex min-h-11 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-[1.125rem] [&_svg]:shrink-0",
+                  "flex min-h-11 w-full items-center gap-2.5 rounded-thumb px-2.5 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-[1.125rem] [&_svg]:shrink-0",
                   checked ? "bg-primary-soft text-foreground" : "text-foreground hover:bg-muted",
                 )}
               >
@@ -201,7 +201,7 @@ function DisplayControl() {
             aria-pressed={pressed}
             onClick={() => viewStore.setDisplay(item)}
             className={cn(
-              "inline-flex min-h-9 items-center gap-1.5 rounded-[7px] px-2.5 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&_svg]:size-4 [&_svg]:shrink-0",
+              "inline-flex min-h-9 items-center gap-1.5 rounded-thumb px-2.5 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&_svg]:size-4 [&_svg]:shrink-0",
               pressed ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
             )}
           >

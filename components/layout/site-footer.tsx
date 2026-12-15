@@ -33,7 +33,9 @@ const footerLinks = [
 
 export function SiteFooter() {
   return (
-    <footer className="mt-auto border-t border-border bg-card">
+    // El pie es una pantalla oscura en los dos temas: lleva data-theme="dark"
+    // para que dentro valgan los colores del modo oscuro y el logo invertido.
+    <footer data-theme="dark" className="mt-auto border-t border-display-line bg-display text-foreground">
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr]">
         <div className="max-w-sm">
           <Logo />
@@ -60,7 +62,7 @@ export function SiteFooter() {
         ))}
       </div>
 
-      <div className="border-t border-border">
+      <div className="border-t border-display-line">
         <div className="mx-auto grid max-w-6xl gap-3 px-4 py-6 text-xs leading-relaxed text-muted-foreground sm:px-6 md:grid-cols-[1fr_auto] md:items-end md:gap-8">
           <p className="max-w-2xl">{DISCLAIMER}</p>
           <p className="font-mono">

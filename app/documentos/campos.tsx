@@ -12,7 +12,7 @@ import { parseDecimal } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 
 const CONTROL =
-  "h-11 w-full rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] font-medium text-foreground transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:text-muted-foreground/60 focus:border-primary focus:ring-3 focus:ring-primary/25 focus:outline-none";
+  "h-11 w-full rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] font-medium text-foreground transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:text-muted-foreground/60 focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none";
 
 const LABEL = "mb-1 block text-[0.8125rem] leading-tight font-medium text-muted-foreground";
 
@@ -243,7 +243,7 @@ export function ChoiceInput<T extends string>({ label, value, onChange, options,
             aria-checked={option.value === value}
             onClick={() => onChange(option.value)}
             className={cn(
-              "min-w-0 flex-1 truncate rounded-[7px] px-2 text-sm font-semibold transition-colors duration-150",
+              "min-w-0 flex-1 truncate rounded-thumb px-2 text-sm font-semibold transition-colors duration-150",
               option.value === value ? "bg-card text-foreground shadow-card" : "text-muted-foreground hover:text-foreground",
             )}
           >

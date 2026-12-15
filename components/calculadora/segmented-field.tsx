@@ -25,21 +25,33 @@ interface SegmentedFieldProps<T extends string> {
  */
 export function SegmentedField<T extends string>({ label, options, value, onChange, className }: SegmentedFieldProps<T>) {
   const name = useId();
+  const selectedIndex = options.findIndex((option) => option.value === value);
   return (
     <fieldset className={cn("min-w-0", className)}>
       <legend className="mb-1.5 text-[0.9375rem] font-medium text-foreground">{label}</legend>
       <div
-        className="grid gap-1 rounded-control border-[1.5px] border-input bg-card p-1"
+        className="relative grid rounded-control border-[1.5px] border-input bg-card p-[3px]"
         style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
       >
+        {/* Pastilla de tinta que se desliza hasta la opción elegida */}
+        {selectedIndex >= 0 ? (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute top-[3px] bottom-[3px] left-[3px] rounded-thumb bg-primary transition-transform duration-200 ease-out"
+            style={{
+              width: `calc((100% - 6px) / ${options.length})`,
+              transform: `translateX(${selectedIndex * 100}%)`,
+            }}
+          />
+        ) : null}
         {options.map((option) => {
           const checked = option.value === value;
           return (
             <label
               key={option.value}
               className={cn(
-                "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-[7px] px-2 py-1 text-center text-[0.9375rem] leading-tight font-medium transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
-                checked ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
+                "relative z-10 flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-thumb px-2 py-1 text-center text-[0.9375rem] leading-tight font-medium transition-colors duration-200 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
+                checked ? "text-primary-foreground" : "text-foreground hover:bg-muted",
               )}
             >
               <input

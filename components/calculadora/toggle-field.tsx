@@ -38,7 +38,7 @@ export function ToggleField({ label, detail, checked, onChange, className }: Tog
       <span
         aria-hidden
         className={cn(
-          "flex size-6 shrink-0 items-center justify-center rounded-[6px] border-[1.5px] transition-colors duration-150",
+          "flex size-6 shrink-0 items-center justify-center rounded-thumb border-[1.5px] transition-colors duration-150",
           checked ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card text-transparent",
         )}
       >

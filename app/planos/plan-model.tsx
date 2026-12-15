@@ -224,7 +224,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
                       setAddKind(kind);
                       setPlacing({ mode: "add", kind });
                     }}
-                    className="h-9 max-w-[13rem] rounded-[7px] border border-input bg-card px-2 text-sm font-medium text-foreground"
+                    className="h-9 max-w-[13rem] rounded-thumb border border-input bg-card px-2 text-sm font-medium text-foreground"
                   >
                     {EDITABLE_KINDS.map((kind) => (
                       <option key={kind} value={kind}>
@@ -237,7 +237,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
               ) : (
                 <span>Toca el plano donde va «{placing.name}»</span>
               )}
-              <button type="button" onClick={() => setPlacing(null)} className="min-h-9 rounded-[7px] px-2.5 text-primary transition-colors hover:bg-muted">
+              <button type="button" onClick={() => setPlacing(null)} className="min-h-9 rounded-thumb px-2.5 text-primary transition-colors hover:bg-muted">
                 Cancelar
               </button>
             </div>
@@ -245,7 +245,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
           {walking ? (
             <div data-label-block className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-control border border-border bg-card py-1 pr-1 pl-3 text-sm font-medium whitespace-nowrap text-foreground shadow-card">
               Recorrido interior
-              <button type="button" onClick={() => setMode("orbit")} className="min-h-9 rounded-[7px] px-2.5 text-primary transition-colors hover:bg-muted">
+              <button type="button" onClick={() => setMode("orbit")} className="min-h-9 rounded-thumb px-2.5 text-primary transition-colors hover:bg-muted">
                 Salir
               </button>
             </div>

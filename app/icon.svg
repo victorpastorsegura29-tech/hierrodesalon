@@ -1,1 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1D4ED8"/><path d="M18.6 4.5 8.5 17.6h6.1l-1.5 9.9 10.4-13.6h-6.3l1.4-9.4Z" fill="#F59E0B"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>
+    .caja { fill: #0E1110 } .linea { stroke: #F4F5F0 } .punto { fill: #D7F53B }
+    @media (prefers-color-scheme: dark) { .caja { fill: #D7F53B } .linea { stroke: #0E1110 } .punto { fill: #0E1110 } }
+  </style>
+  <clipPath id="caja"><rect width="64" height="64" rx="14"/></clipPath>
+  <g clip-path="url(#caja)">
+    <rect class="caja" width="64" height="64"/>
+    <g class="linea" fill="none" stroke-width="10.5" stroke-linecap="round">
+      <path d="M-8 41H20"/>
+      <path d="M20 41 40.68 23.64"/>
+      <path d="M47 41H72"/>
+    </g>
+    <circle class="punto" cx="47" cy="41" r="8"/>
+  </g>
+</svg>

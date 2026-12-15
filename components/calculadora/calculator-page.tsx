@@ -106,7 +106,7 @@ export function CalculatorPage({
       </nav>
 
       <header className="mt-2 mb-6 max-w-3xl lg:mb-8">
-        <h1 className="text-[1.75rem] leading-tight font-bold tracking-tight text-balance text-foreground sm:text-4xl">
+        <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">
           {title}
         </h1>
         <p className="mt-2 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">{description}</p>

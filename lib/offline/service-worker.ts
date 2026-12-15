@@ -39,6 +39,8 @@ const PREFIX = "instalacalc-";
 const PAGES_CACHE = PREFIX + "paginas-" + CONFIG.version;
 const ASSETS_CACHE = PREFIX + "recursos-" + CONFIG.version;
 const ASSET_PATTERN = /\\/(?:_next\\/static|iconos)\\/[^"'\\s)\\\\]+/g;
+// En el CSS las tipografías van con dirección relativa: url(../media/x.woff2)
+const FONT_URL_PATTERN = /url\\(\\s*["']?([^"')\\s]+\\.woff2)["']?\\s*\\)/g;
 // Dentro de los programas, las piezas que se cargan después van sin "/_next/".
 const CHUNK_PATTERN = /static\\/(?:chunks|media)\\/[\\w.\\-]+/g;
 
@@ -83,6 +85,11 @@ async function precache() {
       try {
         const css = await (await fetchFresh(path)).text();
         for (const match of css.matchAll(ASSET_PATTERN)) found.add(match[0]);
+        // Todas las fuentes, también las que el navegador aún no ha pedido
+        // (JetBrains Mono y los signos de fórmula solo se piden al usarlos).
+        for (const match of css.matchAll(FONT_URL_PATTERN)) {
+          found.add(new URL(match[1], new URL(path, self.location.origin)).pathname);
+        }
       } catch (error) {
         console.warn("[sin conexión] no se pudo leer", path, error);
       }

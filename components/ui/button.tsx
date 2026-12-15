@@ -3,17 +3,21 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 // Botón base (convención de shadcn/ui). Todos miden al menos 48 px de alto
-// para poder pulsarse con guantes, y tienen estado de pulsado.
+// para poder pulsarse con guantes, y al pulsarlos se encogen un poco.
 export const buttonVariants = cva(
-  "inline-flex min-h-12 select-none items-center justify-center gap-2 rounded-control px-5 text-[0.9375rem] font-semibold whitespace-nowrap transition-[background-color,border-color,color,transform,box-shadow] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-55 aria-disabled:pointer-events-none aria-disabled:opacity-55 [&_svg]:size-[1.125rem] [&_svg]:shrink-0",
+  "inline-flex min-h-12 select-none items-center justify-center gap-2 rounded-control border-[1.5px] border-transparent px-5 text-[0.9375rem] font-semibold whitespace-nowrap transition-[background-color,border-color,color,translate,scale,box-shadow] duration-[120ms] active:scale-[0.975] active:duration-[90ms] disabled:pointer-events-none disabled:opacity-55 aria-disabled:pointer-events-none aria-disabled:opacity-55 [&_svg]:size-[1.125rem] [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        /** Azul técnico: acción principal. */
-        primary: "bg-primary text-primary-foreground shadow-card hover:bg-primary-hover",
-        /** Ámbar: descarga del informe y botones de pago. */
-        accent: "bg-accent text-accent-foreground shadow-card hover:bg-accent-hover",
-        outline: "border-[1.5px] border-input bg-card text-foreground hover:bg-muted",
+        /** Tinta: acción principal. */
+        primary: "bg-primary text-primary-foreground hover:bg-primary-hover",
+        /**
+         * Flúor: el pulsador de la acción de valor (descargar el informe,
+         * pagar). Tiene canto y baja al apretarlo. Uno por pantalla.
+         */
+        accent:
+          "-translate-y-px border-accent-foreground bg-accent text-accent-foreground shadow-[0_3px_0_var(--accent-base)] hover:bg-accent-hover active:translate-y-0.5 active:scale-100 active:shadow-[0_0_0_var(--accent-base)]",
+        outline: "border-foreground bg-card text-foreground hover:bg-muted",
         ghost: "text-foreground hover:bg-muted",
       },
       size: {

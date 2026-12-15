@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 // calculadoras: 52 px de alto, borde marcado para verse al sol.
 
 const inputClass =
-  "w-full rounded-control border-[1.5px] border-input bg-card px-3.5 text-base text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/70 focus:border-primary focus:ring-3 focus:ring-primary/25 focus:outline-none";
+  "w-full rounded-control border-[1.5px] border-input bg-card px-3.5 text-base text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/70 focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none";
 
 interface FieldShellProps {
   label: string;

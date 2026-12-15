@@ -295,7 +295,7 @@ function ElevationDiagram({ elevation }: { elevation: number }) {
       </text>
       <path
         d={`M ${ox + arcR} ${oy} A ${arcR} ${arcR} 0 0 ${angle >= 0 ? 0 : 1} ${ax} ${ay}`}
-        className={angle >= 0 ? "fill-none stroke-accent" : "fill-none stroke-bad"}
+        className={angle >= 0 ? "fill-none stroke-foreground" : "fill-none stroke-bad"}
         strokeWidth={2}
       />
       <line x1={ox} y1={oy} x2={tx} y2={ty} className={angle >= 0 ? "stroke-primary" : "stroke-bad"} strokeWidth={3} strokeLinecap="round" strokeDasharray={angle >= 0 ? undefined : "4 3"} />
@@ -318,7 +318,7 @@ function LnbDiagram({ skew }: { skew: number }) {
       {/* Vertical de referencia */}
       <line x1={C} y1={C - 46} x2={C} y2={C + 46} className="stroke-muted-foreground" strokeWidth={1} strokeDasharray="3 3" />
       {Math.abs(skew) >= 0.5 ? (
-        <path d={`M ${sx} ${sy} A 44 44 0 0 ${sweep} ${ax} ${ay}`} className="fill-none stroke-accent" strokeWidth={2.5} strokeLinecap="round" />
+        <path d={`M ${sx} ${sy} A 44 44 0 0 ${sweep} ${ax} ${ay}`} className="fill-none stroke-foreground" strokeWidth={2.5} strokeLinecap="round" />
       ) : null}
       {/* Cuerpo del LNB visto por detrás, con la marca de la polarización */}
       <line x1={x1} y1={y1} x2={x2} y2={y2} className="stroke-primary" strokeWidth={9} strokeLinecap="round" />

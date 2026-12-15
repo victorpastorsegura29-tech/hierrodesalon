@@ -60,7 +60,7 @@ export function SiteHeader() {
           href="/"
           aria-label="InstalaCalc, ir al inicio"
           className={cn(
-            "-ml-1 flex min-h-12 origin-left items-center rounded-control px-1 transition-transform duration-300 ease-out",
+            "logo-trigger -ml-1 flex min-h-12 origin-left items-center rounded-control px-1 transition-transform duration-300 ease-out",
             compact && !open && "scale-[0.94]",
           )}
           onClick={() => setOpen(false)}
@@ -82,7 +82,8 @@ export function SiteHeader() {
             >
               <span
                 className={cn(
-                  "relative py-1 after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:origin-left after:scale-x-0 after:rounded-full after:bg-accent after:transition-transform after:duration-200",
+                  // El enlace de la página abierta lleva un subrayado de tinta de 2 px
+                  "relative py-1 after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:origin-left after:scale-x-0 after:bg-foreground after:transition-transform after:duration-200 after:ease-out",
                   isActive(item.href) && "after:scale-x-100",
                 )}
               >

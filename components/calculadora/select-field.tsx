@@ -43,7 +43,7 @@ export function SelectField<T extends string>({ label, groups, options, value, o
           value={value}
           aria-describedby={hint ? `${id}-hint` : undefined}
           onChange={(event) => onChange(event.target.value as T)}
-          className="h-[3.25rem] w-full appearance-none truncate rounded-control border-[1.5px] border-input bg-card pr-11 pl-3.5 text-base font-medium text-foreground transition-[border-color,box-shadow] duration-150 focus:border-primary focus:ring-3 focus:ring-primary/25 focus:outline-none"
+          className="h-[3.25rem] w-full appearance-none truncate rounded-control border-[1.5px] border-input bg-card pr-11 pl-3.5 text-base font-medium text-foreground transition-[border-color,box-shadow] duration-150 focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none"
         >
           {options?.map((option) => (
             <option key={option.value} value={option.value}>

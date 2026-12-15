@@ -135,7 +135,7 @@ export function HeroDemo({ className }: { className?: string }) {
                 <span
                   className={cn(
                     "flex h-11 items-center justify-between rounded-control border-[1.5px] bg-card px-3 font-mono transition-[border-color,box-shadow] duration-200",
-                    isActive ? "border-primary ring-3 ring-primary/25" : "border-input",
+                    isActive ? "border-primary ring-3 ring-accent" : "border-input",
                   )}
                 >
                   <span className="text-base font-medium text-foreground">

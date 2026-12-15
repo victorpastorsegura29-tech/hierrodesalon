@@ -36,7 +36,7 @@ export function CalculatorSearch() {
           autoComplete="off"
           enterKeyHint="search"
           aria-controls={`${id}-results`}
-          className="h-14 w-full rounded-control border-[1.5px] border-input bg-card pr-4 pl-12 text-base text-foreground shadow-card transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-primary focus:ring-3 focus:ring-primary/25 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+          className="h-14 w-full rounded-control border-[1.5px] border-input bg-card pr-4 pl-12 text-base text-foreground shadow-card transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none [&::-webkit-search-cancel-button]:hidden"
         />
       </form>
 

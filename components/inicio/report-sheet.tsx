@@ -63,7 +63,7 @@ export function ReportSheet({ className }: { className?: string }) {
     >
       <div className="relative aspect-[210/297] overflow-hidden rounded-[1.2cqw] bg-white text-[3.05cqw] leading-[1.45] text-slate-900 shadow-raised ring-1 ring-slate-900/10">
         {/* Banda de color de la empresa */}
-        <div className="h-[1.1em] bg-[#1D4ED8]" />
+        <div className="h-[1.1em] bg-[#0E1110]" />
 
         <div className="flex h-[calc(100%-1.1em)] flex-col px-[2.4em] pt-[1.8em] pb-[1.6em]">
           {/* Cabecera: empresa instaladora y número de informe */}
@@ -86,7 +86,7 @@ export function ReportSheet({ className }: { className?: string }) {
           </div>
 
           <div className="mt-[1.5em] border-t border-slate-200 pt-[1.1em]">
-            <p className="font-mono text-[0.66em] tracking-[0.08em] text-[#1D4ED8] uppercase">{demo.norm}</p>
+            <p className="font-mono text-[0.66em] tracking-[0.08em] text-slate-900 uppercase">{demo.norm}</p>
             <p className="text-[1.35em] leading-tight font-bold tracking-tight">Cálculo de caída de tensión</p>
             <p className="mt-[0.3em] text-[0.74em] text-slate-500">
               Obra: Vivienda de ejemplo · Circuito de tomas de uso general

@@ -117,7 +117,7 @@ function SmallSelect<T extends string>({ label, value, options, onChange }: { la
           id={id}
           value={value}
           onChange={(event) => onChange(event.target.value as T)}
-          className="h-11 w-full appearance-none truncate rounded-control border-[1.5px] border-input bg-card pr-9 pl-3 text-[0.9375rem] font-medium text-foreground focus:border-primary focus:ring-3 focus:ring-primary/25 focus:outline-none"
+          className="h-11 w-full appearance-none truncate rounded-control border-[1.5px] border-input bg-card pr-9 pl-3 text-[0.9375rem] font-medium text-foreground focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none"
         >
           {options.map((option) => (
             <option key={option.value} value={option.value}>
@@ -202,7 +202,7 @@ function NameField({ value, label, onCommit }: { value: string; label: string; o
       onKeyDown={(event) => {
         if (event.key === "Enter") commit();
       }}
-      className="h-11 w-full min-w-0 rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] font-medium text-foreground focus:border-primary focus:ring-3 focus:ring-primary/25 focus:outline-none"
+      className="h-11 w-full min-w-0 rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] font-medium text-foreground focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none"
     />
   );
 }
@@ -226,7 +226,7 @@ export function RoomsEditor({ rooms, editor }: { rooms: Room[]; editor: PlanEdit
                   aria-label={`Tipo de ${room.name || `la estancia ${room.id}`}`}
                   value={room.type}
                   onChange={(event) => editor.editRoom(room, { type: event.target.value as RoomType })}
-                  className="h-11 w-full appearance-none truncate rounded-control border-[1.5px] border-input bg-card pr-9 pl-3 text-[0.9375rem] font-medium text-foreground focus:border-primary focus:ring-3 focus:ring-primary/25 focus:outline-none"
+                  className="h-11 w-full appearance-none truncate rounded-control border-[1.5px] border-input bg-card pr-9 pl-3 text-[0.9375rem] font-medium text-foreground focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none"
                 >
                   {(Object.keys(ROOM_TYPE_NAMES) as RoomType[]).map((type) => (
                     <option key={type} value={type}>

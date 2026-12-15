@@ -35,5 +35,8 @@ export function offlinePages(): string[] {
 /** Archivos fijos que no salen en el HTML y hacen falta sin cobertura. */
 export function offlineAssets(): string[] {
   const pages = Array.from({ length: MTD_VALENCIA_SOURCE.pages }, (_, index) => MTD_VALENCIA_FILES.image(index + 1));
-  return [MTD_VALENCIA_FILES.pdf, ...pages];
+  // Iconos de la app (los del manifest): el navegador solo los pide al
+  // instalarla, así que se guardan de antemano.
+  const icons = ["/iconos/icon-192.png", "/iconos/icon-512.png", "/iconos/icon-maskable-512.png"];
+  return [MTD_VALENCIA_FILES.pdf, ...pages, ...icons];
 }

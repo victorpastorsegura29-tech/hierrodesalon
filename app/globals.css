@@ -5,82 +5,145 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* ------------------------------------------------------------------ */
-/* Identidad visual: colores del documento de partida                  */
+/* Identidad visual: tinta, papel y flúor                              */
 /* ------------------------------------------------------------------ */
+/* Tinta y papel mandan. El flúor es un toque (el amarillo del chaleco) y
+   verde, ámbar y rojo solo dicen cumple, al límite y no cumple. */
 :root {
   color-scheme: light;
 
-  --background: #f8fafc; /* fondo gris muy claro */
-  --foreground: #0f172a; /* texto gris pizarra */
+  --background: #f4f5f0; /* papel */
+  --foreground: #0e1110; /* tinta */
   --card: #ffffff; /* tarjetas en blanco */
-  --muted: #f1f5f9; /* superficies secundarias */
-  --muted-foreground: #475569; /* texto secundario */
-  --border: #e2e8f0; /* líneas divisorias */
-  --input: #64748b; /* borde de campos: marcado, para verse con sol */
+  --muted: #eceee7; /* superficies secundarias */
+  --muted-foreground: #4f5650; /* texto secundario */
+  --border: #daddd4; /* líneas divisorias */
+  --input: #6b736c; /* borde de campos: marcado, para verse con sol */
 
-  --primary: #1d4ed8; /* azul técnico */
-  --primary-hover: #1e40af;
-  --primary-foreground: #ffffff;
-  --primary-text: #1d4ed8; /* azul para enlaces y textos */
-  --primary-soft: #eff6ff;
+  /* La acción principal y lo elegido van en tinta, no en un color de marca. */
+  --primary: #0e1110;
+  --primary-hover: #262b28;
+  --primary-foreground: #f4f5f0;
+  --primary-text: #0e1110; /* enlaces y textos destacados */
+  --primary-soft: #eceee7;
 
-  --accent: #f59e0b; /* ámbar eléctrico */
-  --accent-hover: #e08e06;
-  --accent-foreground: #0f172a;
+  /* Flúor. Sobre papel solo contrasta 1,1:1: nunca es texto ni borde único,
+     siempre lleva tinta encima o un borde de tinta. Uno por pantalla. */
+  --accent: #d7f53b;
+  --accent-hover: #c6e61f;
+  --accent-foreground: #0e1110;
+  --accent-base: #0e1110; /* canto del botón flúor, que baja al pulsarlo */
 
   /* Estados. El color base es para puntos, barras e iconos; la variante
      "text" es más oscura para que el texto pase el contraste AA. */
-  --ok: #16a34a;
-  --ok-text: #15803d;
-  --ok-soft: #f0fdf4;
+  --ok: #0c9d61;
+  --ok-text: #07703f;
+  --ok-soft: #e3f6ec;
   --warn: #d97706;
-  --warn-text: #b45309;
-  --warn-soft: #fffbeb;
-  --bad: #dc2626;
-  --bad-text: #b91c1c;
-  --bad-soft: #fef2f2;
+  --warn-text: #8a4e00;
+  --warn-soft: #fff2d9;
+  --bad: #e5362c;
+  --bad-text: #b4211a;
+  --bad-soft: #fdecea;
 
-  --ring: #1d4ed8;
-  --grid-line: rgb(15 23 42 / 0.06);
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 1px 1px rgb(15 23 42 / 0.04);
-  --shadow-raised: 0 12px 28px -8px rgb(15 23 42 / 0.18), 0 4px 10px -4px rgb(15 23 42 / 0.08);
+  --ring: #0e1110;
+
+  /* Pantalla oscura de los resultados y del pie: es oscura en los dos temas.
+     Quien la use lleva además data-theme="dark" para que dentro valgan los
+     colores del modo oscuro. */
+  --display: #0e1110;
+  --display-line: #2a2f2c;
+  --on-display: #f4f5f0;
+  --on-display-muted: #a7aea8;
+
+  /* Símbolo del logo: caja de tinta, línea de papel y punto flúor */
+  --logo-box: #0e1110;
+  --logo-line: #f4f5f0;
+  --logo-dot: #d7f53b;
+
+  --grid-line: rgb(14 17 16 / 0.06);
+  /* Nada lleva sombra en reposo; solo lo que flota (menús y avisos). */
+  --shadow-card: 0 0 #0000;
+  --shadow-raised: 0 12px 28px -8px rgb(14 17 16 / 0.18), 0 4px 10px -4px rgb(14 17 16 / 0.08);
+
+  /* Movimiento: todo sale de estos siete valores */
+  --dur-1: 120ms; /* color y borde al pasar el ratón */
+  --dur-2: 200ms; /* pastillas, pestañas y desplegables */
+  --dur-3: 320ms; /* paneles y cambio de página */
+  --dur-4: 520ms; /* momentos de marca */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1); /* lo que entra o responde */
+  --ease-io: cubic-bezier(0.65, 0, 0.35, 1); /* lo que viaja de un sitio a otro */
+  --ease-snap: cubic-bezier(0.34, 1.45, 0.64, 1); /* lo que encaja con un pequeño rebote */
+
+  /* Letras: Archivo en titulares, Inter en el texto y JetBrains Mono en las
+     cifras. Los archivos «técnicos» van delante: solo traen letras griegas y
+     símbolos de fórmula (su unicode-range está en app/layout.tsx). */
+  --font-display: var(--font-archivo), "Archivo reserva", "Arial Narrow", Arial, sans-serif;
+  --font-sans: var(--font-inter-tec), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-tec), var(--font-jetbrains), ui-monospace, "SFMono-Regular", monospace;
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --background: #0a0f1c;
-  --foreground: #f1f5f9;
-  --card: #111a2e;
-  --muted: #17223a;
-  --muted-foreground: #a3b1c6;
-  --border: #24304a;
-  --input: #7c8ba3;
+  --background: #0b0d0c;
+  --foreground: #f1f3ee;
+  --card: #141816;
+  --muted: #1c211e;
+  --muted-foreground: #a3aba5;
+  --border: #29302c;
+  --input: #7d867f;
 
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
-  --primary-foreground: #ffffff;
-  --primary-text: #93c5fd;
-  --primary-soft: #14224a;
+  --primary: #f1f3ee;
+  --primary-hover: #ffffff;
+  --primary-foreground: #0e1110;
+  --primary-text: #f1f3ee;
+  --primary-soft: #1c211e;
 
-  --accent: #f59e0b;
-  --accent-hover: #fbbf24;
-  --accent-foreground: #0f172a;
+  --accent: #d7f53b;
+  --accent-hover: #e2fa63;
+  --accent-foreground: #0e1110;
+  --accent-base: #5d6a1a;
 
-  --ok: #22c55e;
-  --ok-text: #4ade80;
-  --ok-soft: #0d2a1c;
-  --warn: #f59e0b;
-  --warn-text: #fbbf24;
+  --ok: #34d17f;
+  --ok-text: #5be49b;
+  --ok-soft: #0f2a1c;
+  --warn: #f5a524;
+  --warn-text: #ffc457;
   --warn-soft: #2e2108;
-  --bad: #ef4444;
-  --bad-text: #f87171;
-  --bad-soft: #2f1215;
+  --bad: #ff5a4f;
+  --bad-text: #ff8a80;
+  --bad-soft: #331311;
 
-  --ring: #93c5fd;
-  --grid-line: rgb(148 163 184 / 0.08);
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4);
+  --ring: #d7f53b;
+
+  /* Sobre oscuro el símbolo se invierte: caja flúor y trazo de tinta */
+  --logo-box: #d7f53b;
+  --logo-line: #0e1110;
+  --logo-dot: #0e1110;
+
+  --grid-line: rgb(241 243 238 / 0.07);
   --shadow-raised: 0 16px 32px -10px rgb(0 0 0 / 0.6), 0 4px 10px -4px rgb(0 0 0 / 0.4);
+}
+
+/* Solo con la página entera en oscuro la pantalla baja un punto más, para
+   separarse del fondo. Dentro de una página clara conserva la tinta. */
+:root[data-theme="dark"] {
+  --display: #060807;
+  --display-line: #29302c;
+}
+
+/* Fuente de reserva de los titulares mientras carga Archivo: Arial negrita
+   encogida al 92 %, que ocupa casi lo mismo que Archivo 800 al 88 % de ancho
+   (medido con los titulares de la web). Así el texto no salta al cambiar. */
+@font-face {
+  font-family: "Archivo reserva";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold");
+  font-weight: 500 900;
+  size-adjust: 92%;
+  ascent-override: 95.4%;
+  descent-override: 22.8%;
+  line-gap-override: 0%;
 }
 
 @theme inline {
@@ -99,6 +162,7 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-foreground: var(--accent-foreground);
+  --color-accent-base: var(--accent-base);
   --color-ok: var(--ok);
   --color-ok-text: var(--ok-text);
   --color-ok-soft: var(--ok-soft);
@@ -109,16 +173,28 @@
   --color-bad-text: var(--bad-text);
   --color-bad-soft: var(--bad-soft);
   --color-ring: var(--ring);
+  --color-display: var(--display);
+  --color-display-line: var(--display-line);
+  --color-on-display: var(--on-display);
+  --color-on-display-muted: var(--on-display-muted);
 
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-jetbrains), ui-monospace, "SFMono-Regular", monospace;
+  --font-display: var(--font-display);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
 
-  /* Bordes: 12 px en tarjetas, 10 px en botones y campos */
-  --radius-card: 12px;
-  --radius-control: 10px;
+  /* Esquinas contenidas: 10 px en tarjetas, 8 px en botones y campos, 5 px en
+     la pastilla de un selector y 4 px en etiquetas y sellos */
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --radius-thumb: 5px;
+  --radius-tag: 4px;
 
   --shadow-card: var(--shadow-card);
   --shadow-raised: var(--shadow-raised);
+
+  --ease-out: var(--ease-out);
+  --ease-io: var(--ease-io);
+  --ease-snap: var(--ease-snap);
 }
 
 /* ------------------------------------------------------------------ */
@@ -143,9 +219,27 @@
     outline-offset: 2px;
   }
 
+  /* La selección de texto va en flúor con el texto en tinta */
   ::selection {
-    background: var(--primary);
-    color: #fff;
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+
+  /* Titulares en Archivo, algo estrecha. Las etiquetas pequeñas en mayúsculas
+     (label-instrument) siguen en monoespaciada porque su clase manda más.
+     La hoja impresa de etiquetas del cuadro no se toca. */
+  :where(h1, h2, h3):not([data-print-root] *) {
+    font-family: var(--font-display);
+    font-stretch: 88%;
+    font-feature-settings: normal;
+  }
+
+  :where(h1):not([data-print-root] *) {
+    letter-spacing: -0.03em;
+  }
+
+  :where(h3):not([data-print-root] *) {
+    font-stretch: 92%;
   }
 
   /* Las cifras siempre alineadas en columnas */
@@ -165,8 +259,8 @@ html[data-js] .reveal {
   opacity: 0;
   transform: translateY(14px);
   transition:
-    opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 420ms var(--ease-out),
+    transform 420ms var(--ease-out);
   transition-delay: var(--reveal-delay, 0ms);
 }
 
@@ -179,7 +273,7 @@ html[data-js] .reveal.is-visible {
 .circuit-line {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: circuit-draw 2.4s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+  animation: circuit-draw 2.4s var(--ease-io) forwards;
   animation-delay: var(--draw-delay, 0s);
 }
 
@@ -214,6 +308,66 @@ html[data-js] .reveal.is-visible {
   }
 }
 
+/* Logo: el contacto del esquema. La cuchilla está abierta 40° y baja al
+   pasar el ratón, al pulsar o al llegar con el teclado; al cerrar, el punto
+   de contacto late y suelta un anillo. Al salir vuelve a abrir con rebote. */
+.logo-mark .logo-blade {
+  transform-box: view-box;
+  transform-origin: var(--logo-hinge-x) var(--logo-hinge-y);
+  transform: rotate(-40deg);
+  transition: transform var(--dur-3) var(--ease-snap);
+}
+
+.logo-mark .logo-dot,
+.logo-mark .logo-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.logo-mark .logo-ring {
+  opacity: 0;
+}
+
+.logo-trigger:hover .logo-blade,
+.logo-trigger:focus-visible .logo-blade,
+.logo-trigger:active .logo-blade,
+.logo-mark[data-closed] .logo-blade {
+  transform: rotate(0deg);
+  transition: transform 190ms cubic-bezier(0.55, 0, 0.9, 0.45);
+}
+
+.logo-trigger:hover .logo-dot,
+.logo-trigger:focus-visible .logo-dot,
+.logo-mark[data-closed] .logo-dot {
+  animation: logo-dot 420ms var(--ease-snap) 150ms;
+}
+
+.logo-trigger:hover .logo-ring,
+.logo-trigger:focus-visible .logo-ring,
+.logo-mark[data-closed] .logo-ring {
+  animation: logo-ring var(--dur-4) var(--ease-out) 150ms;
+}
+
+@keyframes logo-dot {
+  40% {
+    transform: scale(1.28);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes logo-ring {
+  from {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
 /* Icono de las tarjetas de calculadora: pequeño gesto al pasar el ratón */
 @keyframes icon-nudge {
   0% {
@@ -229,7 +383,7 @@ html[data-js] .reveal.is-visible {
 
 .group:hover .icon-nudge,
 .group:focus-visible .icon-nudge {
-  animation: icon-nudge 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: icon-nudge var(--dur-4) var(--ease-out);
 }
 
 /* Cursor del campo que "se escribe solo" en la demostración de la portada */
@@ -321,8 +475,29 @@ html[data-js] .reveal.is-visible {
   font-family: var(--font-mono);
   font-size: 0.6875rem;
   font-weight: 500;
-  letter-spacing: 0.08em;
+  font-stretch: normal;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+
+/* Titular en Archivo fuera de un h1-h3 (por ejemplo, el nombre de la web) */
+@utility text-display {
+  font-family: var(--font-display);
+  font-stretch: 88%;
+  font-feature-settings: normal;
+  letter-spacing: -0.025em;
+}
+
+/* Frase subrayada en flúor dentro de un titular. El texto va siempre en
+   tinta, también en oscuro, porque el flúor no cambia de un tema a otro. */
+@utility mark-fluor {
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 62% / 100% 78%;
+  color: var(--accent-foreground);
+  padding: 0 0.1em;
+  margin: 0 -0.1em;
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 /* Entrada de los avisos tipo toast */
@@ -338,7 +513,7 @@ html[data-js] .reveal.is-visible {
 }
 
 .toast-in {
-  animation: toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: toast-in 220ms var(--ease-out);
 }
 
 /* ------------------------------------------------------------------ */
@@ -354,9 +529,9 @@ html[data-js] .reveal.is-visible {
   margin-top: 2.5rem;
   margin-bottom: 0.75rem;
   font-size: 1.5rem;
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.015em;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
 
 .prose-calc h2:first-child {
@@ -367,7 +542,7 @@ html[data-js] .reveal.is-visible {
   margin-top: 1.75rem;
   margin-bottom: 0.5rem;
   font-size: 1.125rem;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.35;
 }
 

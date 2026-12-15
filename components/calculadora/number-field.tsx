@@ -81,7 +81,7 @@ export function NumberField({
               "h-[3.25rem] w-full rounded-control border-[1.5px] border-input bg-card pl-3.5 font-mono text-lg font-medium text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/60",
               // Las unidades largas (dB/100 m) necesitan más sitio a la derecha
               unitOptions ? "pr-[6.75rem]" : unit.length > 4 ? "pr-[6.25rem]" : unit ? "pr-16" : "pr-3.5",
-              "focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/25",
+              "focus:border-primary focus:outline-none focus:ring-3 focus:ring-accent",
               invalid && "border-bad focus:border-bad focus:ring-bad/25",
             )}
           />
@@ -90,7 +90,7 @@ export function NumberField({
             <div
               role="radiogroup"
               aria-label={`Unidad de ${label.toLowerCase()}`}
-              className="absolute inset-y-1 right-1 flex gap-0.5 rounded-[7px] bg-muted p-0.5"
+              className="absolute inset-y-1 right-1 flex gap-0.5 rounded-[6px] bg-muted p-0.5"
             >
               {unitOptions.map((option) => (
                 <button
@@ -101,7 +101,7 @@ export function NumberField({
                   onClick={() => onUnitChange(option)}
                   className={cn(
                     // El botón mide 40 px, pero su zona de toque ocupa toda la altura del campo
-                    "relative min-w-11 rounded-[5px] px-2 font-mono text-sm font-semibold transition-colors duration-150 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']",
+                    "relative min-w-11 rounded-[4px] px-2 font-mono text-sm font-semibold transition-colors duration-150 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']",
                     option === unit ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >

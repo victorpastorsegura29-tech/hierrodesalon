@@ -371,7 +371,7 @@ function FloorCard({ floor, index, isLast, canRemove, canDuplicate, open, valid,
           aria-expanded={open}
           aria-controls={bodyId}
           onClick={onToggle}
-          className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-[7px] px-2 text-left transition-colors hover:bg-muted"
+          className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-thumb px-2 text-left transition-colors hover:bg-muted"
         >
           <ChevronDown aria-hidden className={cn("size-5 shrink-0 text-muted-foreground transition-transform duration-200", open && "rotate-180")} />
           <span className="min-w-0 flex-1">
@@ -418,7 +418,7 @@ function FloorCard({ floor, index, isLast, canRemove, canDuplicate, open, valid,
               autoComplete="off"
               onChange={(event) => onChange("name", event.target.value)}
               aria-invalid={floor.name.trim() === "" || undefined}
-              className="h-[3.25rem] w-full rounded-control border-[1.5px] border-input bg-card px-3.5 text-base font-medium text-foreground transition-[border-color,box-shadow] duration-150 focus:border-primary focus:ring-3 focus:ring-primary/25 focus:outline-none aria-invalid:border-bad"
+              className="h-[3.25rem] w-full rounded-control border-[1.5px] border-input bg-card px-3.5 text-base font-medium text-foreground transition-[border-color,box-shadow] duration-150 focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none aria-invalid:border-bad"
             />
             {floor.name.trim() === "" ? (
               <p className="mt-1.5 text-sm leading-snug font-medium text-bad-text">Ponle un nombre a la planta.</p>

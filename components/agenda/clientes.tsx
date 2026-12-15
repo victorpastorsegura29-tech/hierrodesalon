@@ -55,7 +55,7 @@ export function ClientsView({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Nombre, teléfono o dirección"
-            className="h-[3.25rem] w-full rounded-control border-[1.5px] border-input bg-card pr-3.5 pl-11 text-base text-foreground focus:border-primary focus:ring-3 focus:ring-primary/25 focus:outline-none"
+            className="h-[3.25rem] w-full rounded-control border-[1.5px] border-input bg-card pr-3.5 pl-11 text-base text-foreground focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none"
           />
         </label>
         <Button onClick={onNew}>

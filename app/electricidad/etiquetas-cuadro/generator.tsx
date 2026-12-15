@@ -539,7 +539,7 @@ function CircuitEditor({
 }) {
   const id = useId();
   const input =
-    "h-12 w-full rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] text-foreground focus:border-primary focus:ring-3 focus:ring-primary/25 focus:outline-none";
+    "h-12 w-full rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] text-foreground focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none";
   const breakerOptions = STANDARD_BREAKER_RATINGS_A.includes(
     circuit.breakerA as (typeof STANDARD_BREAKER_RATINGS_A)[number],
   )
@@ -647,7 +647,7 @@ function TextField({
         placeholder={placeholder}
         maxLength={60}
         onChange={(event) => onChange(event.target.value)}
-        className="h-[3.25rem] w-full rounded-control border-[1.5px] border-input bg-card px-3.5 text-[0.9375rem] text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:ring-3 focus:ring-primary/25 focus:outline-none"
+        className="h-[3.25rem] w-full rounded-control border-[1.5px] border-input bg-card px-3.5 text-[0.9375rem] text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none"
       />
     </div>
   );

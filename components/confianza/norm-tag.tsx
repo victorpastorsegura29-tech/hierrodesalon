@@ -9,11 +9,12 @@ export function NormTag({ children, className }: { children: string; className?:
   return (
     <span
       className={cn(
-        "label-instrument inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-1.5 py-1.5 leading-none tracking-[0.05em] text-muted-foreground",
+        // Como una etiqueta de cuadro: monoespaciada, mayúsculas y borde fino
+        "label-instrument inline-flex items-center gap-1.5 rounded-tag border border-input bg-card px-1.5 py-1.5 leading-none tracking-[0.05em] text-foreground",
         className,
       )}
     >
-      <BookOpenCheck aria-hidden className="size-3.5 text-primary-text" />
+      <BookOpenCheck aria-hidden className="size-3.5 text-muted-foreground" />
       <span className="sr-only">Norma de referencia: </span>
       {children}
     </span>

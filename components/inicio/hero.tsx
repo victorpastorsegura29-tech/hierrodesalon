@@ -25,18 +25,9 @@ export function Hero() {
           </div>
 
           <h1 className="mt-5 text-[2.125rem] leading-[1.08] font-extrabold tracking-tight text-balance text-foreground sm:text-5xl lg:text-[3.25rem] xl:text-[3.5rem]">
-            Calcula, cumple la norma y entrega el informe{" "}
-            <span className="relative whitespace-nowrap">
-              en 1 minuto
-              <svg
-                aria-hidden
-                viewBox="0 0 200 12"
-                preserveAspectRatio="none"
-                className="absolute inset-x-0 -bottom-1.5 h-2.5 w-full text-accent"
-              >
-                <path d="M2 8.5C40 3 120 2.5 198 6" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
-              </svg>
-            </span>
+            {/* Una sola frase del titular va subrayada en flúor */}
+            Calcula, <span className="mark-fluor">cumple la norma</span> y entrega el informe{" "}
+            <span className="whitespace-nowrap">en 1 minuto</span>
           </h1>
 
           <p className="mt-5 max-w-xl text-lg leading-relaxed text-pretty text-muted-foreground">

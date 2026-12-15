@@ -50,7 +50,7 @@ export function PricingCards({ className }: { className?: string }) {
                 </Link>
               ) : features.payments ? (
                 // El enlace al pago con Stripe se conectará en la fase 6.
-                <Link href="/precios" className={buttonVariants({ variant: "accent", block: true })}>
+                <Link href="/precios" className={buttonVariants({ variant: plan.highlighted ? "accent" : "outline", block: true })}>
                   Elegir {plan.name}
                 </Link>
               ) : (

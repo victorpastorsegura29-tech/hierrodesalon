@@ -177,13 +177,14 @@ function AgendaInner() {
               aria-controls={`panel-${id}`}
               onClick={() => setTab(id)}
               className={cn(
-                "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[8px] px-3 text-[0.9375rem] font-semibold transition-colors",
-                tab === id ? "bg-card text-foreground shadow-card" : "text-muted-foreground hover:text-foreground",
+                "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-thumb px-3 text-[0.9375rem] font-semibold transition-colors",
+                // Lo elegido va en tinta
+                tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
               <Icon aria-hidden className="size-[1.125rem]" />
               {label}
-              {counts[id] ? <span className="rounded-full bg-primary-soft px-1.5 text-xs text-primary-text tabular-nums">{counts[id]}</span> : null}
+              {counts[id] ? <span className={cn("rounded-full px-1.5 text-xs tabular-nums", tab === id ? "bg-primary-foreground/15 text-primary-foreground" : "bg-muted text-muted-foreground")}>{counts[id]}</span> : null}
             </button>
           ))}
         </div>
