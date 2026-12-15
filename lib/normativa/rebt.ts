@@ -345,3 +345,34 @@ export const TOUCH_VOLTAGE_LIMIT_V = {
   normal: 50,
   conductive: 24,
 } as const;
+
+// ---------------------------------------------------------------------------
+// Rotulación del cuadro (etiquetas del cuadro)
+// ---------------------------------------------------------------------------
+
+/**
+ * Lo que el REBT pide rotular en el cuadro. Comprobado en boe.es (RD 842/2002,
+ * texto consolidado) el 15-dic-2026:
+ *   - ITC-BT-26, apdo. 5: "El instalador fijará de forma permanente sobre el
+ *     cuadro de distribución una placa, impresa con caracteres indelebles, en
+ *     la que conste su nombre o marca comercial, fecha en que se realizó la
+ *     instalación, así como la intensidad asignada del interruptor general
+ *     automático [...]".
+ *   - ITC-BT-28, apdo. 4 c) (locales de pública concurrencia): "Cerca de cada
+ *     uno de los interruptores del cuadro se colocará una placa indicadora del
+ *     circuito al que pertenecen."
+ * La ITC-BT-17 no dice nada de rótulos. En viviendas, la etiqueta de cada
+ * circuito no es obligatoria, pero es la práctica habitual.
+ */
+export const PANEL_MARKING = {
+  installerPlate: {
+    reference: "ITC-BT-26, apdo. 5",
+    /** La placa tiene que ser permanente e impresa con caracteres indelebles. */
+    indelible: true,
+  },
+  circuitPlates: {
+    reference: "ITC-BT-28, apdo. 4 c)",
+    /** Obligatorias en locales de pública concurrencia. */
+    mandatoryIn: "pública concurrencia",
+  },
+} as const;

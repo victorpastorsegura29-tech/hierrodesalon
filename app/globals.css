@@ -417,3 +417,33 @@ html[data-js] .reveal.is-visible {
   line-height: 1.7;
   color: var(--foreground);
 }
+
+/* ------------------------------------------------------------------ */
+/* Impresión de las etiquetas del cuadro                               */
+/* ------------------------------------------------------------------ */
+/* La hoja impresa va en un bloque aparte colgado de <body>
+   (app/electricidad/etiquetas-cuadro). En pantalla no se ve; al imprimir
+   se ve solo él, en A4 apaisado y a tamaño real. */
+[data-print-root] {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  html:has([data-print-root]),
+  body:has([data-print-root]) {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  body:has([data-print-root]) > :not([data-print-root]) {
+    display: none !important;
+  }
+  [data-print-root] {
+    display: block;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

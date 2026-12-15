@@ -1,15 +1,30 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { Tags } from "lucide-react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { DataTable } from "@/components/calculadora/data-table";
 import { NumberField } from "@/components/calculadora/number-field";
-import { ResultPanel, type Recommendation } from "@/components/calculadora/result-panel";
-import { ToggleField, ToggleGroup } from "@/components/calculadora/toggle-field";
-import { calculateDwellingCircuits, dwellingCircuitsInputSchema } from "@/lib/calc/circuitos-vivienda";
+import {
+  ResultPanel,
+  type Recommendation,
+} from "@/components/calculadora/result-panel";
+import {
+  ToggleField,
+  ToggleGroup,
+} from "@/components/calculadora/toggle-field";
+import {
+  calculateDwellingCircuits,
+  dwellingCircuitsInputSchema,
+} from "@/lib/calc/circuitos-vivienda";
 import { GRADE_CONDITION_LABELS } from "@/lib/calc/grado-electrificacion";
+import { dwellingToQuery } from "@/lib/etiquetas/enlace";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
-import { DWELLING_CIRCUITS, HIGH_ELECTRIFICATION_SURFACE_M2 } from "@/lib/normativa/rebt";
+import {
+  DWELLING_CIRCUITS,
+  HIGH_ELECTRIFICATION_SURFACE_M2,
+} from "@/lib/normativa/rebt";
 
 const MUST_BE_POSITIVE = "Tiene que ser mayor que cero.";
 const MUST_BE_COUNT = "Tiene que ser un número entero, sin decimales.";
@@ -17,11 +32,29 @@ const MUST_BE_COUNT = "Tiene que ser un número entero, sin decimales.";
 const columns = [
   { header: "Circuito" },
   { header: "Uso", className: "max-sm:hidden" },
-  { header: "Uds", numeric: true, title: "Número de circuitos de este tipo", className: "max-sm:hidden" },
-  { header: "PIA", numeric: true, title: "Calibre del interruptor automático (magnetotérmico)" },
+  {
+    header: "Uds",
+    numeric: true,
+    title: "Número de circuitos de este tipo",
+    className: "max-sm:hidden",
+  },
+  {
+    header: "PIA",
+    numeric: true,
+    title: "Calibre del interruptor automático (magnetotérmico)",
+  },
   { header: "Sección", numeric: true, title: "Sección mínima del conductor" },
-  { header: "Máx.", numeric: true, title: "Número máximo de puntos de luz o de tomas por circuito" },
-  { header: "Tubo", numeric: true, title: "Diámetro del tubo o conducto", className: "max-sm:hidden" },
+  {
+    header: "Máx.",
+    numeric: true,
+    title: "Número máximo de puntos de luz o de tomas por circuito",
+  },
+  {
+    header: "Tubo",
+    numeric: true,
+    title: "Diámetro del tubo o conducto",
+    className: "max-sm:hidden",
+  },
 ];
 
 /** Calculadora E5 · Circuitos mínimos de una vivienda. El resultado se recalcula al escribir. */
@@ -62,11 +95,15 @@ export function DwellingCircuitsCalculator() {
         ? {
             text: `Electrificación elevada por: ${result.reasons.map((reason) => GRADE_CONDITION_LABELS[reason].toLowerCase()).join("; ")}.`,
           }
-        : { text: "Electrificación básica: bastan los cinco circuitos obligatorios." };
+        : {
+            text: "Electrificación básica: bastan los cinco circuitos obligatorios.",
+          };
   }
 
   const notCount = (value: number | null) =>
-    value !== null && (value < 0 || !Number.isInteger(value)) ? MUST_BE_COUNT : undefined;
+    value !== null && (value < 0 || !Number.isInteger(value))
+      ? MUST_BE_COUNT
+      : undefined;
 
   return (
     <CalculatorWorkspace
@@ -78,7 +115,11 @@ export function DwellingCircuitsCalculator() {
             value={surface}
             onChange={setSurface}
             help={`Superficie útil de la vivienda. Por encima de ${formatCompact(HIGH_ELECTRIFICATION_SURFACE_M2)} m² hace falta un circuito más de tomas de uso general.`}
-            warning={surfaceM2 !== null && surfaceM2 <= 0 ? MUST_BE_POSITIVE : undefined}
+            warning={
+              surfaceM2 !== null && surfaceM2 <= 0
+                ? MUST_BE_POSITIVE
+                : undefined
+            }
           />
 
           <NumberField
@@ -109,9 +150,24 @@ export function DwellingCircuitsCalculator() {
           />
 
           <ToggleGroup label="Equipos previstos">
-            <ToggleField label="Calefacción eléctrica" detail="Circuito C8" checked={electricHeating} onChange={setElectricHeating} />
-            <ToggleField label="Aire acondicionado" detail="Circuito C9" checked={airConditioning} onChange={setAirConditioning} />
-            <ToggleField label="Secadora independiente" detail="Circuito C10" checked={dryer} onChange={setDryer} />
+            <ToggleField
+              label="Calefacción eléctrica"
+              detail="Circuito C8"
+              checked={electricHeating}
+              onChange={setElectricHeating}
+            />
+            <ToggleField
+              label="Aire acondicionado"
+              detail="Circuito C9"
+              checked={airConditioning}
+              onChange={setAirConditioning}
+            />
+            <ToggleField
+              label="Secadora independiente"
+              detail="Circuito C10"
+              checked={dryer}
+              onChange={setDryer}
+            />
             <ToggleField
               label="Domótica o seguridad"
               detail="Circuito C11"
@@ -142,12 +198,19 @@ export function DwellingCircuitsCalculator() {
                     {/* En el móvil, el uso, las unidades y el tubo van aquí debajo */}
                     <span className="mt-0.5 block text-[0.8125rem] leading-snug font-normal text-muted-foreground sm:hidden">
                       {circuit.name}
-                      {circuit.count > 1 ? ` · ${circuit.count} circuitos` : ""} · tubo de {circuit.conduitMm} mm
+                      {circuit.count > 1
+                        ? ` · ${circuit.count} circuitos`
+                        : ""}{" "}
+                      · tubo de {circuit.conduitMm} mm
                     </span>
                   </span>,
                   <span key="use" className="block max-w-[15rem] min-w-[9rem]">
                     {circuit.name}
-                    {circuit.reason ? <span className="block text-xs text-muted-foreground">{circuit.reason}</span> : null}
+                    {circuit.reason ? (
+                      <span className="block text-xs text-muted-foreground">
+                        {circuit.reason}
+                      </span>
+                    ) : null}
                   </span>,
                   circuit.count,
                   `${circuit.breakerA} A`,
@@ -158,12 +221,25 @@ export function DwellingCircuitsCalculator() {
               }))}
             />
             <p className="mt-4 text-sm leading-snug text-muted-foreground">
-              PIA: calibre del interruptor automático. Máx.: número máximo de puntos de luz o de tomas por circuito. Las
-              secciones son las mínimas de la tabla; hay que comprobar además la caída de tensión de cada circuito.
+              PIA: calibre del interruptor automático. Máx.: número máximo de
+              puntos de luz o de tomas por circuito. Las secciones son las
+              mínimas de la tabla; hay que comprobar además la caída de tensión
+              de cada circuito.
             </p>
+            {parsed.success ? (
+              <Link
+                href={`/electricidad/etiquetas-cuadro?${dwellingToQuery(parsed.data)}`}
+                className="mt-4 inline-flex min-h-12 items-center gap-2 rounded-control border-[1.5px] border-input bg-card px-4 text-[0.9375rem] font-semibold text-foreground transition-colors hover:bg-muted"
+              >
+                <Tags aria-hidden className="size-5" />
+                Hacer las etiquetas del cuadro
+              </Link>
+            ) : null}
           </>
         ) : (
-          <p className="text-[0.9375rem] leading-relaxed text-muted-foreground">Completa los datos para ver la tabla de circuitos.</p>
+          <p className="text-[0.9375rem] leading-relaxed text-muted-foreground">
+            Completa los datos para ver la tabla de circuitos.
+          </p>
         )
       }
       result={
@@ -173,9 +249,18 @@ export function DwellingCircuitsCalculator() {
           secondary={
             result
               ? [
-                  { label: "Grado de electrificación", value: result.gradeName },
-                  { label: "Potencia mínima a prever", value: `${formatCompact(result.minPowerW)} W` },
-                  { label: "Intensidad a 230 V", value: `${formatNumber(result.mainBreakerA, 0)} A` },
+                  {
+                    label: "Grado de electrificación",
+                    value: result.gradeName,
+                  },
+                  {
+                    label: "Potencia mínima a prever",
+                    value: `${formatCompact(result.minPowerW)} W`,
+                  },
+                  {
+                    label: "Intensidad a 230 V",
+                    value: `${formatNumber(result.mainBreakerA, 0)} A`,
+                  },
                   {
                     label: "Diferenciales (mínimo)",
                     value: `${result.rcdCount} de ${result.rcdSensitivityMa} mA`,

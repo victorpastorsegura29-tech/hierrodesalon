@@ -133,6 +133,18 @@ export const calculators: CalculatorEntry[] = [
     keywords: ["c1", "c2", "c3", "c4", "c5", "cuadro", "diferencial", "pia"],
   },
   {
+    code: "E8",
+    category: "electricidad",
+    slug: "etiquetas-cuadro",
+    name: "Etiquetas del cuadro",
+    title: "Etiquetas del cuadro eléctrico para imprimir",
+    description: "Tira de etiquetas a tamaño real, leyenda de circuitos y placa del instalador, sacadas de los circuitos.",
+    norm: "REBT · ITC-BT-26 y 28",
+    icon: "circuits",
+    available: true,
+    keywords: ["etiqueta", "rotular", "placa", "cuadro", "leyenda", "imprimir", "pia", "diferencial", "iga"],
+  },
+  {
     code: "E6",
     category: "electricidad",
     slug: "puesta-a-tierra",
