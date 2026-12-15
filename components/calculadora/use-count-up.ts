@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
  * Hace que una cifra "cuente" hasta su nuevo valor en lugar de saltar.
  * Con el movimiento reducido en el sistema, el valor cambia de golpe.
  */
-export function useCountUp(target: number, durationMs = 320): number {
+export function useCountUp(target: number, durationMs = 340): number {
   const [display, setDisplay] = useState(target);
   const currentRef = useRef(target);
 

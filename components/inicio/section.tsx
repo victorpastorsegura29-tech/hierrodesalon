@@ -4,28 +4,42 @@ import { cn } from "@/lib/utils";
 
 interface SectionProps {
   id?: string;
-  /** Rótulo pequeño sobre el título. */
+  /** Rótulo pequeño en monoespaciada, junto a la regla. */
   eyebrow: string;
   title: string;
   intro?: ReactNode;
+  /** Número de la sección ("01"). Solo si las secciones siguen un orden real. */
+  number?: string;
   children: ReactNode;
   className?: string;
 }
 
-/** Sección de la portada con rótulo, título y aparición al hacer scroll. */
-export function Section({ id, eyebrow, title, intro, children, className }: SectionProps) {
+/**
+ * Sección de la portada. La cabecera es como la de un plano: rótulo en
+ * monoespaciada y una regla con marcas cada 12 px hasta el margen; debajo, el
+ * título en Archivo y la entradilla.
+ */
+export function Section({ id, eyebrow, title, intro, number, children, className }: SectionProps) {
   return (
-    <section id={id} aria-labelledby={id ? `${id}-titulo` : undefined} className={cn("py-14 lg:py-20", className)}>
+    <section id={id} aria-labelledby={id ? `${id}-titulo` : undefined} className={cn("py-14 lg:py-24", className)}>
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <Reveal className="max-w-2xl">
-          <p className="label-instrument text-primary-text">{eyebrow}</p>
+        <Reveal>
+          <div className="flex items-center gap-3.5">
+            {number ? (
+              <span className="font-mono text-xs leading-none tracking-[0.1em] text-muted-foreground">{number}</span>
+            ) : null}
+            <p className="label-instrument leading-none text-foreground">{eyebrow}</p>
+            <span aria-hidden className="ruler flex-1" />
+          </div>
           <h2
             id={id ? `${id}-titulo` : undefined}
-            className="mt-2 text-[1.75rem] leading-tight font-bold tracking-tight text-balance text-foreground sm:text-4xl"
+            className="mt-5 max-w-3xl text-[1.875rem] leading-[1.05] font-extrabold tracking-[-0.025em] text-balance text-foreground"
           >
             {title}
           </h2>
-          {intro ? <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">{intro}</p> : null}
+          {intro ? (
+            <p className="mt-3 max-w-2xl text-lg leading-relaxed text-pretty text-muted-foreground">{intro}</p>
+          ) : null}
         </Reveal>
         {children}
       </div>

@@ -269,45 +269,6 @@ html[data-js] .reveal.is-visible {
   transform: none;
 }
 
-/* Fondo técnico: las líneas del esquema se dibujan al cargar */
-.circuit-line {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: circuit-draw 2.4s var(--ease-io) forwards;
-  animation-delay: var(--draw-delay, 0s);
-}
-
-.circuit-node {
-  opacity: 0;
-  animation: circuit-node 0.5s ease-out forwards;
-  animation-delay: var(--draw-delay, 0s);
-}
-
-.circuit-drift {
-  animation: circuit-drift 48s ease-in-out infinite alternate;
-}
-
-@keyframes circuit-draw {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes circuit-node {
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes circuit-drift {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-28px, 16px, 0);
-  }
-}
-
 /* Logo: el contacto del esquema. La cuchilla está abierta 40° y baja al
    pasar el ratón, al pulsar o al llegar con el teclado; al cerrar, el punto
    de contacto late y suelta un anillo. Al salir vuelve a abrir con rebote. */
@@ -368,22 +329,86 @@ html[data-js] .reveal.is-visible {
   }
 }
 
-/* Icono de las tarjetas de calculadora: pequeño gesto al pasar el ratón */
-@keyframes icon-nudge {
+/* Pantalla del resultado. Cada vez que sale un resultado, una línea flúor
+   recorre su borde de arriba de izquierda a derecha y se apaga: es el gesto
+   de la casa, cerrar el circuito. */
+.display-trace {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 1;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.display-trace.is-running {
+  animation: display-trace 620ms var(--ease-io);
+}
+
+@keyframes display-trace {
   0% {
-    transform: translateY(0) rotate(0);
+    transform: scaleX(0);
+    opacity: 1;
   }
-  40% {
-    transform: translateY(-3px) rotate(-6deg);
+  70% {
+    transform: scaleX(1);
+    opacity: 1;
   }
   100% {
-    transform: translateY(0) rotate(0);
+    transform: scaleX(1);
+    opacity: 0;
   }
 }
 
-.group:hover .icon-nudge,
-.group:focus-visible .icon-nudge {
-  animation: icon-nudge var(--dur-4) var(--ease-out);
+/* Sello de estado: CUMPLE, AL LÍMITE o NO CUMPLE, un poco torcido como un
+   sello de goma. Si el estado cambia, cae sobre la pantalla; si es NO CUMPLE,
+   además tiembla. */
+.stamp {
+  transform: rotate(-2deg);
+}
+
+.stamp.stamp-land {
+  animation: stamp-land 260ms var(--ease-snap);
+}
+
+.stamp.stamp-land.stamp-shake {
+  animation:
+    stamp-land 260ms var(--ease-snap),
+    stamp-shake 260ms linear 240ms;
+}
+
+@keyframes stamp-land {
+  from {
+    opacity: 0;
+    transform: rotate(-7deg) scale(1.3);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-2deg) scale(1);
+  }
+}
+
+@keyframes stamp-shake {
+  0%,
+  100% {
+    translate: 0;
+  }
+  20% {
+    translate: -4px;
+  }
+  40% {
+    translate: 4px;
+  }
+  60% {
+    translate: -3px;
+  }
+  80% {
+    translate: 2px;
+  }
 }
 
 /* Cursor del campo que "se escribe solo" en la demostración de la portada */
@@ -478,6 +503,46 @@ html[data-js] .reveal.is-visible {
   font-stretch: normal;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+
+/* Regla con una marca cada 12 px, como la de un plano: cabeceras de sección */
+@utility ruler {
+  height: 7px;
+  background: repeating-linear-gradient(to right, var(--input) 0 1px, transparent 1px 12px);
+  opacity: 0.55;
+}
+
+/* Marcas de esquina de 9 px a la derecha de la pantalla del resultado */
+@utility screen-corners {
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    right: 9px;
+    width: 9px;
+    height: 9px;
+    border: 1.5px solid var(--on-display-muted);
+    opacity: 0.55;
+    pointer-events: none;
+  }
+  &::before {
+    top: 9px;
+    border-bottom: 0;
+    border-left: 0;
+  }
+  &::after {
+    bottom: 9px;
+    border-top: 0;
+    border-left: 0;
+  }
+}
+
+/* Marcas de la escala bajo la barra del resultado: diez divisiones */
+@utility gauge-ticks {
+  height: 7px;
+  background: repeating-linear-gradient(to right, var(--on-display-muted) 0 1px, transparent 1px 10%);
+  border-right: 1px solid var(--on-display-muted);
+  opacity: 0.5;
 }
 
 /* Titular en Archivo fuera de un h1-h3 (por ejemplo, el nombre de la web) */

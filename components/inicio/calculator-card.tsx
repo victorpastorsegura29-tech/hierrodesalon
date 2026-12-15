@@ -6,9 +6,10 @@ import { cn } from "@/lib/utils";
 import { CalculatorIcon } from "./calculator-icon";
 
 /**
- * Tarjeta de calculadora. Si la calculadora ya está publicada es un enlace
- * (se eleva y gana sombra al pasar el ratón, y el icono se anima); si no,
- * se muestra apagada con la etiqueta "Próximamente" y sin enlace.
+ * Tarjeta de calculadora: borde fino, el código (E1, T2) en monoespaciada,
+ * la etiqueta de norma y una flecha. Si la calculadora ya está publicada es un
+ * enlace: al pasar el ratón el borde pasa a tinta, la tarjeta sube 2 px y la
+ * flecha avanza 4 px. Si no, se muestra apagada con "Próximamente".
  *
  * En el móvil es una fila compacta (icono a la izquierda) para que la lista
  * completa se recorra rápido; desde tableta pasa a tarjeta vertical.
@@ -18,27 +19,31 @@ export function CalculatorCard({ entry, className }: { entry: CalculatorEntry; c
     <>
       <span
         className={cn(
-          "flex size-11 shrink-0 items-center justify-center rounded-control",
-          entry.available ? "bg-primary-soft text-primary-text" : "bg-muted text-muted-foreground",
+          "flex size-11 shrink-0 items-center justify-center rounded-control bg-muted",
+          entry.available ? "text-foreground" : "text-muted-foreground",
         )}
       >
-        <CalculatorIcon name={entry.icon} className="icon-nudge" />
+        <CalculatorIcon name={entry.icon} />
       </span>
 
       <div className="flex min-w-0 flex-1 flex-col sm:mt-4">
-        <h3 className="pr-1 text-[1.0625rem] leading-snug font-semibold text-foreground">{entry.name}</h3>
+        <h3 className="pr-1 text-[1.0625rem] leading-snug font-bold text-foreground sm:text-lg">{entry.name}</h3>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground sm:mt-1.5">{entry.description}</p>
-        <p className="label-instrument mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-3 text-muted-foreground sm:pt-4">
-          {entry.norm}
-          {entry.available ? null : <Badge className="tracking-normal normal-case sm:hidden">Próximamente</Badge>}
+        <p className="mt-auto flex flex-wrap items-center gap-x-2.5 gap-y-1.5 pt-3 sm:pt-4 sm:pr-8">
+          <span className="rounded-tag border border-input px-1.5 py-1 font-mono text-[0.6875rem] leading-none font-semibold tracking-[0.06em] text-foreground">
+            <span className="sr-only">Código </span>
+            {entry.code}
+          </span>
+          <span className="label-instrument text-muted-foreground">{entry.norm}</span>
+          {entry.available ? null : <Badge className="sm:hidden">Próximamente</Badge>}
         </p>
       </div>
 
-      {/* Esquina superior derecha (solo en tarjeta vertical) y flecha */}
+      {/* Flecha: a la derecha en el móvil; abajo a la derecha en la tarjeta vertical */}
       {entry.available ? (
         <ArrowRight
           aria-hidden
-          className="size-5 shrink-0 self-center text-muted-foreground transition-transform duration-200 group-hover:translate-x-1 group-hover:text-primary-text sm:absolute sm:top-6 sm:right-5 sm:self-auto"
+          className="size-5 shrink-0 self-center text-foreground transition-transform duration-200 ease-out group-hover:translate-x-1 sm:absolute sm:right-5 sm:bottom-5 sm:self-auto"
         />
       ) : (
         <Badge className="absolute top-5 right-5 hidden sm:inline-flex">Próximamente</Badge>
@@ -46,8 +51,7 @@ export function CalculatorCard({ entry, className }: { entry: CalculatorEntry; c
     </>
   );
 
-  const base =
-    "relative flex h-full gap-3.5 rounded-card border border-border bg-card p-4 shadow-card sm:flex-col sm:gap-0 sm:p-5";
+  const base = "relative flex h-full gap-3.5 rounded-card border border-border bg-card p-4 sm:flex-col sm:gap-0 sm:p-5";
 
   if (!entry.available) {
     return <div className={cn(base, className)}>{body}</div>;
@@ -58,7 +62,7 @@ export function CalculatorCard({ entry, className }: { entry: CalculatorEntry; c
       href={calculatorPath(entry)}
       className={cn(
         base,
-        "group transition-[transform,box-shadow,border-color] duration-200 ease-out hover:-translate-y-1 hover:border-primary/40 hover:shadow-raised active:translate-y-0 active:scale-[0.99]",
+        "group transition-[transform,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-foreground active:translate-y-0 active:scale-[0.99]",
         className,
       )}
     >

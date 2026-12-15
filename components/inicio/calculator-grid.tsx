@@ -21,7 +21,7 @@ export function CalculatorGrid({ category, withHeading = false }: CalculatorGrid
       {withHeading ? (
         <Reveal className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="flex flex-wrap items-center gap-3">
-            <h3 className="text-xl font-bold tracking-tight text-foreground">{info.name}</h3>
+            <h3 className="text-xl font-extrabold tracking-[-0.02em] text-foreground">{info.name}</h3>
             <NormTag>{info.norm}</NormTag>
           </div>
           <Link
@@ -29,13 +29,13 @@ export function CalculatorGrid({ category, withHeading = false }: CalculatorGrid
             className="group flex min-h-12 items-center gap-1.5 rounded-control text-[0.9375rem] font-semibold text-primary-text"
           >
             Ver el módulo
-            <ArrowRight aria-hidden className="size-4 transition-transform duration-200 group-hover:translate-x-1" />
+            <ArrowRight aria-hidden className="size-4 transition-transform duration-200 ease-out group-hover:translate-x-1" />
           </Link>
         </Reveal>
       ) : null}
       <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {entries.map((entry, index) => (
-          <Reveal as="li" key={entry.slug} delay={(index % 3) * 70} className="grid">
+          <Reveal as="li" key={entry.slug} delay={Math.min(index, 4) * 60} className="grid">
             <CalculatorCard entry={entry} />
           </Reveal>
         ))}

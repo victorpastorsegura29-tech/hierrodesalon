@@ -12,19 +12,29 @@ interface LimitGaugeProps {
   className?: string;
 }
 
-const TICKS = 31;
+/** Redondea hacia arriba a un fondo de escala cómodo de leer: 1, 1,5, 2, 2,5, 3, 4, 5, 6, 8 o 10 por una potencia de 10. */
+function niceCeil(value: number): number {
+  if (!(value > 0) || !Number.isFinite(value)) return 1;
+  const power = Math.pow(10, Math.floor(Math.log10(value)));
+  const steps = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+  const step = steps.find((candidate) => candidate * power >= value * (1 - 1e-9)) ?? 10;
+  return step * power;
+}
 
 /**
- * Escala tipo regla que compara el resultado con el límite normativo.
- * La barra crece con `transform: scaleX`, así el cambio es fluido.
+ * Barra del resultado que lo compara con el límite de la norma, para la
+ * pantalla oscura: el límite va marcado en flúor y la escala lleva marcas
+ * como la de un medidor. La barra crece con `transform: scaleX` en 420 ms,
+ * 120 ms después de que cambie la cifra.
  */
 export function LimitGauge({ value, limit, unit, decimals, status, className }: LimitGaugeProps) {
-  // La escala llega un 50 % más allá del límite, o hasta el valor si lo
-  // supera, con un tope de 3 veces el límite: a partir de ahí la barra se
-  // queda llena y la marca del límite sigue siendo legible.
-  const max = Math.min(Math.max(limit * 1.5, value * 1.08), limit * 3);
+  // El fondo de escala llega un 50 % más allá del límite, o hasta el valor si
+  // lo supera, con un tope de 3 veces el límite (a partir de ahí la barra se
+  // queda llena). Se redondea para que la cifra del final se lea bien.
+  const max = niceCeil(Math.min(Math.max(limit * 1.5, value * 1.08), limit * 3));
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
-  const limitRatio = max > 0 ? limit / max : 0;
+  const limitRatio = max > 0 ? Math.min(1, limit / max) : 0;
+  const limitNearEnd = limitRatio > 0.8;
 
   return (
     <div
@@ -32,39 +42,40 @@ export function LimitGauge({ value, limit, unit, decimals, status, className }: 
       aria-label={`${formatNumber(value, decimals)} ${unit} frente a un límite de ${formatCompact(limit)} ${unit}`}
       className={cn("select-none", className)}
     >
-      <div className="relative h-3 overflow-hidden rounded-full bg-muted">
+      <div className="relative h-2.5 rounded-[2px] bg-on-display/13">
         <div
           className={cn(
-            "absolute inset-0 origin-left rounded-full transition-[transform,background-color] duration-300 ease-out",
+            "absolute inset-0 origin-left rounded-[2px] transition-[transform,background-color] delay-[120ms,0ms] duration-[420ms,200ms] ease-out",
             statusMeta[status].barClass,
           )}
           style={{ transform: `scaleX(${ratio})` }}
         />
+        <span
+          aria-hidden
+          className="absolute -top-[5px] -bottom-[5px] w-0.5 -translate-x-1/2 bg-accent"
+          style={{ left: `${limitRatio * 100}%` }}
+        />
       </div>
 
-      {/* Marcas de la regla y posición del límite */}
-      <div className="relative mt-1 h-7">
-        <div className="absolute inset-x-0 top-0 flex justify-between">
-          {Array.from({ length: TICKS }, (_, index) => (
-            <span
-              key={index}
-              className={cn("w-px bg-foreground/30", index % 5 === 0 ? "h-2" : "h-1")}
-            />
-          ))}
-        </div>
-        <div className="absolute top-[-1.125rem] bottom-0" style={{ left: `${limitRatio * 100}%` }}>
-          <span className="absolute top-0 left-0 h-[1.625rem] w-0.5 -translate-x-1/2 rounded-full bg-foreground" />
-          <span
-            className={cn(
-              "label-instrument absolute bottom-0 whitespace-nowrap text-foreground",
-              // Cerca del borde derecho la etiqueta se alinea hacia dentro para no cortarse.
-              limitRatio > 0.8 ? "right-0" : "left-0 -translate-x-1/2",
-            )}
-          >
-            Límite {formatCompact(limit)} {unit}
-          </span>
-        </div>
-        <span className="label-instrument absolute bottom-0 left-0 text-muted-foreground">0</span>
+      <div aria-hidden className="gauge-ticks mt-1" />
+
+      <div
+        aria-hidden
+        className="relative mt-[7px] flex justify-between font-mono text-[0.65625rem] leading-none tracking-[0.08em] text-on-display-muted uppercase"
+      >
+        <span>0</span>
+        <span
+          className={cn(
+            "absolute top-0 font-semibold whitespace-nowrap text-accent",
+            limitNearEnd ? "right-0" : "-translate-x-1/2",
+          )}
+          style={limitNearEnd ? undefined : { left: `${limitRatio * 100}%` }}
+        >
+          Límite {formatCompact(limit)} {unit}
+        </span>
+        <span className={cn(limitNearEnd && "invisible")}>
+          {formatCompact(max)} {unit}
+        </span>
       </div>
     </div>
   );

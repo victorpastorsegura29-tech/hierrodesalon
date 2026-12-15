@@ -9,7 +9,7 @@ export function ModuleIndex({ category, title }: { category: CalculatorCategory;
     <div className="mx-auto max-w-6xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
       <header className="max-w-3xl">
         <NormTag>{info.norm}</NormTag>
-        <h1 className="mt-4 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-5xl">
+        <h1 className="mt-4 text-[clamp(2rem,4vw,3rem)] leading-[1.02] font-extrabold text-balance text-foreground">
           {title}
         </h1>
         <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">{info.description}</p>

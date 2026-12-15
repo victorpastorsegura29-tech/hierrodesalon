@@ -2,61 +2,41 @@ import type { ComplianceStatus } from "@/lib/calc/tipos";
 import { cn } from "@/lib/utils";
 import { statusMeta } from "./status";
 
-const lampColors = ["bg-ok", "bg-warn", "bg-bad"] as const;
-const lampGlow = [
-  "shadow-[0_0_0_3px_color-mix(in_srgb,var(--ok)_22%,transparent)]",
-  "shadow-[0_0_0_3px_color-mix(in_srgb,var(--warn)_22%,transparent)]",
-  "shadow-[0_0_0_3px_color-mix(in_srgb,var(--bad)_22%,transparent)]",
-] as const;
-
 interface StatusLightProps {
-  /** `null` = todavía sin resultado: las tres luces apagadas. */
+  /** `null` = todavía sin resultado: punto hueco y "Sin datos". */
   status: ComplianceStatus | null;
   size?: "sm" | "md";
   className?: string;
 }
 
 /**
- * Semáforo de cumplimiento: tres luces (verde, ámbar, roja) y el texto del
- * estado. El estado se entiende también sin distinguir colores, por la
- * posición de la luz encendida y por el texto.
+ * Chip de estado para listas y tablas: un punto y el texto del estado sobre el
+ * fondo suave de su color. En la pantalla del resultado se usa el sello
+ * (status-stamp.tsx). El estado se entiende también sin distinguir colores,
+ * porque siempre lleva el texto.
  */
 export function StatusLight({ status, size = "md", className }: StatusLightProps) {
   const meta = status ? statusMeta[status] : null;
-  const activeLamp = meta?.lamp ?? null;
   if (status === "informativo") return null;
 
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full transition-colors duration-300",
-        size === "md" ? "gap-2.5 py-1.5 pr-3.5 pl-2.5" : "gap-2 py-1 pr-2.5 pl-2",
-        meta ? meta.softClass : "bg-muted",
+        "inline-flex items-center rounded-tag font-mono font-bold whitespace-nowrap uppercase transition-colors duration-200",
+        size === "md" ? "gap-2 px-2.5 py-1.5 text-[0.8125rem] tracking-[0.08em]" : "gap-1.5 px-2 py-1 text-xs tracking-[0.06em]",
+        meta ? cn(meta.softClass, meta.textClass) : "bg-muted text-muted-foreground",
         className,
       )}
     >
-      <span aria-hidden className={cn("flex items-center", size === "md" ? "gap-1.5" : "gap-1")}>
-        {lampColors.map((color, index) => (
-          <span
-            key={color}
-            className={cn(
-              "rounded-full transition-[opacity,transform,box-shadow] duration-300",
-              size === "md" ? "size-3" : "size-2.5",
-              color,
-              activeLamp === index ? cn("scale-110 opacity-100", lampGlow[index]) : "scale-90 opacity-20",
-            )}
-          />
-        ))}
-      </span>
       <span
+        aria-hidden
         className={cn(
-          "font-mono font-bold tracking-wide uppercase transition-colors duration-300",
-          size === "md" ? "text-sm" : "text-xs",
-          meta ? meta.textClass : "text-muted-foreground",
+          "shrink-0 rounded-full",
+          size === "md" ? "size-2.5" : "size-2",
+          meta ? meta.barClass : "border-[1.5px] border-current",
         )}
-      >
-        {meta ? meta.label : "Sin datos"}
-      </span>
+      />
+      {meta ? meta.label : "Sin datos"}
     </span>
   );
 }

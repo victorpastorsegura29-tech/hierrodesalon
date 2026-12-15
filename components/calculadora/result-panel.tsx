@@ -4,16 +4,18 @@ import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { ChevronUp, Copy, FileDown, FolderPlus, Lightbulb, TriangleAlert } from "lucide-react";
 import { Disclaimer } from "@/components/confianza/disclaimer";
 import { Button } from "@/components/ui/button";
+import { pulseLogoContact } from "@/components/layout/logo-contact";
 import { siteConfig } from "@/config/sitio";
 import type { CalcResult } from "@/lib/calc/tipos";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 import { LimitGauge } from "./limit-gauge";
 import { statusMeta } from "./status";
-import { StatusLight } from "./status-light";
+import { StatusStamp } from "./status-stamp";
 import { Steps } from "./steps";
 import { useToast } from "./toast";
 import { useCountUp } from "./use-count-up";
+import { useResultGesture } from "./use-result-gesture";
 
 export interface SecondaryValue {
   label: string;
@@ -60,10 +62,29 @@ function useIsDesktop(): boolean {
 }
 
 /**
- * Tarjeta de resultado de todas las calculadoras.
- *  - Escritorio: fija a la derecha de los datos.
- *  - Móvil: barra pegada abajo con la cifra y el semáforo; al tocarla se
- *    despliega hacia arriba con el detalle completo.
+ * Tamaño de la cifra según su largo: en el móvil cabe en la barra de abajo y
+ * en el escritorio deja sitio al sello a su derecha.
+ */
+function valueSizeClass(text: string): string {
+  if (text.length > 9) return "text-xl lg:text-[1.75rem]";
+  if (text.length > 6) return "text-2xl lg:text-[2.25rem]";
+  if (text.length > 4) return "text-[2rem] lg:text-[3rem]";
+  return "text-[2rem] lg:text-[3.5rem]";
+}
+
+/**
+ * Resultado de todas las calculadoras. Arriba, la pantalla oscura (como la de
+ * un medidor) con la cifra, el sello de estado, la barra con el límite y las
+ * otras cifras; debajo, en la tarjeta clara, la recomendación, los avisos, el
+ * paso a paso y los botones.
+ *  - Escritorio: fijo a la derecha de los datos.
+ *  - Móvil: la franja de arriba de la pantalla es una barra pegada abajo con
+ *    la cifra y el sello; al tocarla se despliega hacia arriba.
+ *
+ * Gesto de la casa cada vez que sale un resultado: una línea flúor recorre la
+ * pantalla, la cifra cuenta hasta el valor nuevo, la barra se llena, el sello
+ * cae si cambia el estado y, si cumple, el contacto del logo se cierra. El
+ * resultado se escribe al instante y la animación va detrás.
  */
 export function ResultPanel({
   result,
@@ -73,14 +94,17 @@ export function ResultPanel({
   onDownloadReport,
   onSaveToProject,
 }: ResultPanelProps) {
-  const detailsId = useId();
+  const screenId = useId();
+  const actionsId = useId();
   const toast = useToast();
   const isDesktop = useIsDesktop();
   const [expanded, setExpanded] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const animatedValue = useCountUp(result?.value ?? 0);
+  const gesture = useResultGesture(result ? `${result.value}|${result.status}` : "", result?.status ?? null);
 
   const sheetOpen = expanded && !isDesktop;
+  const detailsHidden = !isDesktop && !expanded;
 
   // Con el panel desplegado en el móvil: Escape lo cierra y el fondo no se desplaza.
   useEffect(() => {
@@ -96,6 +120,11 @@ export function ResultPanel({
       window.removeEventListener("keydown", onKey);
     };
   }, [sheetOpen]);
+
+  // Si el resultado nuevo cumple, el contacto del logo de la cabecera se cierra un momento.
+  useEffect(() => {
+    if (gesture.traceRun > 0 && gesture.status === "cumple") pulseLogoContact(900);
+  }, [gesture.traceRun, gesture.status]);
 
   const meta = result ? statusMeta[result.status] : null;
   const formatValue = (value: number) =>
@@ -149,7 +178,7 @@ export function ResultPanel({
         aria-hidden
         onClick={() => setExpanded(false)}
         className={cn(
-          "fixed inset-0 z-30 bg-slate-950/50 transition-opacity duration-300 lg:hidden",
+          "fixed inset-0 z-30 bg-display/55 transition-opacity duration-[320ms] lg:hidden",
           sheetOpen ? "opacity-100" : "pointer-events-none opacity-0",
         )}
       />
@@ -157,137 +186,145 @@ export function ResultPanel({
       <section
         aria-label="Resultado"
         className={cn(
-          "fixed inset-x-0 bottom-0 z-30 transition-transform duration-300 ease-out lg:sticky lg:top-24 lg:z-auto lg:transform-none",
+          "fixed inset-x-0 bottom-0 z-30 transition-transform duration-[320ms] ease-out lg:sticky lg:top-24 lg:z-auto lg:transform-none",
           !expanded && "max-lg:translate-y-[calc(100%-5.25rem-env(safe-area-inset-bottom))]",
         )}
       >
-        <div className="max-h-[86dvh] overflow-y-auto overscroll-contain rounded-t-[20px] border border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-raised lg:max-h-[calc(100dvh-7.5rem)] lg:rounded-card lg:pb-0 lg:shadow-card">
-          {/* Cifra y semáforo: en el móvil esta franja es la barra pegada abajo */}
-          <div className="relative flex h-[5.25rem] items-center justify-between gap-3 px-4 lg:h-auto lg:flex-col lg:items-start lg:gap-4 lg:p-6">
-            <div className="min-w-0 flex-1 lg:w-full lg:flex-none">
-              <p className="label-instrument truncate text-muted-foreground">{result ? result.label : "Resultado"}</p>
-              <p
-                className="mt-0.5 flex min-w-0 items-baseline gap-1.5 font-mono font-bold text-foreground lg:mt-2"
-                aria-live="off"
-              >
-                <span
-                  className={cn(
-                    "truncate leading-none tracking-tight",
-                    // Las cifras largas se reducen para caber en la barra del móvil
-                    finalValueText.length > 9
-                      ? "text-xl lg:text-4xl"
-                      : finalValueText.length > 6
-                        ? "text-2xl lg:text-5xl"
-                        : "text-[2rem] lg:text-6xl",
-                  )}
-                  aria-hidden
-                >
-                  {valueText}
-                </span>
-                {result ? (
-                  <span className="shrink-0 text-lg text-muted-foreground lg:text-2xl" aria-hidden>
-                    {result.unit}
+        <div className="max-h-[86dvh] overflow-y-auto overscroll-contain rounded-t-[20px] border border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-raised lg:max-h-[calc(100dvh-7.5rem)] lg:rounded-card lg:pb-0 lg:shadow-none">
+          {/* Pantalla oscura del resultado: oscura en los dos temas */}
+          <div data-theme="dark" className="screen-corners relative overflow-hidden bg-display text-on-display">
+            <span
+              key={gesture.traceRun}
+              aria-hidden
+              className={cn("display-trace", gesture.traceRun > 0 && "is-running")}
+            />
+
+            {/* Cifra y sello: en el móvil esta franja es la barra pegada abajo */}
+            <div className="relative flex h-[5.25rem] items-center justify-between gap-3 px-4 lg:h-auto lg:items-end lg:px-6 lg:pt-6 lg:pb-5">
+              <div className="min-w-0 flex-1">
+                <p className="label-instrument truncate text-on-display-muted">
+                  {result ? result.label : "Resultado"}
+                </p>
+                <p className="mt-0.5 flex min-w-0 items-baseline gap-1.5 font-mono font-bold text-on-display lg:mt-3" aria-live="off">
+                  <span className={cn("truncate leading-[0.95] tracking-[-0.045em]", valueSizeClass(finalValueText))} aria-hidden>
+                    {valueText}
                   </span>
-                ) : null}
-                {/* El lector de pantalla recibe la cifra final, no el contador animado */}
-                <span className="sr-only">{result ? `${finalValueText} ${result.unit}` : emptyMessage}</span>
-              </p>
+                  {result ? (
+                    <span className="shrink-0 text-lg font-medium text-on-display-muted lg:text-[1.375rem]" aria-hidden>
+                      {result.unit}
+                    </span>
+                  ) : null}
+                  {/* El lector de pantalla recibe la cifra final, no el contador animado */}
+                  <span className="sr-only">{result ? `${finalValueText} ${result.unit}` : emptyMessage}</span>
+                </p>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5 lg:pb-1">
+                <StatusStamp
+                  key={gesture.stampRun}
+                  status={result ? result.status : null}
+                  landing={gesture.stampRun > 0}
+                />
+                <ChevronUp
+                  aria-hidden
+                  className={cn(
+                    "size-6 text-on-display-muted transition-transform duration-[320ms] ease-io lg:hidden",
+                    expanded && "rotate-180",
+                  )}
+                />
+              </div>
+
+              <button
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={`${screenId} ${actionsId}`}
+                onClick={() => setExpanded((value) => !value)}
+                className="absolute inset-0 rounded-t-[20px] lg:hidden"
+              >
+                <span className="sr-only">{expanded ? "Ocultar el detalle del resultado" : "Ver el detalle del resultado"}</span>
+              </button>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
-              <StatusLight status={result ? result.status : null} />
-              <ChevronUp
-                aria-hidden
-                className={cn(
-                  "size-6 text-muted-foreground transition-transform duration-300 lg:hidden",
-                  expanded && "rotate-180",
-                )}
-              />
-            </div>
+            {/* Anuncio para lectores de pantalla cada vez que cambia el resultado */}
+            <p className="sr-only" role="status">
+              {result && meta
+                ? `${result.label}: ${finalValueText} ${result.unit}. ${result.status === "informativo" ? "" : meta.label}`
+                : emptyMessage}
+            </p>
 
-            <button
-              type="button"
-              aria-expanded={expanded}
-              aria-controls={detailsId}
-              onClick={() => setExpanded((value) => !value)}
-              className="absolute inset-0 rounded-t-[20px] lg:hidden"
-            >
-              <span className="sr-only">{expanded ? "Ocultar el detalle del resultado" : "Ver el detalle del resultado"}</span>
-            </button>
+            <div id={screenId} inert={detailsHidden} className="px-4 pt-2 pb-6 lg:px-6 lg:pt-0">
+              {result ? (
+                <>
+                  {result.limit ? (
+                    <>
+                      <LimitGauge
+                        value={result.value}
+                        limit={result.limit.value}
+                        unit={result.limit.unit}
+                        decimals={result.decimals}
+                        status={result.status}
+                      />
+                      <p className="mt-4 text-sm leading-snug text-on-display-muted">
+                        {result.limit.label}:{" "}
+                        <strong className="font-mono font-semibold text-on-display">
+                          {formatCompact(result.limit.value)} {result.limit.unit}
+                        </strong>{" "}
+                        <span className="whitespace-nowrap">({result.limit.reference})</span>
+                      </p>
+                    </>
+                  ) : null}
+
+                  {/* Otras cifras, unidas por una línea de puntos */}
+                  {secondary.length > 0 ? (
+                    <dl className={cn("grid gap-2.5", result.limit && "mt-5")}>
+                      {secondary.map((item) => (
+                        <div key={item.label} className="flex items-baseline gap-2">
+                          <dt className="flex min-w-0 flex-1 items-baseline gap-2 text-sm text-on-display-muted">
+                            <span className="min-w-0">{item.label}</span>
+                            <span aria-hidden className="min-w-4 flex-1 -translate-y-[3px] border-b border-dotted border-on-display/30" />
+                          </dt>
+                          <dd className="shrink-0 font-mono text-[0.9375rem] font-semibold text-on-display">{item.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : null}
+                </>
+              ) : (
+                <p className="text-[0.9375rem] leading-relaxed text-on-display-muted">{emptyMessage}</p>
+              )}
+            </div>
           </div>
 
-          {/* Anuncio para lectores de pantalla cada vez que cambia el resultado */}
-          <p className="sr-only" role="status">
-            {result && meta
-              ? `${result.label}: ${finalValueText} ${result.unit}. ${result.status === "informativo" ? "" : meta.label}`
-              : emptyMessage}
-          </p>
-
-          <div id={detailsId} inert={!isDesktop && !expanded}>
-            {result ? (
-              <>
-                {result.limit ? (
-                  <div className="px-4 pt-2 pb-5 lg:px-6 lg:pt-0">
-                    <LimitGauge
-                      value={result.value}
-                      limit={result.limit.value}
-                      unit={result.limit.unit}
-                      decimals={result.decimals}
-                      status={result.status}
-                    />
-                    <p className="mt-3 text-sm leading-snug text-muted-foreground">
-                      {result.limit.label}:{" "}
-                      <strong className="font-mono font-semibold text-foreground">
-                        {formatCompact(result.limit.value)} {result.limit.unit}
-                      </strong>{" "}
-                      <span className="whitespace-nowrap">({result.limit.reference})</span>
-                    </p>
-                  </div>
+          {/* Tarjeta clara: recomendación, avisos, paso a paso y acciones */}
+          <div id={actionsId} inert={detailsHidden} className="divide-y divide-border">
+            {result && recommendation ? (
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 bg-muted px-4 py-3.5 lg:px-6">
+                <p className="flex min-w-0 flex-1 basis-48 items-start gap-2 text-sm leading-snug font-medium text-foreground">
+                  <Lightbulb aria-hidden className="mt-0.5 size-4 shrink-0 text-foreground" />
+                  {recommendation.text}
+                </p>
+                {recommendation.actionLabel && recommendation.onAction ? (
+                  <Button variant="primary" size="compact" onClick={recommendation.onAction}>
+                    {recommendation.actionLabel}
+                  </Button>
                 ) : null}
+              </div>
+            ) : null}
 
-                {recommendation ? (
-                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-border bg-primary-soft px-4 py-3.5 lg:px-6">
-                    <p className="flex min-w-0 flex-1 basis-48 items-start gap-2 text-sm leading-snug font-medium text-foreground">
-                      <Lightbulb aria-hidden className="mt-0.5 size-4 shrink-0 text-primary-text" />
-                      {recommendation.text}
-                    </p>
-                    {recommendation.actionLabel && recommendation.onAction ? (
-                      <Button variant="primary" size="compact" onClick={recommendation.onAction}>
-                        {recommendation.actionLabel}
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
+            {result && result.warnings.length > 0 ? (
+              <ul className="grid gap-2 bg-warn-soft px-4 py-3.5 lg:px-6">
+                {result.warnings.map((warning) => (
+                  <li key={warning.code} className="flex items-start gap-2 text-sm leading-snug text-warn-text">
+                    <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+                    {warning.message}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
 
-                {secondary.length > 0 ? (
-                  <dl className="grid gap-px border-t border-border bg-border">
-                    {secondary.map((item) => (
-                      <div key={item.label} className="flex items-baseline justify-between gap-4 bg-card px-4 py-3 lg:px-6">
-                        <dt className="text-sm text-muted-foreground">{item.label}</dt>
-                        <dd className="font-mono text-[0.9375rem] font-semibold text-foreground">{item.value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                ) : null}
+            {result ? <Steps steps={result.steps} /> : null}
 
-                {result.warnings.length > 0 ? (
-                  <ul className="grid gap-2 border-t border-border bg-warn-soft px-4 py-3.5 lg:px-6">
-                    {result.warnings.map((warning) => (
-                      <li key={warning.code} className="flex items-start gap-2 text-sm leading-snug text-warn-text">
-                        <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                        {warning.message}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-
-                <Steps steps={result.steps} />
-              </>
-            ) : (
-              <p className="px-4 pb-5 text-[0.9375rem] leading-relaxed text-muted-foreground lg:px-6">{emptyMessage}</p>
-            )}
-
-            <div className="grid gap-2.5 border-t border-border p-4 lg:p-6">
+            <div className="grid gap-2.5 p-4 lg:p-6">
               <Button variant="accent" size="lg" block disabled={!result} loading={downloading} onClick={downloadReport}>
                 <FileDown aria-hidden />
                 {downloading ? "Generando informe…" : "Descargar informe PDF"}

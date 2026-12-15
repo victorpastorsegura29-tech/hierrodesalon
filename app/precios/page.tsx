@@ -19,8 +19,8 @@ export default function PreciosPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
       <header className="max-w-3xl">
-        <p className="label-instrument text-primary-text">Precios</p>
-        <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-5xl">
+        <p className="label-instrument text-muted-foreground">Precios</p>
+        <h1 className="mt-3 text-[clamp(2rem,4vw,3rem)] leading-[1.02] font-extrabold text-balance text-foreground">
           Las calculadoras son gratis. Pagas por ahorrar tiempo.
         </h1>
         <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">
@@ -32,7 +32,7 @@ export default function PreciosPage() {
 
       {/* BORRADOR: estas condiciones las tiene que confirmar el titular antes de publicar. */}
       <section aria-labelledby="condiciones" className="mt-14 max-w-3xl">
-        <h2 id="condiciones" className="text-2xl font-bold tracking-tight text-foreground">
+        <h2 id="condiciones" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
           Condiciones claras
         </h2>
         <dl className="mt-4 grid gap-4 text-base leading-relaxed">
@@ -57,7 +57,7 @@ export default function PreciosPage() {
       </section>
 
       <section aria-labelledby="preguntas-precios" className="mt-14">
-        <h2 id="preguntas-precios" className="text-2xl font-bold tracking-tight text-foreground">
+        <h2 id="preguntas-precios" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
           Preguntas frecuentes
         </h2>
         <FaqList items={pricingFaqs} />

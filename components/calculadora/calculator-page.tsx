@@ -106,7 +106,7 @@ export function CalculatorPage({
       </nav>
 
       <header className="mt-2 mb-6 max-w-3xl lg:mb-8">
-        <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">
+        <h1 className="text-[clamp(2rem,4vw,3rem)] leading-[1.02] font-extrabold text-balance text-foreground">
           {title}
         </h1>
         <p className="mt-2 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">{description}</p>
@@ -119,7 +119,7 @@ export function CalculatorPage({
 
       {faqs.length > 0 ? (
         <section aria-labelledby="preguntas-calculadora" className="mt-12 lg:mt-16">
-          <h2 id="preguntas-calculadora" className="text-2xl font-bold tracking-tight text-foreground">
+          <h2 id="preguntas-calculadora" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
             Preguntas frecuentes
           </h2>
           <FaqList items={faqs} className="mt-4" />
@@ -128,7 +128,7 @@ export function CalculatorPage({
 
       {related.length > 0 ? (
         <section aria-labelledby="relacionadas" className="mt-12 lg:mt-16">
-          <h2 id="relacionadas" className="text-xl font-bold tracking-tight text-foreground">
+          <h2 id="relacionadas" className="text-xl font-extrabold tracking-[-0.02em] text-foreground">
             Calculadoras relacionadas
           </h2>
           <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

@@ -60,8 +60,8 @@ export default function HomePage() {
       <section aria-label="Por qué fiarte" className="border-y border-border bg-card">
         <ul className="mx-auto grid max-w-6xl gap-x-8 gap-y-6 px-4 py-8 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
           {trustPoints.map((point, index) => (
-            <Reveal as="li" key={point.title} delay={index * 70} className="flex items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary-text">
+            <Reveal as="li" key={point.title} delay={index * 60} className="flex items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-muted text-foreground">
                 <point.icon aria-hidden className="size-5" />
               </span>
               <div>
@@ -101,12 +101,12 @@ export default function HomePage() {
             </MotionProvider>
           </Reveal>
           <Reveal delay={120}>
-            <h3 className="text-xl font-bold tracking-tight text-foreground">Qué lleva cada informe</h3>
+            <h3 className="text-xl font-bold text-foreground">Qué lleva cada informe</h3>
             <ul className="mt-4 grid gap-3.5">
               {reportContents.map((item) => (
                 <li key={item} className="flex items-start gap-3 text-base leading-snug text-foreground">
-                  <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-ok-soft">
-                    <Check aria-hidden className="size-3.5 text-ok-text" strokeWidth={3} />
+                  <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-tag border border-input bg-card">
+                    <Check aria-hidden className="size-3.5 text-foreground" strokeWidth={2.5} />
                   </span>
                   {item}
                 </li>
@@ -134,7 +134,7 @@ export default function HomePage() {
             className="group inline-flex min-h-12 items-center gap-1.5 text-[0.9375rem] font-semibold text-primary-text"
           >
             Ver la comparativa completa
-            <ArrowRight aria-hidden className="size-4 transition-transform duration-200 group-hover:translate-x-1" />
+            <ArrowRight aria-hidden className="size-4 transition-transform duration-200 ease-out group-hover:translate-x-1" />
           </Link>
         </Reveal>
       </Section>
@@ -151,7 +151,7 @@ export default function HomePage() {
       <section className="border-t border-border">
         <Reveal className="mx-auto flex max-w-6xl flex-col items-start gap-6 px-4 py-14 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:py-16">
           <div>
-            <h2 className="text-2xl font-bold tracking-tight text-balance text-foreground sm:text-3xl">
+            <h2 className="text-[1.875rem] leading-[1.05] font-extrabold tracking-[-0.025em] text-balance text-foreground">
               Haz tu próximo cálculo en un minuto
             </h2>
             <p className="mt-2 text-lg text-muted-foreground">Sin registro y con la norma a la vista.</p>
