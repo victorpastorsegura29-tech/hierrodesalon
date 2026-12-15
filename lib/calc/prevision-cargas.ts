@@ -305,7 +305,7 @@ function calculateBuilding(input: BuildingForecastInput): BuildingForecastResult
   warnings.push({
     code: "ev-charging-not-included",
     message:
-      "No incluye la previsión para la recarga de vehículos eléctricos (ITC-BT-52). Si el edificio la necesita, hay que añadirla aparte.",
+      "No incluye la previsión para la recarga de vehículos eléctricos (ITC-BT-52). Si el edificio la necesita, súmala con la calculadora de recarga de vehículo eléctrico.",
   });
 
   return {

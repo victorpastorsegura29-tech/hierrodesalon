@@ -7,6 +7,7 @@ import {
   CircuitBoard,
   Cylinder,
   EthernetPort,
+  EvCharger,
   Gauge,
   RadioTower,
   Waypoints,
@@ -29,6 +30,7 @@ const icons: Record<IconName, LucideIcon> = {
   conduits: Cylinder,
   fiber: Waypoints,
   units: ArrowLeftRight,
+  "ev-charging": EvCharger,
 };
 
 export function CalculatorIcon({ name, className }: { name: IconName; className?: string }) {
