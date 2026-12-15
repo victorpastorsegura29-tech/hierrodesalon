@@ -6,8 +6,9 @@
 //   2. Poder ver y probar la calculadora en el ordenador (npm run dev) antes
 //      de cargar las tablas reales en /lib/normativa/intensidades.ts.
 //
-// La web publicada NUNCA usa este archivo: sin tablas reales, la calculadora
-// de sección de cable se muestra como pendiente.
+// La web publicada NUNCA usa este archivo. Desde el 15/12/2026 la calculadora
+// usa la tabla 1 de la ITC-BT-19 (/lib/normativa/intensidades.ts) también en
+// el ordenador; esto solo se usaría si ese archivo se quedara sin tablas.
 
 import type {
   AmpacityData,

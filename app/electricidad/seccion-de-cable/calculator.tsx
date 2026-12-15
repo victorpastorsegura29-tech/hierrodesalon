@@ -71,9 +71,6 @@ interface CableSectionCalculatorProps {
 
 /** Calculadora E2 · Sección de cable. El resultado se recalcula al escribir. */
 export function CableSectionCalculator({ data, demo }: CableSectionCalculatorProps) {
-  // Solo se ofrecen los métodos que tienen alguna tabla cargada.
-  const methods = INSTALLATION_METHODS.filter((method) => data.tables.some((table) => table.method === method));
-
   const [lineType, setLineType] = useState<LineType>("singlePhase");
   const [loadKind, setLoadKind] = useState<LoadKind>("power");
   const power = usePowerField("3680");
@@ -83,9 +80,34 @@ export function CableSectionCalculator({ data, demo }: CableSectionCalculatorPro
   const [material, setMaterial] = useState<ConductorMaterial>("copper");
   const [insulation, setInsulation] = useState<Insulation>("PVC");
   const [stretch, setStretch] = useState<InstallationStretch>("dwelling");
-  const [method, setMethod] = useState<InstallationMethod>(methods.includes("B1") ? "B1" : (methods[0] ?? "B1"));
+  const [method, setMethod] = useState<InstallationMethod>("B1");
   const [ambient, setAmbient] = useState(REFERENCE);
   const [grouped, setGrouped] = useState("1");
+
+  // Solo se ofrecen los materiales y los métodos que tienen tabla cargada.
+  // Si al cambiar otro dato la opción elegida deja de existir, se toma la primera que quede.
+  const materials = materialOptions.filter((option) => data.tables.some((table) => table.material === option.value));
+  const materialValue: ConductorMaterial = materials.some((option) => option.value === material)
+    ? material
+    : (materials[0]?.value ?? material);
+  const loadedConductors = lineType === "singlePhase" ? 2 : 3;
+  const methods = INSTALLATION_METHODS.filter((candidate) =>
+    data.tables.some(
+      (table) =>
+        table.method === candidate &&
+        table.material === materialValue &&
+        table.insulation === insulation &&
+        table.loadedConductors === loadedConductors &&
+        table.rows.length > 0,
+    ),
+  );
+  // La tabla 1 de la ITC-BT-19 solo da los cables unipolares al aire (F y G) con 3 conductores cargados.
+  const singleCoreOnlyThreePhase =
+    loadedConductors === 2 &&
+    data.tables.some((table) => table.method === "F" || table.method === "G") &&
+    !methods.includes("F") &&
+    !methods.includes("G");
+  const methodValue: InstallationMethod = methods.includes(method) ? method : methods.includes("B1") ? "B1" : (methods[0] ?? method);
 
   const currentA = parseDecimal(current);
   const cos = parseDecimal(powerFactor);
@@ -93,8 +115,12 @@ export function CableSectionCalculator({ data, demo }: CableSectionCalculatorPro
 
   // Temperaturas y agrupamientos disponibles según lo que haya cargado.
   const temperatureRows = data.temperatureFactors[insulation];
+  const referenceLabel =
+    data.referenceAmbientC === undefined
+      ? "La de referencia de la tabla · factor 1"
+      : `${formatCompact(data.referenceAmbientC)} °C, la de la tabla · factor 1`;
   const ambientOptions = [
-    { value: REFERENCE, label: "La de referencia de la tabla · factor 1" },
+    { value: REFERENCE, label: referenceLabel },
     ...temperatureRows.map((row) => ({
       value: String(row.ambientC),
       label: `${formatCompact(row.ambientC)} °C · factor ${formatCompact(row.factor)}`,
@@ -115,10 +141,10 @@ export function CableSectionCalculator({ data, demo }: CableSectionCalculatorPro
     load: loadKind === "power" ? { kind: "power", powerW: power.watts } : { kind: "current", currentA },
     powerFactor: cos,
     lengthM,
-    material,
+    material: materialValue,
     insulation,
     stretch,
-    method,
+    method: methodValue,
     ambientC: ambientValue === REFERENCE ? null : Number(ambientValue),
     groupedCircuits: Number(grouped),
   });
@@ -218,7 +244,17 @@ export function CableSectionCalculator({ data, demo }: CableSectionCalculatorPro
             warning={notPositive(lengthM)}
           />
 
-          <SegmentedField label="Material del conductor" options={materialOptions} value={material} onChange={setMaterial} />
+          {materials.length > 1 ? (
+            <SegmentedField label="Material del conductor" options={materials} value={materialValue} onChange={setMaterial} />
+          ) : (
+            <div>
+              <p className="mb-1.5 text-[0.9375rem] font-medium text-foreground">Material del conductor</p>
+              <p className="text-sm leading-snug text-muted-foreground">
+                {materials[0]?.label ?? "Cobre"}. La tabla 1 de la ITC-BT-19 solo trae conductores de cobre; para aluminio
+                remite a la norma UNE-HD 60364-5-52.
+              </p>
+            </div>
+          )}
 
           <SegmentedField label="Aislamiento" options={insulationOptions} value={insulation} onChange={setInsulation} />
 
@@ -233,9 +269,9 @@ export function CableSectionCalculator({ data, demo }: CableSectionCalculatorPro
           <SelectField
             label="Método de instalación"
             options={methods.map((item) => ({ value: item, label: `${item} · ${INSTALLATION_METHOD_NAMES[item]}` }))}
-            value={method}
+            value={methodValue}
             onChange={setMethod}
-            hint={`Cómo va instalado el cable. Se consideran ${lineType === "singlePhase" ? "2 conductores cargados (monofásica)" : "3 conductores cargados (trifásica)"}.`}
+            hint={`Cómo va instalado el cable. Se consideran ${lineType === "singlePhase" ? "2 conductores cargados (monofásica)" : "3 conductores cargados (trifásica)"}.${singleCoreOnlyThreePhase ? " Los cables unipolares al aire (F y G) solo están en trifásica." : ""}`}
           />
 
           <SelectField
@@ -243,7 +279,11 @@ export function CableSectionCalculator({ data, demo }: CableSectionCalculatorPro
             options={ambientOptions}
             value={ambientValue}
             onChange={setAmbient}
-            hint="Si el cable trabaja a una temperatura distinta de la de referencia de la tabla, su intensidad admisible cambia."
+            hint={
+              temperatureRows.length > 0
+                ? "Si el cable trabaja a una temperatura distinta de la de referencia de la tabla, su intensidad admisible cambia."
+                : "La tabla es para aire a 40 °C. Para otra temperatura, la ITC-BT-19 remite a los factores de la norma UNE-HD 60364-5-52."
+            }
           />
 
           <SelectField
@@ -251,7 +291,11 @@ export function CableSectionCalculator({ data, demo }: CableSectionCalculatorPro
             options={groupingOptions}
             value={grouped}
             onChange={setGrouped}
-            hint="Circuitos que comparten tubo, canal o bandeja con este, contándolo a él."
+            hint={
+              groupingOptions.length > 1
+                ? "Circuitos que comparten tubo, canal o bandeja con este, contándolo a él."
+                : "La tabla es para un solo circuito. Si comparte tubo, canal o bandeja con otros, la ITC-BT-19 remite a los factores de la norma UNE-HD 60364-5-52."
+            }
           />
         </>
       }
@@ -263,6 +307,7 @@ export function CableSectionCalculator({ data, demo }: CableSectionCalculatorPro
             result
               ? [
                   { label: "Criterio que manda", value: GOVERNING_NAMES[result.governing] },
+                  { label: "Tabla usada", value: result.tableReference },
                   { label: "Intensidad de cálculo (Ib)", value: `${formatNumber(result.designCurrentA, 2)} A` },
                   { label: "Intensidad admisible corregida (Iz)", value: `${formatNumber(result.correctedAmpacityA, 1)} A` },
                   { label: "Magnetotérmico (In)", value: result.breakerA === null ? "Ver aviso" : `${result.breakerA} A` },

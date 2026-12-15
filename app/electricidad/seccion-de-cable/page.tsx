@@ -21,10 +21,10 @@ export const metadata: Metadata = {
   alternates: { canonical: path },
 };
 
-// Las tablas de intensidades admisibles (UNE-HD 60364-5-52) las carga el
-// titular en /lib/normativa/intensidades.ts. Mientras estén vacías:
-//   · en la web publicada, la calculadora se muestra como pendiente;
-//   · en el ordenador (npm run dev), funciona con unas tablas inventadas y
+// Las intensidades admisibles salen de /lib/normativa/intensidades.ts (tabla 1
+// de la ITC-BT-19). Si algún día ese archivo se quedara sin tablas:
+//   · en la web publicada, la calculadora se mostraría como pendiente;
+//   · en el ordenador (npm run dev), funcionaría con unas tablas inventadas y
 //     un aviso bien visible, para poder probarla.
 const hasRealTables = NORMATIVE_AMPACITY_DATA.tables.length > 0;
 const useDemoTables = !hasRealTables && process.env.NODE_ENV === "development";
@@ -36,7 +36,7 @@ export default function CableSectionPage() {
     <CalculatorPage
       title={entry.title}
       description={description}
-      norm="REBT · ITC-BT-19 · UNE-HD 60364-5-52"
+      norm="REBT · ITC-BT-19 (tabla 1)"
       path={path}
       breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/electricidad", label: "Electricidad" }, { label: entry.name }]}
       content={<CableSectionContent />}

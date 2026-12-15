@@ -1,16 +1,15 @@
 // Texto explicativo de la calculadora de sección de cable.
 // BORRADOR pendiente de revisión por el titular (contenido técnico y redacción).
 //
-// El ejemplo se calcula con la misma función que la calculadora. La parte que
-// depende de las tablas de intensidades admisibles (UNE-HD 60364-5-52) solo
-// se escribe con números cuando las tablas reales están cargadas; mientras
-// no lo estén, el ejemplo explica el paso sin dar valores de la norma.
+// El ejemplo se calcula con la misma función que la calculadora, con las
+// intensidades de la tabla 1 de la ITC-BT-19. Si algún día no hubiera tablas
+// cargadas, el ejemplo explicaría el paso sin dar valores.
 
 import { calculateVoltageDrop } from "@/lib/calc/caida-tension";
 import { calculateCableSection, designCurrent, type CableSectionInput } from "@/lib/calc/seccion-cable";
 import type { Faq } from "@/content/preguntas";
 import { formatCompact, formatNumber } from "@/lib/formato";
-import { NORMATIVE_AMPACITY_DATA } from "@/lib/normativa/intensidades";
+import { AMPACITY_SCOPE_NOTE, NORMATIVE_AMPACITY_DATA } from "@/lib/normativa/intensidades";
 import { PROTECTIVE_CONDUCTOR, STANDARD_BREAKER_RATINGS_A, VOLTAGE_DROP_LIMITS } from "@/lib/normativa/rebt";
 
 /** Circuito del ejemplo: monofásico de vivienda, 3.680 W a 30 m, cobre con PVC en tubo empotrado. */
@@ -42,7 +41,7 @@ const dropWith = (sectionMm2: number) =>
 const drop25 = dropWith(2.5);
 const drop4 = dropWith(4);
 
-/** Solo hay resultado completo cuando están cargadas las tablas reales. */
+/** Solo hay resultado completo cuando hay tablas cargadas. */
 const outcome = calculateCableSection(exampleInput, NORMATIVE_AMPACITY_DATA);
 const full = outcome.ok ? outcome.result : null;
 
@@ -58,12 +57,17 @@ export const cableSectionFaqs: Faq[] = [
   {
     question: "¿Qué es el método de instalación?",
     answer:
-      "Es la forma en que va colocado el cable: en tubo empotrado, en tubo en superficie, directamente sobre la pared, en bandeja, enterrado... La norma UNE-HD 60364-5-52 agrupa las formas de instalar en métodos de referencia (A1, A2, B1, B2, C, D, E, F), y cada uno tiene su tabla de intensidades admisibles, porque un cable que disipa peor el calor admite menos corriente.",
+      "Es la forma en que va colocado el cable: en tubo empotrado, en tubo en superficie, directamente sobre la pared, en bandeja, enterrado... Cada forma disipa el calor de una manera y por eso admite una corriente distinta. La tabla 1 de la ITC-BT-19 recoge las formas A, A2, B, B2, C, E, F y G; la norma UNE-HD 60364-5-52 llama A1 y B1 a las que la tabla llama A y B, y añade los cables enterrados (D).",
   },
   {
     question: "¿Por qué baja la intensidad admisible con la temperatura y el agrupamiento?",
     answer:
       "Porque el límite de un cable es la temperatura que aguanta su aislamiento. Si el ambiente está más caliente que el de referencia de la tabla, o si varios circuitos cargados comparten el mismo tubo o bandeja y se calientan entre sí, el cable puede llevar menos corriente. Los factores de corrección reducen la intensidad de la tabla para tenerlo en cuenta.",
+  },
+  {
+    question: "¿De dónde salen las intensidades admisibles?",
+    answer:
+      "De la tabla 1 de la ITC-BT-19 del Reglamento Electrotécnico para Baja Tensión, publicada en el BOE: conductores de cobre, aire a 40 °C y un solo circuito. Para aluminio, cables enterrados, otras temperaturas o varios circuitos juntos, la propia ITC-BT-19 remite a la norma UNE-HD 60364-5-52, que esta calculadora no incluye.",
   },
   {
     question: "¿Cómo se elige el magnetotérmico?",
@@ -133,9 +137,8 @@ Ib ≤ In ≤ Iz`}</pre>
           <strong>Ib</strong>: intensidad de cálculo de la línea, en amperios.
         </li>
         <li>
-          <strong>I tabla</strong>: intensidad admisible de la tabla de la UNE-HD 60364-5-52 para el método de
-          instalación, el material, el aislamiento y el número de conductores cargados (2 en monofásica, 3 en
-          trifásica).
+          <strong>I tabla</strong>: intensidad admisible de la tabla 1 de la ITC-BT-19 para el método de
+          instalación, el aislamiento y el número de conductores cargados (2 en monofásica, 3 en trifásica).
         </li>
         <li>
           <strong>Iz</strong>: intensidad admisible del cable en sus condiciones reales.
@@ -146,17 +149,25 @@ Ib ≤ In ≤ Iz`}</pre>
       </ul>
       <p>La caída de tensión se calcula con las mismas fórmulas que en la calculadora de caída de tensión.</p>
 
+      <h2>De dónde salen las intensidades</h2>
+      <p>{AMPACITY_SCOPE_NOTE}</p>
+      <p>
+        El aislamiento decide la columna: los cables termoplásticos, como los de PVC o los de poliolefina de 70 °C,
+        van por la columna de PVC; los termoestables de 90 °C, como los de XLPE o EPR, por la de XLPE.
+      </p>
+
       <h2>Ejemplo resuelto</h2>
       <p>
         Un circuito monofásico de una vivienda alimenta 3.680 W a 30 m del cuadro, con conductores de cobre con
-        aislamiento de PVC en tubo empotrado (método B1), sin otros circuitos en el mismo tubo.
+        aislamiento de PVC en tubo empotrado en obra (método B1, la fila B de la tabla), sin otros circuitos en el
+        mismo tubo.
       </p>
       <pre>{`Ib = 3.680 / (230 · 1) = ${formatNumber(ib, 2)} A`}</pre>
       {full ? (
         <>
           <p>
-            <strong>Por intensidad admisible:</strong> la primera sección de la tabla que admite al menos{" "}
-            {formatNumber(ib, 0)} A es la de {formatCompact(full.sectionByAmpacityMm2)} mm².
+            <strong>Por intensidad admisible:</strong> en la tabla 1 de la ITC-BT-19, la primera sección que admite
+            al menos {formatNumber(ib, 0)} A es la de {formatCompact(full.sectionByAmpacityMm2)} mm².
           </p>
           <p>
             <strong>Por caída de tensión</strong> (límite del {formatCompact(limit)} %): la primera sección que cumple

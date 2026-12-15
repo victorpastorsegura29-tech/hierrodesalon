@@ -6,10 +6,11 @@ import { AMPACITY_TABLES } from "@/lib/normativa/intensidades";
 export type CalculatorCategory = "electricidad" | "ict";
 
 /**
- * La calculadora de sección de cable (E2) necesita las tablas de intensidades
- * admisibles, que carga el titular. Mientras estén vacías se anuncia como
- * "Próximamente" en la web publicada; en el ordenador (npm run dev) se puede
- * abrir, y funciona con unas tablas de prueba inventadas y un aviso.
+ * La calculadora de sección de cable (E2) necesita tablas de intensidades
+ * admisibles. Desde el 15/12/2026 usa la tabla 1 de la ITC-BT-19, así que está
+ * disponible. Si ese archivo se quedara sin tablas, se anunciaría como
+ * "Próximamente" en la web publicada y en el ordenador (npm run dev)
+ * funcionaría con unas tablas de prueba inventadas y un aviso.
  */
 const cableSectionAvailable = AMPACITY_TABLES.length > 0 || process.env.NODE_ENV === "development";
 

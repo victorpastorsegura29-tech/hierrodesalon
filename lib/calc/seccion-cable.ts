@@ -1,4 +1,4 @@
-// E2 · Sección de cable (REBT, ITC-BT-19; intensidades admisibles de la UNE-HD 60364-5-52).
+// E2 · Sección de cable (REBT, ITC-BT-19; intensidades admisibles de su tabla 1).
 //
 // Pasos del cálculo:
 //   1. Intensidad de cálculo Ib a partir de la potencia (o la intensidad dada).
@@ -12,7 +12,8 @@
 //
 // Las tablas de intensidades admisibles NO están en el código de cálculo: se
 // reciben como dato (`AmpacityData`). La web usa las de
-// /lib/normativa/intensidades.ts; los tests usan unas inventadas.
+// /lib/normativa/intensidades.ts (tabla 1 de la ITC-BT-19); parte de los tests
+// usa unas inventadas.
 
 import { z } from "zod";
 import { formatCompact, formatNumber } from "@/lib/formato";
@@ -36,7 +37,7 @@ import type { CalcResult, CalcStep, CalcWarning } from "./tipos";
 
 const stretchKeys = Object.keys(VOLTAGE_DROP_LIMITS) as [InstallationStretch, ...InstallationStretch[]];
 
-export const INSTALLATION_METHODS = ["A1", "A2", "B1", "B2", "C", "D1", "D2", "E", "F"] as const satisfies ReadonlyArray<InstallationMethod>;
+export const INSTALLATION_METHODS = ["A1", "A2", "B1", "B2", "C", "D1", "D2", "E", "F", "G"] as const satisfies ReadonlyArray<InstallationMethod>;
 
 export const cableSectionInputSchema = z.object({
   lineType: z.enum(["singlePhase", "threePhase"]),
@@ -174,10 +175,13 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   // ----- Tabla y factores de corrección -----
   const table = findTable(data, input, loadedConductors);
   if (!table) {
+    const anyForMaterial = data.tables.some((candidate) => candidate.material === input.material && candidate.rows.length > 0);
     return {
       ok: false,
       code: "missing-table",
-      message: `No hay tabla de intensidades admisibles cargada para el método ${input.method} con ${materialNames[input.material]}, aislamiento ${input.insulation} y ${loadedConductors} conductores cargados.`,
+      message: anyForMaterial
+        ? `No hay tabla de intensidades admisibles cargada para el método ${input.method} con ${materialNames[input.material]}, aislamiento ${input.insulation} y ${loadedConductors} conductores cargados.`
+        : `No hay intensidades admisibles cargadas para conductores de ${materialNames[input.material]}.`,
     };
   }
   const rows = [...table.rows].sort((a, b) => a.sectionMm2 - b.sectionMm2);
@@ -368,6 +372,9 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
       code: "power-factor-very-low",
       message: "Un cos φ por debajo de 0,5 es muy bajo. Comprueba el dato de la placa.",
     });
+  }
+  for (const note of table.notes ?? []) {
+    warnings.push({ code: "table-note", message: note });
   }
 
   return {

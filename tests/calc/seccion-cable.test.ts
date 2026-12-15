@@ -3,6 +3,8 @@
 // ⚠ Las intensidades admisibles de estos tests son INVENTADAS (lib/demo/intensidades-de-prueba.ts):
 //   números redondos que no son los de la norma UNE-HD 60364-5-52. Sirven para
 //   comprobar que el procedimiento de cálculo es correcto, no los valores de la norma.
+//   Los casos con las tablas reales de la web (tabla 1 de la ITC-BT-19) están en
+//   tests/calc/seccion-cable-itc.test.ts.
 //
 // Tabla inventada B1 · cobre · PVC · 2 conductores (mm² → A):
 //   1,5→10 · 2,5→20 · 4→30 · 6→40 · 10→50 · 16→60 · 25→80 · 35→100 · 50→120 · 70→150 · 95→180 · 120→200
@@ -25,7 +27,6 @@ import {
   type CableSectionResult,
 } from "@/lib/calc/seccion-cable";
 import { DEMO_AMPACITY_DATA } from "@/lib/demo/intensidades-de-prueba";
-import { NORMATIVE_AMPACITY_DATA } from "@/lib/normativa/intensidades";
 
 /** Circuito de partida: monofásico de vivienda, 3.680 W (16 A), 10 m, cobre con PVC en tubo (B1). */
 const base: CableSectionInput = {
@@ -185,12 +186,6 @@ describe("calculateCableSection · casos sin solución y avisos", () => {
     const outcome = calculateCableSection(input, data);
     return outcome.ok ? "ok" : outcome.code;
   };
-
-  it("sin tablas reales cargadas no calcula nada", () => {
-    // /lib/normativa/intensidades.ts está vacío hasta que el titular cargue los valores
-    expect(NORMATIVE_AMPACITY_DATA.tables).toEqual([]);
-    expect(failure(base, NORMATIVE_AMPACITY_DATA)).toBe("missing-table");
-  });
 
   it("falta la tabla o el factor de corrección pedido", () => {
     expect(failure({ ...base, method: "A2" })).toBe("missing-table");

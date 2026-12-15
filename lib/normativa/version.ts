@@ -9,7 +9,10 @@
 // el BOE el 14/12/2026, la tabla 1 de la ITC-BT-19 (intensidades admisibles), las
 // tablas 2, 5 y 9 de la ITC-BT-21 (tubos), la ITC-BT-04 (proyecto o memoria), la
 // ITC-BT-05 (inspecciones) y las cargas de la tabla 1 de la ITC-BT-25.
-export const NORMATIVE_VERSION = "0.5.0-revision-parcial";
+// 0.6.0: la calculadora de sección de cable (E2) usa la tabla 1 de la ITC-BT-19
+// (cobre, 40 °C, un circuito), por decisión del titular del 15/12/2026; los
+// nombres de los métodos A1 a G se comprueban con las filas de esa tabla.
+export const NORMATIVE_VERSION = "0.6.0-revision-parcial";
 
 /**
  * Fecha (AAAA-MM-DD) de la última revisión de los valores contra el texto

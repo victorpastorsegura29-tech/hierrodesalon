@@ -1,28 +1,47 @@
-// Intensidades admisibles (UNE-HD 60364-5-52) y factores de corrección.
+// Intensidades admisibles que usa la calculadora E2 (Sección de cable).
 //
-// La norma UNE es de pago y sus tablas NO se incluyen: este archivo deja la
-// estructura preparada y vacía para que el titular cargue los valores a partir
-// de su documentación. Lo usará la calculadora E2 (Sección de cable).
+// Fuente: tabla 1 de la ITC-BT-19 del REBT, publicada en el BOE (cobre, aire a
+// 40 °C, un solo circuito). Decisión del titular (15/12/2026): la calculadora
+// usa esta tabla tal cual. Los valores viven en /lib/normativa/itc-bt-19.ts,
+// cotejados casilla a casilla con la imagen del BOE el 14 y el 15/12/2026; este
+// archivo solo los ordena como los necesita la calculadora.
 //
-// VERIFICAR: todo el contenido de este archivo está pendiente de rellenar.
+// Lo que la tabla 1 no trae (aluminio, cables enterrados, otras temperaturas y
+// circuitos agrupados) la ITC-BT-19 lo manda a la norma UNE, hoy la
+// UNE-HD 60364-5-52:2022, que es de pago. Por eso los factores de corrección
+// siguen vacíos: si algún día se cargan, la calculadora los ofrece sola.
 
-/** Métodos de instalación de referencia de la norma. */
-export type InstallationMethod = "A1" | "A2" | "B1" | "B2" | "C" | "D1" | "D2" | "E" | "F";
+import {
+  BT19_AMBIENT_TEMPERATURE_C,
+  BT19_AMPACITY_COPPER_A,
+  BT19_COLUMN,
+  BT19_TABLE_NOTES,
+  bt19Ampacity,
+  type Bt19Method,
+} from "@/lib/normativa/itc-bt-19";
+
+/**
+ * Métodos de instalación con el nombre que les da la norma UNE. La tabla 1 de
+ * la ITC-BT-19 llama "A" al A1 y "B" al B1; el resto se llaman igual.
+ */
+export type InstallationMethod = "A1" | "A2" | "B1" | "B2" | "C" | "D1" | "D2" | "E" | "F" | "G";
 
 /**
  * Descripción corta de cada método, para el desplegable de la calculadora.
- * VERIFICAR: comprobar las descripciones con la tabla de métodos de la norma.
+ * De A1 a G, comprobadas con las filas de la tabla 1 de la ITC-BT-19 y sus
+ * notas 2, 3 y 4 (canales, bandeja no perforada y bandeja perforada).
  */
 export const INSTALLATION_METHOD_NAMES: Record<InstallationMethod, string> = {
-  A1: "Conductores aislados en tubo, en pared aislante", // VERIFICAR
-  A2: "Cable multiconductor en tubo, en pared aislante", // VERIFICAR
-  B1: "Conductores aislados en tubo, sobre pared o empotrado en obra", // VERIFICAR
-  B2: "Cable multiconductor en tubo, sobre pared o empotrado en obra", // VERIFICAR
-  C: "Cable fijado directamente sobre la pared", // VERIFICAR
-  D1: "Cable en conducto enterrado", // VERIFICAR
-  D2: "Cable enterrado directamente", // VERIFICAR
-  E: "Cable multiconductor al aire libre o en bandeja perforada", // VERIFICAR
-  F: "Cables unipolares en contacto, al aire libre o en bandeja perforada", // VERIFICAR
+  A1: "Conductores aislados en tubo empotrado en pared aislante",
+  A2: "Cable multiconductor en tubo empotrado en pared aislante",
+  B1: "Conductores aislados en tubo, en superficie o empotrado en obra (o en canal)",
+  B2: "Cable multiconductor en tubo, en superficie o empotrado en obra (o en canal)",
+  C: "Cable multiconductor sobre la pared o en bandeja no perforada",
+  D1: "Cable en conducto enterrado", // VERIFICAR: no está en la tabla 1 de la ITC-BT-19 (solo en la UNE)
+  D2: "Cable enterrado directamente", // VERIFICAR: no está en la tabla 1 de la ITC-BT-19 (solo en la UNE)
+  E: "Cable multiconductor al aire libre o en bandeja perforada",
+  F: "Cables unipolares en contacto, al aire libre o en bandeja perforada",
+  G: "Cables unipolares separados al aire libre",
 };
 
 export type ConductorMaterial = "copper" | "aluminium";
@@ -45,26 +64,12 @@ export interface AmpacityTable {
   material: ConductorMaterial;
   insulation: Insulation;
   loadedConductors: LoadedConductors;
-  /** Tabla de la norma de la que salen los valores (p. ej. "Tabla B.52.2"). */
+  /** De dónde salen los valores (p. ej. "ITC-BT-19, tabla 1, columna 5"). */
   reference: string;
   rows: AmpacityRow[];
+  /** Avisos propios de la tabla, que la calculadora enseña con el resultado. */
+  notes?: string[];
 }
-
-/** Tablas de intensidades admisibles. PENDIENTE: las rellena el titular. */
-export const AMPACITY_TABLES: AmpacityTable[] = [
-  // Ejemplo de la forma que tendrá cada tabla (sin valores reales):
-  // {
-  //   method: "B1",
-  //   material: "copper",
-  //   insulation: "PVC",
-  //   loadedConductors: 2,
-  //   reference: "UNE-HD 60364-5-52, tabla ...",
-  //   rows: [
-  //     { sectionMm2: 1.5, ampacityA: 0 },
-  //     { sectionMm2: 2.5, ampacityA: 0 },
-  //   ],
-  // },
-];
 
 /** Factor de corrección por temperatura ambiente distinta de la de referencia. */
 export interface TemperatureFactorRow {
@@ -72,31 +77,88 @@ export interface TemperatureFactorRow {
   factor: number;
 }
 
-/** PENDIENTE: factores por temperatura ambiente, por aislamiento. */
-export const TEMPERATURE_FACTORS: Record<Insulation, TemperatureFactorRow[]> = {
-  PVC: [],
-  XLPE: [],
-};
-
 /** Factor de corrección por agrupamiento de circuitos. */
 export interface GroupingFactorRow {
   circuits: number;
   factor: number;
 }
 
-/** PENDIENTE: factores por número de circuitos agrupados. */
-export const GROUPING_FACTORS: GroupingFactorRow[] = [];
-
 /** Todo lo que necesita la calculadora de sección de cable, en un solo objeto. */
 export interface AmpacityData {
   tables: AmpacityTable[];
+  /** Temperatura del aire para la que valen las tablas, en °C (si se sabe). */
+  referenceAmbientC?: number;
   temperatureFactors: Record<Insulation, TemperatureFactorRow[]>;
   groupingFactors: GroupingFactorRow[];
 }
 
-/** Los datos reales de este archivo (vacíos hasta que el titular los cargue). */
+/** Nombre UNE de cada fila de la tabla 1 de la ITC-BT-19. */
+const BT19_TO_METHOD: Record<Bt19Method, InstallationMethod> = {
+  A: "A1",
+  A2: "A2",
+  B: "B1",
+  B2: "B2",
+  C: "C",
+  E: "E",
+  F: "F",
+  G: "G",
+};
+
+const SINGLE_CORE_IN_AIR_NOTE = `La tabla 1 de la ITC-BT-19 solo da cables unipolares al aire a partir de ${BT19_TABLE_NOTES.minSectionForSingleCoreInAirMm2} mm²: por debajo hay que consultar la UNE-HD 60364-5-52.`;
+
+/** Pasa la tabla 1 de la ITC-BT-19 a una tabla por método, aislamiento y conductores cargados. */
+function tablesFromItcBt19(): AmpacityTable[] {
+  const tables: AmpacityTable[] = [];
+  for (const bt19Method of Object.keys(BT19_COLUMN) as Bt19Method[]) {
+    for (const insulation of ["PVC", "XLPE"] as const) {
+      for (const loadedConductors of [2, 3] as const) {
+        const column = BT19_COLUMN[bt19Method][insulation][loadedConductors];
+        if (column === null) continue;
+        const rows = BT19_AMPACITY_COPPER_A.flatMap((row) => {
+          const ampacityA = bt19Ampacity(bt19Method, insulation, loadedConductors, row.sectionMm2);
+          return ampacityA === null ? [] : [{ sectionMm2: row.sectionMm2, ampacityA }];
+        });
+        tables.push({
+          method: BT19_TO_METHOD[bt19Method],
+          material: "copper",
+          insulation,
+          loadedConductors,
+          reference: `ITC-BT-19, tabla 1, columna ${column} (cobre, ${BT19_AMBIENT_TEMPERATURE_C} °C)`,
+          rows,
+          notes: bt19Method === "F" || bt19Method === "G" ? [SINGLE_CORE_IN_AIR_NOTE] : undefined,
+        });
+      }
+    }
+  }
+  return tables;
+}
+
+/** Tablas de intensidades admisibles: las de la tabla 1 de la ITC-BT-19 (solo cobre). */
+export const AMPACITY_TABLES: AmpacityTable[] = tablesFromItcBt19();
+
+/**
+ * Factores por temperatura ambiente. VACÍOS: la ITC-BT-19 los manda a la
+ * UNE-HD 60364-5-52 (de pago). Sin ellos la calculadora trabaja a 40 °C.
+ */
+export const TEMPERATURE_FACTORS: Record<Insulation, TemperatureFactorRow[]> = {
+  PVC: [],
+  XLPE: [],
+};
+
+/**
+ * Factores por circuitos agrupados. VACÍOS: la ITC-BT-19 los manda a la
+ * UNE-HD 60364-5-52 (de pago). Sin ellos la calculadora supone un solo circuito.
+ */
+export const GROUPING_FACTORS: GroupingFactorRow[] = [];
+
+/** Los datos que usa la web. */
 export const NORMATIVE_AMPACITY_DATA: AmpacityData = {
   tables: AMPACITY_TABLES,
+  referenceAmbientC: BT19_AMBIENT_TEMPERATURE_C,
   temperatureFactors: TEMPERATURE_FACTORS,
   groupingFactors: GROUPING_FACTORS,
 };
+
+/** Frase para la web: qué cubre la tabla y adónde manda la ITC para lo demás. */
+export const AMPACITY_SCOPE_NOTE =
+  "Intensidades de la tabla 1 de la ITC-BT-19: cobre, aire a 40 °C y un solo circuito. Para aluminio, cables enterrados, otras temperaturas o varios circuitos juntos, la ITC-BT-19 remite a la norma UNE-HD 60364-5-52.";
