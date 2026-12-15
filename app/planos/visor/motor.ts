@@ -560,6 +560,9 @@ export class Engine {
   private frame = 0;
   private lastTime = 0;
   private needsRender = true;
+  // Sombreadores preparándose en segundo plano (ver `warmUp`).
+  private warming = false;
+  private warmAgain = false;
   private animations = new Set<(dt: number) => boolean>();
   private resizeObserver: ResizeObserver | null = null;
   private themeObserver: MutationObserver | null = null;
@@ -874,6 +877,7 @@ export class Engine {
           this.updateFloors(false);
           this.updateCutState();
           this.applyDisplay();
+          this.warmUp();
           this.requestVisible();
           this.invalidate();
         })
@@ -881,7 +885,7 @@ export class Engine {
           slot.requested.delete(part);
         });
     }
-    if (this.dom) this.dom.root.dataset.ready = pending === 0 ? "true" : "false";
+    if (this.dom) this.dom.root.dataset.ready = pending === 0 && !this.warming ? "true" : "false";
     if (pending === 0 && this.homePending && this.rig.width > 1) {
       this.homePending = false;
       this.goHome(0);
@@ -1281,6 +1285,36 @@ export class Engine {
 
   // ----- Pintado -----
 
+  /**
+   * Prepara los sombreadores de las piezas nuevas antes de dibujarlas. Donde el
+   * navegador los compila en paralelo (KHR_parallel_shader_compile, casi todos
+   * los móviles y ordenadores con tarjeta gráfica) la página no se queda parada
+   * mientras tanto; donde no, se compilan como siempre en la primera imagen.
+   * Mientras se preparan no se dibuja (el lienzo sigue con lo de antes).
+   */
+  private warmUp() {
+    const renderer = this.renderer;
+    if (!renderer || !this.dom) return;
+    if (this.warming) {
+      this.warmAgain = true;
+      return;
+    }
+    this.warming = true;
+    this.warmAgain = false;
+    this.rig.apply();
+    this.updateDetail();
+    const done = () => {
+      this.warming = false;
+      if (this.warmAgain && this.dom) {
+        this.warmUp();
+        return;
+      }
+      this.requestVisible();
+      this.invalidate();
+    };
+    renderer.compileAsync(this.scene, this.rig.camera).then(done, done);
+  }
+
   invalidate() {
     this.needsRender = true;
     if (!this.frame && this.dom) this.frame = requestAnimationFrame(this.tick);
@@ -1313,7 +1347,7 @@ export class Engine {
     this.keepAboveGround();
     this.updateSurroundings();
     if (this.fadeDoors(dt)) active = true;
-    if (this.needsRender || active) {
+    if ((this.needsRender || active) && !this.warming) {
       this.needsRender = false;
       this.adaptResolution(now, active || this.drag !== null || this.twoFinger !== null || this.keys.size > 0);
       this.rig.apply();
