@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { CalculatorPage } from "@/components/calculadora/calculator-page";
 import { DwellingCircuitsContent, dwellingCircuitsFaqs } from "@/content/calculadoras/circuitos-vivienda";
 import { calculatorPath, calculators } from "@/lib/calculadoras";
-import { DwellingCircuitsCalculator } from "./calculator";
+import { DwellingCircuitsTool } from "./calculator";
 
 const entry = calculators.find((calculator) => calculator.code === "E5")!;
 const path = calculatorPath(entry);
@@ -31,7 +31,7 @@ export default function DwellingCircuitsPage() {
       faqs={dwellingCircuitsFaqs}
       related={related}
     >
-      <DwellingCircuitsCalculator />
+      <DwellingCircuitsTool />
     </CalculatorPage>
   );
 }

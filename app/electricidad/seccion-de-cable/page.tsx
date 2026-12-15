@@ -6,7 +6,7 @@ import { CableSectionContent, cableSectionFaqs } from "@/content/calculadoras/se
 import { calculatorPath, calculators } from "@/lib/calculadoras";
 import { DEMO_AMPACITY_DATA } from "@/lib/demo/intensidades-de-prueba";
 import { NORMATIVE_AMPACITY_DATA } from "@/lib/normativa/intensidades";
-import { CableSectionCalculator } from "./calculator";
+import { CableSectionTool } from "./calculator";
 
 const entry = calculators.find((calculator) => calculator.code === "E2")!;
 const path = calculatorPath(entry);
@@ -44,7 +44,7 @@ export default function CableSectionPage() {
       related={related}
     >
       {hasRealTables || useDemoTables ? (
-        <CableSectionCalculator data={useDemoTables ? DEMO_AMPACITY_DATA : NORMATIVE_AMPACITY_DATA} demo={useDemoTables} />
+        <CableSectionTool data={useDemoTables ? DEMO_AMPACITY_DATA : NORMATIVE_AMPACITY_DATA} demo={useDemoTables} />
       ) : (
         <Notice title="Calculadora en preparación" className="max-w-3xl">
           Estamos cargando y revisando las tablas de intensidades admisibles que necesita este cálculo. Mientras tanto,

@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
+import { FromQuery } from "@/components/calculadora/from-query";
 import { Notice } from "@/components/calculadora/notice";
+import { PrefillNotice } from "@/components/calculadora/prefill-notice";
 import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel, type Recommendation } from "@/components/calculadora/result-panel";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
@@ -15,6 +17,7 @@ import {
   INSTALLATION_METHODS,
   type CableSectionResult,
 } from "@/lib/calc/seccion-cable";
+import { lineFromQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import { INSTALLATION_METHOD_NAMES, type AmpacityData, type InstallationMethod } from "@/lib/normativa/intensidades";
 import {
@@ -67,19 +70,33 @@ interface CableSectionCalculatorProps {
   data: AmpacityData;
   /** `true` si `data` son los datos de prueba inventados (solo en desarrollo). */
   demo: boolean;
+  /** Datos traídos de otra calculadora por la dirección. */
+  prefill?: LinePrefill | null;
+}
+
+/** Calculadora E2 con los datos que traiga la dirección (circuitos de la vivienda, previsión de cargas). */
+export function CableSectionTool(props: Omit<CableSectionCalculatorProps, "prefill">) {
+  return (
+    <FromQuery fallback={<CableSectionCalculator {...props} />}>
+      {(params) => <CableSectionCalculator {...props} prefill={lineFromQuery(params)} />}
+    </FromQuery>
+  );
 }
 
 /** Calculadora E2 · Sección de cable. El resultado se recalcula al escribir. */
-export function CableSectionCalculator({ data, demo }: CableSectionCalculatorProps) {
-  const [lineType, setLineType] = useState<LineType>("singlePhase");
+export function CableSectionCalculator({ data, demo, prefill = null }: CableSectionCalculatorProps) {
+  // Si los datos vienen de otra calculadora, la longitud queda vacía: solo la sabe quien está en la obra.
+  const [lineType, setLineType] = useState<LineType>(prefill?.lineType ?? "singlePhase");
   const [loadKind, setLoadKind] = useState<LoadKind>("power");
-  const power = usePowerField("3680");
+  const power = usePowerField(prefill?.powerW !== undefined ? toFieldText(prefill.powerW) : "3680");
   const [current, setCurrent] = useState("16");
   const [powerFactor, setPowerFactor] = useState("1");
-  const [length, setLength] = useState("25");
+  const [length, setLength] = useState(
+    prefill?.lengthM !== undefined ? toFieldText(prefill.lengthM) : prefill ? "" : "25",
+  );
   const [material, setMaterial] = useState<ConductorMaterial>("copper");
   const [insulation, setInsulation] = useState<Insulation>("PVC");
-  const [stretch, setStretch] = useState<InstallationStretch>("dwelling");
+  const [stretch, setStretch] = useState<InstallationStretch>(prefill?.stretch ?? "dwelling");
   const [method, setMethod] = useState<InstallationMethod>("B1");
   const [ambient, setAmbient] = useState(REFERENCE);
   const [grouped, setGrouped] = useState("1");
@@ -187,7 +204,9 @@ export function CableSectionCalculator({ data, demo }: CableSectionCalculatorPro
   return (
     <CalculatorWorkspace
       notice={
-        demo ? (
+        prefill && !demo ? (
+          <PrefillNotice prefill={{ ...prefill, sectionMm2: undefined }} missingLength={length.trim() === ""} />
+        ) : demo ? (
           <Notice tone="warn" title="Datos de prueba inventados">
             Las intensidades admisibles que usa esta calculadora ahora mismo son inventadas, para poder probarla. No
             son las de la norma UNE-HD 60364-5-52 y el resultado no vale para una instalación real. Esta versión de

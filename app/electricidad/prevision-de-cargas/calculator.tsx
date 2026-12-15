@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { AddButton, IconButton } from "@/components/calculadora/list-buttons";
 import { NumberField } from "@/components/calculadora/number-field";
@@ -10,6 +12,12 @@ import { ToggleField, ToggleGroup } from "@/components/calculadora/toggle-field"
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
 import { GRADE_CONDITION_LABELS, type GradeChecklist, type GradeCondition } from "@/lib/calc/grado-electrificacion";
 import { calculateLoadForecast, loadForecastInputSchema } from "@/lib/calc/prevision-cargas";
+import {
+  buildingFeederLinks,
+  DWELLING_CIRCUITS_PATH,
+  dwellingFeederLinks,
+  forecastToCircuitsQuery,
+} from "@/lib/enlaces/encadenar";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import { COMMERCIAL_LOAD, ELECTRIFICATION_MIN_POWER_W, GARAGE_LOAD } from "@/lib/normativa/rebt";
 
@@ -123,8 +131,72 @@ export function LoadForecastCalculator() {
     setPremises((list) => [...list, { id: nextPremisesId.current++, surface: "" }]);
   };
 
+  // Siguiente paso: los datos de la previsión pasan a las otras calculadoras.
+  const nextSteps: Array<{ href: string; label: string; detail: string }> = [];
+  if (result?.mode === "dwelling") {
+    const feeder = dwellingFeederLinks(result.powerW);
+    nextSteps.push(
+      {
+        href: `${DWELLING_CIRCUITS_PATH}?${forecastToCircuitsQuery(checklist)}`,
+        label: "Diseñar los circuitos de la vivienda",
+        detail: "Con los equipos que has marcado",
+      },
+      {
+        href: feeder.section,
+        label: "Sección de la derivación individual",
+        detail: `Con ${watts(result.powerW)} a 230 V`,
+      },
+      {
+        href: feeder.voltageDrop,
+        label: "Caída de tensión de la derivación individual",
+        detail: `Con ${watts(result.powerW)} a 230 V`,
+      },
+    );
+  } else if (result?.mode === "building" && result.totalW > 0) {
+    const feeder = buildingFeederLinks(result.totalW);
+    nextSteps.push(
+      {
+        href: feeder.section,
+        label: "Sección de la línea general de alimentación",
+        detail: `Con ${watts(result.totalW)} en trifásica`,
+      },
+      {
+        href: feeder.voltageDrop,
+        label: "Caída de tensión de la línea general de alimentación",
+        detail: `Con ${watts(result.totalW)} en trifásica`,
+      },
+    );
+  }
+
   return (
     <CalculatorWorkspace
+      detailTitle="Siguiente paso"
+      detail={
+        nextSteps.length > 0 ? (
+          <>
+            <ul className="grid gap-2">
+              {nextSteps.map((step) => (
+                <li key={step.label}>
+                  <Link
+                    href={step.href}
+                    className="flex min-h-12 items-center justify-between gap-3 rounded-control border-[1.5px] border-input bg-card px-4 py-2.5 transition-colors hover:bg-muted"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-[0.9375rem] font-semibold text-foreground">{step.label}</span>
+                      <span className="block text-[0.8125rem] text-muted-foreground">{step.detail}</span>
+                    </span>
+                    <ArrowRight aria-hidden className="size-5 shrink-0" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-sm leading-snug text-muted-foreground">
+              Se abren con la potencia y el tramo ya puestos. Comprueba el tramo (contadores concentrados o no) y
+              escribe la longitud de la línea.
+            </p>
+          </>
+        ) : undefined
+      }
       form={
         <>
           <SegmentedField label="Qué quieres calcular" options={modeOptions} value={mode} onChange={setMode} />

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { CalculatorPage } from "@/components/calculadora/calculator-page";
 import { VoltageDropContent, voltageDropFaqs } from "@/content/calculadoras/caida-de-tension";
 import { calculatorPath, calculators } from "@/lib/calculadoras";
-import { VoltageDropCalculator } from "./calculator";
+import { VoltageDropTool } from "./calculator";
 
 const entry = calculators.find((calculator) => calculator.code === "E1")!;
 const path = calculatorPath(entry);
@@ -31,7 +31,7 @@ export default function VoltageDropPage() {
       faqs={voltageDropFaqs}
       related={related}
     >
-      <VoltageDropCalculator />
+      <VoltageDropTool />
     </CalculatorPage>
   );
 }

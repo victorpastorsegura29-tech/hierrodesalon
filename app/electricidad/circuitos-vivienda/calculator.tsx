@@ -4,6 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { Tags } from "lucide-react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
+import { FromQuery } from "@/components/calculadora/from-query";
+import { Notice } from "@/components/calculadora/notice";
 import { DataTable } from "@/components/calculadora/data-table";
 import { NumberField } from "@/components/calculadora/number-field";
 import {
@@ -17,9 +19,15 @@ import {
 import {
   calculateDwellingCircuits,
   dwellingCircuitsInputSchema,
+  type CircuitRow,
 } from "@/lib/calc/circuitos-vivienda";
 import { GRADE_CONDITION_LABELS } from "@/lib/calc/grado-electrificacion";
-import { dwellingToQuery } from "@/lib/etiquetas/enlace";
+import {
+  circuitLinks,
+  circuitsFromForecastQuery,
+  type CircuitsPrefill,
+} from "@/lib/enlaces/encadenar";
+import { dwellingFromQuery, dwellingToQuery } from "@/lib/etiquetas/enlace";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import {
   DWELLING_CIRCUITS,
@@ -55,20 +63,61 @@ const columns = [
     title: "Diámetro del tubo o conducto",
     className: "max-sm:hidden",
   },
+  { header: "Ver", title: "Abrir la caída de tensión o la sección de este circuito con sus datos" },
 ];
 
+/** Qué cantidad hay que revisar cuando viene de la previsión de cargas. */
+const REVIEW_TEXT: Record<CircuitsPrefill["review"][number], string> = {
+  sup: `la superficie útil (marcaste más de ${formatCompact(HIGH_ELECTRIFICATION_SURFACE_M2)} m²)`,
+  luz: `los puntos de luz (marcaste más de ${DWELLING_CIRCUITS.C1.maxPoints})`,
+  tg: `las tomas de uso general (marcaste más de ${DWELLING_CIRCUITS.C2.maxPoints})`,
+  tbc: `las tomas de baño y cocina (marcaste más de ${DWELLING_CIRCUITS.C5.maxPoints})`,
+};
+
+const chainLinkClass =
+  "inline-flex min-h-9 items-center justify-center rounded-control border border-input bg-card px-2 text-[0.8125rem] font-semibold whitespace-nowrap text-foreground transition-colors hover:bg-muted";
+
+/**
+ * Calculadora E5 con los datos de la dirección: una vivienda completa
+ * (?sup=90&luz=20...) o los equipos marcados en la previsión de cargas.
+ */
+export function DwellingCircuitsTool() {
+  return (
+    <FromQuery fallback={<DwellingCircuitsCalculator />}>
+      {(params) => (
+        <DwellingCircuitsCalculator
+          dwelling={dwellingFromQuery(params)}
+          forecast={circuitsFromForecastQuery(params)}
+        />
+      )}
+    </FromQuery>
+  );
+}
+
+interface DwellingCircuitsCalculatorProps {
+  /** Vivienda completa traída por la dirección. */
+  dwelling?: ReturnType<typeof dwellingFromQuery>;
+  /** Equipos y cantidades a revisar traídos de la previsión de cargas (E4). */
+  forecast?: CircuitsPrefill | null;
+}
+
 /** Calculadora E5 · Circuitos mínimos de una vivienda. El resultado se recalcula al escribir. */
-export function DwellingCircuitsCalculator() {
+export function DwellingCircuitsCalculator({ dwelling = null, forecast = null }: DwellingCircuitsCalculatorProps) {
   // Valores por defecto: un piso habitual, para que haya resultado al abrir.
-  const [surface, setSurface] = useState("90");
-  const [lightPoints, setLightPoints] = useState("20");
-  const [generalSockets, setGeneralSockets] = useState("18");
-  const [wetSockets, setWetSockets] = useState("5");
-  const [electricHeating, setElectricHeating] = useState(false);
-  const [airConditioning, setAirConditioning] = useState(false);
-  const [dryer, setDryer] = useState(false);
-  const [automation, setAutomation] = useState(false);
-  const [evCharging, setEvCharging] = useState(false);
+  // Lo que la previsión marcó como «más de lo normal» queda vacío para escribir el dato real.
+  const review = new Set(forecast?.review ?? []);
+  const initial = (key: CircuitsPrefill["review"][number], fromLink: number | undefined, fallback: string) =>
+    fromLink !== undefined ? String(fromLink).replace(".", ",") : review.has(key) ? "" : fallback;
+  const [surface, setSurface] = useState(initial("sup", dwelling?.surfaceM2, "90"));
+  const [lightPoints, setLightPoints] = useState(initial("luz", dwelling?.lightPoints, "20"));
+  const [generalSockets, setGeneralSockets] = useState(initial("tg", dwelling?.generalSockets, "18"));
+  const [wetSockets, setWetSockets] = useState(initial("tbc", dwelling?.wetSockets, "5"));
+  const equipment = dwelling ?? forecast?.equipment;
+  const [electricHeating, setElectricHeating] = useState(equipment?.electricHeating ?? false);
+  const [airConditioning, setAirConditioning] = useState(equipment?.airConditioning ?? false);
+  const [dryer, setDryer] = useState(equipment?.dryer ?? false);
+  const [automation, setAutomation] = useState(equipment?.automation ?? false);
+  const [evCharging, setEvCharging] = useState(equipment?.evCharging ?? false);
 
   const surfaceM2 = parseDecimal(surface);
   const lights = parseDecimal(lightPoints);
@@ -100,6 +149,23 @@ export function DwellingCircuitsCalculator() {
           };
   }
 
+  /** Enlaces del circuito a E1 y E2 con su potencia prevista y su sección. */
+  const chainLinks = (circuit: CircuitRow) => {
+    if (!parsed.success || !result) return <span className="text-muted-foreground">—</span>;
+    const links = circuitLinks(circuit, parsed.data, result.circuits);
+    if (!links) return <span className="text-muted-foreground">—</span>;
+    return (
+      <span className="flex flex-col items-stretch gap-1.5" title={links.load.explanation}>
+        <Link href={links.voltageDrop} className={chainLinkClass}>
+          Caída<span className="sr-only"> de tensión del circuito {circuit.code}</span>
+        </Link>
+        <Link href={links.section} className={chainLinkClass}>
+          Sección<span className="sr-only"> de cable del circuito {circuit.code}</span>
+        </Link>
+      </span>
+    );
+  };
+
   const notCount = (value: number | null) =>
     value !== null && (value < 0 || !Number.isInteger(value))
       ? MUST_BE_COUNT
@@ -107,6 +173,16 @@ export function DwellingCircuitsCalculator() {
 
   return (
     <CalculatorWorkspace
+      notice={
+        forecast ? (
+          <Notice title="Datos traídos de la previsión de cargas">
+            Ya vienen marcados los equipos que elegiste.
+            {forecast.review.length > 0
+              ? ` Escribe ${forecast.review.map((key) => REVIEW_TEXT[key]).join(", ")}.`
+              : " Revisa la superficie y el número de puntos de luz y de tomas, que la previsión no los pide."}
+          </Notice>
+        ) : undefined
+      }
       form={
         <>
           <NumberField
@@ -217,6 +293,7 @@ export function DwellingCircuitsCalculator() {
                   `${formatCompact(circuit.sectionMm2)} mm²`,
                   circuit.maxPoints ?? "—",
                   `${circuit.conduitMm} mm`,
+                  <span key="chain">{chainLinks(circuit)}</span>,
                 ],
               }))}
             />
@@ -224,7 +301,9 @@ export function DwellingCircuitsCalculator() {
               PIA: calibre del interruptor automático. Máx.: número máximo de
               puntos de luz o de tomas por circuito. Las secciones son las
               mínimas de la tabla; hay que comprobar además la caída de tensión
-              de cada circuito.
+              de cada circuito. «Caída» y «Sección» abren esas calculadoras con
+              la potencia prevista del circuito (n · Pa · Fs · Fu de la tabla 1
+              de la ITC-BT-25) y su sección ya puestas: solo falta la longitud.
             </p>
             {parsed.success ? (
               <Link

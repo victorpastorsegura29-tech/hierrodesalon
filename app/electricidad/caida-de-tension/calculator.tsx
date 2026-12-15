@@ -2,12 +2,15 @@
 
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
+import { FromQuery } from "@/components/calculadora/from-query";
+import { PrefillNotice } from "@/components/calculadora/prefill-notice";
 import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel, type Recommendation } from "@/components/calculadora/result-panel";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
 import { calculateVoltageDrop, voltageDropInputSchema, type VoltageDropInput } from "@/lib/calc/caida-tension";
+import { lineFromQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import {
   INSULATION_MAX_TEMPERATURE,
@@ -57,19 +60,34 @@ const powerFactorSuggestions = ["1", "0,9", "0,85", "0,8"];
 
 const MUST_BE_POSITIVE = "Tiene que ser mayor que cero.";
 
+/**
+ * Calculadora E1 con los datos que traiga la dirección (desde los circuitos
+ * de la vivienda o la previsión de cargas).
+ */
+export function VoltageDropTool() {
+  return (
+    <FromQuery fallback={<VoltageDropCalculator />}>
+      {(params) => <VoltageDropCalculator prefill={lineFromQuery(params)} />}
+    </FromQuery>
+  );
+}
+
 /** Calculadora E1 · Caída de tensión. El resultado se recalcula al escribir. */
-export function VoltageDropCalculator() {
+export function VoltageDropCalculator({ prefill = null }: { prefill?: LinePrefill | null }) {
   // Valores por defecto: los más habituales, para que haya resultado al abrir.
-  const [lineType, setLineType] = useState<LineType>("singlePhase");
+  // Si vienen de otra calculadora, la longitud queda vacía: solo la sabe quien está en la obra.
+  const [lineType, setLineType] = useState<LineType>(prefill?.lineType ?? "singlePhase");
   const [loadKind, setLoadKind] = useState<LoadKind>("power");
-  const power = usePowerField("3000");
+  const power = usePowerField(prefill?.powerW !== undefined ? toFieldText(prefill.powerW) : "3000");
   const [current, setCurrent] = useState("16");
   const [powerFactor, setPowerFactor] = useState("0,9");
-  const [length, setLength] = useState("25");
-  const [section, setSection] = useState("2,5");
+  const [length, setLength] = useState(
+    prefill?.lengthM !== undefined ? toFieldText(prefill.lengthM) : prefill ? "" : "25",
+  );
+  const [section, setSection] = useState(prefill?.sectionMm2 !== undefined ? toFieldText(prefill.sectionMm2) : "2,5");
   const [material, setMaterial] = useState<ConductorMaterial>("copper");
   const [insulation, setInsulation] = useState<Insulation>("PVC");
-  const [stretch, setStretch] = useState<InstallationStretch>("dwelling");
+  const [stretch, setStretch] = useState<InstallationStretch>(prefill?.stretch ?? "dwelling");
 
   const currentA = parseDecimal(current);
   const cos = parseDecimal(powerFactor);
@@ -110,6 +128,7 @@ export function VoltageDropCalculator() {
 
   return (
     <CalculatorWorkspace
+      notice={prefill ? <PrefillNotice prefill={prefill} missingLength={length.trim() === ""} /> : undefined}
       form={
         <>
           <SegmentedField label="Tipo de línea" options={lineOptions} value={lineType} onChange={setLineType} />
@@ -205,3 +224,4 @@ export function VoltageDropCalculator() {
     />
   );
 }
+
