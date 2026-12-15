@@ -17,7 +17,8 @@ interface RecordSource {
   reopenQuery?: string;
 }
 
-function calculatorName(path: string): string {
+/** Nombre de la calculadora de una dirección (o el título de la página). */
+export function calculatorName(path: string): string {
   const entry = calculators.find((candidate) => calculatorPath(candidate) === path);
   return entry?.name ?? (typeof document === "undefined" ? path : document.title.split("·")[0].trim());
 }

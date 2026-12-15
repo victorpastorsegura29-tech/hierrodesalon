@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
-import { ChevronUp, Copy, FileDown, FolderPlus, Lightbulb, TriangleAlert } from "lucide-react";
+import { ChevronUp, Copy, FileDown, FolderPlus, Lightbulb, Share2, TriangleAlert } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { Disclaimer } from "@/components/confianza/disclaimer";
 import { Button } from "@/components/ui/button";
 import { pulseLogoContact } from "@/components/layout/logo-contact";
@@ -14,7 +15,8 @@ import { statusMeta } from "./status";
 import { StatusStamp } from "./status-stamp";
 import { Steps } from "./steps";
 import { useToast } from "./toast";
-import { useHistoryRecord } from "./use-history-record";
+import { calculatorName, useHistoryRecord } from "./use-history-record";
+import { buildShareCard } from "@/lib/compartir/tarjeta";
 import { useCountUp } from "./use-count-up";
 import { useResultGesture } from "./use-result-gesture";
 
@@ -107,6 +109,8 @@ export function ResultPanel({
   const isDesktop = useIsDesktop();
   const [expanded, setExpanded] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const pathname = usePathname();
   const animatedValue = useCountUp(result?.value ?? 0);
   const gesture = useResultGesture(result ? `${result.value}|${result.status}` : "", result?.status ?? null);
 
@@ -160,6 +164,40 @@ export function ResultPanel({
       toast.show("Resultado copiado");
     } catch {
       toast.show("No se ha podido copiar. Selecciona el resultado a mano.", "info");
+    }
+  };
+
+  /** Imagen del resultado para mandarla por WhatsApp o donde sea; lleva la marca de la web. */
+  const shareResult = async () => {
+    if (!result) return;
+    setSharing(true);
+    try {
+      const card = buildShareCard({
+        calculator: calculatorName(pathname),
+        label: result.label,
+        valueText: finalValueText,
+        unit: result.unit,
+        status: result.status,
+        limit: result.limit
+          ? {
+              valueText: formatCompact(result.limit.value),
+              unit: result.limit.unit,
+              reference: result.limit.reference,
+              label: result.limit.label,
+            }
+          : undefined,
+        secondary,
+        siteName: siteConfig.name,
+        siteHost: new URL(siteConfig.url).host,
+        date: new Date().toLocaleDateString("es-ES"),
+      });
+      const { shareImage } = await import("./share-image");
+      const outcome = await shareImage(card);
+      if (outcome === "downloaded") toast.show("Imagen descargada. Mándala desde tu galería o tus descargas.");
+    } catch {
+      toast.show("No se ha podido hacer la imagen en este navegador.", "info");
+    } finally {
+      setSharing(false);
     }
   };
 
@@ -343,7 +381,7 @@ export function ResultPanel({
                 <FileDown aria-hidden />
                 {downloading ? "Generando informe…" : "Descargar informe PDF"}
               </Button>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-3 gap-2.5">
                 <Button variant="outline" size="compact" disabled={!result} onClick={saveToProject}>
                   <FolderPlus aria-hidden />
                   Guardar
@@ -353,6 +391,11 @@ export function ResultPanel({
                   <Copy aria-hidden />
                   Copiar
                   <span className="sr-only"> resultado</span>
+                </Button>
+                <Button variant="outline" size="compact" disabled={!result} loading={sharing} onClick={shareResult}>
+                  <Share2 aria-hidden />
+                  Imagen
+                  <span className="sr-only"> para compartir</span>
                 </Button>
               </div>
               <Disclaimer className="mt-1.5" />
