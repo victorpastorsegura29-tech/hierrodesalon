@@ -23,6 +23,7 @@ export type CalculatorIcon =
   | "circuits"
   | "earth"
   | "power-factor"
+  | "solar"
   | "signal"
   | "outlets"
   | "conduits"
@@ -154,6 +155,18 @@ export const calculators: CalculatorEntry[] = [
     icon: "power-factor",
     available: false,
     keywords: ["reactiva", "kvar", "condensadores", "cos phi", "bateria"],
+  },
+  {
+    code: "E9",
+    category: "electricidad",
+    slug: "autoconsumo-baterias",
+    name: "Autoconsumo y baterías",
+    title: "Calculadora de autoconsumo fotovoltaico y baterías",
+    description: "Autoconsumo, excedentes, batería, ahorro y retorno; línea del inversor y trámites según la potencia.",
+    norm: "RD 244/2019 · ITC-BT-40",
+    icon: "solar",
+    available: true,
+    keywords: ["fotovoltaica", "placas solares", "paneles", "inversor", "excedentes", "compensacion", "bateria", "kwp"],
   },
   {
     code: "T1",
