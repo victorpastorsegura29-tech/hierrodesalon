@@ -9,7 +9,18 @@ import { ResultPanel, type Recommendation } from "@/components/calculadora/resul
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
-import { calculateVoltageDrop, voltageDropInputSchema, type VoltageDropInput } from "@/lib/calc/caida-tension";
+import {
+  calculateMaxLength,
+  calculateMaxPower,
+  calculateVoltageDrop,
+  maxLengthInputSchema,
+  maxPowerInputSchema,
+  voltageDropInputSchema,
+  type MaxLengthResult,
+  type MaxPowerResult,
+  type VoltageDropResult,
+} from "@/lib/calc/caida-tension";
+import type { SecondaryValue } from "@/components/calculadora/result-panel";
 import { lineFromQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import {
@@ -23,10 +34,32 @@ import {
 } from "@/lib/normativa/rebt";
 
 type LoadKind = "power" | "current";
+/** Qué se quiere saber: la caída, o al revés, hasta dónde llega la línea. */
+export type DropQuestion = "drop" | "length" | "power";
+
+const questionOptions = [
+  { value: "drop", label: "Caída" },
+  { value: "length", label: "Metros máx." },
+  { value: "power", label: "Potencia máx." },
+] as const;
+
+/** Pregunta que llega por la dirección: ?q=longitud o ?q=potencia. */
+function questionFromParams(params: URLSearchParams): DropQuestion {
+  const q = params.get("q");
+  return q === "longitud" ? "length" : q === "potencia" ? "power" : "drop";
+}
 
 const lineOptions = [
-  { value: "singlePhase", label: "Monofásica", detail: `${NOMINAL_VOLTAGE.singlePhase} V` },
-  { value: "threePhase", label: "Trifásica", detail: `${NOMINAL_VOLTAGE.threePhase} V` },
+  {
+    value: "singlePhase",
+    label: "Monofásica",
+    detail: `${NOMINAL_VOLTAGE.singlePhase} V`,
+  },
+  {
+    value: "threePhase",
+    label: "Trifásica",
+    detail: `${NOMINAL_VOLTAGE.threePhase} V`,
+  },
 ] as const;
 
 const loadOptions = [
@@ -40,18 +73,33 @@ const materialOptions = [
 ] as const;
 
 const insulationOptions = [
-  { value: "PVC", label: "PVC", detail: `${INSULATION_MAX_TEMPERATURE.PVC} °C` },
-  { value: "XLPE", label: "XLPE / EPR", detail: `${INSULATION_MAX_TEMPERATURE.XLPE} °C` },
+  {
+    value: "PVC",
+    label: "PVC",
+    detail: `${INSULATION_MAX_TEMPERATURE.PVC} °C`,
+  },
+  {
+    value: "XLPE",
+    label: "XLPE / EPR",
+    detail: `${INSULATION_MAX_TEMPERATURE.XLPE} °C`,
+  },
 ] as const;
 
 // Tramos agrupados para el desplegable, con su límite a la vista.
 const stretchGroups = (["Instalación interior", "Derivación individual", "Línea general de alimentación"] as const).map(
   (group) => ({
     label: group,
-    options: (Object.entries(VOLTAGE_DROP_LIMITS) as Array<[InstallationStretch, (typeof VOLTAGE_DROP_LIMITS)[InstallationStretch]]>)
+    options: (
+      Object.entries(VOLTAGE_DROP_LIMITS) as Array<
+        [InstallationStretch, (typeof VOLTAGE_DROP_LIMITS)[InstallationStretch]]
+      >
+    )
       .filter(([, limit]) => limit.group === group)
       // El límite va delante para que se vea aunque el texto no quepa entero en el móvil
-      .map(([value, limit]) => ({ value, label: `${formatCompact(limit.percent)} % · ${limit.name}` })),
+      .map(([value, limit]) => ({
+        value,
+        label: `${formatCompact(limit.percent)} % · ${limit.name}`,
+      })),
   }),
 );
 
@@ -67,13 +115,20 @@ const MUST_BE_POSITIVE = "Tiene que ser mayor que cero.";
 export function VoltageDropTool() {
   return (
     <FromQuery fallback={<VoltageDropCalculator />}>
-      {(params) => <VoltageDropCalculator prefill={lineFromQuery(params)} />}
+      {(params) => <VoltageDropCalculator prefill={lineFromQuery(params)} question={questionFromParams(params)} />}
     </FromQuery>
   );
 }
 
 /** Calculadora E1 · Caída de tensión. El resultado se recalcula al escribir. */
-export function VoltageDropCalculator({ prefill = null }: { prefill?: LinePrefill | null }) {
+export function VoltageDropCalculator({
+  prefill = null,
+  question: initialQuestion = "drop",
+}: {
+  prefill?: LinePrefill | null;
+  question?: DropQuestion;
+}) {
+  const [question, setQuestion] = useState<DropQuestion>(initialQuestion);
   // Valores por defecto: los más habituales, para que haya resultado al abrir.
   // Si vienen de otra calculadora, la longitud queda vacía: solo la sabe quien está en la obra.
   const [lineType, setLineType] = useState<LineType>(prefill?.lineType ?? "singlePhase");
@@ -97,28 +152,84 @@ export function VoltageDropCalculator({ prefill = null }: { prefill?: LinePrefil
   const raw = {
     lineType,
     load:
-      loadKind === "power"
-        ? { kind: "power", powerW: power.watts }
-        : { kind: "current", currentA, powerFactor: cos },
+      loadKind === "power" ? { kind: "power", powerW: power.watts } : { kind: "current", currentA, powerFactor: cos },
     lengthM,
     sectionMm2,
     material,
     insulation,
     stretch,
   };
-  const parsed = voltageDropInputSchema.safeParse(raw);
-  const input: VoltageDropInput | null = parsed.success ? parsed.data : null;
-  const result = input ? calculateVoltageDrop(input) : null;
+  // Cada pregunta valida solo los datos que usa.
+  let result: VoltageDropResult | MaxLengthResult | MaxPowerResult | null = null;
+  let dropResult: VoltageDropResult | null = null;
+  let secondary: SecondaryValue[] = [];
+  if (question === "drop") {
+    const parsed = voltageDropInputSchema.safeParse(raw);
+    dropResult = parsed.success ? calculateVoltageDrop(parsed.data) : null;
+    result = dropResult;
+    if (dropResult) {
+      secondary = [
+        {
+          label: "Caída en voltios",
+          value: `${formatNumber(dropResult.dropV, 1)} V`,
+        },
+        {
+          label: "Tensión al final de la línea",
+          value: `${formatNumber(dropResult.endVoltageV, 1)} V`,
+        },
+        {
+          label: `Conductividad a ${dropResult.temperatureC} °C`,
+          value: `${formatCompact(dropResult.conductivity)} m/(Ω·mm²)`,
+        },
+      ];
+    }
+  } else if (question === "length") {
+    const parsed = maxLengthInputSchema.safeParse(raw);
+    const lengthResult = parsed.success ? calculateMaxLength(parsed.data) : null;
+    result = lengthResult;
+    if (lengthResult) {
+      secondary = [
+        {
+          label: `Caída máxima (${formatCompact(lengthResult.limitPercent)} %)`,
+          value: `${formatNumber(lengthResult.maxDropV, 2)} V`,
+        },
+        {
+          label: `Conductividad a ${lengthResult.temperatureC} °C`,
+          value: `${formatCompact(lengthResult.conductivity)} m/(Ω·mm²)`,
+        },
+      ];
+    }
+  } else {
+    const parsed = maxPowerInputSchema.safeParse({ ...raw, powerFactor: cos });
+    const powerResult = parsed.success ? calculateMaxPower(parsed.data) : null;
+    result = powerResult;
+    if (powerResult) {
+      secondary = [
+        {
+          label: "En kilovatios",
+          value: `${formatNumber(powerResult.maxPowerW / 1000, 2)} kW`,
+        },
+        {
+          label: `Intensidad (cos φ ${formatCompact(cos ?? 1)})`,
+          value: `${formatNumber(powerResult.maxCurrentA, 1)} A`,
+        },
+        {
+          label: `Caída máxima (${formatCompact(powerResult.limitPercent)} %)`,
+          value: `${formatNumber(powerResult.maxDropV, 2)} V`,
+        },
+      ];
+    }
+  }
 
   let recommendation: Recommendation | undefined;
-  if (result?.minimumSection) {
-    const suggested = formatCompact(result.minimumSection.sectionMm2);
+  if (dropResult?.minimumSection) {
+    const suggested = formatCompact(dropResult.minimumSection.sectionMm2);
     recommendation = {
-      text: `Con ${suggested} mm² la caída sería del ${formatNumber(result.minimumSection.dropPercent, 2)} % y cumpliría.`,
+      text: `Con ${suggested} mm² la caída sería del ${formatNumber(dropResult.minimumSection.dropPercent, 2)} % y cumpliría.`,
       actionLabel: `Usar ${suggested} mm²`,
       onAction: () => setSection(suggested),
     };
-  } else if (result?.status === "limite") {
+  } else if (dropResult?.status === "limite") {
     recommendation = {
       text: "Cumple, pero casi sin margen: está por encima del 95 % del límite.",
     };
@@ -128,14 +239,38 @@ export function VoltageDropCalculator({ prefill = null }: { prefill?: LinePrefil
 
   return (
     <CalculatorWorkspace
-      notice={prefill ? <PrefillNotice prefill={prefill} missingLength={length.trim() === ""} /> : undefined}
+      notice={
+        prefill ? (
+          <PrefillNotice prefill={prefill} missingLength={question !== "length" && length.trim() === ""} />
+        ) : undefined
+      }
       form={
         <>
+          <SegmentedField
+            label="¿Qué quieres saber?"
+            options={questionOptions}
+            value={question}
+            onChange={setQuestion}
+          />
+
           <SegmentedField label="Tipo de línea" options={lineOptions} value={lineType} onChange={setLineType} />
 
-          <SegmentedField label="Dato de la carga" options={loadOptions} value={loadKind} onChange={setLoadKind} />
+          {question === "power" ? (
+            <NumberField
+              label="Factor de potencia (cos φ)"
+              unit=""
+              value={powerFactor}
+              onChange={setPowerFactor}
+              help="Solo para dar también la intensidad máxima. Lo habitual es 1 en alumbrado y 0,9 en fuerza."
+              warning={cos !== null && (cos <= 0 || cos > 1) ? "El cos φ tiene que estar entre 0 y 1." : undefined}
+              suggestions={powerFactorSuggestions}
+              suggestionsLabel="Valores habituales de cos φ"
+            />
+          ) : (
+            <SegmentedField label="Dato de la carga" options={loadOptions} value={loadKind} onChange={setLoadKind} />
+          )}
 
-          {loadKind === "power" ? (
+          {question === "power" ? null : loadKind === "power" ? (
             <NumberField
               label="Potencia"
               unit={power.unit}
@@ -169,14 +304,16 @@ export function VoltageDropCalculator({ prefill = null }: { prefill?: LinePrefil
             </>
           )}
 
-          <NumberField
-            label="Longitud"
-            unit="m"
-            value={length}
-            onChange={setLength}
-            help="Longitud de la línea de un extremo a otro (solo ida). La fórmula ya cuenta el conductor de vuelta."
-            warning={notPositive(lengthM)}
-          />
+          {question === "length" ? null : (
+            <NumberField
+              label="Longitud"
+              unit="m"
+              value={length}
+              onChange={setLength}
+              help="Longitud de la línea de un extremo a otro (solo ida). La fórmula ya cuenta el conductor de vuelta."
+              warning={notPositive(lengthM)}
+            />
+          )}
 
           <NumberField
             label="Sección"
@@ -189,7 +326,12 @@ export function VoltageDropCalculator({ prefill = null }: { prefill?: LinePrefil
             suggestionsLabel="Secciones habituales en mm²"
           />
 
-          <SegmentedField label="Material del conductor" options={materialOptions} value={material} onChange={setMaterial} />
+          <SegmentedField
+            label="Material del conductor"
+            options={materialOptions}
+            value={material}
+            onChange={setMaterial}
+          />
 
           <SegmentedField label="Aislamiento" options={insulationOptions} value={insulation} onChange={setInsulation} />
 
@@ -206,22 +348,10 @@ export function VoltageDropCalculator({ prefill = null }: { prefill?: LinePrefil
         <ResultPanel
           result={result}
           recommendation={recommendation}
-          secondary={
-            result
-              ? [
-                  { label: "Caída en voltios", value: `${formatNumber(result.dropV, 1)} V` },
-                  { label: "Tensión al final de la línea", value: `${formatNumber(result.endVoltageV, 1)} V` },
-                  {
-                    label: `Conductividad a ${result.temperatureC} °C`,
-                    value: `${formatCompact(result.conductivity)} m/(Ω·mm²)`,
-                  },
-                ]
-              : []
-          }
+          secondary={secondary}
           emptyMessage="Revisa los datos: hay algún campo vacío o con un valor que no es válido."
         />
       }
     />
   );
 }
-

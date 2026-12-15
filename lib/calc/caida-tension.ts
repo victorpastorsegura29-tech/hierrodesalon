@@ -310,3 +310,173 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
     minimumSection,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Preguntas al revés: ¿hasta cuántos metros llego? ¿cuánta potencia aguanta?
+// ---------------------------------------------------------------------------
+//
+// Se despeja la misma fórmula con la caída igual al límite del tramo:
+//   e máx (V) = límite (%) · U / 100
+//   L máx = e máx · γ · S · U / (k · P)          (k = 2 monofásica, 1 trifásica)
+//   L máx = e máx · γ · S / (k' · I · cos φ)     (k' = 2 monofásica, √3 trifásica)
+//   P máx = e máx · γ · S · U / (k · L)
+// Solo tienen en cuenta la caída de tensión: la intensidad admisible del cable
+// y la protección se comprueban aparte (E2).
+
+export const maxLengthInputSchema = voltageDropInputSchema.omit({ lengthM: true });
+export type MaxLengthInput = z.infer<typeof maxLengthInputSchema>;
+
+export const maxPowerInputSchema = voltageDropInputSchema.omit({ load: true }).extend({
+  /** Factor de potencia para dar también la intensidad máxima. */
+  powerFactor: z.number().gt(0).lte(1),
+});
+export type MaxPowerInput = z.infer<typeof maxPowerInputSchema>;
+
+export interface ReverseDropResult extends CalcResult {
+  /** Caída máxima permitida en voltios. */
+  maxDropV: number;
+  voltageV: number;
+  conductivity: number;
+  temperatureC: number;
+  limitPercent: number;
+}
+
+export interface MaxLengthResult extends ReverseDropResult {
+  maxLengthM: number;
+}
+
+export interface MaxPowerResult extends ReverseDropResult {
+  maxPowerW: number;
+  /** Intensidad que corresponde a esa potencia con el cos φ dado, en A. */
+  maxCurrentA: number;
+}
+
+/** Pasos comunes: conductividad y caída máxima en voltios. */
+function reverseBase(input: { lineType: VoltageDropInput["lineType"]; material: VoltageDropInput["material"]; insulation: VoltageDropInput["insulation"]; stretch: VoltageDropInput["stretch"] }) {
+  const voltageV = NOMINAL_VOLTAGE[input.lineType];
+  const temperatureC = INSULATION_MAX_TEMPERATURE[input.insulation];
+  const conductivity = CONDUCTIVITY[input.material][temperatureC];
+  const limit = VOLTAGE_DROP_LIMITS[input.stretch];
+  const maxDropV = (limit.percent * voltageV) / 100;
+  const steps: CalcStep[] = [
+    {
+      title: `Conductividad: ${materialNames[input.material].toLowerCase()} con aislamiento ${input.insulation}, a ${temperatureC} °C`,
+      formula: "γ según material y temperatura",
+      substitution: `γ (${materialNames[input.material].toLowerCase()}, ${temperatureC} °C)`,
+      result: `${formatCompact(conductivity)} m/(Ω·mm²)`,
+    },
+    {
+      title: `Caída máxima que permite el tramo (${limit.reference})`,
+      formula: "e máx = límite (%) · U / 100",
+      substitution: `e máx = ${formatCompact(limit.percent)} · ${voltageV} / 100`,
+      result: `${formatNumber(maxDropV, 2)} V`,
+    },
+  ];
+  return { voltageV, temperatureC, conductivity, limit, maxDropV, steps };
+}
+
+const ONLY_VOLTAGE_DROP: CalcWarning = {
+  code: "only-voltage-drop",
+  message:
+    "Este resultado solo cuenta la caída de tensión. Comprueba también que el cable aguanta la intensidad y que la protección es la adecuada (calculadora de sección de cable).",
+};
+
+/** Longitud máxima de la línea para no pasar del límite de caída de su tramo. */
+export function calculateMaxLength(input: MaxLengthInput): MaxLengthResult {
+  const { lineType, load, sectionMm2 } = input;
+  const base = reverseBase(input);
+  const { voltageV, conductivity, maxDropV } = base;
+  const isSinglePhase = lineType === "singlePhase";
+  const gamma = formatCompact(conductivity);
+  const S = formatCompact(sectionMm2);
+  const eMax = formatNumber(maxDropV, 2);
+
+  let maxLengthM: number;
+  if (load.kind === "power") {
+    const k = isSinglePhase ? 2 : 1;
+    maxLengthM = (maxDropV * conductivity * sectionMm2 * voltageV) / (k * load.powerW);
+    base.steps.push({
+      title: `Longitud máxima (${isSinglePhase ? "monofásica" : "trifásica"}, a partir de la potencia)`,
+      formula: isSinglePhase ? "L máx = e máx · γ · S · U / (2 · P)" : "L máx = e máx · γ · S · U / P",
+      substitution: isSinglePhase
+        ? `L máx = ${eMax} · ${gamma} · ${S} · ${voltageV} / (2 · ${formatCompact(load.powerW)})`
+        : `L máx = ${eMax} · ${gamma} · ${S} · ${voltageV} / ${formatCompact(load.powerW)}`,
+      result: `${formatNumber(maxLengthM, 1)} m`,
+    });
+  } else {
+    const k = isSinglePhase ? 2 : Math.sqrt(3);
+    maxLengthM = (maxDropV * conductivity * sectionMm2) / (k * load.currentA * load.powerFactor);
+    base.steps.push({
+      title: `Longitud máxima (${isSinglePhase ? "monofásica" : "trifásica"}, a partir de la intensidad)`,
+      formula: isSinglePhase ? "L máx = e máx · γ · S / (2 · I · cos φ)" : "L máx = e máx · γ · S / (√3 · I · cos φ)",
+      substitution: `L máx = ${eMax} · ${gamma} · ${S} / (${isSinglePhase ? "2" : "1,732"} · ${formatCompact(load.currentA)} · ${formatCompact(load.powerFactor)})`,
+      result: `${formatNumber(maxLengthM, 1)} m`,
+    });
+  }
+
+  return {
+    label: "Longitud máxima",
+    value: maxLengthM,
+    unit: "m",
+    decimals: 1,
+    status: "informativo",
+    steps: base.steps,
+    warnings: [ONLY_VOLTAGE_DROP],
+    normativeVersion: NORMATIVE_VERSION,
+    maxDropV,
+    voltageV,
+    conductivity,
+    temperatureC: base.temperatureC,
+    limitPercent: base.limit.percent,
+    maxLengthM,
+  };
+}
+
+/** Potencia máxima que admite la línea sin pasar del límite de caída de su tramo. */
+export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
+  const { lineType, lengthM, sectionMm2, powerFactor } = input;
+  const base = reverseBase(input);
+  const { voltageV, conductivity, maxDropV } = base;
+  const isSinglePhase = lineType === "singlePhase";
+  const k = isSinglePhase ? 2 : 1;
+  const maxPowerW = (maxDropV * conductivity * sectionMm2 * voltageV) / (k * lengthM);
+  // Intensidad de esa potencia: I = P / (U · cos φ) en monofásica y P / (√3 · U · cos φ) en trifásica
+  const maxCurrentA = maxPowerW / ((isSinglePhase ? 1 : Math.sqrt(3)) * voltageV * powerFactor);
+
+  base.steps.push(
+    {
+      title: `Potencia máxima (${isSinglePhase ? "monofásica" : "trifásica"})`,
+      formula: isSinglePhase ? "P máx = e máx · γ · S · U / (2 · L)" : "P máx = e máx · γ · S · U / L",
+      substitution: isSinglePhase
+        ? `P máx = ${formatNumber(maxDropV, 2)} · ${formatCompact(conductivity)} · ${formatCompact(sectionMm2)} · ${voltageV} / (2 · ${formatCompact(lengthM)})`
+        : `P máx = ${formatNumber(maxDropV, 2)} · ${formatCompact(conductivity)} · ${formatCompact(sectionMm2)} · ${voltageV} / ${formatCompact(lengthM)}`,
+      result: `${formatNumber(maxPowerW, 0)} W`,
+    },
+    {
+      title: "Intensidad que corresponde a esa potencia",
+      formula: isSinglePhase ? "I = P / (U · cos φ)" : "I = P / (√3 · U · cos φ)",
+      substitution: isSinglePhase
+        ? `I = ${formatNumber(maxPowerW, 0)} / (${voltageV} · ${formatCompact(powerFactor)})`
+        : `I = ${formatNumber(maxPowerW, 0)} / (1,732 · ${voltageV} · ${formatCompact(powerFactor)})`,
+      result: `${formatNumber(maxCurrentA, 1)} A`,
+    },
+  );
+
+  return {
+    label: "Potencia máxima",
+    value: maxPowerW,
+    unit: "W",
+    decimals: 0,
+    status: "informativo",
+    steps: base.steps,
+    warnings: [ONLY_VOLTAGE_DROP],
+    normativeVersion: NORMATIVE_VERSION,
+    maxDropV,
+    voltageV,
+    conductivity,
+    temperatureC: base.temperatureC,
+    limitPercent: base.limit.percent,
+    maxPowerW,
+    maxCurrentA,
+  };
+}
