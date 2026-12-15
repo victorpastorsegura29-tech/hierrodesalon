@@ -3,6 +3,26 @@
 
 const LOCALE = "es-ES";
 
+// Crear un Intl.NumberFormat cuesta mucho más que usarlo (en un móvil se nota
+// al cargar páginas con muchos números y al escribir en las calculadoras):
+// se crea uno por cada combinación de decimales y se reutiliza. El texto que
+// sale es el mismo.
+const fixedFormats = new Map<number, Intl.NumberFormat>();
+const compactFormats = new Map<number, Intl.NumberFormat>();
+
+function cached(cache: Map<number, Intl.NumberFormat>, decimals: number, minimum: number): Intl.NumberFormat {
+  let format = cache.get(decimals);
+  if (!format) {
+    format = new Intl.NumberFormat(LOCALE, {
+      minimumFractionDigits: minimum,
+      maximumFractionDigits: decimals,
+      useGrouping: "always",
+    });
+    cache.set(decimals, format);
+  }
+  return format;
+}
+
 /**
  * Convierte lo que escribe el usuario en un número.
  * Acepta coma y punto como separador decimal ("2,5" y "2.5" valen lo mismo)
@@ -25,11 +45,7 @@ export function parseDecimal(raw: string): number | null {
  * (3000 → "3.000"), que es lo habitual en documentación técnica.
  */
 export function formatNumber(value: number, decimals = 2): string {
-  return new Intl.NumberFormat(LOCALE, {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-    useGrouping: "always",
-  }).format(value);
+  return cached(fixedFormats, decimals, decimals).format(value);
 }
 
 /**
@@ -37,11 +53,7 @@ export function formatNumber(value: number, decimals = 2): string {
  * Útil para repetir los datos de entrada en el paso a paso.
  */
 export function formatCompact(value: number, maxDecimals = 3): string {
-  return new Intl.NumberFormat(LOCALE, {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: maxDecimals,
-    useGrouping: "always",
-  }).format(value);
+  return cached(compactFormats, maxDecimals, 0).format(value);
 }
 
 /** Escribe un precio en euros: 9.9 → "9,90 €", 99 → "99 €", 0 → "0 €". */

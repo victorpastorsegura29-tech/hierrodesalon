@@ -18,7 +18,6 @@ import { csvNumber, toCsvText } from "@/app/planos/descargar";
 import { parseDossier } from "@/lib/documentos/expediente";
 import { formatNumber } from "@/lib/formato";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, type PlanExtract } from "@/lib/planos/extracto";
-import { budgetPdf } from "@/lib/presupuesto/pdf";
 import {
   BUDGET_CHAPTER_NAMES,
   BUDGET_STORAGE_KEY,
@@ -121,6 +120,8 @@ function Editor({ extract }: { extract: PlanExtract }) {
     setError(null);
     setSaving(true);
     try {
+      // La librería de PDF pesa mucho: se descarga al pedir el PDF, no al abrir la página.
+      const { budgetPdf } = await import("@/lib/presupuesto/pdf");
       const bytes = await budgetPdf({ budget, settings, extract, date: new Date(), issuer });
       await saveFile(`${fileBase}.pdf`, new Blob([bytes as BlobPart], { type: "application/pdf" }));
     } catch (cause) {
