@@ -2,9 +2,9 @@
 // Se calculan a partir del catálogo: al publicar una calculadora nueva
 // (available: true) entra sola en la lista, no hay que tocar nada aquí.
 // Las herramientas que no son calculadoras del catálogo (/planos, /documentos,
-// /presupuesto) van a mano en EXTRA_OFFLINE_PAGES. Sus piezas que se cargan
-// al usarlas (lector de PDF, visor 3D) se guardan la primera vez que se usan
-// con cobertura.
+// /presupuesto, /agenda) van a mano en EXTRA_OFFLINE_PAGES. Las piezas que
+// cargan al usarlas (lector de PDF, visor 3D) las encuentra solo el service
+// worker; los archivos de /public que no salen en el HTML van en offlineAssets.
 
 import { calculatorPath, calculators, categories } from "@/lib/calculadoras";
 import { MTD_VALENCIA_FILES, MTD_VALENCIA_SOURCE } from "@/lib/documentos/modelos/valencia/origen";
@@ -21,6 +21,7 @@ const EXTRA_OFFLINE_PAGES = [
   "/planos/bloques",
   "/documentos",
   "/presupuesto",
+  "/agenda",
   OFFLINE_FALLBACK_PATH,
 ];
 
