@@ -14,6 +14,7 @@ import { statusMeta } from "./status";
 import { StatusStamp } from "./status-stamp";
 import { Steps } from "./steps";
 import { useToast } from "./toast";
+import { useHistoryRecord } from "./use-history-record";
 import { useCountUp } from "./use-count-up";
 import { useResultGesture } from "./use-result-gesture";
 
@@ -40,8 +41,13 @@ interface ResultPanelProps {
   emptyMessage?: string;
   /** Genera y descarga el informe PDF (fase 6). Sin ella, el botón avisa de que llegará pronto. */
   onDownloadReport?: () => Promise<void>;
-  /** Guarda el cálculo en un proyecto (fase 5). */
+  /** Guarda el cálculo en un proyecto (fase 5). Sin ella, «Guardar» lo guarda en este móvil. */
   onSaveToProject?: () => void;
+  /**
+   * Parte de la dirección (sin "?") que vuelve a abrir la calculadora con
+   * estos mismos datos, para «Últimos cálculos». Sin ella se abre vacía.
+   */
+  reopenQuery?: string;
 }
 
 const DESKTOP_QUERY = "(min-width: 1024px)";
@@ -93,6 +99,7 @@ export function ResultPanel({
   emptyMessage = "Completa los datos para ver el resultado.",
   onDownloadReport,
   onSaveToProject,
+  reopenQuery,
 }: ResultPanelProps) {
   const screenId = useId();
   const actionsId = useId();
@@ -131,6 +138,12 @@ export function ResultPanel({
     result?.compactValue ? formatCompact(value, result.decimals) : formatNumber(value, result?.decimals ?? 0);
   const valueText = result ? formatValue(animatedValue) : "—";
   const finalValueText = result ? formatValue(result.value) : "";
+  const history = useHistoryRecord({
+    result,
+    valueText: finalValueText,
+    details: secondary.map((item) => `${item.label}: ${item.value}`),
+    reopenQuery,
+  });
 
   const copyResult = async () => {
     if (!result) return;
@@ -165,7 +178,8 @@ export function ResultPanel({
 
   const saveToProject = () => {
     if (!onSaveToProject) {
-      toast.show("Guardar en proyectos estará disponible próximamente.", "info");
+      if (history.pin()) toast.show("Guardado en este dispositivo. Lo tienes en «Guardados».");
+      else toast.show("Este navegador no deja guardar (¿modo privado?).", "info");
       return;
     }
     onSaveToProject();
@@ -333,7 +347,7 @@ export function ResultPanel({
                 <Button variant="outline" size="compact" disabled={!result} onClick={saveToProject}>
                   <FolderPlus aria-hidden />
                   Guardar
-                  <span className="sr-only"> en proyecto</span>
+                  <span className="sr-only"> en este dispositivo</span>
                 </Button>
                 <Button variant="outline" size="compact" disabled={!result} onClick={copyResult}>
                   <Copy aria-hidden />

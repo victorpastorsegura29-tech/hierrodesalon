@@ -21,7 +21,7 @@ import {
   type VoltageDropResult,
 } from "@/lib/calc/caida-tension";
 import type { SecondaryValue } from "@/components/calculadora/result-panel";
-import { lineFromQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
+import { lineFromQuery, lineToQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import {
   INSULATION_MAX_TEMPERATURE,
@@ -221,6 +221,21 @@ export function VoltageDropCalculator({
     }
   }
 
+  // Para volver a abrir el cálculo desde «Guardados» con los mismos datos
+  const reopenQuery = [
+    lineToQuery({
+      lineType,
+      powerW: loadKind === "power" && question !== "power" ? (power.watts ?? undefined) : undefined,
+      lengthM: question !== "length" ? (lengthM ?? undefined) : undefined,
+      sectionMm2: sectionMm2 ?? undefined,
+      stretch,
+      origin: "Cálculo guardado",
+    }),
+    question === "length" ? "q=longitud" : question === "power" ? "q=potencia" : "",
+  ]
+    .filter(Boolean)
+    .join("&");
+
   let recommendation: Recommendation | undefined;
   if (dropResult?.minimumSection) {
     const suggested = formatCompact(dropResult.minimumSection.sectionMm2);
@@ -349,6 +364,7 @@ export function VoltageDropCalculator({
           result={result}
           recommendation={recommendation}
           secondary={secondary}
+          reopenQuery={reopenQuery}
           emptyMessage="Revisa los datos: hay algún campo vacío o con un valor que no es válido."
         />
       }

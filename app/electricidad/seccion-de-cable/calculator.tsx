@@ -17,7 +17,7 @@ import {
   INSTALLATION_METHODS,
   type CableSectionResult,
 } from "@/lib/calc/seccion-cable";
-import { lineFromQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
+import { lineFromQuery, lineToQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import { INSTALLATION_METHOD_NAMES, type AmpacityData, type InstallationMethod } from "@/lib/normativa/intensidades";
 import {
@@ -322,6 +322,13 @@ export function CableSectionCalculator({ data, demo, prefill = null }: CableSect
         <ResultPanel
           result={result}
           recommendation={recommendation}
+          reopenQuery={lineToQuery({
+            lineType,
+            powerW: loadKind === "power" ? (power.watts ?? undefined) : undefined,
+            lengthM: lengthM ?? undefined,
+            stretch,
+            origin: "Cálculo guardado",
+          })}
           secondary={
             result
               ? [

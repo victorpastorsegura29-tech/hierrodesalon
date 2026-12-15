@@ -325,6 +325,7 @@ export function DwellingCircuitsCalculator({ dwelling = null, forecast = null }:
         <ResultPanel
           result={result}
           recommendation={recommendation}
+          reopenQuery={parsed.success ? dwellingToQuery(parsed.data) : undefined}
           secondary={
             result
               ? [

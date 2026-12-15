@@ -4,6 +4,7 @@ import { ArrowRight, BookOpenCheck, Check, EyeOff, ListChecks, UserX } from "luc
 import { CalculatorGrid } from "@/components/inicio/calculator-grid";
 import { FaqList } from "@/components/inicio/faq-list";
 import { Hero } from "@/components/inicio/hero";
+import { RecentCalcsStrip } from "@/components/historial/saved-list";
 import { PricingCards } from "@/components/inicio/pricing-cards";
 import { ReportSheet } from "@/components/inicio/report-sheet";
 import { Section } from "@/components/inicio/section";
@@ -55,6 +56,9 @@ export default function HomePage() {
   return (
     <>
       <Hero />
+
+      {/* Solo aparece si ya hay cálculos guardados en este dispositivo */}
+      <RecentCalcsStrip />
 
       {/* Motivos de confianza: solo afirmaciones comprobables */}
       <section aria-label="Por qué fiarte" className="border-y border-border bg-card">

@@ -2,5 +2,6 @@
 export const mainNav = [
   { href: "/electricidad", label: "Electricidad" },
   { href: "/ict", label: "ICT" },
+  { href: "/guardados", label: "Guardados" },
   { href: "/precios", label: "Precios" },
 ] as const;
