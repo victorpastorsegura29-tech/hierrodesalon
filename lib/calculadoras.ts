@@ -29,7 +29,8 @@ export type CalculatorIcon =
   | "conduits"
   | "fiber"
   | "units"
-  | "satellite";
+  | "satellite"
+  | "ev-charging";
 
 export interface CalculatorEntry {
   /** Código interno del documento de partida (E1, T3...). */
@@ -143,6 +144,18 @@ export const calculators: CalculatorEntry[] = [
     icon: "circuits",
     available: true,
     keywords: ["etiqueta", "rotular", "placa", "cuadro", "leyenda", "imprimir", "pia", "diferencial", "iga"],
+  },
+  {
+    code: "E10",
+    category: "electricidad",
+    slug: "recarga-vehiculo-electrico",
+    name: "Recarga de vehículo eléctrico",
+    title: "Calculadora de recarga de vehículo eléctrico",
+    description: "Circuito C13 de una vivienda o previsión del garaje de un edificio, con protecciones y tomas.",
+    norm: "REBT · ITC-BT-52",
+    icon: "ev-charging",
+    available: true,
+    keywords: ["coche electrico", "ve", "wallbox", "c13", "punto de recarga", "spl", "garaje", "cargador"],
   },
   {
     code: "E6",

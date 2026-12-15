@@ -252,7 +252,7 @@ export function calculateDwellingCircuits(input: DwellingCircuitsInput): Dwellin
     warnings.push({
       code: "c13-not-included",
       message:
-        "La recarga del vehículo eléctrico necesita además el circuito C13, con su propio interruptor diferencial. Sus características (potencia, base e interruptor automático) salen de la ITC-BT-52 y esta calculadora no lo incluye en la tabla.",
+        "La recarga del vehículo eléctrico necesita además el circuito C13, con su propio interruptor diferencial. Sus características (potencia, base e interruptor automático) salen de la ITC-BT-52: calcúlalo con la calculadora de recarga de vehículo eléctrico.",
     });
   }
   if (lightPoints > UNUSUAL.maxPoints || generalSockets > UNUSUAL.maxPoints || wetSockets > UNUSUAL.maxPoints) {

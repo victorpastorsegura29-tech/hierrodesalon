@@ -1,0 +1,634 @@
+// E10 · Recarga de vehículo eléctrico (REBT, ITC-BT-52 e ITC-BT-10 apdo. 5).
+//
+// Dos modos:
+//   · Vivienda unifamiliar: circuito C13 (esquema 4a). Escalón de la tabla 1
+//     (magnetotérmico y potencia instalada), comprobación de la derivación
+//     individual con simultaneidad 1, caída de tensión (máx. 5 %), sección
+//     mínima, tipo de toma y protecciones.
+//   · Garaje de un edificio de viviendas: previsión de cargas (3.680 W por el
+//     10 % de las plazas), factor de simultaneidad según el esquema y el SPL,
+//     módulos de reserva, circuitos colectivos de la tabla 2 y, en edificios
+//     existentes, estaciones que caben en la potencia de la LGA.
+//
+// Todos los valores normativos salen de /lib/normativa/itc-bt-52.ts y rebt.ts.
+
+import { z } from "zod";
+import { formatCompact, formatNumber } from "@/lib/formato";
+import {
+  BUILDING_EV_FORECAST,
+  COLLECTIVE_EV_STEPS,
+  CONNECTOR_RULES,
+  DWELLING_EV_STEPS,
+  EV_BREAKER_CURVE,
+  EV_MAX_VOLTAGE_DROP_PERCENT,
+  EV_MIN_SECTION_MM2,
+  EV_RCD,
+  EV_SIMULTANEITY,
+  HARMONICS_STUDY_ABOVE_STATIONS,
+  REFERENCE_STATION_POWER_W,
+  RESERVE_MODULES,
+  SINGLE_PHASE_C13_MAX_W,
+  type EvPowerStep,
+  type EvSupply,
+} from "@/lib/normativa/itc-bt-52";
+import { CONDUCTIVITY, ELECTRIFICATION_MIN_POWER_W, INSULATION_MAX_TEMPERATURE, NOMINAL_VOLTAGE } from "@/lib/normativa/rebt";
+import { NORMATIVE_VERSION } from "@/lib/normativa/version";
+import { countNumber, LIMIT_TOLERANCE, nonNegativeNumber, positiveNumber, SQRT3 } from "./comun";
+import type { CalcResult, CalcStep, CalcWarning, ComplianceStatus } from "./tipos";
+
+// ---------------------------------------------------------------------------
+// Datos de entrada
+// ---------------------------------------------------------------------------
+
+const cableSchema = z.object({
+  /** Longitud del circuito desde el cuadro hasta el punto de recarga, en m (solo ida). */
+  lengthM: positiveNumber,
+  sectionMm2: positiveNumber,
+  material: z.enum(["copper", "aluminium"]),
+  insulation: z.enum(["PVC", "XLPE"]),
+});
+
+export const dwellingEvSchema = z.object({
+  mode: z.literal("dwelling"),
+  supply: z.enum(["singlePhase", "threePhase"]),
+  /** Potencia de cada estación de recarga (cargador), en W. */
+  stationPowerW: positiveNumber,
+  /** Número de estaciones en el circuito. */
+  stations: countNumber.min(1).max(50),
+  /** Potencia prevista del resto de la vivienda, en W. */
+  dwellingPowerW: nonNegativeNumber,
+  /** Potencia máxima que admite la derivación individual (o la que se va a contratar), en W. `null` = no se comprueba. */
+  supplyLimitW: positiveNumber.nullable(),
+  /** Datos del cable para la caída de tensión. `null` = no se comprueba. */
+  cable: cableSchema.nullable(),
+});
+
+/** Esquema de instalación del garaje (ITC-BT-52, apdo. 3). */
+export type BuildingEvScheme = "collective-spl" | "collective" | "individual" | "additional-4a" | "additional-4b";
+
+export const buildingEvSchema = z
+  .object({
+    mode: z.literal("building"),
+    /** Plazas de aparcamiento construidas. */
+    spaces: countNumber.min(1).max(10000),
+    /** Plazas que no están asociadas a ninguna vivienda (para los módulos de reserva). */
+    unassignedSpaces: countNumber,
+    scheme: z.enum(["collective-spl", "collective", "individual", "additional-4a", "additional-4b"]),
+    /** Potencia que prevé el proyectista para la recarga, si es mayor que la mínima. `null` = la mínima. */
+    plannedEvPowerW: positiveNumber.nullable(),
+    /** Resto del edificio, P1 + P2 + P3 + P4 (viviendas, servicios generales, locales y garaje), en W. */
+    restOfBuildingW: nonNegativeNumber,
+    /** Estaciones que se van a instalar ahora en circuitos colectivos (0 = solo preinstalación). */
+    stationsToInstall: countNumber.max(10000),
+    /** Potencia de cada una de esas estaciones, en W. */
+    stationPowerW: positiveNumber,
+    /** Magnetotérmico de cada circuito colectivo (escalón de la tabla 2), en A. */
+    collectiveBreakerA: z.number(),
+    /** Potencia máxima que admite la LGA, para edificios existentes, en W. `null` = no se calcula. */
+    lgaLimitW: positiveNumber.nullable(),
+  })
+  .refine((input) => input.unassignedSpaces <= input.spaces, {
+    message: "Las plazas sin vivienda no pueden ser más que las plazas construidas.",
+    path: ["unassignedSpaces"],
+  })
+  .refine((input) => COLLECTIVE_EV_STEPS.some((step) => step.breakerA === input.collectiveBreakerA), {
+    message: "El magnetotérmico del circuito colectivo tiene que ser uno de los escalones de la tabla 2.",
+    path: ["collectiveBreakerA"],
+  });
+
+export const evChargingInputSchema = z.union([dwellingEvSchema, buildingEvSchema]);
+
+export type DwellingEvInput = z.infer<typeof dwellingEvSchema>;
+export type BuildingEvInput = z.infer<typeof buildingEvSchema>;
+export type EvChargingInput = DwellingEvInput | BuildingEvInput;
+
+// ---------------------------------------------------------------------------
+// Resultado
+// ---------------------------------------------------------------------------
+
+/** Una comprobación de la lista "Qué pide la norma". */
+export interface EvCheck {
+  code: string;
+  /** Texto corto: "Caída de tensión 2,1 % (máx. 5 %)". */
+  label: string;
+  /** `true` cumple · `false` no cumple · `null` es un requisito que hay que montar (no se comprueba). */
+  ok: boolean | null;
+  reference: string;
+}
+
+export interface DwellingEvResult extends CalcResult {
+  mode: "dwelling";
+  /** Escalón de la tabla 1 elegido, o `null` si la potencia supera la tabla. */
+  step: EvPowerStep | null;
+  /** Potencia instalada del circuito C13, en W. */
+  installedPowerW: number;
+  /** Magnetotérmico en el origen del circuito, en A (`null` si lo dimensiona el proyectista). */
+  breakerA: number | null;
+  /** Intensidad del circuito a la potencia instalada, en A. */
+  currentA: number;
+  /** Potencia en la derivación individual: vivienda + recarga (simultaneidad 1), en W. */
+  totalW: number;
+  /** Caída de tensión del circuito, en % (`null` si no se dieron los datos del cable). */
+  dropPercent: number | null;
+  /** Toma o conector que corresponde a cada estación. */
+  connector: string;
+  checks: EvCheck[];
+}
+
+export interface BuildingEvResult extends CalcResult {
+  mode: "building";
+  /** P5 mínima: 3.680 W por el 10 % de las plazas, en W. */
+  minimumEvPowerW: number;
+  /** P5 usada (la mínima o la del proyectista si es mayor), en W. */
+  evPowerW: number;
+  simultaneity: number;
+  /** Recarga que se suma en la LGA (P5 · factor), en W. */
+  evLoadW: number;
+  /** Potencia total del edificio (resto + recarga), en W. */
+  buildingW: number;
+  reserveModules: number;
+  /** Circuitos colectivos (solo esquemas 1 y 4b, si hay estaciones a instalar). */
+  collective: { step: EvPowerStep; stationsPerCircuit: number; circuits: number } | null;
+  /** Estaciones que caben en la LGA (solo si se dio su potencia máxima). */
+  maxStationsByLga: number | null;
+  checks: EvCheck[];
+}
+
+export type EvChargingResult = DwellingEvResult | BuildingEvResult;
+
+// ---------------------------------------------------------------------------
+// Cálculo
+// ---------------------------------------------------------------------------
+
+const watts = (value: number) => `${formatCompact(value, 1)} W`;
+const kw = (value: number) => `${formatNumber(value / 1000, 2)} kW`;
+
+const supplyNames: Record<EvSupply, string> = { singlePhase: "monofásico", threePhase: "trifásico" };
+
+function withinLimit(value: number, limit: number): boolean {
+  return value <= limit * (1 + LIMIT_TOLERANCE);
+}
+
+/**
+ * Máximo de estaciones que admite un escalón. Con estaciones de 3.680 W, el de
+ * la tabla; con otra potencia, las que caben enteras en la potencia instalada
+ * (la norma deja que el proyectista lo justifique; criterio de la herramienta,
+ * por el lado seguro).
+ */
+export function stationsPerStep(step: EvPowerStep, stationPowerW: number): number {
+  if (step.supply === "singlePhase") return stationPowerW <= step.powerW * (1 + LIMIT_TOLERANCE) ? 1 : 0;
+  if (Math.abs(stationPowerW - REFERENCE_STATION_POWER_W) < 1e-6) return step.maxStations;
+  return Math.floor((step.powerW * (1 + LIMIT_TOLERANCE)) / stationPowerW);
+}
+
+/** Primer escalón de la tabla 1 que alimenta esas estaciones, o `null` si ninguno basta. */
+export function dwellingStep(supply: EvSupply, stationPowerW: number, stations: number): EvPowerStep | null {
+  return (
+    DWELLING_EV_STEPS.filter((step) => step.supply === supply).find(
+      (step) => stationsPerStep(step, stationPowerW) >= stations,
+    ) ?? null
+  );
+}
+
+/** Toma o conector según la potencia de la estación (ITC-BT-52, apdo. 5.4 y tabla 3). */
+export function connectorFor(stationPowerW: number, supply: EvSupply): string {
+  if (stationPowerW > CONNECTOR_RULES.type2BaseOrConnectorUpToW) {
+    return "Conector tipo 2 (UNE-EN 62196-2), en un SAVE (modo 3)";
+  }
+  if (stationPowerW > CONNECTOR_RULES.anyTable3UpToW || supply === "threePhase") {
+    return "Base o conector tipo 2 (UNE-EN 62196-2), en un SAVE (modo 3)";
+  }
+  return `Base o conector tipo 2 en un SAVE (modo 3), o base doméstica UNE 20315 con automático de ${CONNECTOR_RULES.domesticSocketBreakerA} A (modos 1 o 2)`;
+}
+
+function calculateDwelling(input: DwellingEvInput): DwellingEvResult {
+  const { supply, stationPowerW, stations } = input;
+  const voltage = NOMINAL_VOLTAGE[supply];
+  const requiredW = stationPowerW * stations;
+  const step = dwellingStep(supply, stationPowerW, stations);
+  const installedPowerW = step ? step.powerW : requiredW;
+  const currentA = supply === "singlePhase" ? installedPowerW / voltage : installedPowerW / (SQRT3 * voltage);
+  const steps: CalcStep[] = [];
+  const warnings: CalcWarning[] = [];
+  const checks: EvCheck[] = [];
+
+  steps.push({
+    title: "Potencia de las estaciones del circuito",
+    formula: "P = n · P estación",
+    substitution: `P = ${stations} · ${formatCompact(stationPowerW, 1)}`,
+    result: watts(requiredW),
+  });
+
+  if (step) {
+    steps.push({
+      title: `Escalón normalizado del C13 ${supplyNames[supply]} (ITC-BT-52, tabla 1)`,
+      formula:
+        Math.abs(stationPowerW - REFERENCE_STATION_POWER_W) < 1e-6 && supply === "threePhase"
+          ? "Primer escalón cuyo nº máximo de estaciones (de 3.680 W) llega"
+          : "Primer escalón con potencia instalada suficiente",
+      substitution: `${step.breakerA} A → ${watts(step.powerW)}, hasta ${step.maxStations} ${step.maxStations === 1 ? "estación" : "estaciones"}`,
+      result: `${step.breakerA} A · ${watts(step.powerW)}`,
+    });
+  }
+
+  steps.push({
+    title: "Intensidad del circuito",
+    formula: supply === "singlePhase" ? "I = P / U" : "I = P / (√3 · U)",
+    substitution:
+      supply === "singlePhase"
+        ? `I = ${formatCompact(installedPowerW, 1)} / ${voltage}`
+        : `I = ${formatCompact(installedPowerW, 1)} / (√3 · ${voltage})`,
+    result: `${formatNumber(currentA, 1)} A`,
+  });
+
+  // ----- Escalón y límites del C13 -----
+  if (supply === "singlePhase") {
+    const singleOk = stations === 1;
+    checks.push({
+      code: "single-phase-one-station",
+      label: "Una sola estación en un C13 monofásico",
+      ok: singleOk,
+      reference: "ITC-BT-52, tabla 1",
+    });
+    const maxOk = requiredW <= SINGLE_PHASE_C13_MAX_W * (1 + LIMIT_TOLERANCE);
+    checks.push({
+      code: "single-phase-max",
+      label: `Potencia de un C13 monofásico, como máximo ${watts(SINGLE_PHASE_C13_MAX_W)}`,
+      ok: maxOk,
+      reference: "ITC-BT-52, apdo. 3.1",
+    });
+    if (!maxOk) {
+      warnings.push({
+        code: "single-phase-too-much",
+        message: `Un C13 monofásico no puede pasar de ${watts(SINGLE_PHASE_C13_MAX_W)}. Para más potencia, el circuito tiene que ser trifásico.`,
+      });
+    }
+  } else if (!step) {
+    warnings.push({
+      code: "above-table-1",
+      message:
+        "La potencia supera el escalón más alto de la tabla 1. La norma permite que el proyectista justifique una potencia mayor: el circuito y sus protecciones se dimensionan para esa potencia.",
+    });
+  }
+
+  // ----- Derivación individual (simultaneidad 1, apdo. 4.3) -----
+  const totalW = input.dwellingPowerW + installedPowerW;
+  steps.push({
+    title: "Potencia en la derivación individual (ITC-BT-52, apdo. 4.3, simultaneidad 1)",
+    formula: "P total = P vivienda + P recarga",
+    substitution: `P total = ${formatCompact(input.dwellingPowerW, 1)} + ${formatCompact(installedPowerW, 1)}`,
+    result: `${watts(totalW)} = ${kw(totalW)}`,
+  });
+  if (input.supplyLimitW !== null) {
+    const ok = withinLimit(totalW, input.supplyLimitW);
+    checks.push({
+      code: "supply-limit",
+      label: `Vivienda + recarga (${kw(totalW)}) dentro de lo que admite la derivación individual (${kw(input.supplyLimitW)})`,
+      ok,
+      reference: "ITC-BT-52, apdos. 4.3 y 5",
+    });
+    if (!ok) {
+      warnings.push({
+        code: "supply-limit-exceeded",
+        message:
+          "La derivación individual no admite la vivienda y la recarga a la vez. Hay que ampliarla (y la potencia contratada) o bajar la potencia de recarga.",
+      });
+    }
+  }
+  if (input.dwellingPowerW > 0 && input.dwellingPowerW < ELECTRIFICATION_MIN_POWER_W.high) {
+    warnings.push({
+      code: "dwelling-below-high",
+      message: `Una vivienda unifamiliar nueva con recarga de vehículo eléctrico es de electrificación elevada (ITC-BT-10, apdo. 5.1): como mínimo ${watts(ELECTRIFICATION_MIN_POWER_W.high)} para la vivienda.`,
+    });
+  }
+
+  // ----- Cable: sección mínima y caída de tensión -----
+  let dropPercent: number | null = null;
+  if (input.cable) {
+    const { lengthM, sectionMm2, material, insulation } = input.cable;
+    const temperature = INSULATION_MAX_TEMPERATURE[insulation];
+    const gamma = CONDUCTIVITY[material][temperature];
+    const factor = supply === "singlePhase" ? 2 : 1;
+    const dropV = (factor * lengthM * installedPowerW) / (gamma * sectionMm2 * voltage);
+    dropPercent = (100 * dropV) / voltage;
+    steps.push({
+      title: `Caída de tensión (γ = ${gamma} m/(Ω·mm²) a ${temperature} °C)`,
+      formula: supply === "singlePhase" ? "e = 2 · L · P / (γ · S · U)" : "e = L · P / (γ · S · U)",
+      substitution:
+        supply === "singlePhase"
+          ? `e = 2 · ${formatCompact(lengthM, 1)} · ${formatCompact(installedPowerW, 1)} / (${gamma} · ${formatCompact(sectionMm2)} · ${voltage})`
+          : `e = ${formatCompact(lengthM, 1)} · ${formatCompact(installedPowerW, 1)} / (${gamma} · ${formatCompact(sectionMm2)} · ${voltage})`,
+      result: `${formatNumber(dropV, 2)} V = ${formatNumber(dropPercent, 2)} %`,
+    });
+    checks.push({
+      code: "voltage-drop",
+      label: `Caída de tensión ${formatNumber(dropPercent, 2)} % (máximo ${EV_MAX_VOLTAGE_DROP_PERCENT} %)`,
+      ok: withinLimit(dropPercent, EV_MAX_VOLTAGE_DROP_PERCENT),
+      reference: "ITC-BT-52, apdo. 5",
+    });
+    if (material === "aluminium") {
+      checks.push({
+        code: "aluminium-dwelling",
+        label: "Conductor de cobre (en viviendas no se admite aluminio)",
+        ok: false,
+        reference: "ITC-BT-52, apdo. 5",
+      });
+    } else {
+      checks.push({
+        code: "min-section",
+        label: `Sección de ${formatCompact(sectionMm2)} mm², como mínimo ${formatCompact(EV_MIN_SECTION_MM2.copper)} mm² de cobre`,
+        ok: sectionMm2 >= EV_MIN_SECTION_MM2.copper,
+        reference: "ITC-BT-52, apdo. 5",
+      });
+    }
+    warnings.push({
+      code: "ampacity-not-checked",
+      message: `Comprueba también que la sección aguanta ${formatNumber(currentA, 1)} A con la intensidad admisible de la ITC-BT-19 (calculadora de sección de cable).`,
+    });
+  }
+
+  // ----- Requisitos que hay que montar (no se calculan) -----
+  const connector = connectorFor(stationPowerW, supply);
+  checks.push(
+    {
+      code: "connector",
+      label: `Toma: ${connector}`,
+      ok: null,
+      reference: "ITC-BT-52, apdo. 5.4 y tabla 3",
+    },
+    {
+      code: "rcd",
+      label: `Diferencial de ${EV_RCD.sensitivityMa} mA clase ${EV_RCD.type} para cada punto de conexión, exclusivo del C13`,
+      ok: null,
+      reference: "ITC-BT-52, apdo. 6.1, e ITC-BT-25, apdo. 2.3",
+    },
+    {
+      code: "breaker",
+      label: `Magnetotérmico omnipolar curva ${EV_BREAKER_CURVE}${step ? ` de ${step.breakerA} A` : ""} en el origen del circuito`,
+      ok: null,
+      reference: "ITC-BT-52, apdo. 6.3, y tabla 1",
+    },
+    {
+      code: "surge",
+      label: "Protección contra sobretensiones temporales y transitorias",
+      ok: null,
+      reference: "ITC-BT-52, apdo. 6.4",
+    },
+    {
+      code: "dedicated",
+      label: "Circuito exclusivo para la recarga, con conductor de protección",
+      ok: null,
+      reference: "ITC-BT-52, apdos. 5 y 6.1",
+    },
+  );
+  if (stationPowerW <= CONNECTOR_RULES.anyTable3UpToW && supply === "singlePhase") {
+    warnings.push({
+      code: "domestic-socket",
+      message: `Si se pone una base doméstica (UNE 20315), su automático es de ${CONNECTOR_RULES.domesticSocketBreakerA} A; solo puede ser de ${CONNECTOR_RULES.domesticSocketBreakerWithGuaranteeA} A si el fabricante de la base garantiza recargas diarias de 8 horas a 16 A.`,
+    });
+  }
+
+  const failed = checks.some((check) => check.ok === false);
+  const status: ComplianceStatus = failed ? "no-cumple" : checks.some((check) => check.ok === true) ? "cumple" : "informativo";
+
+  return {
+    mode: "dwelling",
+    label: "Potencia instalada del circuito C13",
+    value: installedPowerW / 1000,
+    unit: "kW",
+    decimals: 3,
+    compactValue: true,
+    status,
+    // Sin `limit`: el valor principal es una potencia y la barra del panel lo compararía con el 5 %.
+    steps,
+    warnings,
+    normativeVersion: NORMATIVE_VERSION,
+    step,
+    installedPowerW,
+    breakerA: step ? step.breakerA : null,
+    currentA,
+    totalW,
+    dropPercent,
+    connector,
+    checks,
+  };
+}
+
+const schemeSimultaneity: Record<BuildingEvScheme, number> = {
+  "collective-spl": EV_SIMULTANEITY.collectiveWithSpl,
+  collective: EV_SIMULTANEITY.collectiveWithoutSpl,
+  individual: EV_SIMULTANEITY.individual,
+  "additional-4a": EV_SIMULTANEITY.additionalCircuit,
+  "additional-4b": EV_SIMULTANEITY.additionalCircuit,
+};
+
+export const SCHEME_NAMES: Record<BuildingEvScheme, string> = {
+  "collective-spl": "Colectivo (1a, 1b, 1c) con SPL",
+  collective: "Colectivo (1a, 1b, 1c) sin SPL",
+  individual: "Individual (2, 3a, 3b)",
+  "additional-4a": "Circuito adicional individual (4a)",
+  "additional-4b": "Circuito adicional colectivo (4b)",
+};
+
+const schemeReference: Record<BuildingEvScheme, string> = {
+  "collective-spl": "ITC-BT-52, apdo. 4.1",
+  collective: "ITC-BT-52, apdo. 4.1",
+  individual: "ITC-BT-52, apdo. 4.2",
+  "additional-4a": "ITC-BT-52, apdo. 4.3",
+  "additional-4b": "ITC-BT-52, apdo. 4.3",
+};
+
+/** Esquemas con circuitos de recarga colectivos (tabla 2). */
+const usesCollectiveCircuits = (scheme: BuildingEvScheme) =>
+  scheme === "collective-spl" || scheme === "collective" || scheme === "additional-4b";
+
+function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
+  const steps: CalcStep[] = [];
+  const warnings: CalcWarning[] = [];
+  const checks: EvCheck[] = [];
+
+  // ----- P5: previsión de la recarga (ITC-BT-10, apdo. 5.2) -----
+  const minimumEvPowerW = BUILDING_EV_FORECAST.powerPerSpaceW * BUILDING_EV_FORECAST.shareOfSpaces * input.spaces;
+  steps.push({
+    title: "Previsión mínima para la recarga (ITC-BT-10, apdo. 5.2)",
+    formula: `P5 = ${formatCompact(BUILDING_EV_FORECAST.powerPerSpaceW)} W · ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas`,
+    substitution: `P5 = ${formatCompact(BUILDING_EV_FORECAST.powerPerSpaceW)} · ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces)} · ${input.spaces}`,
+    result: watts(minimumEvPowerW),
+  });
+  const planned = input.plannedEvPowerW;
+  const evPowerW = planned !== null && planned > minimumEvPowerW ? planned : minimumEvPowerW;
+  if (planned !== null) {
+    steps.push({
+      title: "Previsión que se usa",
+      formula: "La mayor entre la mínima y la del proyectista",
+      substitution: `máx(${formatCompact(minimumEvPowerW, 1)}; ${formatCompact(planned, 1)})`,
+      result: watts(evPowerW),
+    });
+    if (planned < minimumEvPowerW) {
+      warnings.push({
+        code: "planned-below-minimum",
+        message: `La potencia indicada es menor que la mínima (${watts(minimumEvPowerW)}). Se toma la mínima.`,
+      });
+    }
+  }
+
+  // ----- Simultaneidad con el resto del edificio -----
+  const simultaneity = schemeSimultaneity[input.scheme];
+  const evLoadW = evPowerW * simultaneity;
+  steps.push({
+    title: `Recarga en la LGA, esquema ${SCHEME_NAMES[input.scheme].toLowerCase()} (${schemeReference[input.scheme]})`,
+    formula: "P recarga = P5 · factor de simultaneidad",
+    substitution: `P recarga = ${formatCompact(evPowerW, 1)} · ${formatCompact(simultaneity)}`,
+    result: watts(evLoadW),
+  });
+  const buildingW = input.restOfBuildingW + evLoadW;
+  if (input.restOfBuildingW > 0) {
+    steps.push({
+      title: "Potencia total del edificio",
+      formula: "P edificio = (P1 + P2 + P3 + P4) + P recarga",
+      substitution: `P edificio = ${formatCompact(input.restOfBuildingW, 1)} + ${formatCompact(evLoadW, 1)}`,
+      result: `${watts(buildingW)} = ${kw(buildingW)}`,
+    });
+  }
+
+  // ----- Módulos de reserva (apdo. 3.2.b) -----
+  const reserveModules = Math.max(
+    RESERVE_MODULES.minimum,
+    Math.ceil(input.unassignedSpaces * RESERVE_MODULES.shareOfUnassignedSpaces - LIMIT_TOLERANCE),
+  );
+  steps.push({
+    title: "Módulos de reserva en la centralización (ITC-BT-52, apdo. 3.2.b)",
+    formula: `máx(${RESERVE_MODULES.minimum}; ${formatCompact(RESERVE_MODULES.shareOfUnassignedSpaces * 100)} % de las plazas sin vivienda, hacia arriba)`,
+    substitution: `máx(${RESERVE_MODULES.minimum}; ${formatCompact(RESERVE_MODULES.shareOfUnassignedSpaces)} · ${input.unassignedSpaces})`,
+    result: `${reserveModules} ${reserveModules === 1 ? "módulo" : "módulos"}`,
+  });
+
+  // ----- Circuitos colectivos (tabla 2) -----
+  let collective: BuildingEvResult["collective"] = null;
+  if (usesCollectiveCircuits(input.scheme) && input.stationsToInstall > 0) {
+    const step = COLLECTIVE_EV_STEPS.find((item) => item.breakerA === input.collectiveBreakerA)!;
+    const stationsPerCircuit = stationsPerStep(step, input.stationPowerW);
+    if (stationsPerCircuit < 1) {
+      checks.push({
+        code: "station-too-big",
+        label: `Una estación de ${kw(input.stationPowerW)} cabe en un circuito de ${step.breakerA} A (${kw(step.powerW)})`,
+        ok: false,
+        reference: "ITC-BT-52, apdo. 5, tabla 2",
+      });
+    } else {
+      const circuits = Math.ceil(input.stationsToInstall / stationsPerCircuit);
+      collective = { step, stationsPerCircuit, circuits };
+      steps.push({
+        title: `Circuitos colectivos de ${step.breakerA} A · ${watts(step.powerW)} (ITC-BT-52, tabla 2)`,
+        formula:
+          Math.abs(input.stationPowerW - REFERENCE_STATION_POWER_W) < 1e-6
+            ? "Circuitos = n estaciones / máximo de la tabla, hacia arriba"
+            : "Estaciones por circuito = P circuito / P estación, hacia abajo; circuitos = n / eso, hacia arriba",
+        substitution: `${input.stationsToInstall} estaciones / ${stationsPerCircuit} por circuito`,
+        result: `${circuits} ${circuits === 1 ? "circuito" : "circuitos"}`,
+      });
+    }
+    checks.push({
+      code: "collective-rcd",
+      label: "Diferencial de 30 mA clase A por punto de conexión, y selectivo o retardado en el origen de cada circuito colectivo",
+      ok: null,
+      reference: "ITC-BT-52, apdo. 6.1",
+    });
+    checks.push({
+      code: "collective-iga",
+      label: "Un magnetotérmico por circuito colectivo y un IGA aguas arriba en el mismo cuadro",
+      ok: null,
+      reference: "ITC-BT-52, apdo. 5",
+    });
+  }
+  if (input.stationsToInstall > HARMONICS_STUDY_ABOVE_STATIONS) {
+    warnings.push({
+      code: "harmonics",
+      message: `Con más de ${HARMONICS_STUDY_ABOVE_STATIONS} estaciones, el proyectista estudia si hacen falta filtros de armónicos (ITC-BT-52, apdo. 5).`,
+    });
+  }
+  if (!usesCollectiveCircuits(input.scheme) && input.stationsToInstall > 0) {
+    warnings.push({
+      code: "no-collective-circuits",
+      message: "Con este esquema cada estación lleva su propio circuito individual: no se calculan circuitos colectivos.",
+    });
+  }
+
+  // ----- Edificios existentes: estaciones que caben en la LGA (apdo. 4.1) -----
+  let maxStationsByLga: number | null = null;
+  if (input.lgaLimitW !== null) {
+    const available = input.lgaLimitW - input.restOfBuildingW;
+    maxStationsByLga = available <= 0 ? 0 : Math.floor((available * (1 + LIMIT_TOLERANCE)) / (input.stationPowerW * simultaneity));
+    steps.push({
+      title: "Estaciones que caben en la LGA (edificio existente, ITC-BT-52, apdos. 4.1 y 5)",
+      formula: "n = (P LGA − P resto) / (P estación · factor), hacia abajo",
+      substitution: `n = (${formatCompact(input.lgaLimitW, 1)} − ${formatCompact(input.restOfBuildingW, 1)}) / (${formatCompact(input.stationPowerW, 1)} · ${formatCompact(simultaneity)})`,
+      result: `${maxStationsByLga} ${maxStationsByLga === 1 ? "estación" : "estaciones"}`,
+    });
+    const ok = withinLimit(buildingW, input.lgaLimitW);
+    checks.push({
+      code: "lga-limit",
+      label: `Edificio con la previsión de recarga (${kw(buildingW)}) dentro de lo que admite la LGA (${kw(input.lgaLimitW)})`,
+      ok,
+      reference: "ITC-BT-52, apdo. 5",
+    });
+    if (input.stationsToInstall > maxStationsByLga) {
+      checks.push({
+        code: "lga-stations",
+        label: `Las ${input.stationsToInstall} estaciones a instalar caben en la LGA (máximo ${maxStationsByLga})`,
+        ok: false,
+        reference: "ITC-BT-52, apdo. 4.1",
+      });
+    }
+  }
+
+  checks.push({
+    code: "preinstallation",
+    label: "Preinstalación: canalizaciones desde la centralización por las vías principales del garaje hasta las plazas previstas",
+    ok: null,
+    reference: "ITC-BT-52, apdo. 3.2.a",
+  });
+  if (input.scheme === "collective" || input.scheme === "collective-spl") {
+    warnings.push({
+      code: "spl-optional",
+      message:
+        "El SPL es opcional: lo decide el promotor (edificio nuevo) o la junta de propietarios (existente). Con SPL, la recarga cuenta solo un 30 % en la LGA.",
+    });
+  }
+
+  const failed = checks.some((check) => check.ok === false);
+  const status: ComplianceStatus = failed ? "no-cumple" : checks.some((check) => check.ok === true) ? "cumple" : "informativo";
+  const showTotal = input.restOfBuildingW > 0;
+
+  return {
+    mode: "building",
+    label: showTotal ? "Potencia total del edificio con la recarga" : "Previsión de la recarga en la LGA",
+    value: (showTotal ? buildingW : evLoadW) / 1000,
+    unit: "kW",
+    decimals: 2,
+    status,
+    steps,
+    warnings,
+    normativeVersion: NORMATIVE_VERSION,
+    minimumEvPowerW,
+    evPowerW,
+    simultaneity,
+    evLoadW,
+    buildingW,
+    reserveModules,
+    collective,
+    maxStationsByLga,
+    checks,
+  };
+}
+
+/**
+ * Recarga de vehículo eléctrico en una vivienda unifamiliar o en el garaje de
+ * un edificio. Los datos deben haber pasado antes por `evChargingInputSchema`.
+ */
+export function calculateEvCharging(input: DwellingEvInput): DwellingEvResult;
+export function calculateEvCharging(input: BuildingEvInput): BuildingEvResult;
+export function calculateEvCharging(input: EvChargingInput): EvChargingResult;
+export function calculateEvCharging(input: EvChargingInput): EvChargingResult {
+  return input.mode === "dwelling" ? calculateDwelling(input) : calculateBuilding(input);
+}
