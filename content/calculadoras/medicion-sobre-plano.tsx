@@ -11,7 +11,7 @@ export const planMeasureFaqs: Faq[] = [
   {
     question: "Mi plano está en DWG o en PDF. ¿Puedo usarlo?",
     answer:
-      "En DWG sí, con un paso previo: ábrelo en tu programa de CAD y usa «Guardar como» DXF. Cualquier versión de DXF de texto vale. Un PDF o una foto no sirven, porque no guardan las líneas del dibujo con sus medidas.",
+      "Sí, las dos. El DWG necesita un paso previo: ábrelo en tu programa de CAD y usa «Guardar como» DXF, o pásalo con ODA File Converter, que es gratuito. El PDF se sube tal cual si sale del programa de CAD («Exportar a PDF» o «Imprimir» a PDF): se leen sus líneas y textos, la escala se busca en el rótulo del plano o se deduce por las puertas, y los símbolos que se repiten se reconocen por la leyenda o los asignas tú. Sale mejor si el PDF trae las capas. Un plano escaneado o una foto no sirven, porque son una imagen sin líneas que medir.",
   },
   {
     question: "¿Puedo medir un edificio entero?",
