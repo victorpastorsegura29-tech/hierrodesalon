@@ -189,15 +189,39 @@ function writeItem(out: Writer, item: DrawItem) {
   }
 }
 
-/** Escribe el dibujo como DXF de texto. */
-export function writeDxf(drawing: Drawing, lineEnding: "\n" | "\r\n" = "\r\n"): string {
+/**
+ * Escribe el dibujo como DXF de texto.
+ *
+ * `r12`: formato R12 (AC1009), el más antiguo y el que abren sin quejas todos
+ * los programas de CAD aunque no lleve identificadores de objeto. Es el que
+ * se usa para los archivos que la persona va a abrir en su CAD (la biblioteca
+ * de bloques). Las polilíneas salen como POLYLINE y no se guardan las unidades
+ * ($INSUNITS no existe en R12): los bloques se insertan a escala 1.
+ */
+export function writeDxf(drawing: Drawing, lineEnding: "\n" | "\r\n" = "\r\n", options: { r12?: boolean } = {}): string {
   const out = new Writer();
+  const r12 = options.r12 === true;
+  if (r12) {
+    // Un R12 se lee con la página de códigos que diga $DWGCODEPAGE, no en
+    // UTF-8. Se declara Windows-1252 (la de los programas en español) y lo que
+    // no quepa en ella sale como \U+XXXX. Hay que guardarlo con `dxfBytes`.
+    const ascii = (text: string) => text.replace(/[^\x20-\x7e\xa0-\xff]/g, (char) => `\\U+${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`);
+    const legacy = (item: DrawItem): DrawItem =>
+      item.type === "polyline" ? { ...item, legacy: true } : item.type === "text" ? { ...item, text: ascii(item.text) } : item;
+    drawing = { ...drawing, blocks: drawing.blocks.map((block) => ({ ...block, items: block.items.map(legacy) })), items: drawing.items.map(legacy) };
+  }
 
   out.pair(0, "SECTION");
   out.pair(2, "HEADER");
   out.pair(9, "$ACADVER");
-  out.pair(1, "AC1015");
-  if (drawing.insUnits !== null) {
+  out.pair(1, r12 ? "AC1009" : "AC1015");
+  if (r12) {
+    out.pair(9, "$DWGCODEPAGE");
+    out.pair(3, "ANSI_1252");
+    out.pair(9, "$HANDLING");
+    out.pair(70, 0);
+  }
+  if (drawing.insUnits !== null && !r12) {
     out.pair(9, "$INSUNITS");
     out.pair(70, drawing.insUnits);
   }
@@ -205,6 +229,20 @@ export function writeDxf(drawing: Drawing, lineEnding: "\n" | "\r\n" = "\r\n"): 
 
   out.pair(0, "SECTION");
   out.pair(2, "TABLES");
+  if (r12) {
+    // El tipo de línea que usan las capas tiene que existir.
+    out.pair(0, "TABLE");
+    out.pair(2, "LTYPE");
+    out.pair(70, 1);
+    out.pair(0, "LTYPE");
+    out.pair(2, "CONTINUOUS");
+    out.pair(70, 0);
+    out.pair(3, "Solid line");
+    out.pair(72, 65);
+    out.pair(73, 0);
+    out.pair(40, 0);
+    out.pair(0, "ENDTAB");
+  }
   out.pair(0, "TABLE");
   out.pair(2, "LAYER");
   out.pair(70, drawing.layers.length);
@@ -243,4 +281,18 @@ export function writeDxf(drawing: Drawing, lineEnding: "\n" | "\r\n" = "\r\n"): 
   out.pair(0, "EOF");
 
   return out.join(lineEnding);
+}
+
+/**
+ * Bytes de un DXF R12 en Windows-1252 (la página de códigos que declara).
+ * `writeDxf` con `r12` ya deja solo caracteres de esa página entre U+0000 y U+00FF.
+ */
+export function dxfBytes(source: string): Uint8Array {
+  const bytes = new Uint8Array(source.length);
+  for (let index = 0; index < source.length; index++) {
+    const code = source.charCodeAt(index);
+    if (code > 0xff) throw new Error("Carácter fuera de Windows-1252 en un DXF R12");
+    bytes[index] = code;
+  }
+  return bytes;
 }
