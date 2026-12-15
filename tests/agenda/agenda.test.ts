@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+import { buildAlerts, urgencyFor } from "@/lib/agenda/avisos";
+import { loadAgenda, parseAgenda, saveAgenda, serializeAgenda, STORAGE_KEY } from "@/lib/agenda/almacen";
+import { addMonths, addYears, daysBetween, isIsoDate, relativeLabel, weekdayMondayFirst } from "@/lib/agenda/fechas";
+import { buildIcs, escapeIcsText, foldIcsLine } from "@/lib/agenda/ics";
+import { initialInspection, periodicInspection } from "@/lib/agenda/inspecciones";
+import { whatsappNumber } from "@/lib/agenda/mensajes";
+import { emptyAgenda, type AgendaData, type Installation } from "@/lib/agenda/tipos";
+
+function installation(overrides: Partial<Installation> = {}): Installation {
+  return {
+    id: "i1",
+    clientId: "c1",
+    address: "C/ Mayor 1, Valencia",
+    kind: "vivienda",
+    powerKw: 9.2,
+    parkingSpaces: null,
+    initialOverride: "auto",
+    certificateDate: "2022-03-15",
+    inspections: [],
+    notes: "",
+    createdAt: "2026-12-15",
+    ...overrides,
+  };
+}
+
+describe("fechas", () => {
+  it("valida fechas reales", () => {
+    expect(isIsoDate("2024-02-29")).toBe(true);
+    expect(isIsoDate("2023-02-29")).toBe(false);
+    expect(isIsoDate("2023-2-1")).toBe(false);
+  });
+  it("suma meses y años de fecha a fecha, ajustando al último día del mes", () => {
+    expect(addMonths("2026-08-31", 6)).toBe("2027-02-28");
+    expect(addMonths("2027-08-31", 6)).toBe("2028-02-29");
+    expect(addYears("2024-02-29", 5)).toBe("2029-02-28");
+    expect(addMonths("2026-12-15", -12)).toBe("2025-12-15");
+  });
+  it("cuenta días y semanas", () => {
+    expect(daysBetween("2026-12-15", "2027-01-15")).toBe(31);
+    expect(weekdayMondayFirst("2026-12-15")).toBe(1); // martes
+    expect(relativeLabel("2026-12-16", "2026-12-15")).toBe("mañana");
+    expect(relativeLabel("2026-12-05", "2026-12-15")).toBe("hace 10 días");
+  });
+});
+
+describe("inspección inicial (ITC-BT-05, 4.1)", () => {
+  it("vivienda: no", () => {
+    expect(initialInspection(installation()).required).toBe(false);
+  });
+  it("pública concurrencia: siempre", () => {
+    expect(initialInspection(installation({ kind: "publica-concurrencia", powerKw: 3 })).required).toBe(true);
+  });
+  it("umbrales de potencia: estrictamente superior", () => {
+    expect(initialInspection(installation({ kind: "piscina", powerKw: 10 })).required).toBe(false);
+    expect(initialInspection(installation({ kind: "piscina", powerKw: 10.5 })).required).toBe(true);
+    expect(initialInspection(installation({ kind: "local-mojado", powerKw: 25 })).required).toBe(false);
+    expect(initialInspection(installation({ kind: "alumbrado-exterior", powerKw: 5.1 })).required).toBe(true);
+    expect(initialInspection(installation({ kind: "industrial", powerKw: 100 })).required).toBe(false);
+    expect(initialInspection(installation({ kind: "industrial", powerKw: 150 })).required).toBe(true);
+  });
+  it("aparcamientos: desde 25 plazas", () => {
+    expect(initialInspection(installation({ kind: "aparcamiento", parkingSpaces: 24 })).required).toBe(false);
+    expect(initialInspection(installation({ kind: "aparcamiento", parkingSpaces: 25 })).required).toBe(true);
+    expect(initialInspection(installation({ kind: "aparcamiento", parkingSpaces: null })).missing).toBe("plazas");
+  });
+  it("sin potencia no se puede decidir", () => {
+    const check = initialInspection(installation({ kind: "piscina", powerKw: null }));
+    expect(check.required).toBeNull();
+    expect(check.missing).toBe("potencia");
+  });
+  it("lo marcado a mano manda", () => {
+    expect(initialInspection(installation({ kind: "vivienda", initialOverride: "si" })).required).toBe(true);
+    expect(initialInspection(installation({ kind: "quirofano", initialOverride: "no" })).required).toBe(false);
+  });
+});
+
+describe("inspecciones periódicas (ITC-BT-05, 4.2)", () => {
+  it("cada 5 años desde el certificado si no hay inspecciones anotadas", () => {
+    const plan = periodicInspection(installation({ kind: "publica-concurrencia", certificateDate: "2022-03-15" }));
+    expect(plan.everyYears).toBe(5);
+    expect(plan.nextDue).toBe("2027-03-15");
+    expect(plan.baseLabel).toBe("el certificado");
+  });
+  it("desde la última inspección", () => {
+    const plan = periodicInspection(
+      installation({
+        kind: "publica-concurrencia",
+        inspections: [
+          { id: "a", date: "2023-06-01", result: "favorable", body: "", notes: "" },
+          { id: "b", date: "2021-01-10", result: "favorable", body: "", notes: "" },
+        ],
+      }),
+    );
+    expect(plan.nextDue).toBe("2028-06-01");
+    expect(plan.baseLabel).toBe("la última inspección");
+  });
+  it("zonas comunes: 10 años solo por encima de 100 kW", () => {
+    expect(periodicInspection(installation({ kind: "zonas-comunes", powerKw: 100 })).everyYears).toBeNull();
+    const plan = periodicInspection(installation({ kind: "zonas-comunes", powerKw: 120, certificateDate: "2020-01-31" }));
+    expect(plan.everyYears).toBe(10);
+    expect(plan.nextDue).toBe("2030-01-31");
+  });
+  it("vivienda: sin inspecciones periódicas", () => {
+    expect(periodicInspection(installation()).nextDue).toBeNull();
+  });
+  it("condicionada: 6 meses para corregir", () => {
+    const plan = periodicInspection(
+      installation({ kind: "piscina", powerKw: 15, inspections: [{ id: "a", date: "2026-08-31", result: "condicionada", body: "", notes: "" }] }),
+    );
+    expect(plan.fixDeadline).toBe("2027-02-28");
+  });
+  it("falta la fecha", () => {
+    const plan = periodicInspection(installation({ kind: "quirofano", certificateDate: null }));
+    expect(plan.everyYears).toBe(5);
+    expect(plan.nextDue).toBeNull();
+    expect(plan.missing).toBe("fecha");
+  });
+});
+
+describe("avisos", () => {
+  const data: AgendaData = {
+    ...emptyAgenda(),
+    clients: [{ id: "c1", name: "Bar Pepe", phone: "612 345 678", email: "", notes: "", createdAt: "2026-01-01" }],
+    installations: [
+      installation({ id: "i1", kind: "publica-concurrencia", certificateDate: "2022-02-01" }), // vence 2027-02-01
+      installation({ id: "i2", kind: "publica-concurrencia", certificateDate: "2020-06-01" }), // vencida 2025-06-01
+      installation({ id: "i3", kind: "piscina", powerKw: null }), // falta potencia
+    ],
+    appointments: [
+      { id: "a1", date: "2026-12-18", time: "09:30", durationMin: 90, kind: "obra", title: "Cuadro nuevo", clientId: "c1", installationId: "i1", done: false, notes: "" },
+      { id: "a2", date: "2026-12-10", time: "", durationMin: 60, kind: "visita", title: "Hecha", clientId: null, installationId: null, done: true, notes: "" },
+    ],
+  };
+  const alerts = buildAlerts(data, "2026-12-15");
+
+  it("ordena por fecha y deja al final lo que no tiene fecha", () => {
+    expect(alerts.map((alert) => alert.id)).toEqual(["insp-i2", "cita-a1", "insp-i1", "missing-i3"]);
+  });
+  it("clasifica la urgencia con el margen de aviso", () => {
+    expect(alerts[0].urgency).toBe("vencido");
+    expect(alerts[1].urgency).toBe("pronto");
+    expect(alerts[2].urgency).toBe("pronto"); // dentro de 3 meses
+    expect(urgencyFor("2027-04-01", "2026-12-15", 3)).toBe("despues");
+  });
+  it("no incluye las citas hechas", () => {
+    expect(alerts.some((alert) => alert.id === "cita-a2")).toBe(false);
+  });
+
+  it("genera un calendario .ics válido", () => {
+    const ics = buildIcs(alerts, new Date("2026-12-15T10:00:00Z"));
+    expect(ics.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
+    expect(ics).toContain("DTSTART:20261218T093000");
+    expect(ics).toContain("DTEND:20261218T110000");
+    expect(ics).toContain("DTSTART;VALUE=DATE:20250601");
+    expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(3);
+    for (const line of ics.split("\r\n")) expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
+  });
+});
+
+describe("ics", () => {
+  it("escapa comas, puntos y coma y saltos de línea", () => {
+    expect(escapeIcsText("a,b;c\nd")).toBe("a\\,b\;c\\nd");
+  });
+  it("corta líneas largas sin romper letras con tilde", () => {
+    const folded = foldIcsLine(`DESCRIPTION:${"ñ".repeat(80)}`);
+    expect(folded.split("\r\n ").join("")).toBe(`DESCRIPTION:${"ñ".repeat(80)}`);
+  });
+});
+
+describe("guardado", () => {
+  it("guarda y vuelve a leer lo mismo", () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const data: AgendaData = { ...emptyAgenda(), clients: [{ id: "c1", name: "Ana", phone: "", email: "", notes: "", createdAt: "2026-12-15" }] };
+    expect(saveAgenda(storage, data)).toBe(true);
+    expect(store.has(STORAGE_KEY)).toBe(true);
+    expect(loadAgenda(storage).data).toEqual(data);
+  });
+  it("rechaza archivos que no son de la agenda", () => {
+    expect(parseAgenda("hola").ok).toBe(false);
+    expect(parseAgenda('{"version":2}').ok).toBe(false);
+  });
+  it("quita referencias rotas al importar", () => {
+    const text = serializeAgenda({
+      ...emptyAgenda(),
+      installations: [installation({ clientId: "no-existe" })],
+      appointments: [{ id: "a", date: "2026-12-20", time: "", durationMin: 60, kind: "otro", title: "x", clientId: "no-existe", installationId: "i1", done: false, notes: "" }],
+    });
+    const result = parseAgenda(text);
+    expect(result.ok && result.data.installations).toEqual([]);
+    expect(result.ok && result.data.appointments[0].clientId).toBeNull();
+  });
+});
+
+describe("whatsapp", () => {
+  it("normaliza teléfonos españoles", () => {
+    expect(whatsappNumber("612 345 678")).toBe("34612345678");
+    expect(whatsappNumber("+34 612 345 678")).toBe("34612345678");
+    expect(whatsappNumber("0034612345678")).toBe("34612345678");
+    expect(whatsappNumber("123")).toBeNull();
+  });
+});
