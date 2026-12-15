@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LoadLine } from "./load-line";
 import { Logo } from "./logo";
+import { pulseLogoContact } from "./logo-contact";
 import { mainNav } from "./nav";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -18,7 +20,24 @@ export function SiteHeader() {
   const pathname = usePathname();
   const menuId = useId();
   const [compact, setCompact] = useState(false);
-  const [open, setOpen] = useState(false);
+  // El menú del móvil sale en 160 ms antes de ocultarse: "closing" es ese momento.
+  const [menu, setMenu] = useState<"closed" | "open" | "closing">("closed");
+  const open = menu === "open";
+  const setOpen = useCallback((next: boolean | ((value: boolean) => boolean)) => {
+    setMenu((current) => {
+      const wasOpen = current === "open";
+      const wantOpen = typeof next === "function" ? next(wasOpen) : next;
+      if (wantOpen) return "open";
+      return wasOpen ? "closing" : current;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (menu !== "closing") return;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = window.setTimeout(() => setMenu((current) => (current === "closing" ? "closed" : current)), reduceMotion ? 0 : 160);
+    return () => window.clearTimeout(timer);
+  }, [menu]);
 
   useEffect(() => {
     const onScroll = () => setCompact(window.scrollY > 24);
@@ -35,12 +54,12 @@ export function SiteHeader() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, setOpen]);
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
   return (
-    <header className="sticky top-0 z-40 h-16" data-compact={compact || undefined}>
+    <header className="site-header sticky top-0 z-40 h-16" data-compact={compact || undefined}>
       {/* Fondo: se encoge en vertical al compactar */}
       <div
         aria-hidden
@@ -63,7 +82,11 @@ export function SiteHeader() {
             "logo-trigger -ml-1 flex min-h-12 origin-left items-center rounded-control px-1 transition-transform duration-300 ease-out",
             compact && !open && "scale-[0.94]",
           )}
-          onClick={() => setOpen(false)}
+          onClick={() => {
+            setOpen(false);
+            // Al tocar el logo el contacto se cierra y vuelve a abrir a los 1,1 s
+            pulseLogoContact(1100);
+          }}
         >
           <Logo />
         </Link>
@@ -111,16 +134,25 @@ export function SiteHeader() {
         </div>
       </div>
 
+      <LoadLine compact={compact && !open} />
+
       {/* Menú desplegable del móvil */}
       <nav
         id={menuId}
         aria-label="Principal"
-        hidden={!open}
-        className="relative border-b border-border bg-background px-4 pt-1 pb-4 shadow-raised md:hidden"
+        hidden={menu === "closed"}
+        className={cn(
+          "relative border-b border-border bg-background px-4 pt-1 pb-4 shadow-raised md:hidden",
+          menu === "open" ? "menu-in" : menu === "closing" ? "menu-out" : null,
+        )}
       >
         <ul className="grid gap-1">
-          {mainNav.map((item) => (
-            <li key={item.href}>
+          {mainNav.map((item, index) => (
+            <li
+              key={item.href}
+              className={cn(menu === "open" && "menu-in")}
+              style={{ "--menu-delay": `${index * 30}ms` } as CSSProperties}
+            >
               <Link
                 href={item.href}
                 aria-current={isActive(item.href) ? "page" : undefined}

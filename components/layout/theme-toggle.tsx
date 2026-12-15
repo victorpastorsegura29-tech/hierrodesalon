@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect, type MouseEvent } from "react";
 import { Moon, Sun } from "lucide-react";
 import { THEME_STORAGE_KEY } from "./theme-script";
 
@@ -46,15 +46,45 @@ export function ThemeToggle() {
     return () => media.removeEventListener("change", onChange);
   }, []);
 
-  const toggle = useCallback(() => {
-    const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+  const toggle = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    const root = document.documentElement;
+    const current = root.getAttribute("data-theme") === "dark" ? "dark" : "light";
     const next: Theme = current === "dark" ? "light" : "dark";
-    applyTheme(next);
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, next);
-    } catch {
-      // Sin almacenamiento (modo privado estricto): el cambio vale para esta visita.
+    const save = () => {
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // Sin almacenamiento (modo privado estricto): el cambio vale para esta visita.
+      }
+    };
+
+    // El tema nuevo se abre en círculo desde el botón (480 ms). Sin la API o
+    // con el movimiento reducido, cambia al instante.
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (typeof document.startViewTransition !== "function" || reduceMotion) {
+      applyTheme(next);
+      save();
+      return;
     }
+
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+
+    // Mientras dura, la cabecera entra en el círculo con el resto de la página
+    root.setAttribute("data-theme-switching", "");
+    const transition = document.startViewTransition(() => applyTheme(next));
+    save();
+    transition.ready
+      .then(() => {
+        root.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+          { duration: 480, easing: "cubic-bezier(0.65, 0, 0.35, 1)", pseudoElement: "::view-transition-new(root)" },
+        );
+      })
+      .catch(() => undefined);
+    transition.finished.finally(() => root.removeAttribute("data-theme-switching"));
   }, []);
 
   return (

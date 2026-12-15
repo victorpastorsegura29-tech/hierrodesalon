@@ -203,7 +203,10 @@
 @layer base {
   html {
     scroll-behavior: smooth;
-    scroll-padding-top: 5rem;
+    /* Igual al alto de la cabecera (4rem). Next compara el principio de la
+       página nueva con este margen: si fuera mayor, al entrar en la portada
+       bajaba solo hasta la segunda sección. */
+    scroll-padding-top: 4rem;
     -webkit-text-size-adjust: 100%;
   }
 
@@ -449,10 +452,134 @@ html[data-js] .reveal.is-visible {
   animation: skeleton-pulse 1.6s ease-in-out infinite;
 }
 
-/* Transición entre páginas (View Transitions): fundido corto */
+/* ------------------------------------------------------------------ */
+/* Transiciones entre páginas y de tema (View Transitions)             */
+/* ------------------------------------------------------------------ */
+
+/* El fondo de la página (cabecera, pie y fondo) cambia sin fundido: solo se
+   mueve el contenido. Los clics no se pierden mientras dura la animación. */
+::view-transition {
+  pointer-events: none;
+}
+
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: 180ms;
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* La cabecera queda fija y por encima del contenido que se mueve */
+.site-header {
+  view-transition-name: site-header;
+}
+
+/* Al cambiar de tema la cabecera entra en el círculo con el resto */
+html[data-theme-switching] .site-header {
+  view-transition-name: none;
+}
+
+::view-transition-group(site-header) {
+  z-index: 100;
+  animation: none;
+}
+
+::view-transition-old(site-header) {
+  display: none;
+}
+
+::view-transition-new(site-header) {
+  animation: none;
+}
+
+/* Cambio de página normal: lo que sale funde en 160 ms y lo que entra funde y
+   sube 8 px en 240 ms, cuando lo anterior ya se ha ido. */
+::view-transition-group(.page-in),
+::view-transition-group(.page-out) {
+  animation: none;
+}
+
+::view-transition-old(.page-out) {
+  animation: page-out 160ms var(--ease-out) both;
+}
+
+::view-transition-new(.page-in) {
+  animation: page-in 240ms var(--ease-out) 120ms both;
+}
+
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* De la tarjeta a la página: el icono y el título viajan en 340 ms */
+::view-transition-group(.calc-morph) {
+  animation-duration: 340ms;
+  animation-timing-function: var(--ease-io);
+}
+
+::view-transition-old(.calc-morph),
+::view-transition-new(.calc-morph) {
+  animation-duration: 340ms;
+  animation-timing-function: var(--ease-io);
+}
+
+/* Línea de carga bajo la cabecera: avanza mientras llega la página */
+@keyframes load-line {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.85);
+  }
+}
+
+.load-line {
+  transform-origin: left;
+  transform: scaleX(0);
+}
+
+.load-line[data-state="loading"] {
+  animation: load-line 2.4s var(--ease-out) forwards;
+}
+
+.load-line[data-state="done"] {
+  transform: scaleX(1);
+  opacity: 0;
+  transition:
+    transform 160ms var(--ease-out),
+    opacity 200ms linear 160ms;
+}
+
+/* Menú del móvil: baja 10 px y funde; los enlaces entran de 30 en 30 ms */
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+
+.menu-in {
+  animation: menu-in 220ms var(--ease-out) both;
+  animation-delay: var(--menu-delay, 0ms);
+}
+
+@keyframes menu-out {
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+.menu-out {
+  animation: menu-out 160ms var(--ease-out) both;
 }
 
 /* Quien tiene reducido el movimiento lo ve todo sin animación */
@@ -579,6 +706,17 @@ html[data-js] .reveal.is-visible {
 
 .toast-in {
   animation: toast-in 220ms var(--ease-out);
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.toast-out {
+  animation: toast-out 160ms var(--ease-out) both;
 }
 
 /* ------------------------------------------------------------------ */

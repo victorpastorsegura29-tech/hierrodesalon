@@ -1,13 +1,14 @@
-import type { ReactNode } from "react";
+import { ViewTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { JsonLd } from "@/components/confianza/json-ld";
 import { NormTag } from "@/components/confianza/norm-tag";
-import { CalculatorCard } from "@/components/inicio/calculator-card";
+import { CalculatorCard, calculatorTransitionName } from "@/components/inicio/calculator-card";
+import { CalculatorIcon } from "@/components/inicio/calculator-icon";
 import { FaqList } from "@/components/inicio/faq-list";
 import { siteConfig } from "@/config/sitio";
 import type { Faq } from "@/content/preguntas";
-import type { CalculatorEntry } from "@/lib/calculadoras";
+import { calculatorPath, calculators, type CalculatorEntry } from "@/lib/calculadoras";
 
 interface Breadcrumb {
   href?: string;
@@ -51,6 +52,9 @@ export function CalculatorPage({
   path,
 }: CalculatorPageProps) {
   const absolute = (href: string) => `${siteConfig.url}${href}`;
+  // La calculadora de esta página en el catálogo: su icono y su título vienen
+  // viajando desde la tarjeta en la que se pulsó.
+  const entry = path ? calculators.find((candidate) => calculatorPath(candidate) === path) : undefined;
 
   return (
     // El margen inferior extra en el móvil deja sitio a la barra de resultado.
@@ -106,9 +110,18 @@ export function CalculatorPage({
       </nav>
 
       <header className="mt-2 mb-6 max-w-3xl lg:mb-8">
-        <h1 className="text-[clamp(2rem,4vw,3rem)] leading-[1.02] font-extrabold text-balance text-foreground">
-          {title}
-        </h1>
+        {entry ? (
+          <ViewTransition name={calculatorTransitionName(entry, "icon")} share="calc-morph" default="none">
+            <span className="mb-4 flex size-12 items-center justify-center rounded-control bg-muted text-foreground">
+              <CalculatorIcon name={entry.icon} className="size-6" />
+            </span>
+          </ViewTransition>
+        ) : null}
+        <ViewTransition name={entry ? calculatorTransitionName(entry, "title") : undefined} share="calc-morph" default="none">
+          <h1 className="w-fit text-[clamp(2rem,4vw,3rem)] leading-[1.02] font-extrabold text-balance text-foreground">
+            {title}
+          </h1>
+        </ViewTransition>
         <p className="mt-2 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">{description}</p>
         <NormTag className="mt-4">{norm}</NormTag>
       </header>

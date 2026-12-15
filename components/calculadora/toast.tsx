@@ -9,6 +9,8 @@ interface ToastState {
   id: number;
   message: string;
   kind: ToastKind;
+  /** El aviso está saliendo (baja y funde en 160 ms). */
+  leaving?: boolean;
 }
 
 interface ToastApi {
@@ -25,7 +27,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback((message: string, kind: ToastKind = "ok") => {
     if (timerRef.current) clearTimeout(timerRef.current);
     setToast({ id: Date.now(), message, kind });
-    timerRef.current = setTimeout(() => setToast(null), 2800);
+    timerRef.current = setTimeout(() => {
+      setToast((current) => (current ? { ...current, leaving: true } : current));
+      timerRef.current = setTimeout(() => setToast(null), 160);
+    }, 2800);
   }, []);
 
   const api = useMemo(() => ({ show }), [show]);
@@ -43,7 +48,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={toast.id}
             data-theme="dark"
-            className="toast-in pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-control border border-display-line bg-display px-4 py-3 text-sm font-medium text-on-display shadow-raised"
+            className={`${toast.leaving ? "toast-out" : "toast-in"} pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-control border border-display-line bg-display px-4 py-3 text-sm font-medium text-on-display shadow-raised`}
           >
             {toast.kind === "ok" ? (
               <Check aria-hidden className="size-4 shrink-0 text-ok" />

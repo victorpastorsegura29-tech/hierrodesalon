@@ -1,9 +1,15 @@
+import { ViewTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { calculatorPath, type CalculatorEntry } from "@/lib/calculadoras";
 import { cn } from "@/lib/utils";
 import { CalculatorIcon } from "./calculator-icon";
+
+/** Nombre compartido entre la tarjeta y la cabecera de la página, para que viajen de una a otra. */
+export function calculatorTransitionName(entry: Pick<CalculatorEntry, "slug">, part: "icon" | "title"): string {
+  return `calc-${part}-${entry.slug}`;
+}
 
 /**
  * Tarjeta de calculadora: borde fino, el código (E1, T2) en monoespaciada,
@@ -15,19 +21,32 @@ import { CalculatorIcon } from "./calculator-icon";
  * completa se recorra rápido; desde tableta pasa a tarjeta vertical.
  */
 export function CalculatorCard({ entry, className }: { entry: CalculatorEntry; className?: string }) {
+  // El icono y el título viajan hasta la cabecera de la página al abrirla (solo si está publicada)
+  const travel = (part: "icon" | "title", node: ReactNode) =>
+    entry.available ? (
+      <ViewTransition name={calculatorTransitionName(entry, part)} share="calc-morph" default="none">
+        {node}
+      </ViewTransition>
+    ) : (
+      node
+    );
+
   const body = (
     <>
-      <span
-        className={cn(
-          "flex size-11 shrink-0 items-center justify-center rounded-control bg-muted",
-          entry.available ? "text-foreground" : "text-muted-foreground",
-        )}
-      >
-        <CalculatorIcon name={entry.icon} />
-      </span>
+      {travel(
+        "icon",
+        <span
+          className={cn(
+            "flex size-11 shrink-0 items-center justify-center rounded-control bg-muted",
+            entry.available ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
+          <CalculatorIcon name={entry.icon} />
+        </span>,
+      )}
 
       <div className="flex min-w-0 flex-1 flex-col sm:mt-4">
-        <h3 className="pr-1 text-[1.0625rem] leading-snug font-bold text-foreground sm:text-lg">{entry.name}</h3>
+        {travel("title", <h3 className="w-fit pr-1 text-[1.0625rem] leading-snug font-bold text-foreground sm:text-lg">{entry.name}</h3>)}
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground sm:mt-1.5">{entry.description}</p>
         <p className="mt-auto flex flex-wrap items-center gap-x-2.5 gap-y-1.5 pt-3 sm:pt-4 sm:pr-8">
           <span className="rounded-tag border border-input px-1.5 py-1 font-mono text-[0.6875rem] leading-none font-semibold tracking-[0.06em] text-foreground">
