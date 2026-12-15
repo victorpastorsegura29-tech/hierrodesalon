@@ -6,7 +6,7 @@
 // (/lib/documentos) y el borrador se guarda en el propio dispositivo.
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, FileDown, FileText, FileUp, RotateCcw } from "lucide-react";
+import { ChevronDown, FileDown, FileText, FileUp, Map as MapIcon, RotateCcw, Undo2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { StatusLight } from "@/components/calculadora/status-light";
 import { Button } from "@/components/ui/button";
@@ -15,10 +15,12 @@ import { DISCLAIMER } from "@/config/sitio";
 import type { ComplianceStatus } from "@/lib/calc/tipos";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { worstStatus, type Check, type FormSection as SectionId } from "@/lib/documentos/calculo";
+import { dossierFromPlan } from "@/lib/documentos/desde-plano";
 import { buildDocuments } from "@/lib/documentos/documentos";
 import { emptyDossier, exampleDossier, parseDossier, type ExampleName } from "@/lib/documentos/expediente";
 import { KIND_NAMES } from "@/lib/documentos/modelos/hojas";
 import type { Dossier } from "@/lib/documentos/tipos";
+import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY, type PlanExtract } from "@/lib/planos/extracto";
 import { cn } from "@/lib/utils";
 import { FormSection, StatusDot } from "./campos";
 import { CircuitsSection } from "./circuitos";
@@ -56,6 +58,37 @@ function loadDraft(): Dossier | null {
 }
 
 /** Lo ya escrito en cada apartado, para verlo con el apartado cerrado. */
+/** Último resumen sacado de /planos, si lo hay. */
+function loadPlanExtract(): PlanExtract | null {
+  try {
+    return parsePlanExtract(window.localStorage.getItem(PLAN_EXTRACT_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** Datos traídos del plano: lo que se ha rellenado y el expediente de antes, para deshacerlo. */
+interface PlanImportState {
+  unitName: string;
+  filled: string[];
+  review: string[];
+  previous: Dossier;
+}
+
+/**
+ * Se llega desde /planos: hay que traer sus datos al abrir. Lo dice el aviso
+ * que deja /planos (al navegar dentro de la web la dirección nueva aún no está
+ * puesta cuando se pinta la página) o «?desde=plano» en la dirección.
+ */
+function arrivedFromPlan(): boolean {
+  try {
+    if (window.sessionStorage.getItem(PLAN_IMPORT_PENDING_KEY) === "documentos") return true;
+  } catch {
+    // Sin almacenamiento: queda la dirección
+  }
+  return new URLSearchParams(window.location.search).get("desde") === "plano";
+}
+
 function sectionSummary(id: SectionId, dossier: Dossier): string {
   const join = (parts: Array<string | null | false>) => parts.filter(Boolean).join(" · ");
   switch (id) {
@@ -132,7 +165,17 @@ export function DocumentWorkspace({ assetBase = "" }: DocumentWorkspaceProps) {
 }
 
 function Editor({ assetBase }: { assetBase: string }) {
-  const [dossier, setDossier] = useState<Dossier>(() => loadDraft() ?? emptyDossier());
+  // Al llegar desde /planos, el plano se aplica sobre el borrador que hubiera (titular e instalador se conservan)
+  const [initial] = useState(() => {
+    const draft = loadDraft() ?? emptyDossier();
+    const extract = arrivedFromPlan() ? loadPlanExtract() : null;
+    if (!extract) return { dossier: draft, planImport: null };
+    const imported = dossierFromPlan(extract, draft);
+    return { dossier: imported.dossier, planImport: { unitName: extract.unitName, filled: imported.filled, review: imported.review, previous: draft } };
+  });
+  const [dossier, setDossier] = useState<Dossier>(initial.dossier);
+  const [planImport, setPlanImport] = useState<PlanImportState | null>(initial.planImport);
+  const [planExtract] = useState<PlanExtract | null>(loadPlanExtract);
   const [openSections, setOpenSections] = useState<ReadonlySet<SectionId>>(() => new Set<SectionId>(["tipo"]));
   const [openCircuits, setOpenCircuits] = useState<ReadonlySet<string>>(() => new Set());
   const [confirmReset, setConfirmReset] = useState(false);
@@ -165,6 +208,23 @@ function Editor({ assetBase }: { assetBase: string }) {
     return () => window.clearTimeout(timer);
   }, [dossier]);
 
+  // Quita «?desde=plano» de la dirección para que recargar la página no vuelva a traer el plano encima de lo corregido
+  useEffect(() => {
+    try {
+      window.sessionStorage.removeItem(PLAN_IMPORT_PENDING_KEY);
+    } catch {
+      // Nada que quitar
+    }
+    // La dirección cambia justo después de pintar al navegar dentro de la web: se mira un momento después
+    const timer = window.setTimeout(() => {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("desde") !== "plano") return;
+      url.searchParams.delete("desde");
+      window.history.replaceState(window.history.state, "", url);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const toggleSection = (id: SectionId) =>
     setOpenSections((current) => {
       const next = new Set(current);
@@ -196,6 +256,15 @@ function Editor({ assetBase }: { assetBase: string }) {
     setOpenCircuits(new Set());
     setConfirmReset(false);
     setFileError(null);
+    setPlanImport(null);
+  };
+
+  /** Trae al expediente lo medido en el último plano. */
+  const importPlan = () => {
+    if (!planExtract) return;
+    const imported = dossierFromPlan(planExtract, dossier);
+    replaceDossier(imported.dossier, ["tipo", "circuitos"]);
+    setPlanImport({ unitName: planExtract.unitName, filled: imported.filled, review: imported.review, previous: dossier });
   };
 
   const loadExample = (name: ExampleName) => replaceDossier({ ...exampleDossier(name), region: dossier.region }, ["tipo", "circuitos"]);
@@ -263,6 +332,12 @@ function Editor({ assetBase }: { assetBase: string }) {
         <Button variant="outline" size="compact" onClick={() => loadExample("premises")}>
           Ejemplo: local
         </Button>
+        {planExtract ? (
+          <Button variant="outline" size="compact" onClick={importPlan} title={`Rellena con lo medido en el plano: ${planExtract.unitName}`}>
+            <MapIcon aria-hidden />
+            Traer del plano
+          </Button>
+        ) : null}
         <span className="hidden flex-1 sm:block" />
         <Button variant="ghost" size="compact" onClick={saveCopy}>
           <FileDown aria-hidden />
@@ -297,6 +372,34 @@ function Editor({ assetBase }: { assetBase: string }) {
       {fileError ? (
         <Notice tone="warn" className="mb-4">
           {fileError}
+        </Notice>
+      ) : null}
+      {planImport ? (
+        <Notice title={`Datos traídos del plano: ${planImport.unitName}`} className="mb-4">
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">
+            {planImport.filled.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          {planImport.review.length > 0 ? (
+            <>
+              <p className="mt-2 text-sm font-semibold">Revisa a mano:</p>
+              <ul className="mt-0.5 list-disc space-y-0.5 pl-5 text-sm">
+                {planImport.review.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="outline" size="compact" onClick={() => replaceDossier(planImport.previous)}>
+              <Undo2 aria-hidden />
+              Deshacer
+            </Button>
+            <Button variant="ghost" size="compact" onClick={() => setPlanImport(null)}>
+              Entendido
+            </Button>
+          </div>
         </Notice>
       ) : null}
       {isExample ? (

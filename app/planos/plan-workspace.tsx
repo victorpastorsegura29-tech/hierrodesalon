@@ -34,6 +34,7 @@ import { circuitColor } from "./colores";
 import { BuildingView } from "./edificio-vista";
 import { csvNumber, downloadText, toCsvText } from "./descargar";
 import { PlanModel } from "./plan-model";
+import { PlanHandOff } from "./llevar-a-documentos";
 import { useBuildingAnalysis, type AnalysisFailure, type PlanFile } from "./use-analisis";
 import type { ModelSelection } from "./visor-tipos";
 
@@ -645,6 +646,9 @@ export function PlanWorkspace() {
 
       {building && info ? (
         <>
+          {/* ----- Memoria y presupuesto ----- */}
+          <PlanHandOff building={building} />
+
           {/* ----- Ajustes ----- */}
           <Card className="p-4 sm:p-6">
             <h2 className="label-instrument mb-4 text-muted-foreground">Ajustes de la medición</h2>

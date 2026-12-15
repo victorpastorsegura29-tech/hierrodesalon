@@ -36,13 +36,15 @@ interface TextInputProps {
   /** Valores habituales que el navegador ofrece al escribir. */
   suggestions?: ReadonlyArray<string>;
   type?: "text" | "date" | "email" | "tel";
+  /** La etiqueta solo para lectores de pantalla (dentro de una tabla con cabecera). */
+  hideLabel?: boolean;
 }
 
-export function TextInput({ label, value, onChange, placeholder, hint, className, inputMode, autoComplete = "off", suggestions, type = "text" }: TextInputProps) {
+export function TextInput({ label, value, onChange, placeholder, hint, className, inputMode, autoComplete = "off", suggestions, type = "text", hideLabel }: TextInputProps) {
   const id = useId();
   return (
     <div className={className}>
-      <label htmlFor={id} className={LABEL}>
+      <label htmlFor={id} className={hideLabel ? "sr-only" : LABEL}>
         {label}
       </label>
       <input
@@ -117,6 +119,8 @@ interface NumberInputProps {
   className?: string;
   /** Valores normalizados que se ofrecen al escribir. */
   suggestions?: ReadonlyArray<number>;
+  /** La etiqueta solo para lectores de pantalla (dentro de una tabla con cabecera). */
+  hideLabel?: boolean;
 }
 
 /**
@@ -124,14 +128,14 @@ interface NumberInputProps {
  * punto. Mientras se escribe enseña el texto tal cual; al salir, el número
  * ya leído.
  */
-export function NumberInput({ label, unit, value, onChange, hint, placeholder, className, suggestions }: NumberInputProps) {
+export function NumberInput({ label, unit, value, onChange, hint, placeholder, className, suggestions, hideLabel }: NumberInputProps) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? numberText(value);
   const invalid = draft !== null && draft.trim() !== "" && parseDecimal(draft) === null;
   return (
     <div className={className}>
-      <label htmlFor={id} className={LABEL}>
+      <label htmlFor={id} className={hideLabel ? "sr-only" : LABEL}>
         {label}
       </label>
       <div className="relative">
