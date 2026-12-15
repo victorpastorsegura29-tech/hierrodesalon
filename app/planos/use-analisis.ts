@@ -8,12 +8,31 @@
 import { useEffect, useRef, useState } from "react";
 import { DxfError, parseDxf, type DxfDocument } from "@/lib/planos/dxf";
 import { analyzeBuilding, type BuildingAnalysis, type BuildingOptionsInput } from "@/lib/planos/edificio";
+import type { PdfSymbol, ScaleSource } from "@/lib/planos/pdf-geometria";
 import type { AnalysisRequest, AnalysisResponse, WorkerFile } from "./analisis-worker";
 import { forgetWorker, linkBuildingToWorker, receiveFloorData, type GeometryWorker } from "./visor/fuente";
 
 export interface PlanFile extends WorkerFile {
   /** Tamaño del archivo, en bytes. */
   size: number;
+  /** Si sale de una página de un PDF: de cuál y cómo se ha leído. */
+  pdf?: PdfFileInfo;
+}
+
+/** Cómo se ha convertido una página de PDF en plano. */
+export interface PdfFileInfo {
+  /** PDF del que sale (para volver a convertirlo con otra escala). */
+  source: number;
+  /** Nombre del PDF. */
+  fileName: string;
+  page: number;
+  pageCount: number;
+  scale: number;
+  scaleSource: ScaleSource;
+  scaleText: string | null;
+  hasLayers: boolean;
+  wallWidthsMm: number[];
+  symbols: PdfSymbol[];
 }
 
 export interface AnalysisFailure {

@@ -1,6 +1,6 @@
 "use client";
 
-// Medición sobre plano: se suben uno o varios DXF, se leen en el propio
+// Medición sobre plano: se suben uno o varios DXF (o PDF), se leen en el propio
 // navegador (los archivos no salen del dispositivo) y se enseñan el modelo 3D,
 // los circuitos y la lista de cable y tubo. Un plano de una vivienda se ve como
 // siempre; uno de un edificio (varias plantas, locales, oficinas...) se ve por
@@ -23,6 +23,8 @@ import { formatNumber, parseDecimal } from "@/lib/formato";
 import type { LayerInfo, PlanAnalysis } from "@/lib/planos/analizar";
 import { POINT_KIND_NAMES, type LayerRole, type PointKind } from "@/lib/planos/clasificar";
 import { decodeDxfBytes, DxfError } from "@/lib/planos/dxf";
+import { looksLikePdf, PdfError, type ExtractedPdf } from "@/lib/planos/pdf";
+import type { SymbolRegistry } from "@/lib/planos/pdf-geometria";
 import { DEFAULT_PREMISES_CRITERIA, type BuildingAnalysis, type BuildingOptionsInput, type FloorSettings, type UnitSettings } from "@/lib/planos/edificio";
 import { EXAMPLE_BUILDINGS, exampleBuildingDxf, type ExampleBuilding } from "@/lib/planos/ejemplo-edificio";
 import { EXAMPLE_PLANS, exampleDxf, type ExamplePlan } from "@/lib/planos/ejemplos";
@@ -33,6 +35,8 @@ import { Tile } from "./casilla";
 import { circuitColor } from "./colores";
 import { BuildingView } from "./edificio-vista";
 import { csvNumber, downloadText, toCsvText } from "./descargar";
+import { readPdf } from "./leer-pdf";
+import { pdfScaleOf, pdfToPlanFiles, PdfSummary, PlanFormatsGuide, SymbolPreview, type PdfScaleChoice } from "./pdf-plano";
 import { PlanModel } from "./plan-model";
 import { useBuildingAnalysis, type AnalysisFailure, type PlanFile } from "./use-analisis";
 import type { ModelSelection } from "./visor-tipos";
@@ -222,6 +226,12 @@ export function PlanWorkspace() {
   // Circuito o punto elegido en el modelo.
   const [selection, setSelection] = useState<ModelSelection | null>(null);
   const [dragging, setDragging] = useState(false);
+  // PDF ya abiertos (para convertirlos otra vez si cambia la escala) y la escala elegida.
+  const pdfSources = useRef(new Map<number, ExtractedPdf>());
+  // Nombres de los símbolos de los PDF: el mismo dibujo se llama igual en todas las páginas.
+  const symbolRegistry = useRef<SymbolRegistry>([]);
+  const [pdfScale, setPdfScale] = useState<PdfScaleChoice>("auto");
+  const [pdfScaleOther, setPdfScaleOther] = useState("");
   const replaceRef = useRef<HTMLInputElement>(null);
   const addRef = useRef<HTMLInputElement>(null);
   const nextId = useRef(1);
@@ -248,6 +258,8 @@ export function PlanWorkspace() {
     else if (keep === "names") setSettings((current) => ({ ...current, floors: {}, units: {} }));
     setFromExample(example);
     setFiles(next);
+    // Los PDF que ya no se usan se olvidan (pueden pesar mucho).
+    for (const source of [...pdfSources.current.keys()]) if (!next.some((file) => file.pdf?.source === source)) pdfSources.current.delete(source);
   }, []);
 
   /** Lee archivos elegidos o soltados y los pone en lugar de los de ahora o detrás de ellos. */
@@ -262,8 +274,23 @@ export function PlanWorkspace() {
       setReading(true);
       try {
         const read: PlanFile[] = [];
+        const scale = pdfScaleOf(pdfScale, pdfScaleOther);
         for (const file of chosen) {
-          read.push({ id: nextId.current++, name: file.name, text: decodeDxfBytes(new Uint8Array(await file.arrayBuffer())), size: file.size });
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          if (looksLikePdf(bytes) || /\.pdf$/i.test(file.name)) {
+            // Un PDF puede traer varias plantas, una por página: cada una entra como un archivo.
+            const source = nextId.current++;
+            const extracted = await readPdf(bytes);
+            pdfSources.current.set(source, extracted);
+            try {
+              read.push(...pdfToPlanFiles(extracted, source, file.name, scale, file.size, () => nextId.current++, symbolRegistry.current));
+            } catch (problem) {
+              pdfSources.current.delete(source);
+              throw problem;
+            }
+          } else {
+            read.push({ id: nextId.current++, name: file.name, text: decodeDxfBytes(bytes), size: file.size });
+          }
         }
         if (mode === "add" && !fromExample) {
           // Un archivo con el mismo nombre que uno que ya está es una versión nueva de ese: lo sustituye.
@@ -274,12 +301,44 @@ export function PlanWorkspace() {
           applyFiles(read, false);
         }
       } catch (problem) {
-        setReadError(problem instanceof DxfError ? problem.message : "No se ha podido leer el archivo.");
+        setReadError(problem instanceof DxfError || problem instanceof PdfError ? problem.message : "No se ha podido leer el archivo.");
       } finally {
         setReading(false);
       }
     },
-    [files, fromExample, applyFiles],
+    [files, fromExample, applyFiles, pdfScale, pdfScaleOther],
+  );
+
+  /**
+   * Cambia la escala de los PDF: se vuelven a convertir (con números nuevos,
+   * para que el análisis no use los de antes) y se guardan las correcciones
+   * de capas y símbolos, que van por nombre.
+   */
+  const changePdfScale = useCallback(
+    (choice: PdfScaleChoice, other: string) => {
+      setPdfScale(choice);
+      setPdfScaleOther(other);
+      if (!files.some((file) => file.pdf)) return;
+      const scale = pdfScaleOf(choice, other);
+      if (choice === "other" && scale === null) return;
+      const next: PlanFile[] = [];
+      const done = new Set<number>();
+      for (const file of files) {
+        if (!file.pdf) {
+          next.push(file);
+          continue;
+        }
+        if (done.has(file.pdf.source)) continue;
+        done.add(file.pdf.source);
+        const extracted = pdfSources.current.get(file.pdf.source);
+        if (!extracted) continue;
+        const pages = new Set(files.filter((other) => other.pdf?.source === file.pdf?.source).map((other) => other.pdf?.page));
+        const converted = pdfToPlanFiles(extracted, file.pdf.source, file.pdf.fileName, scale, file.size, () => nextId.current++, symbolRegistry.current);
+        next.push(...converted.filter((page) => pages.has(page.pdf?.page)));
+      }
+      applyFiles(next, false, "everything");
+    },
+    [files, applyFiles],
   );
 
   const openExample = useCallback(
@@ -342,6 +401,8 @@ export function PlanWorkspace() {
   };
 
   const wiredPoints = analysis ? analysis.points.filter((point) => point.kind !== "panel").length : 0;
+  // Símbolos sacados de los PDF, por nombre, para enseñar su dibujo al asignarlos.
+  const pdfSymbols = useMemo(() => new Map(files.flatMap((file) => file.pdf?.symbols ?? []).map((symbol) => [symbol.name, symbol])), [files]);
   const info = useMemo(() => (building ? drawingInfo(building) : null), [building]);
   const firstFile = building?.files[0];
   const unitHint = building
@@ -371,19 +432,19 @@ export function PlanWorkspace() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <p className="text-[0.9375rem] font-medium text-foreground">
-              {files.length === 0 ? "Sube la planta en formato DXF" : files.length === 1 ? files[0].name : `${files.length} archivos`}
+              {files.length === 0 ? "Sube la planta en DXF o en PDF" : files.length === 1 ? files[0].name : `${files.length} archivos`}
             </p>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-              El plano se lee en tu dispositivo: no se envía a ningún servidor. Si lo tienes en DWG, ábrelo en tu programa de CAD y usa «Guardar como» DXF. Si es un edificio y cada planta va en su archivo, súbelos todos juntos.
+              El plano se lee en tu dispositivo: no se envía a ningún servidor. Vale el DXF o el PDF que sale del programa de CAD (no uno escaneado). Si es un edificio y cada planta va en su archivo, súbelos todos juntos.
             </p>
           </div>
           <input
             ref={replaceRef}
             type="file"
             multiple
-            accept=".dxf,application/dxf,image/vnd.dxf"
+            accept=".dxf,.pdf,application/dxf,image/vnd.dxf,application/pdf"
             className="sr-only"
-            aria-label="Archivos DXF del plano"
+            aria-label="Archivos DXF o PDF del plano"
             onChange={(event) => {
               void openFiles([...(event.target.files ?? [])], "replace");
               // Así se puede volver a elegir el mismo archivo después de corregirlo.
@@ -394,9 +455,9 @@ export function PlanWorkspace() {
             ref={addRef}
             type="file"
             multiple
-            accept=".dxf,application/dxf,image/vnd.dxf"
+            accept=".dxf,.pdf,application/dxf,image/vnd.dxf,application/pdf"
             className="sr-only"
-            aria-label="Añadir archivos DXF de otras plantas"
+            aria-label="Añadir archivos DXF o PDF de otras plantas"
             onChange={(event) => {
               void openFiles([...(event.target.files ?? [])], "add");
               event.target.value = "";
@@ -411,7 +472,7 @@ export function PlanWorkspace() {
             ) : null}
             <Button onClick={() => replaceRef.current?.click()} loading={busy}>
               <FileUp aria-hidden />
-              {files.length > 0 ? "Cambiar de plano" : "Elegir archivo DXF"}
+              {files.length > 0 ? "Cambiar de plano" : "Elegir DXF o PDF"}
             </Button>
           </div>
         </div>
@@ -432,8 +493,17 @@ export function PlanWorkspace() {
             ))}
           </ul>
         ) : null}
+        <PdfSummary
+          files={files}
+          choice={pdfScale}
+          other={pdfScaleOther}
+          onChoice={(choice) => changePdfScale(choice, pdfScaleOther)}
+          onOther={(value) => changePdfScale("other", value)}
+          sizeM={building && !busy ? building.floors[0]?.analysis.sizeM ?? null : null}
+        />
+        <PlanFormatsGuide />
         <div className="mt-5 border-t border-border pt-4">
-          <p className="text-sm text-muted-foreground">¿No tienes un DXF a mano? Prueba con un plano de ejemplo:</p>
+          <p className="text-sm text-muted-foreground">¿No tienes un plano a mano? Prueba con uno de ejemplo:</p>
           <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {EXAMPLE_PLANS.map((example: ExamplePlan) => (
               <li key={example.id} className="flex flex-col gap-2 rounded-control border border-border p-3">
@@ -754,16 +824,30 @@ export function PlanWorkspace() {
                 <summary className="cursor-pointer text-[0.9375rem] font-medium text-foreground">Bloques sin reconocer ({info.unknownBlocks.length})</summary>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Si alguno es un mecanismo eléctrico, di cuál y se añadirá a la medición.</p>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  {info.unknownBlocks.map((block) => (
-                    <SelectField
-                      key={block.name}
-                      label={`${block.name} (${block.count})`}
-                      options={[{ value: "none", label: "No es un símbolo eléctrico" }, ...(Object.keys(POINT_KIND_NAMES) as PointKind[]).map((kind) => ({ value: kind, label: POINT_KIND_NAMES[kind] }))]}
-                      value={settings.blockKinds[block.name] ?? "none"}
-                      onChange={(value) => set("blockKinds", { ...settings.blockKinds, [block.name]: value })}
-                      hint={`Capa ${block.layer}`}
-                    />
-                  ))}
+                  {info.unknownBlocks.map((block) => {
+                    const drawn = pdfSymbols.get(block.name);
+                    const field = (
+                      <SelectField
+                        key={block.name}
+                        className={drawn ? "min-w-0 flex-1" : undefined}
+                        label={`${block.name} (${block.count})`}
+                        options={[{ value: "none", label: "No es un símbolo eléctrico" }, ...(Object.keys(POINT_KIND_NAMES) as PointKind[]).map((kind) => ({ value: kind, label: POINT_KIND_NAMES[kind] }))]}
+                        value={settings.blockKinds[block.name] ?? "none"}
+                        onChange={(value) => set("blockKinds", { ...settings.blockKinds, [block.name]: value })}
+                        hint={drawn ? "Dibujo sacado del PDF" : `Capa ${block.layer}`}
+                      />
+                    );
+                    return drawn ? (
+                      <div key={block.name} className="flex items-start gap-3">
+                        <div className="pt-8">
+                          <SymbolPreview symbol={drawn} />
+                        </div>
+                        {field}
+                      </div>
+                    ) : (
+                      field
+                    );
+                  })}
                 </div>
               </details>
             ) : null}

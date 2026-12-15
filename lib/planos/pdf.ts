@@ -11,7 +11,7 @@
 
 import type { Point2 } from "./dxf";
 import { writeDxf } from "./escribir-dxf";
-import { convertPdfPage, type PdfConversion, type PdfPage, type PdfPath, type PdfSegment, type PdfSubpath, type PdfText } from "./pdf-geometria";
+import { convertPdfPage, type PdfConversion, type SymbolRegistry, type PdfPage, type PdfPath, type PdfSegment, type PdfSubpath, type PdfText } from "./pdf-geometria";
 
 /** Lo justo de PDF.js que se usa aquí (así no hace falta importar la librería para los tipos). */
 export interface PdfJsLib {
@@ -461,8 +461,12 @@ export async function extractPdf(bytes: Uint8Array, lib: PdfJsLib, standardFontD
   }
 }
 
-/** Convierte las páginas con plano. `scale`: denominador elegido a mano, o `null` para deducirlo. */
-export function convertPdf(extracted: ExtractedPdf, scale: number | null): PdfPlan {
+/**
+ * Convierte las páginas con plano. `scale`: denominador elegido a mano, o
+ * `null` para deducirlo. `registry`: nombres de símbolos ya dados (se comparte
+ * entre páginas y entre PDF para que el mismo dibujo se llame igual).
+ */
+export function convertPdf(extracted: ExtractedPdf, scale: number | null, registry: SymbolRegistry = []): PdfPlan {
   const pages: PdfPlanPage[] = [];
   const skipped: number[] = [];
   let scannedPages = 0;
@@ -473,7 +477,7 @@ export function convertPdf(extracted: ExtractedPdf, scale: number | null): PdfPl
       skipped.push(page.number);
       continue;
     }
-    const conversion = convertPdfPage(page, { scale });
+    const conversion = convertPdfPage(page, { scale, registry });
     pages.push({ ...conversion, page: page.number, dxf: writeDxf(conversion.drawing) });
   }
   if (pages.length === 0) {

@@ -108,13 +108,31 @@ export interface PdfConversion {
   /** Cuántas líneas, arcos y textos se han sacado. */
   counts: { lines: number; arcs: number; circles: number; texts: number };
   /** Grupos de dibujos repetidos convertidos en símbolos. */
-  symbols: Array<{ name: string; count: number; legend: string | null }>;
+  symbols: PdfSymbol[];
+}
+
+export interface PdfSymbol {
+  /** Nombre del bloque que se le da en el DXF («Símbolo PDF 3»). */
+  name: string;
+  count: number;
+  /** Texto de la leyenda del plano que lo acompaña, si lo hay. */
+  legend: string | null;
+  /** Dibujo del símbolo para enseñarlo: trazo SVG y su caja (`viewBox`). */
+  preview: { path: string; viewBox: string };
 }
 
 export interface ConvertOptions {
   /** Escala elegida a mano (denominador), o `null` para deducirla. */
   scale: number | null;
+  /**
+   * Símbolos ya vistos en otras páginas u otros PDF: el mismo dibujo recibe
+   * el mismo nombre (y lo que se le asigne a mano vale para todos). Se va llenando.
+   */
+  registry?: SymbolRegistry;
 }
+
+/** Nombres dados a cada dibujo de símbolo. */
+export type SymbolRegistry = Array<{ shape: unknown; name: string }>;
 
 // ---------------------------------------------------------------------------
 // Medidas
@@ -785,6 +803,34 @@ function gap(a: Piece, b: Piece): number {
   return best;
 }
 
+/** Trazo SVG de un dibujo (y hacia abajo, como en pantalla), centrado en su caja. */
+function previewOf(cluster: Cluster): PdfSymbol["preview"] {
+  const { box } = cluster;
+  const cx = (box.minX + box.maxX) / 2;
+  const cy = (box.minY + box.maxY) / 2;
+  const f = (value: number) => (Math.round(value * 100) / 100).toString();
+  const p = (point: Point2) => `${f(point.x - cx)} ${f(cy - point.y)}`;
+  const at = (center: Point2, radius: number, deg: number): Point2 => ({
+    x: center.x + radius * Math.cos((deg * Math.PI) / 180),
+    y: center.y + radius * Math.sin((deg * Math.PI) / 180),
+  });
+  const parts: string[] = [];
+  for (const piece of cluster.pieces) {
+    if (piece.kind === "line") {
+      parts.push(`M${p(piece.a)}L${p(piece.b)}`);
+    } else if (piece.kind === "arc") {
+      const sweep = sweepOf(piece);
+      // En pantalla la y va hacia abajo: un arco antihorario se dibuja en sentido horario.
+      parts.push(`M${p(at(piece.center, piece.radius, piece.start))}A${f(piece.radius)} ${f(piece.radius)} 0 ${sweep > 180 ? 1 : 0} 0 ${p(at(piece.center, piece.radius, piece.end))}`);
+    } else {
+      const r = f(piece.radius);
+      parts.push(`M${p(at(piece.center, piece.radius, 0))}A${r} ${r} 0 1 0 ${p(at(piece.center, piece.radius, 180))}A${r} ${r} 0 1 0 ${p(at(piece.center, piece.radius, 0))}`);
+    }
+  }
+  const half = Math.max(box.maxX - box.minX, box.maxY - box.minY) / 2 + 0.4;
+  return { path: parts.join(""), viewBox: `${f(-half)} ${f(-half)} ${f(2 * half)} ${f(2 * half)}` };
+}
+
 /** Texto de leyenda de un grupo de símbolos iguales, o `null`. */
 function findLegend(group: Cluster[], texts: TextMm[]): string | null {
   for (const cluster of group) {
@@ -1136,8 +1182,15 @@ export function convertPdfPage(page: PdfPage, options: ConvertOptions): PdfConve
   const symbols: PdfConversion["symbols"] = [];
   const k = scale; // mm de papel → mm reales
   const real = (point: Point2): Point2 => ({ x: point.x * k, y: point.y * k });
-  symbolGroups.forEach((group, index) => {
-    const name = `Símbolo PDF ${index + 1}`;
+  const registry = options.registry ?? [];
+  symbolGroups.forEach((group) => {
+    const shape = group[0].shape;
+    let known = registry.find((entry) => sameShape(entry.shape as Shape, shape));
+    if (!known) {
+      known = { shape, name: `Símbolo PDF ${registry.length + 1}` };
+      registry.push(known);
+    }
+    const name = known.name;
     const legend = legendOf.get(group) ?? null;
     blocks.push({ name, base: { x: 0, y: 0 }, items: [] });
     for (const cluster of group) {
@@ -1153,7 +1206,7 @@ export function convertPdfPage(page: PdfPage, options: ConvertOptions): PdfConve
         attributes: legend ? { LEYENDA: legend } : undefined,
       });
     }
-    symbols.push({ name, count: group.length, legend });
+    symbols.push({ name, count: group.length, legend, preview: previewOf(group[0]) });
   });
 
   // ----- Dibujo -----
