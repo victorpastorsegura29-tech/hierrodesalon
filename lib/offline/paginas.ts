@@ -1,19 +1,38 @@
 // Páginas que la app guarda en el móvil para poder usarlas sin cobertura.
 // Se calculan a partir del catálogo: al publicar una calculadora nueva
 // (available: true) entra sola en la lista, no hay que tocar nada aquí.
-// Cuando se unan /planos o /documentos, añadirlas a EXTRA_OFFLINE_PAGES.
+// Las herramientas que no son calculadoras del catálogo (/planos, /documentos,
+// /presupuesto) van a mano en EXTRA_OFFLINE_PAGES. Sus piezas que se cargan
+// al usarlas (lector de PDF, visor 3D) se guardan la primera vez que se usan
+// con cobertura.
 
 import { calculatorPath, calculators, categories } from "@/lib/calculadoras";
+import { MTD_VALENCIA_FILES, MTD_VALENCIA_SOURCE } from "@/lib/documentos/modelos/valencia/origen";
 
 /** Página que se enseña si se abre sin cobertura algo que no está guardado. */
 export const OFFLINE_FALLBACK_PATH = "/sin-conexion";
 
 /** Páginas fijas de la web que también se guardan. */
-const EXTRA_OFFLINE_PAGES = ["/", "/precios", "/instalar", OFFLINE_FALLBACK_PATH];
+const EXTRA_OFFLINE_PAGES = [
+  "/",
+  "/precios",
+  "/instalar",
+  "/planos",
+  "/planos/bloques",
+  "/documentos",
+  "/presupuesto",
+  OFFLINE_FALLBACK_PATH,
+];
 
 /** Lista final, sin repetidos y en orden estable. */
 export function offlinePages(): string[] {
   const categoryPages = Object.values(categories).map((category) => category.path);
   const calculatorPages = calculators.filter((entry) => entry.available).map(calculatorPath);
   return [...new Set([...EXTRA_OFFLINE_PAGES, ...categoryPages, ...calculatorPages])];
+}
+
+/** Archivos fijos que no salen en el HTML y hacen falta sin cobertura. */
+export function offlineAssets(): string[] {
+  const pages = Array.from({ length: MTD_VALENCIA_SOURCE.pages }, (_, index) => MTD_VALENCIA_FILES.image(index + 1));
+  return [MTD_VALENCIA_FILES.pdf, ...pages];
 }

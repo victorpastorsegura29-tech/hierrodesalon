@@ -8,7 +8,9 @@
 //
 // Cómo funciona:
 //  - Al instalarse, descarga las páginas de la lista y todo lo que necesitan
-//    (programas, estilos, tipografías e iconos).
+//    (programas, estilos, tipografías e iconos). También sigue los programas
+//    que se cargan al usar una herramienta (lector de planos, visor 3D,
+//    lector de PDF) y los archivos fijos de la lista (impresos oficiales).
 //  - Páginas: primero intenta la red (para tener siempre lo último). Si no
 //    hay red, o tarda más de NETWORK_TIMEOUT_MS y ya hay copia, usa la copia.
 //  - Programas y estilos con huella (/_next/static): copia guardada primero,
@@ -16,7 +18,7 @@
 //  - Peticiones internas de navegación de Next (RSC): solo red. Si fallan,
 //    Next recarga la página entera y esa sí sale de la copia guardada.
 
-import { OFFLINE_FALLBACK_PATH, offlinePages } from "./paginas";
+import { OFFLINE_FALLBACK_PATH, offlineAssets, offlinePages } from "./paginas";
 
 /** Espera máxima a la red antes de tirar de la copia (cobertura muy débil). */
 export const NETWORK_TIMEOUT_MS = 3500;
@@ -25,6 +27,7 @@ export function buildServiceWorker(buildStamp: string): string {
   const config = {
     version: buildStamp,
     pages: offlinePages(),
+    assets: offlineAssets(),
     fallback: OFFLINE_FALLBACK_PATH,
     timeout: NETWORK_TIMEOUT_MS,
   };
@@ -36,9 +39,15 @@ const PREFIX = "instalacalc-";
 const PAGES_CACHE = PREFIX + "paginas-" + CONFIG.version;
 const ASSETS_CACHE = PREFIX + "recursos-" + CONFIG.version;
 const ASSET_PATTERN = /\\/(?:_next\\/static|iconos)\\/[^"'\\s)\\\\]+/g;
+// Dentro de los programas, las piezas que se cargan después van sin "/_next/".
+const CHUNK_PATTERN = /static\\/(?:chunks|media)\\/[\\w.\\-]+/g;
 
 function isStaticAsset(url) {
-  return url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/iconos/");
+  return (
+    url.pathname.startsWith("/_next/static/") ||
+    url.pathname.startsWith("/iconos/") ||
+    url.pathname.startsWith("/impresos/")
+  );
 }
 
 // Descarga sin pasar por la caché HTTP del navegador.
@@ -51,7 +60,7 @@ async function fetchFresh(path) {
 async function precache() {
   const pages = await caches.open(PAGES_CACHE);
   const assets = await caches.open(ASSETS_CACHE);
-  const found = new Set(["/manifest.webmanifest", "/icon.svg", "/apple-icon.png"]);
+  const found = new Set(["/manifest.webmanifest", "/icon.svg", "/apple-icon.png", ...CONFIG.assets]);
 
   // Páginas: si una falla no se cancela todo; esa se guardará al visitarla.
   await Promise.all(
@@ -80,8 +89,28 @@ async function precache() {
     }),
   );
 
+  // Programas que cargan otros al usarlos: se siguen hasta no encontrar nuevos.
+  const scanned = new Set();
+  for (;;) {
+    const pending = [...found].filter((path) => /\\.m?js$/.test(path) && path.startsWith("/_next/") && !scanned.has(path));
+    if (pending.length === 0) break;
+    await Promise.all(
+      pending.map(async (path) => {
+        scanned.add(path);
+        try {
+          const response = await fetchFresh(path);
+          const code = await response.clone().text();
+          for (const match of code.matchAll(CHUNK_PATTERN)) found.add("/_next/" + match[0]);
+          await assets.put(path, response);
+        } catch (error) {
+          console.warn("[sin conexión] no se pudo guardar", path, error);
+        }
+      }),
+    );
+  }
+
   await Promise.all(
-    [...found].map(async (path) => {
+    [...found].filter((path) => !scanned.has(path)).map(async (path) => {
       try {
         await assets.put(path, await fetchFresh(path));
       } catch (error) {
@@ -121,9 +150,17 @@ self.addEventListener("message", (event) => {
   );
 });
 
+// Los archivos con huella no cambian de contenido: se buscan sin mirar la
+// parte "?..." de la dirección. El arranque de los "workers" de Next lleva su
+// configuración ahí y la lee de su propia dirección: si la copia guardada
+// conserva la dirección sin "?...", el worker no arranca. Por eso, en ese caso,
+// se entrega una respuesta nueva sin dirección y el navegador usa la pedida.
 async function cacheFirst(request) {
-  const cached = await caches.match(request, { cacheName: ASSETS_CACHE });
-  if (cached) return cached;
+  const cached = await caches.match(request, { cacheName: ASSETS_CACHE, ignoreSearch: true });
+  if (cached) {
+    if (cached.url === request.url) return cached;
+    return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers: cached.headers });
+  }
   const response = await fetch(request);
   if (response.ok) {
     const copy = response.clone();
