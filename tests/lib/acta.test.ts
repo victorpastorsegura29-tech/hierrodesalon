@@ -84,3 +84,12 @@ describe("acta de pruebas", () => {
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe("%PDF-");
   });
 });
+
+describe("corriente de disparo en el borde", () => {
+  it("saltar justo con la mitad de IΔn no cumple", () => {
+    const report = emptyReport("2026-12-16");
+    report.rcds = [{ ...report.rcds[0], sensitivityMa: 30, tripTimeMs: 20, tripCurrentMa: 15, testButton: "ok" }];
+    const check = evaluateReport(report).checks.find((item) => item.subject.startsWith("Corriente de disparo"));
+    expect(check?.status).toBe("no-cumple");
+  });
+});

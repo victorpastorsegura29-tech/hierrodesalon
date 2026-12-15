@@ -6,8 +6,6 @@ export const metadata: Metadata = {
   description:
     "Apunta en la obra el trabajo hecho, las horas y el material, y que el cliente firme en el móvil. Unido a la obra de la agenda y al presupuesto.",
   alternates: { canonical: "/partes" },
-  // Sin enlazar ni indexar hasta que víctor la dé por buena, como las demás herramientas
-  robots: { index: false, follow: false },
 };
 
 export default function PartesPage() {

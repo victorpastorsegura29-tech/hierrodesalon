@@ -7,8 +7,6 @@ export const metadata: Metadata = {
   description:
     "Apunta en la obra el aislamiento, la continuidad, la tierra y los diferenciales. Comprueba cada medida con el REBT y pásalas al certificado y a la memoria.",
   alternates: { canonical: "/acta-pruebas" },
-  // Sin enlazar ni indexar hasta que víctor la dé por buena, como las demás herramientas
-  robots: { index: false, follow: false },
 };
 
 export default function ActaPage() {

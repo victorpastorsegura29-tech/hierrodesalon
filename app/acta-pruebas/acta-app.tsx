@@ -400,8 +400,9 @@ function ActaEditor() {
             Añadir diferencial
           </Button>
           <p className="text-sm leading-snug text-muted-foreground">
-            El tiempo (300 ms) y la corriente de disparo (entre la mitad y el total de IΔn) son los habituales de la norma de
-            producto del diferencial; están pendientes de comprobar.
+            El tiempo (300 ms con 1 × IΔn) y la corriente de disparo (más de la mitad de IΔn y como mucho IΔn) son los de la
+            norma de producto del diferencial según los fabricantes; falta leerlos en la norma. Valen para diferenciales de tipo
+            general: los selectivos (S) tardan más a propósito.
           </p>
         </Card>
 

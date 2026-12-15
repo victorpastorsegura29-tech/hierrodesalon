@@ -196,7 +196,8 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
     if (rcd.tripCurrentMa !== null && rcd.sensitivityMa !== null && rcd.sensitivityMa > 0) {
       const low = rcd.sensitivityMa * RCD_TRIP_CURRENT_RANGE.minRatio;
       const high = rcd.sensitivityMa * RCD_TRIP_CURRENT_RANGE.maxRatio;
-      const ok = rcd.tripCurrentMa >= low && rcd.tripCurrentMa <= high;
+      // Con 0,5 × IΔn o menos no debe saltar: justo en la mitad ya no cumple
+      const ok = rcd.tripCurrentMa > low && rcd.tripCurrentMa <= high;
       checks.push({
         subject: `Corriente de disparo · ${name}`,
         status: ok ? "cumple" : "no-cumple",
