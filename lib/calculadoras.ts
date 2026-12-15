@@ -27,7 +27,8 @@ export type CalculatorIcon =
   | "outlets"
   | "conduits"
   | "fiber"
-  | "units";
+  | "units"
+  | "satellite";
 
 export interface CalculatorEntry {
   /** Código interno del documento de partida (E1, T3...). */
@@ -213,6 +214,18 @@ export const calculators: CalculatorEntry[] = [
     icon: "units",
     available: true,
     keywords: ["dbuv", "dbmv", "dbm", "mw", "75 ohmios", "decibelios"],
+  },
+  {
+    code: "T6",
+    category: "ict",
+    slug: "orientacion-parabolica",
+    name: "Orientar antena parabólica",
+    title: "Calculadora de orientación de antena parabólica",
+    description: "Azimut, elevación y giro del LNB para apuntar a Astra, Hispasat, Hot Bird y otros satélites.",
+    norm: "Fórmulas generales",
+    icon: "satellite",
+    available: true,
+    keywords: ["parabolica", "satelite", "azimut", "elevacion", "lnb", "skew", "polarizacion", "astra", "hispasat", "apuntar", "brujula"],
   },
 ];
 

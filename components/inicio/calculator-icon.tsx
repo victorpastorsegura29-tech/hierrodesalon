@@ -9,6 +9,7 @@ import {
   EthernetPort,
   Gauge,
   RadioTower,
+  SatelliteDish,
   Waypoints,
   Zap,
   type LucideIcon,
@@ -29,6 +30,7 @@ const icons: Record<IconName, LucideIcon> = {
   conduits: Cylinder,
   fiber: Waypoints,
   units: ArrowLeftRight,
+  satellite: SatelliteDish,
 };
 
 export function CalculatorIcon({ name, className }: { name: IconName; className?: string }) {
