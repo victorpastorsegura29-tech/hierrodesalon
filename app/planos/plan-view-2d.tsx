@@ -28,6 +28,8 @@ interface PlanView2DProps {
   highlight: string | null;
   /** Aquí deja la vista sus órdenes (acercar, recolocar, ver de cerca). */
   apiRef: RefObject<ViewerApi | null>;
+  /** Al corregir a mano: un toque en el plano dice dónde va un punto (en metros de la medición). */
+  onPlace?: ((position: { x: number; y: number }) => void) | null;
 }
 
 interface Extent {
@@ -84,7 +86,7 @@ function targetOf(element: Element | null): { circuit: string | null; point: num
 }
 
 /** Vista en planta: muros, estancias, puntos y el recorrido de cada circuito. */
-export function PlanView2D({ analysis, floorKey, hidden, selection, onSelect, highlight, apiRef }: PlanView2DProps) {
+export function PlanView2D({ analysis, floorKey, hidden, selection, onSelect, highlight, apiRef, onPlace = null }: PlanView2DProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -137,10 +139,10 @@ export function PlanView2D({ analysis, floorKey, hidden, selection, onSelect, hi
   const current: PlanFrame | null = extent && home ? (frame && size ? clampFrame(frame, extent, size) : home) : null;
 
   // Lo último de todo, para que los gestos no tengan que volver a engancharse.
-  const latest = useRef({ frame: current, size, extent, analysis, selection, onSelect, floorKey });
+  const latest = useRef({ frame: current, size, extent, analysis, selection, onSelect, floorKey, onPlace });
   // Antes que los demás efectos de después de pintar, para que vean lo de ahora.
   useLayoutEffect(() => {
-    latest.current = { frame: current, size, extent, analysis, selection, onSelect, floorKey };
+    latest.current = { frame: current, size, extent, analysis, selection, onSelect, floorKey, onPlace };
   });
 
   // Un plano nuevo se enseña entero.
@@ -179,6 +181,13 @@ export function PlanView2D({ analysis, floorKey, hidden, selection, onSelect, hi
     };
     /** Elige lo que hay en ese sitio; con un toque en el vacío, suelta lo elegido. */
     const choose = (clientX: number, clientY: number, double: boolean) => {
+      // Colocando un punto a mano, el toque dice dónde va.
+      const place = latest.current.onPlace;
+      if (place) {
+        const spot = planAt(clientX, clientY);
+        if (spot) place(spot);
+        return;
+      }
       const target = targetOf(document.elementFromPoint(clientX, clientY));
       const current = latest.current;
       if (target.point !== null) current.onSelect({ kind: "point", id: target.point });
@@ -320,11 +329,12 @@ export function PlanView2D({ analysis, floorKey, hidden, selection, onSelect, hi
   return (
     <div
       ref={rootRef}
-      className="group/plano relative h-full w-full cursor-grab touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[dragging=true]:cursor-grabbing"
+      className="group/plano relative h-full w-full cursor-grab data-[placing=true]:cursor-crosshair touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[dragging=true]:cursor-grabbing"
       tabIndex={0}
       role="group"
       aria-label="Vista en planta. Rueda o dos dedos para acercar, arrastrar para mover y más o menos en el teclado."
       data-zoom={current.zoom.toFixed(2)}
+      data-placing={onPlace ? "true" : undefined}
       data-selected={selection ? (selection.kind === "circuit" ? selection.id : `punto-${selection.id}`) : ""}
     >
       <svg ref={svgRef} viewBox={viewBox} role="img" aria-label="Plano en planta con el recorrido de los circuitos" className="block h-full w-full" preserveAspectRatio="xMidYMid meet">
@@ -363,6 +373,10 @@ export function PlanView2D({ analysis, floorKey, hidden, selection, onSelect, hi
               ) : (
                 <circle cx={point.x} cy={point.y} r={dot} fill={pointColor(point.kind)} stroke="var(--card)" strokeWidth={dot * 0.28} />
               )}
+              {/* Lo corregido a mano lleva un aro discontinuo. */}
+              {point.edited ? (
+                <circle cx={point.x} cy={point.y} r={dot * 1.9} fill="none" stroke="var(--primary)" strokeWidth={1.6} strokeDasharray="3 2" vectorEffect="non-scaling-stroke" pointerEvents="none" data-edited={point.edited} />
+              ) : null}
               <circle cx={point.x} cy={point.y} r={Math.max(dot * 1.6, 11 * pixel)} fill="transparent" className="cursor-pointer" data-point={point.id} data-owner={point.circuitId ?? undefined}>
                 <title>{[POINT_KIND_NAMES[point.kind], point.roomName, point.circuitId].filter(Boolean).join(" · ")}</title>
               </circle>

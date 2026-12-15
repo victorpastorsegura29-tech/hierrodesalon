@@ -34,6 +34,7 @@ import {
   type PointKind,
 } from "./clasificar";
 import { parseDxf, type DxfDocument, type Point2 } from "./dxf";
+import { applyFloorEdits, pointEditKey, type FloorEdits } from "./correcciones";
 import { classifyBuildingSymbol } from "./simbolos-edificio";
 import { buildFloorMap, evaluateClosure, labelFloorZones, nearInside, paintClosure, rasterizeSegments, roomAt, roomsWithDeepAnchor, zoneNear, type FloorMap, type Room, type RoomLabel } from "./estancias";
 import { DEFAULT_OPENING_OPTIONS, findWallOpenings, type WallOpening } from "./huecos";
@@ -75,6 +76,10 @@ export interface PlanPoint {
   circuitId: string | null;
   /** Metros de tubo desde el cuadro hasta el punto, verticales incluidas. `null` si no se cablea. */
   lengthM: number | null;
+  /** Clave para corregirlo a mano (ver `correcciones.ts`): no cambia aunque cambien los ajustes. */
+  editKey: string;
+  /** Si se ha corregido a mano: añadido o cambiado. */
+  edited?: "added" | "changed";
 }
 
 export interface PlanCircuit {
@@ -477,9 +482,9 @@ export function resolvePlanOptions(partialOptions: Partial<PlanOptions> = {}): P
  * Analiza un plano DXF y devuelve estancias, puntos, circuitos y mediciones.
  * Lanza `DxfError` si el archivo no se puede leer.
  */
-export function analyzePlan(source: string | DxfDocument, partialOptions: Partial<PlanOptions> = {}): PlanAnalysis {
+export function analyzePlan(source: string | DxfDocument, partialOptions: Partial<PlanOptions> = {}, edits?: FloorEdits): PlanAnalysis {
   const prepared = preparePlan(source, partialOptions);
-  const reading = readFloor(prepared, null);
+  const reading = applyFloorEdits(readFloor(prepared, null), edits, prepared.options);
   const wiring = wireFloor(reading, prepared.options);
   return finishFloorAnalysis(prepared, reading, wiring.circuits, wiring.warnings);
 }
@@ -1009,6 +1014,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
       heightM,
       circuitId: null,
       lengthM: null,
+      editKey: pointEditKey(kind, position),
     });
     bodyCenters.push(body);
     explicit.push(circuit);

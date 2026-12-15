@@ -7,14 +7,15 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Box, Footprints, Map as MapIcon, Maximize2, Minimize2, Minus, Plus, RotateCcw, ScanSearch, X } from "lucide-react";
+import { Box, Footprints, Map as MapIcon, Maximize2, MapPinPlus, Minimize2, Minus, Plus, RotateCcw, ScanSearch, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { formatNumber } from "@/lib/formato";
 import type { BuildingAnalysis } from "@/lib/planos/edificio";
-import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
+import { POINT_KIND_NAMES, type PointKind } from "@/lib/planos/clasificar";
 import { cn } from "@/lib/utils";
 import { circuitColor } from "./colores";
+import { EDITABLE_KINDS, PointEditor, type PlanEditor } from "./corregir";
 import { BUTTON_ZOOM, CircuitSheet, PointSheet, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover } from "./fichas";
 import { PlanView2D } from "./plan-view-2d";
 import { OrientationCube, ViewToolbar } from "./visor/barra-vistas";
@@ -37,12 +38,17 @@ interface PlanModelProps {
   onSelect: (selection: ModelSelection | null) => void;
   /** Para poder llevar la página hasta la tarjeta. */
   id?: string;
+  /** Para corregir a mano los puntos (si no se da, solo se mira). */
+  editor?: PlanEditor;
 }
+
+/** Punto que se está colocando a mano: uno nuevo o uno que se mueve. */
+type Placing = { mode: "add"; kind: PointKind } | { mode: "move"; key: string; name: string };
 
 const NO_UNIT = () => {};
 const VIEWER_LABEL = "Modelo 3D de la planta con el recorrido de los circuitos. Flechas para girar o caminar, más y menos para acercar o alejar, 1 a 7 para cambiar de vista.";
 
-export function PlanModel({ building, hidden, onToggleCircuit, selection, onSelect, id }: PlanModelProps) {
+export function PlanModel({ building, hidden, onToggleCircuit, selection, onSelect, id, editor }: PlanModelProps) {
   const analysis = building.floors[0].analysis;
   // Una vivienda suelta es un edificio de una planta.
   const floorKeys = useMemo(() => building.floors.map((floor) => floor.key), [building]);
@@ -52,6 +58,9 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
   // Circuito sobre el que está el cursor en la leyenda.
   const [highlight, setHighlight] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [placing, setPlacing] = useState<Placing | null>(null);
+  // Tipo de punto que se añade (se recuerda el último).
+  const [addKind, setAddKind] = useState<PointKind>("socket");
   const apiRef = useRef<ViewerApi | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
@@ -67,6 +76,23 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
   const active = chosenCircuit || chosenPoint ? selection : null;
   const pointCircuit = chosenPoint?.circuitId ? analysis.circuits.find((circuit) => circuit.id === chosenPoint.circuitId) : undefined;
   const coverLeft = useSheetCover(Boolean(active));
+
+  /** Coloca a mano (en la planta 2D, que es donde se acierta con el sitio). */
+  const startPlacing = (next: Placing) => {
+    setPlacing(next);
+    setView("2d");
+    setMode("orbit");
+    stageRef.current?.scrollIntoView({ block: "nearest" });
+  };
+  const place = (position: { x: number; y: number }) => {
+    if (!editor || !placing) return;
+    if (placing.mode === "add") editor.addPoint(placing.kind, position);
+    else {
+      const point = analysis.points.find((item) => item.editKey === placing.key);
+      if (point) editor.editPoint(point, { position });
+    }
+    setPlacing(null);
+  };
 
   const toggle = (circuitId: string) => {
     // Al ocultar el circuito elegido, su ficha se cierra.
@@ -100,6 +126,17 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
                 Planta
               </Button>
             </>
+          ) : null}
+          {editor ? (
+            <Button
+              variant={placing?.mode === "add" ? "primary" : "outline"}
+              size="compact"
+              aria-pressed={placing?.mode === "add"}
+              onClick={() => (placing?.mode === "add" ? setPlacing(null) : startPlacing({ mode: "add", kind: addKind }))}
+            >
+              <MapPinPlus aria-hidden />
+              Añadir punto
+            </Button>
           ) : null}
           {showing3D ? (
             <Button variant={walking ? "primary" : "outline"} size="compact" aria-pressed={walking} aria-label="Recorrer por dentro" onClick={() => setMode(walking ? "orbit" : "walk")}>
@@ -136,7 +173,16 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
               label={VIEWER_LABEL}
             />
           ) : (
-            <PlanView2D analysis={analysis} floorKey={building.floors[0].key} hidden={hidden} selection={active} onSelect={onSelect} highlight={highlight} apiRef={apiRef} />
+            <PlanView2D
+              analysis={analysis}
+              floorKey={building.floors[0].key}
+              hidden={hidden}
+              selection={active}
+              onSelect={onSelect}
+              highlight={highlight}
+              apiRef={apiRef}
+              onPlace={placing && !showing3D ? place : null}
+            />
           )}
 
           {/* Botones encima del modelo. */}
@@ -159,6 +205,43 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
               <Minus aria-hidden />
             </StageButton>
           </div>
+          {placing && !showing3D ? (
+            <div
+              data-label-block
+              role="status"
+              className="absolute bottom-3 left-1/2 z-30 flex w-max max-w-[calc(100%-7.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-control border border-primary/40 bg-card py-1.5 pr-1.5 pl-3 text-sm font-medium text-foreground shadow-raised"
+            >
+              {placing.mode === "add" ? (
+                <>
+                  <label className="sr-only" htmlFor="tipo-punto-nuevo">
+                    Tipo de punto que se añade
+                  </label>
+                  <select
+                    id="tipo-punto-nuevo"
+                    value={placing.kind}
+                    onChange={(event) => {
+                      const kind = event.target.value as PointKind;
+                      setAddKind(kind);
+                      setPlacing({ mode: "add", kind });
+                    }}
+                    className="h-9 max-w-[13rem] rounded-[7px] border border-input bg-card px-2 text-sm font-medium text-foreground"
+                  >
+                    {EDITABLE_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {POINT_KIND_NAMES[kind]}
+                      </option>
+                    ))}
+                  </select>
+                  <span>toca el plano donde va</span>
+                </>
+              ) : (
+                <span>Toca el plano donde va «{placing.name}»</span>
+              )}
+              <button type="button" onClick={() => setPlacing(null)} className="min-h-9 rounded-[7px] px-2.5 text-primary transition-colors hover:bg-muted">
+                Cancelar
+              </button>
+            </div>
+          ) : null}
           {walking ? (
             <div data-label-block className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-control border border-border bg-card py-1 pr-1 pl-3 text-sm font-medium whitespace-nowrap text-foreground shadow-card">
               Recorrido interior
@@ -170,7 +253,8 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
         </div>
 
         {/* Ficha de lo elegido: sobre el modelo en pantallas anchas y debajo en las estrechas. */}
-        {active && (chosenCircuit || chosenPoint) ? (
+        {/* Mientras se coloca un punto la ficha no tapa la planta: vuelve al soltarlo. */}
+        {active && (chosenCircuit || chosenPoint) && !(placing && !showing3D) ? (
           <section
             aria-label="Ficha de lo elegido"
             data-label-block
@@ -200,6 +284,13 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
             </div>
             {chosenCircuit ? <CircuitSheet circuit={chosenCircuit} marginPercent={analysis.options.marginPercent} /> : null}
             {chosenPoint ? <PointSheet point={chosenPoint} circuits={analysis.circuits.filter((circuit) => circuit.panelId === chosenPoint.id).length} /> : null}
+            {chosenPoint && editor ? (
+              <PointEditor
+                point={chosenPoint}
+                editor={editor}
+                onMove={() => startPlacing({ mode: "move", key: chosenPoint.editKey, name: POINT_KIND_NAMES[chosenPoint.kind] })}
+              />
+            ) : null}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button
                 size="compact"

@@ -28,9 +28,11 @@ import { EXAMPLE_BUILDINGS, exampleBuildingDxf, type ExampleBuilding } from "@/l
 import { EXAMPLE_PLANS, exampleDxf, type ExamplePlan } from "@/lib/planos/ejemplos";
 import { DEFAULT_LINK_OPTIONS } from "@/lib/planos/enlace";
 import { DEFAULT_FLOOR_HEIGHT_M, DEFAULT_PLAN_OPTIONS, UNIT_NAMES, type PlanOptions, type PlanUnit } from "@/lib/planos/parametros";
+import { countFloorEdits, type FloorEdits } from "@/lib/planos/correcciones";
 import { cn } from "@/lib/utils";
 import { Tile } from "./casilla";
 import { circuitColor } from "./colores";
+import { addPoint, changePoint, changeRoom, RoomsEditor, type PlanEditor } from "./corregir";
 import { BuildingView } from "./edificio-vista";
 import { csvNumber, downloadText, toCsvText } from "./descargar";
 import { PlanModel } from "./plan-model";
@@ -78,6 +80,8 @@ interface Settings {
   premisesSockets: string;
   floors: Record<string, FloorSettings>;
   units: Record<string, UnitSettings>;
+  /** Correcciones a mano de cada planta (puntos, estancias y circuitos). */
+  edits: Record<string, FloorEdits>;
 }
 
 const text = (value: number): string => String(value).replace(".", ",");
@@ -100,10 +104,11 @@ const INITIAL_SETTINGS: Settings = {
   premisesSockets: String(DEFAULT_PREMISES_CRITERIA.maxSockets),
   floors: {},
   units: {},
+  edits: {},
 };
 
 /** Lo que es de cada plano y se olvida al cambiar de archivos. */
-const PER_PLAN: Partial<Settings> = { unit: "auto", layerRoles: {}, blockKinds: {}, floors: {}, units: {} };
+const PER_PLAN: Partial<Settings> = { unit: "auto", layerRoles: {}, blockKinds: {}, floors: {}, units: {}, edits: {} };
 
 /** Lee un número de un campo; si no vale o se sale del intervalo, devuelve `null`. */
 function inRange(raw: string, min: number, max: number): number | null {
@@ -156,6 +161,7 @@ function toOptions(settings: Settings): { options: BuildingOptionsInput; invalid
       floorHeightM: floorHeight ?? Math.max(DEFAULT_FLOOR_HEIGHT_M, top + 0.3),
       floors: settings.floors,
       units: settings.units,
+      edits: settings.edits,
       link: { commonServicesW: common ?? 0, garageVentilation: settings.garageVentilation },
       premises: {
         maxLighting: lighting !== null && Number.isInteger(lighting) ? lighting : DEFAULT_PREMISES_CRITERIA.maxLighting,
@@ -245,7 +251,7 @@ export function PlanWorkspace() {
     setHidden(new Set());
     setSelection(null);
     if (keep === "nothing") setSettings((current) => ({ ...current, ...PER_PLAN }));
-    else if (keep === "names") setSettings((current) => ({ ...current, floors: {}, units: {} }));
+    else if (keep === "names") setSettings((current) => ({ ...current, floors: {}, units: {}, edits: {} }));
     setFromExample(example);
     setFiles(next);
   }, []);
@@ -340,6 +346,24 @@ export function PlanWorkspace() {
     // Arriba del todo (bajo la cabecera de la web): en el móvil la tarjeta es más alta que la pantalla y centrada quedaría cortada por arriba.
     document.getElementById(MODEL_CARD_ID)?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   };
+
+  // Correcciones a mano de la vivienda (su única planta).
+  const floorKey = building?.single ? building.floors[0].key : null;
+  const editor = useMemo<PlanEditor | null>(() => {
+    if (floorKey === null) return null;
+    const edits = settings.edits[floorKey] ?? {};
+    const update = (next: FloorEdits) => setSettings((current) => ({ ...current, edits: { ...current.edits, [floorKey]: next } }));
+    return {
+      edits,
+      editPoint: (point, change) => {
+        if (change !== "reset" && change.removed) setSelection(null);
+        update(changePoint(edits, point, change));
+      },
+      addPoint: (kind, position) => update(addPoint(edits, kind, position)),
+      editRoom: (room, change) => update(changeRoom(edits, room, change)),
+    };
+  }, [floorKey, settings.edits]);
+  const editCount = floorKey !== null ? countFloorEdits(settings.edits[floorKey]) : 0;
 
   const wiredPoints = analysis ? analysis.points.filter((point) => point.kind !== "panel").length : 0;
   const info = useMemo(() => (building ? drawingInfo(building) : null), [building]);
@@ -494,13 +518,38 @@ export function PlanWorkspace() {
           </div>
 
           {/* ----- Modelo ----- */}
-          <PlanModel id={MODEL_CARD_ID} building={building} hidden={hidden} onToggleCircuit={toggleCircuit} selection={selection} onSelect={setSelection} />
+          <PlanModel id={MODEL_CARD_ID} building={building} hidden={hidden} onToggleCircuit={toggleCircuit} selection={selection} onSelect={setSelection} editor={editor ?? undefined} />
+
+          {/* ----- Correcciones a mano ----- */}
+          {editCount > 0 ? (
+            <Notice title="Medición corregida a mano">
+              <span className="block">
+                {analysis.warnings.find((warning) => warning.code === "manual-edits")?.message.replace("Medición con correcciones a mano: ", "Has hecho ") ?? `Has hecho ${editCount} correcciones`}. Los circuitos, los metros y la caída de tensión ya
+                las tienen en cuenta. Se pierden al cambiar de plano.
+              </span>
+              <Button
+                variant="outline"
+                size="compact"
+                className="mt-2"
+                onClick={() => {
+                  setSelection(null);
+                  if (floorKey !== null) set("edits", { ...settings.edits, [floorKey]: {} });
+                }}
+              >
+                Deshacer todas las correcciones
+              </Button>
+            </Notice>
+          ) : (
+            <p className="-mt-3 text-sm leading-relaxed text-muted-foreground">
+              ¿Algo mal leído? Toca un punto en el modelo para cambiar qué es, su circuito o su sitio, o quitarlo; con «Añadir punto» pones los que falten. Las estancias se corrigen abajo, en su tarjeta.
+            </p>
+          )}
 
           {/* ----- Avisos ----- */}
           {Math.abs(analysis.alignment.angleDeg) >= 0.05 ? (
             <Notice>El plano estaba girado {formatNumber(Math.abs(analysis.alignment.angleDeg), 1)}° y se ha enderezado para medirlo.</Notice>
           ) : null}
-          {analysis.warnings.map((warning) => (
+          {analysis.warnings.filter((warning) => warning.code !== "manual-edits").map((warning) => (
             <Notice key={warning.code} tone="warn">
               {warning.message}
             </Notice>
@@ -621,6 +670,7 @@ export function PlanWorkspace() {
                   return { key: String(room.id), cells: [room.name, `${formatNumber(room.areaM2, 2)} m²`, counts.lights, counts.sockets, counts.others] };
                 })}
               />
+              {editor ? <RoomsEditor rooms={analysis.rooms} editor={editor} /> : null}
               {analysis.dwelling ? (
                 <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
                   Con esta superficie y estos puntos, la ITC-BT-25 pide electrificación {analysis.dwelling.gradeName.toLowerCase()}: al menos {formatNumber(analysis.dwelling.minPowerW, 0)} W
