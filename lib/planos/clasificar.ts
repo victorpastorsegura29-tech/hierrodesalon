@@ -9,6 +9,7 @@
 // Son criterios de la herramienta, no valores normativos.
 
 import type { DwellingCircuitCode } from "@/lib/normativa/rebt";
+import { findLibraryBlock } from "./bloques";
 
 // ---------------------------------------------------------------------------
 // Normalización de nombres
@@ -232,6 +233,15 @@ export function classifySymbol(blockName: string, layer: string, attributes: Rec
   // Lo que está en capas de mobiliario son dibujos de muebles y aparatos, no símbolos.
   if (role === "furniture") return null;
   const electricalLayer = role === "electrical";
+
+  // Bloques de la biblioteca gratis: su nombre dice exactamente lo que son, en
+  // cualquier capa. Los de edificio (CGP, contadores, recintos) no son puntos.
+  const library = findLibraryBlock(blockName);
+  if (library) {
+    if ("point" in library.meaning) return { kind: library.meaning.point, matchedBy: "block" };
+    if ("telecom" in library.meaning) return { kind: "telecom", matchedBy: "block" };
+    return null;
+  }
 
   const byBlock = matchRules(normalizeName(blockName), electricalLayer);
   if (byBlock) return { kind: byBlock, matchedBy: "block" };

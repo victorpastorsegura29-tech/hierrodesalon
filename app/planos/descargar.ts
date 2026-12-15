@@ -1,7 +1,7 @@
 // Descargas desde el navegador: el DXF de los ejemplos y las hojas de cálculo.
 
-/** Descarga un texto como archivo desde el navegador. */
-export function downloadText(fileName: string, content: string, type: string) {
+/** Descarga un texto (o unos bytes ya codificados) como archivo desde el navegador. */
+export function downloadText(fileName: string, content: string | Uint8Array<ArrayBuffer>, type: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement("a");
   link.href = url;

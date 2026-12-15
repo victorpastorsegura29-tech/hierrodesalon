@@ -35,7 +35,7 @@ export const planMeasureFaqs: Faq[] = [
   {
     question: "¿Cómo sabe qué es un enchufe y qué es una luz?",
     answer:
-      "Por el nombre del bloque y de la capa. Reconoce los nombres habituales en castellano y en inglés (enchufe, toma, base, interruptor, conmutador, punto de luz, luminaria, cuadro, horno, lavadora…) y también un circuito escrito a mano en el nombre, como «TOMA_C5». Los bloques que no reconoce aparecen en una lista para que digas tú qué son.",
+      "Por el nombre del bloque y de la capa. Reconoce los nombres habituales en castellano y en inglés (enchufe, toma, base, interruptor, conmutador, punto de luz, luminaria, cuadro, horno, lavadora…) y también un circuito escrito a mano en el nombre, como «TOMA_C5». Los bloques que no reconoce aparecen en una lista para que digas tú qué son. Si usas nuestros bloques DXF gratis (en /planos/bloques), se reconocen siempre por su nombre.",
   },
   {
     question: "¿Y si no reconoce bien los muros o las estancias?",

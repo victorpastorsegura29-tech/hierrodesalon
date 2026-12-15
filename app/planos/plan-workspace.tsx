@@ -8,6 +8,7 @@
 // Todo el cálculo está en /lib/planos.
 
 import { useCallback, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { Download, FilePlus2, FileUp, ScanSearch, X } from "lucide-react";
 import { DataTable } from "@/components/calculadora/data-table";
 import { Notice } from "@/components/calculadora/notice";
@@ -503,6 +504,13 @@ export function PlanWorkspace() {
           sizeM={building && !busy ? building.floors[0]?.analysis.sizeM ?? null : null}
         />
         <PlanFormatsGuide />
+        <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+          ¿Dibujas tú el plano?{" "}
+          <Link href="/planos/bloques" className="font-medium text-primary-text underline underline-offset-2">
+            Descarga gratis nuestros bloques DXF
+          </Link>{" "}
+          de electricidad y teleco: se reconocen siempre, sin tener que decir qué es cada símbolo.
+        </p>
         <div className="mt-5 border-t border-border pt-4">
           <p className="text-sm text-muted-foreground">¿No tienes un plano a mano? Prueba con uno de ejemplo:</p>
           <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -826,7 +834,12 @@ export function PlanWorkspace() {
             {info.unknownBlocks.length > 0 ? (
               <details className="mt-6 border-t border-border pt-4">
                 <summary className="cursor-pointer text-[0.9375rem] font-medium text-foreground">Bloques sin reconocer ({info.unknownBlocks.length})</summary>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Si alguno es un mecanismo eléctrico, di cuál y se añadirá a la medición.</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Si alguno es un mecanismo eléctrico, di cuál y se añadirá a la medición. Para no tener que hacerlo en el próximo plano, dibújalo con nuestros{" "}
+                  <Link href="/planos/bloques" className="font-medium text-primary-text underline underline-offset-2">
+                    bloques DXF gratis
+                  </Link>
+                  .
+                </p>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   {info.unknownBlocks.map((block) => {
                     const drawn = pdfSymbols.get(block.name);
