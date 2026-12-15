@@ -1,0 +1,462 @@
+"use client";
+
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
+import { ClipboardCheck, FileDown, Plus, Trash2 } from "lucide-react";
+import { TextAreaField, TextField } from "@/components/agenda/campos";
+import { MeasureField } from "@/components/calculadora/measure-field";
+import { Notice } from "@/components/calculadora/notice";
+import { SegmentedField } from "@/components/calculadora/segmented-field";
+import { ToggleField } from "@/components/calculadora/toggle-field";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { todayIso } from "@/lib/agenda/fechas";
+import {
+  emptyReport,
+  evaluateReport,
+  newId,
+  parseReports,
+  REPORT_TO_DOSSIER_KEY,
+  REPORTS_STORAGE_KEY,
+  upsertReport,
+  type CircuitTest,
+  type RcdTest,
+  type TestReport,
+  type TestStatus,
+} from "@/lib/acta/acta";
+import { formatCompact } from "@/lib/formato";
+import { BT19_INSULATION_RESISTANCE } from "@/lib/normativa/itc-bt-19";
+import { RCD_COMMON_SENSITIVITIES_MA } from "@/lib/normativa/pruebas";
+import { agendaSites, browserStorage, type AgendaSite } from "@/lib/obras/agenda-obras";
+import { cn } from "@/lib/utils";
+
+const STATUS_LABEL: Record<TestStatus, string> = { cumple: "Cumple", "no-cumple": "No cumple", pendiente: "Pendiente" };
+const STATUS_CLASS: Record<TestStatus, string> = {
+  cumple: "bg-ok-soft text-ok-text",
+  "no-cumple": "bg-bad-soft text-bad-text",
+  pendiente: "bg-muted text-muted-foreground",
+};
+
+const insulationOptions = BT19_INSULATION_RESISTANCE.map((row, index) => ({
+  value: String(index) as "0" | "1" | "2",
+  label: index === 0 ? "MBTS / MBTP" : index === 1 ? "Hasta 500 V" : "Más de 500 V",
+  detail: `${row.testVoltageV} V · ${formatCompact(row.minMegaohm)} MΩ`,
+}));
+
+const okOptions = [
+  { value: "ok", label: "Bien" },
+  { value: "fail", label: "Mal" },
+  { value: "pending", label: "Sin medir" },
+] as const;
+
+const subscribeNothing = () => () => {};
+
+/** Acta de pruebas: solo en el navegador, porque todo vive en el dispositivo. */
+export function ActaApp() {
+  const isClient = useSyncExternalStore(
+    subscribeNothing,
+    () => true,
+    () => false,
+  );
+  if (!isClient) return <Skeleton className="mt-8 h-[36rem] rounded-card" />;
+  return <ActaEditor />;
+}
+
+function loadReports(): TestReport[] {
+  return parseReports(browserStorage()?.getItem(REPORTS_STORAGE_KEY) ?? null);
+}
+
+function ActaEditor() {
+  const router = useRouter();
+  const [reports, setReports] = useState<TestReport[]>(loadReports);
+  const [report, setReport] = useState<TestReport>(() => reports[0] ?? emptyReport(todayIso()));
+  const [sites] = useState<AgendaSite[]>(() => agendaSites(browserStorage()));
+  const [saveError, setSaveError] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+
+  // Se guarda solo, un momento después de cada cambio
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const next = upsertReport(loadReports(), report);
+      try {
+        window.localStorage.setItem(REPORTS_STORAGE_KEY, JSON.stringify(next));
+        setReports(next);
+        setSaveError(false);
+      } catch {
+        setSaveError(true);
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [report]);
+
+  const change = (recipe: (draft: TestReport) => void) =>
+    setReport((current) => {
+      const next = structuredClone(current);
+      recipe(next);
+      next.updatedAt = new Date().toISOString();
+      return next;
+    });
+  const changeCircuit = (id: string, recipe: (circuit: CircuitTest) => void) =>
+    change((draft) => {
+      const circuit = draft.circuits.find((item) => item.id === id);
+      if (circuit) recipe(circuit);
+    });
+  const changeRcd = (id: string, recipe: (rcd: RcdTest) => void) =>
+    change((draft) => {
+      const rcd = draft.rcds.find((item) => item.id === id);
+      if (rcd) recipe(rcd);
+    });
+
+  const evaluation = evaluateReport(report);
+  const pending = evaluation.checks.filter((check) => check.status === "pendiente").length;
+  const failing = evaluation.checks.filter((check) => check.status === "no-cumple");
+
+  const newReport = () => setReport(emptyReport(todayIso()));
+  const deleteReport = () => {
+    const next = loadReports().filter((item) => item.id !== report.id);
+    try {
+      window.localStorage.setItem(REPORTS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Sin almacenamiento: no hay nada guardado que borrar
+    }
+    setReports(next);
+    setReport(next[0] ?? emptyReport(todayIso()));
+  };
+
+  const pickSite = (installationId: string) => {
+    const site = sites.find((item) => item.installationId === installationId);
+    change((draft) => {
+      draft.installationId = site?.installationId ?? null;
+      if (site) {
+        draft.title = site.clientName || draft.title;
+        draft.address = site.address;
+      }
+    });
+  };
+
+  const downloadPdf = async () => {
+    setDownloading(true);
+    try {
+      const { testReportPdf } = await import("@/lib/acta/pdf");
+      const bytes = await testReportPdf(report);
+      const blob = new Blob([bytes.slice().buffer], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `acta-pruebas-${(report.title || "obra").toLowerCase().replace(/[^a-z0-9áéíóúüñ]+/gi, "-")}-${report.date}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const sendToDossier = () => {
+    try {
+      window.localStorage.setItem(REPORT_TO_DOSSIER_KEY, JSON.stringify(report));
+    } catch {
+      setSaveError(true);
+      return;
+    }
+    router.push("/documentos");
+  };
+
+  // Clave de los campos numéricos: al cambiar de acta vuelven a leer sus valores
+  const k = (id: string) => `${report.id}-${id}`;
+
+  return (
+    <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-8">
+      <div className="grid min-w-0 gap-6">
+        {saveError ? (
+          <Notice tone="warn">Este navegador no deja guardar (¿modo privado?). Descarga el PDF antes de cerrar.</Notice>
+        ) : null}
+
+        {/* Actas guardadas */}
+        <div className="flex flex-wrap items-end gap-3">
+          {reports.length > 0 ? (
+            <label className="grid min-w-0 flex-1 basis-60 gap-1.5 text-[0.9375rem] font-medium text-foreground">
+              Actas guardadas
+              <select
+                value={report.id}
+                onChange={(event) => {
+                  const found = reports.find((item) => item.id === event.target.value);
+                  if (found) setReport(found);
+                }}
+                className="h-[3.25rem] rounded-control border-[1.5px] border-input bg-card px-3 text-base"
+              >
+                {reports.some((item) => item.id === report.id) ? null : <option value={report.id}>Acta nueva</option>}
+                {reports.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.date.split("-").reverse().join("/")} · {item.title || "Sin nombre"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <Button variant="outline" onClick={newReport}>
+            <Plus aria-hidden />
+            Nueva acta
+          </Button>
+        </div>
+
+        <Card className="grid gap-5 p-4 sm:p-6">
+          <h2 className="label-instrument text-muted-foreground">Obra</h2>
+          {sites.length > 0 ? (
+            <label className="grid gap-1.5 text-[0.9375rem] font-medium text-foreground">
+              Instalación de la agenda
+              <select
+                value={report.installationId ?? ""}
+                onChange={(event) => pickSite(event.target.value)}
+                className="h-[3.25rem] rounded-control border-[1.5px] border-input bg-card px-3 text-base"
+              >
+                <option value="">Ninguna (escribirla a mano)</option>
+                {sites.map((site) => (
+                  <option key={site.installationId} value={site.installationId}>
+                    {site.clientName} · {site.address}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <div className="grid gap-5 sm:grid-cols-2">
+            <TextField label="Obra o titular" value={report.title} onChange={(value) => change((draft) => void (draft.title = value))} />
+            <TextField label="Fecha de las pruebas" type="date" value={report.date} onChange={(value) => change((draft) => void (draft.date = value || draft.date))} />
+          </div>
+          <TextField label="Dirección" value={report.address} onChange={(value) => change((draft) => void (draft.address = value))} />
+          <div className="grid gap-5 sm:grid-cols-2">
+            <TextField label="Técnico que mide" value={report.tester} onChange={(value) => change((draft) => void (draft.tester = value))} />
+            <TextField
+              label="Aparato de medida"
+              value={report.instrument}
+              onChange={(value) => change((draft) => void (draft.instrument = value))}
+              hint="Marca, modelo y número de serie."
+            />
+          </div>
+        </Card>
+
+        <Card className="grid gap-5 p-4 sm:p-6">
+          <h2 className="label-instrument text-muted-foreground">Aislamiento y continuidad</h2>
+          <SegmentedField
+            label="Tensión nominal de la instalación"
+            options={insulationOptions}
+            value={String(report.insulationClass) as "0" | "1" | "2"}
+            onChange={(value) => change((draft) => void (draft.insulationClass = Number(value) as 0 | 1 | 2))}
+          />
+          <p className="-mt-2 text-sm leading-snug text-muted-foreground">
+            Ensayo a {evaluation.testVoltageV} V en continua; cada circuito debe dar al menos{" "}
+            {formatCompact(evaluation.minInsulationMohm)} MΩ (ITC-BT-19, apdo. 2.9, tabla 3).
+          </p>
+          <ul className="grid gap-4">
+            {report.circuits.map((circuit, index) => (
+              <li key={circuit.id} className="grid gap-3 rounded-control border border-border p-3 sm:p-4">
+                <div className="flex items-end gap-2">
+                  <TextField
+                    className="min-w-0 flex-1"
+                    label={`Circuito ${index + 1}`}
+                    value={circuit.name}
+                    onChange={(value) => changeCircuit(circuit.id, (item) => void (item.name = value))}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => change((draft) => void (draft.circuits = draft.circuits.filter((item) => item.id !== circuit.id)))}
+                    className="inline-flex size-[3.25rem] shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground"
+                    aria-label={`Quitar ${circuit.name || `el circuito ${index + 1}`}`}
+                  >
+                    <Trash2 aria-hidden className="size-5" />
+                  </button>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <MeasureField
+                    key={k(`${circuit.id}-ais`)}
+                    label="Aislamiento"
+                    unit="MΩ"
+                    value={circuit.insulationMohm}
+                    onValue={(value) => changeCircuit(circuit.id, (item) => void (item.insulationMohm = value))}
+                    help="Entre conductores activos y tierra, con el medidor de aislamiento. Si el aparato marca «>», escribe ese valor."
+                  />
+                  <SegmentedField
+                    label="Continuidad del conductor de protección"
+                    options={okOptions}
+                    value={circuit.continuity}
+                    onChange={(value) => changeCircuit(circuit.id, (item) => void (item.continuity = value))}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+          <Button
+            variant="outline"
+            onClick={() =>
+              change((draft) => void draft.circuits.push({ id: newId("c"), name: "", insulationMohm: null, continuity: "pending" }))
+            }
+          >
+            <Plus aria-hidden />
+            Añadir circuito
+          </Button>
+        </Card>
+
+        <Card className="grid gap-5 p-4 sm:p-6">
+          <h2 className="label-instrument text-muted-foreground">Puesta a tierra</h2>
+          <MeasureField
+            key={k("tierra")}
+            label="Resistencia de tierra"
+            unit="Ω"
+            value={report.earthOhm}
+            onValue={(value) => change((draft) => void (draft.earthOhm = value))}
+            help="Medida con el telurómetro o el comprobador de instalaciones."
+          />
+          <ToggleField
+            label="Local o emplazamiento conductor"
+            detail="Tensión de contacto de 24 V en vez de 50 V (ITC-BT-18, apdo. 9)"
+            checked={report.conductiveLocation}
+            onChange={(value) => change((draft) => void (draft.conductiveLocation = value))}
+          />
+          {evaluation.maxEarthOhm !== null ? (
+            <p className="text-sm leading-snug text-muted-foreground">
+              Con el diferencial de {formatCompact(evaluation.worstSensitivityMa ?? 0)} mA la tierra puede llegar a{" "}
+              <strong className="font-mono text-foreground">{formatCompact(evaluation.maxEarthOhm, 0)} Ω</strong> (RA · IΔn ≤{" "}
+              {evaluation.touchVoltageV} V, ITC-BT-24).
+            </p>
+          ) : null}
+        </Card>
+
+        <Card className="grid gap-5 p-4 sm:p-6">
+          <h2 className="label-instrument text-muted-foreground">Diferenciales</h2>
+          <ul className="grid gap-4">
+            {report.rcds.map((rcd, index) => (
+              <li key={rcd.id} className="grid gap-3 rounded-control border border-border p-3 sm:p-4">
+                <div className="flex items-end gap-2">
+                  <TextField
+                    className="min-w-0 flex-1"
+                    label={`Diferencial ${index + 1}`}
+                    value={rcd.name}
+                    onChange={(value) => changeRcd(rcd.id, (item) => void (item.name = value))}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => change((draft) => void (draft.rcds = draft.rcds.filter((item) => item.id !== rcd.id)))}
+                    className="inline-flex size-[3.25rem] shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground"
+                    aria-label={`Quitar ${rcd.name || `el diferencial ${index + 1}`}`}
+                  >
+                    <Trash2 aria-hidden className="size-5" />
+                  </button>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <MeasureField
+                    key={k(`${rcd.id}-s`)}
+                    label="Sensibilidad"
+                    unit="mA"
+                    value={rcd.sensitivityMa}
+                    onValue={(value) => changeRcd(rcd.id, (item) => void (item.sensitivityMa = value))}
+                    help="IΔn de la placa del diferencial."
+                    suggestions={RCD_COMMON_SENSITIVITIES_MA.map(String)}
+                  />
+                  <MeasureField
+                    key={k(`${rcd.id}-t`)}
+                    label="Tiempo de disparo"
+                    unit="ms"
+                    value={rcd.tripTimeMs}
+                    onValue={(value) => changeRcd(rcd.id, (item) => void (item.tripTimeMs = value))}
+                    help="Con 1 × IΔn."
+                  />
+                  <MeasureField
+                    key={k(`${rcd.id}-i`)}
+                    label="Corriente de disparo"
+                    unit="mA"
+                    value={rcd.tripCurrentMa}
+                    onValue={(value) => changeRcd(rcd.id, (item) => void (item.tripCurrentMa = value))}
+                    help="Prueba en rampa: corriente a la que salta. Opcional."
+                  />
+                </div>
+                <SegmentedField
+                  label="Botón de prueba"
+                  options={okOptions}
+                  value={rcd.testButton}
+                  onChange={(value) => changeRcd(rcd.id, (item) => void (item.testButton = value))}
+                />
+              </li>
+            ))}
+          </ul>
+          <Button
+            variant="outline"
+            onClick={() =>
+              change(
+                (draft) =>
+                  void draft.rcds.push({
+                    id: newId("d"),
+                    name: `Diferencial ${draft.rcds.length + 1}`,
+                    sensitivityMa: 30,
+                    tripTimeMs: null,
+                    tripCurrentMa: null,
+                    testButton: "pending",
+                  }),
+              )
+            }
+          >
+            <Plus aria-hidden />
+            Añadir diferencial
+          </Button>
+          <p className="text-sm leading-snug text-muted-foreground">
+            El tiempo (300 ms) y la corriente de disparo (entre la mitad y el total de IΔn) son los habituales de la norma de
+            producto del diferencial; están pendientes de comprobar.
+          </p>
+        </Card>
+
+        <Card className="p-4 sm:p-6">
+          <TextAreaField label="Observaciones" value={report.notes} onChange={(value) => change((draft) => void (draft.notes = value))} />
+        </Card>
+      </div>
+
+      {/* Resumen: fijo a la derecha en el escritorio */}
+      <aside className="grid gap-4 lg:sticky lg:top-24">
+        <Card className="overflow-hidden">
+          <div data-theme="dark" className="bg-display p-5 text-on-display">
+            <p className="label-instrument text-on-display-muted">Resultado del acta</p>
+            <p className="mt-2 text-3xl font-extrabold">{STATUS_LABEL[evaluation.status]}</p>
+            <p className="mt-1 text-sm text-on-display-muted">
+              {failing.length > 0
+                ? `${failing.length} ${failing.length === 1 ? "prueba no cumple" : "pruebas no cumplen"}`
+                : pending > 0
+                  ? `${pending} ${pending === 1 ? "prueba pendiente" : "pruebas pendientes"}`
+                  : "Todas las pruebas cumplen"}
+            </p>
+          </div>
+          <ul className="max-h-80 divide-y divide-border overflow-y-auto">
+            {evaluation.checks.map((check) => (
+              <li key={check.subject} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
+                <span className="min-w-0">
+                  <span className="block font-medium text-foreground">{check.subject}</span>
+                  <span className="block text-muted-foreground">{check.message}</span>
+                </span>
+                <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold", STATUS_CLASS[check.status])}>
+                  {STATUS_LABEL[check.status]}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="grid gap-2.5 border-t border-border p-4">
+            <Button variant="accent" size="lg" block onClick={sendToDossier}>
+              <ClipboardCheck aria-hidden />
+              Pasar al certificado y la memoria
+            </Button>
+            <Button variant="outline" block loading={downloading} onClick={downloadPdf}>
+              <FileDown aria-hidden />
+              Descargar el acta en PDF
+            </Button>
+            <Button variant="ghost" block onClick={deleteReport}>
+              <Trash2 aria-hidden />
+              Borrar esta acta
+            </Button>
+            <p className="text-xs leading-snug text-muted-foreground">
+              Se guarda sola en este dispositivo. «Pasar al certificado» rellena las verificaciones del expediente de
+              documentos con el aislamiento más bajo, la tierra, los diferenciales y la continuidad.
+            </p>
+          </div>
+        </Card>
+      </aside>
+    </div>
+  );
+}

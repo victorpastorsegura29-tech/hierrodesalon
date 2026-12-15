@@ -20,6 +20,7 @@ import { buildDocuments } from "@/lib/documentos/documentos";
 import { emptyDossier, exampleDossier, parseDossier, type ExampleName } from "@/lib/documentos/expediente";
 import { KIND_NAMES } from "@/lib/documentos/modelos/hojas";
 import type { Dossier } from "@/lib/documentos/tipos";
+import { parseReport, REPORT_TO_DOSSIER_KEY, reportToVerification, type TestReport } from "@/lib/acta/acta";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY, type PlanExtract } from "@/lib/planos/extracto";
 import { cn } from "@/lib/utils";
 import { FormSection, StatusDot } from "./campos";
@@ -69,7 +70,8 @@ function loadPlanExtract(): PlanExtract | null {
 
 /** Datos traídos del plano: lo que se ha rellenado y el expediente de antes, para deshacerlo. */
 interface PlanImportState {
-  unitName: string;
+  /** Título del aviso: «Datos traídos del plano: Piso 2.º A». */
+  title: string;
   filled: string[];
   review: string[];
   previous: Dossier;
@@ -80,6 +82,15 @@ interface PlanImportState {
  * que deja /planos (al navegar dentro de la web la dirección nueva aún no está
  * puesta cuando se pinta la página) o «?desde=plano» en la dirección.
  */
+/** Acta de pruebas que se mandó desde /acta-pruebas (se borra después de pintar, ver Editor). */
+function takePendingReport(): TestReport | null {
+  try {
+    return parseReport(window.localStorage.getItem(REPORT_TO_DOSSIER_KEY));
+  } catch {
+    return null;
+  }
+}
+
 function arrivedFromPlan(): boolean {
   try {
     if (window.sessionStorage.getItem(PLAN_IMPORT_PENDING_KEY) === "documentos") return true;
@@ -168,10 +179,27 @@ function Editor({ assetBase }: { assetBase: string }) {
   // Al llegar desde /planos, el plano se aplica sobre el borrador que hubiera (titular e instalador se conservan)
   const [initial] = useState(() => {
     const draft = loadDraft() ?? emptyDossier();
+    // Desde el acta de pruebas: sus mediciones pasan a las verificaciones
+    const report = takePendingReport();
+    if (report) {
+      const dossier = structuredClone(draft);
+      dossier.verification = reportToVerification(report, draft.verification);
+      const v = dossier.verification;
+      const filled = [
+        v.insulationMohm !== null && `Aislamiento: ${formatCompact(v.insulationMohm)} MΩ (el más bajo medido)`,
+        v.earthResistanceOhm !== null && `Resistencia de tierra: ${formatCompact(v.earthResistanceOhm, 1)} Ω`,
+        `Diferenciales: ${v.rcdTripOk ? "todos correctos" : "alguno sin probar o que no cumple"}`,
+        `Continuidad de los conductores de protección: ${v.continuityOk ? "correcta" : "falta alguna o hay un fallo"}`,
+      ].filter((line): line is string => Boolean(line));
+      return {
+        dossier,
+        planImport: { title: `Datos traídos del acta de pruebas${report.title ? `: ${report.title}` : ""}`, filled, review: [], previous: draft },
+      };
+    }
     const extract = arrivedFromPlan() ? loadPlanExtract() : null;
     if (!extract) return { dossier: draft, planImport: null };
     const imported = dossierFromPlan(extract, draft);
-    return { dossier: imported.dossier, planImport: { unitName: extract.unitName, filled: imported.filled, review: imported.review, previous: draft } };
+    return { dossier: imported.dossier, planImport: { title: `Datos traídos del plano: ${extract.unitName}`, filled: imported.filled, review: imported.review, previous: draft } };
   });
   const [dossier, setDossier] = useState<Dossier>(initial.dossier);
   const [planImport, setPlanImport] = useState<PlanImportState | null>(initial.planImport);
@@ -207,6 +235,15 @@ function Editor({ assetBase }: { assetBase: string }) {
     }, 400);
     return () => window.clearTimeout(timer);
   }, [dossier]);
+
+  // El acta ya se ha aplicado: se borra para que recargar no la vuelva a traer
+  useEffect(() => {
+    try {
+      window.localStorage.removeItem(REPORT_TO_DOSSIER_KEY);
+    } catch {
+      // Nada que quitar
+    }
+  }, []);
 
   // Quita «?desde=plano» de la dirección para que recargar la página no vuelva a traer el plano encima de lo corregido
   useEffect(() => {
@@ -264,7 +301,7 @@ function Editor({ assetBase }: { assetBase: string }) {
     if (!planExtract) return;
     const imported = dossierFromPlan(planExtract, dossier);
     replaceDossier(imported.dossier, ["tipo", "circuitos"]);
-    setPlanImport({ unitName: planExtract.unitName, filled: imported.filled, review: imported.review, previous: dossier });
+    setPlanImport({ title: `Datos traídos del plano: ${planExtract.unitName}`, filled: imported.filled, review: imported.review, previous: dossier });
   };
 
   const loadExample = (name: ExampleName) => replaceDossier({ ...exampleDossier(name), region: dossier.region }, ["tipo", "circuitos"]);
@@ -375,7 +412,7 @@ function Editor({ assetBase }: { assetBase: string }) {
         </Notice>
       ) : null}
       {planImport ? (
-        <Notice title={`Datos traídos del plano: ${planImport.unitName}`} className="mb-4">
+        <Notice title={planImport.title} className="mb-4">
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">
             {planImport.filled.map((line) => (
               <li key={line}>{line}</li>

@@ -23,6 +23,7 @@ const EXTRA_OFFLINE_PAGES = [
   "/presupuesto",
   "/agenda",
   "/guardados",
+  "/acta-pruebas",
   OFFLINE_FALLBACK_PATH,
 ];
 

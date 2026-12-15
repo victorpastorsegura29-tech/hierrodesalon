@@ -1,0 +1,288 @@
+// Acta de pruebas de una instalación: aislamiento, continuidad de los
+// conductores de protección, resistencia de tierra y diferenciales.
+// Se rellena en el móvil en la obra, se guarda en el dispositivo, se
+// descarga en PDF y pasa sola a las verificaciones del expediente de
+// /documentos (certificado y memoria).
+// Aquí no hay interfaz: tipos, validación, comprobaciones y almacén.
+
+import { z } from "zod";
+import type { Verification } from "@/lib/documentos/tipos";
+import { formatCompact } from "@/lib/formato";
+import { BT19_INSULATION_RESISTANCE } from "@/lib/normativa/itc-bt-19";
+import { RCD_MAX_TRIP_TIME_MS, RCD_TRIP_CURRENT_RANGE } from "@/lib/normativa/pruebas";
+import { TOUCH_VOLTAGE_LIMIT_V } from "@/lib/normativa/rebt";
+
+// ---------------------------------------------------------------------------
+// Datos
+// ---------------------------------------------------------------------------
+
+const nullableNumber = z.number().finite().nonnegative().nullable();
+const text = (max: number) => z.string().max(max).default("");
+
+export const circuitTestSchema = z.object({
+  id: z.string().min(1).max(40),
+  /** Nombre del circuito o tramo: "C1 Iluminación", "Derivación individual". */
+  name: text(120),
+  /** Resistencia de aislamiento medida, en MΩ. */
+  insulationMohm: nullableNumber,
+  /** Continuidad del conductor de protección: correcta, mal o sin medir. */
+  continuity: z.enum(["ok", "fail", "pending"]).default("pending"),
+});
+export type CircuitTest = z.infer<typeof circuitTestSchema>;
+
+export const rcdTestSchema = z.object({
+  id: z.string().min(1).max(40),
+  name: text(120),
+  /** Sensibilidad asignada IΔn, en mA. */
+  sensitivityMa: nullableNumber,
+  /** Tiempo de disparo medido con 1 × IΔn, en ms. */
+  tripTimeMs: nullableNumber,
+  /** Corriente a la que dispara en la prueba en rampa, en mA. */
+  tripCurrentMa: nullableNumber,
+  /** Botón de prueba: dispara, no dispara o sin probar. */
+  testButton: z.enum(["ok", "fail", "pending"]).default("pending"),
+});
+export type RcdTest = z.infer<typeof rcdTestSchema>;
+
+/** Índice de la fila de la tabla 3 de la ITC-BT-19 que se aplica. */
+export const insulationClassSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
+
+export const testReportSchema = z.object({
+  id: z.string().min(1).max(40),
+  /** Obra: titular o nombre corto. */
+  title: text(200),
+  address: text(300),
+  /** Instalación de la agenda de la que salió, si se eligió. */
+  installationId: z.string().max(40).nullable().default(null),
+  /** Fecha de las pruebas, AAAA-MM-DD. */
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  tester: text(200),
+  /** Aparato de medida: marca, modelo y número de serie. */
+  instrument: text(200),
+  insulationClass: insulationClassSchema.default(1),
+  /** Local o emplazamiento conductor (tensión de contacto de 24 V). */
+  conductiveLocation: z.boolean().default(false),
+  circuits: z.array(circuitTestSchema).max(60),
+  earthOhm: nullableNumber,
+  rcds: z.array(rcdTestSchema).max(20),
+  notes: text(2000),
+  updatedAt: z.string().max(40),
+});
+export type TestReport = z.infer<typeof testReportSchema>;
+
+export function newId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/** Acta en blanco con los circuitos y el diferencial típicos de una vivienda. */
+export function emptyReport(today: string): TestReport {
+  const circuit = (name: string): CircuitTest => ({ id: newId("c"), name, insulationMohm: null, continuity: "pending" });
+  return {
+    id: newId("acta"),
+    title: "",
+    address: "",
+    installationId: null,
+    date: today,
+    tester: "",
+    instrument: "",
+    insulationClass: 1,
+    conductiveLocation: false,
+    circuits: [
+      circuit("Derivación individual"),
+      circuit("C1 Iluminación"),
+      circuit("C2 Tomas de uso general"),
+      circuit("C3 Cocina y horno"),
+      circuit("C4 Lavadora, lavavajillas y termo"),
+      circuit("C5 Baño y cocina"),
+    ],
+    earthOhm: null,
+    rcds: [{ id: newId("d"), name: "Diferencial 1", sensitivityMa: 30, tripTimeMs: null, tripCurrentMa: null, testButton: "pending" }],
+    notes: "",
+    updatedAt: new Date(0).toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Comprobaciones
+// ---------------------------------------------------------------------------
+
+export type TestStatus = "cumple" | "no-cumple" | "pendiente";
+
+export interface TestCheck {
+  /** Qué se comprueba: "Aislamiento · C1 Iluminación". */
+  subject: string;
+  status: TestStatus;
+  message: string;
+  reference: string;
+  /** `true` si el límite viene de una norma no leída (VERIFICAR). */
+  unverified?: boolean;
+}
+
+export interface ReportEvaluation {
+  checks: TestCheck[];
+  status: TestStatus;
+  minInsulationMohm: number;
+  testVoltageV: number;
+  touchVoltageV: number;
+  /** Mayor IΔn de los diferenciales, en mA. */
+  worstSensitivityMa: number | null;
+  /** Resistencia de tierra máxima para que RA · IΔn ≤ U, en Ω. */
+  maxEarthOhm: number | null;
+}
+
+export function evaluateReport(report: TestReport): ReportEvaluation {
+  const insulation = BT19_INSULATION_RESISTANCE[report.insulationClass];
+  const touchVoltageV = report.conductiveLocation ? TOUCH_VOLTAGE_LIMIT_V.conductive : TOUCH_VOLTAGE_LIMIT_V.normal;
+  const checks: TestCheck[] = [];
+
+  for (const circuit of report.circuits) {
+    const name = circuit.name || "Circuito sin nombre";
+    if (circuit.insulationMohm === null) {
+      checks.push({ subject: `Aislamiento · ${name}`, status: "pendiente", message: "Sin medir.", reference: "ITC-BT-19, apdo. 2.9" });
+    } else {
+      const ok = circuit.insulationMohm >= insulation.minMegaohm;
+      checks.push({
+        subject: `Aislamiento · ${name}`,
+        status: ok ? "cumple" : "no-cumple",
+        message: `${formatCompact(circuit.insulationMohm, 2)} MΩ ${ok ? "≥" : "<"} ${formatCompact(insulation.minMegaohm)} MΩ (ensayo a ${insulation.testVoltageV} V c.c.)`,
+        reference: "ITC-BT-19, apdo. 2.9, tabla 3",
+      });
+    }
+    checks.push({
+      subject: `Continuidad del conductor de protección · ${name}`,
+      status: circuit.continuity === "ok" ? "cumple" : circuit.continuity === "fail" ? "no-cumple" : "pendiente",
+      message: circuit.continuity === "ok" ? "Correcta." : circuit.continuity === "fail" ? "Sin continuidad." : "Sin comprobar.",
+      reference: "ITC-BT-18 e ITC-BT-19",
+    });
+  }
+
+  const sensitivities = report.rcds.map((rcd) => rcd.sensitivityMa).filter((value): value is number => value !== null && value > 0);
+  const worstSensitivityMa = sensitivities.length > 0 ? Math.max(...sensitivities) : null;
+  const maxEarthOhm = worstSensitivityMa !== null ? touchVoltageV / (worstSensitivityMa / 1000) : null;
+
+  if (report.earthOhm === null) {
+    checks.push({ subject: "Resistencia de tierra", status: "pendiente", message: "Sin medir.", reference: "ITC-BT-24, apdo. 4.1.2" });
+  } else if (maxEarthOhm === null || worstSensitivityMa === null) {
+    checks.push({
+      subject: "Resistencia de tierra",
+      status: "pendiente",
+      message: `${formatCompact(report.earthOhm, 1)} Ω medidos. Falta la sensibilidad del diferencial para compararla.`,
+      reference: "ITC-BT-24, apdo. 4.1.2",
+    });
+  } else {
+    const ok = report.earthOhm <= maxEarthOhm;
+    checks.push({
+      subject: "Resistencia de tierra",
+      status: ok ? "cumple" : "no-cumple",
+      message: `${formatCompact(report.earthOhm, 1)} Ω ${ok ? "≤" : ">"} ${formatCompact(maxEarthOhm, 0)} Ω (RA · IΔn ≤ ${touchVoltageV} V con ${formatCompact(worstSensitivityMa)} mA)`,
+      reference: "ITC-BT-24, apdo. 4.1.2 e ITC-BT-18, apdo. 9",
+    });
+  }
+
+  for (const rcd of report.rcds) {
+    const name = rcd.name || "Diferencial";
+    if (rcd.tripTimeMs === null) {
+      checks.push({ subject: `Tiempo de disparo · ${name}`, status: "pendiente", message: "Sin medir.", reference: "UNE-EN 61008-1", unverified: true });
+    } else {
+      const ok = rcd.tripTimeMs <= RCD_MAX_TRIP_TIME_MS;
+      checks.push({
+        subject: `Tiempo de disparo · ${name}`,
+        status: ok ? "cumple" : "no-cumple",
+        message: `${formatCompact(rcd.tripTimeMs)} ms ${ok ? "≤" : ">"} ${RCD_MAX_TRIP_TIME_MS} ms con 1 × IΔn`,
+        reference: "UNE-EN 61008-1 / 61009-1 (valor pendiente de comprobar)",
+        unverified: true,
+      });
+    }
+    if (rcd.tripCurrentMa !== null && rcd.sensitivityMa !== null && rcd.sensitivityMa > 0) {
+      const low = rcd.sensitivityMa * RCD_TRIP_CURRENT_RANGE.minRatio;
+      const high = rcd.sensitivityMa * RCD_TRIP_CURRENT_RANGE.maxRatio;
+      const ok = rcd.tripCurrentMa >= low && rcd.tripCurrentMa <= high;
+      checks.push({
+        subject: `Corriente de disparo · ${name}`,
+        status: ok ? "cumple" : "no-cumple",
+        message: `${formatCompact(rcd.tripCurrentMa, 1)} mA, ${ok ? "dentro" : "fuera"} de ${formatCompact(low, 1)}–${formatCompact(high, 1)} mA`,
+        reference: "UNE-EN 61008-1 / 61009-1 (valor pendiente de comprobar)",
+        unverified: true,
+      });
+    }
+    checks.push({
+      subject: `Botón de prueba · ${name}`,
+      status: rcd.testButton === "ok" ? "cumple" : rcd.testButton === "fail" ? "no-cumple" : "pendiente",
+      message: rcd.testButton === "ok" ? "Dispara." : rcd.testButton === "fail" ? "No dispara." : "Sin probar.",
+      reference: "ITC-BT-24",
+    });
+  }
+
+  const status: TestStatus = checks.some((check) => check.status === "no-cumple")
+    ? "no-cumple"
+    : checks.some((check) => check.status === "pendiente")
+      ? "pendiente"
+      : "cumple";
+
+  return {
+    checks,
+    status,
+    minInsulationMohm: insulation.minMegaohm,
+    testVoltageV: insulation.testVoltageV,
+    touchVoltageV,
+    worstSensitivityMa,
+    maxEarthOhm,
+  };
+}
+
+/**
+ * Lo que pasa a las verificaciones del expediente (certificado y memoria):
+ * el aislamiento más bajo medido, la tierra, si todos los diferenciales y
+ * todas las continuidades están bien, y una nota con la fecha del acta.
+ */
+export function reportToVerification(report: TestReport, current: Verification): Verification {
+  const evaluation = evaluateReport(report);
+  const measured = report.circuits.map((circuit) => circuit.insulationMohm).filter((value): value is number => value !== null);
+  const rcdChecks = evaluation.checks.filter((check) => /^(Tiempo de disparo|Corriente de disparo|Botón de prueba)/.test(check.subject));
+  const continuity = report.circuits.map((circuit) => circuit.continuity);
+  const date = report.date.split("-").reverse().join("/");
+  const note = `Acta de pruebas del ${date}${report.instrument ? ` con ${report.instrument}` : ""}.`;
+  return {
+    ...current,
+    insulationMohm: measured.length > 0 ? Math.min(...measured) : current.insulationMohm,
+    earthResistanceOhm: report.earthOhm ?? current.earthResistanceOhm,
+    rcdTripOk: report.rcds.length > 0 && rcdChecks.length > 0 && rcdChecks.every((check) => check.status === "cumple"),
+    continuityOk: continuity.length > 0 && continuity.every((value) => value === "ok"),
+    notes: current.notes.includes(note) ? current.notes : [current.notes.trim(), note].filter(Boolean).join("\n").slice(0, 2000),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Almacén: actas guardadas y la que se manda a /documentos
+// ---------------------------------------------------------------------------
+
+export const REPORTS_STORAGE_KEY = "instalacalc:actas:v1";
+/** Acta que /documentos debe aplicar al abrirse (se borra al aplicarla). */
+export const REPORT_TO_DOSSIER_KEY = "instalacalc:actas:al-expediente";
+
+const reportListSchema = z.array(testReportSchema).max(200);
+
+export function parseReports(raw: string | null): TestReport[] {
+  if (!raw) return [];
+  try {
+    const parsed = reportListSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
+}
+
+export function parseReport(raw: string | null): TestReport | null {
+  if (!raw) return null;
+  try {
+    const parsed = testReportSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Guarda o sustituye un acta, la más reciente primero. */
+export function upsertReport(list: TestReport[], report: TestReport): TestReport[] {
+  return [report, ...list.filter((item) => item.id !== report.id)].slice(0, 200);
+}

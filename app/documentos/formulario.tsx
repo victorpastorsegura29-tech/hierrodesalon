@@ -4,6 +4,7 @@
 // va en su archivo). Cada apartado recibe el expediente y la función que lo
 // cambia; no guardan nada por su cuenta.
 
+import Link from "next/link";
 import { Plus, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { Button } from "@/components/ui/button";
@@ -719,7 +720,13 @@ export function VerificationSection({ dossier, update }: SectionProps) {
   const { verification } = dossier;
   return (
     <div>
-      <Notice className="mb-3">Estos datos son para el certificado de instalación: se miden con la instalación ya terminada. La memoria se puede hacer sin ellos.</Notice>
+      <Notice className="mb-3">
+        Estos datos son para el certificado de instalación: se miden con la instalación ya terminada. La memoria se puede hacer sin ellos.{" "}
+        <Link href="/acta-pruebas" className="font-semibold underline underline-offset-4">
+          Apúntalos en la obra con el acta de pruebas
+        </Link>{" "}
+        y se rellenan solos.
+      </Notice>
       <FieldGrid>
         <NumberInput label="Resistencia de aislamiento" unit="MΩ" value={verification.insulationMohm} onChange={(value) => update((draft) => void (draft.verification.insulationMohm = value))} className="col-span-2" />
         <NumberInput label="Resistencia de tierra medida" unit="Ω" value={verification.earthResistanceOhm} onChange={(value) => update((draft) => void (draft.verification.earthResistanceOhm = value))} className="col-span-2" />
