@@ -30,7 +30,8 @@ export type CalculatorIcon =
   | "fiber"
   | "units"
   | "satellite"
-  | "ev-charging";
+  | "ev-charging"
+  | "document";
 
 export interface CalculatorEntry {
   /** Código interno del documento de partida (E1, T3...). */
@@ -156,6 +157,30 @@ export const calculators: CalculatorEntry[] = [
     icon: "ev-charging",
     available: true,
     keywords: ["coche electrico", "ve", "wallbox", "c13", "punto de recarga", "spl", "garaje", "cargador"],
+  },
+  {
+    code: "E11",
+    category: "electricidad",
+    slug: "diametro-de-tubo",
+    name: "Diámetro de tubo",
+    title: "Calculadora del diámetro de tubo (ITC-BT-21)",
+    description: "Diámetro mínimo del tubo en superficie, empotrado o enterrado según los conductores y su sección.",
+    norm: "REBT · ITC-BT-21",
+    icon: "conduits",
+    available: true,
+    keywords: ["tubo", "corrugado", "canalizacion", "conducto", "diametro", "empotrado", "enterrado", "superficie"],
+  },
+  {
+    code: "E12",
+    category: "electricidad",
+    slug: "mtd-o-proyecto",
+    name: "¿Memoria o proyecto?",
+    title: "¿Memoria técnica de diseño o proyecto? (ITC-BT-04)",
+    description: "Dice si la instalación pide MTD o proyecto, y si necesita inspección inicial del organismo de control.",
+    norm: "REBT · ITC-BT-04 · ITC-BT-05",
+    icon: "document",
+    available: true,
+    keywords: ["mtd", "proyecto", "memoria tecnica", "oca", "inspeccion inicial", "legalizar", "boletin", "cie"],
   },
   {
     code: "E6",

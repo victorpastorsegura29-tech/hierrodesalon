@@ -8,6 +8,7 @@ import {
   Cylinder,
   EthernetPort,
   EvCharger,
+  FileCheck2,
   Gauge,
   RadioTower,
   SatelliteDish,
@@ -35,6 +36,7 @@ const icons: Record<IconName, LucideIcon> = {
   units: ArrowLeftRight,
   satellite: SatelliteDish,
   "ev-charging": EvCharger,
+  document: FileCheck2,
 };
 
 export function CalculatorIcon({ name, className }: { name: IconName; className?: string }) {
