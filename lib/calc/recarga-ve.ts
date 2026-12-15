@@ -1,4 +1,4 @@
-// E8 · Recarga de vehículo eléctrico (REBT, ITC-BT-52 e ITC-BT-10 apdo. 5).
+// E10 · Recarga de vehículo eléctrico (REBT, ITC-BT-52 e ITC-BT-10 apdo. 5).
 //
 // Dos modos:
 //   · Vivienda unifamiliar: circuito C13 (esquema 4a). Escalón de la tabla 1

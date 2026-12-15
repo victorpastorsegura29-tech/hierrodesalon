@@ -1,4 +1,4 @@
-// Tests de E8 · Recarga de vehículo eléctrico (ITC-BT-52 e ITC-BT-10 apdo. 5).
+// Tests de E10 · Recarga de vehículo eléctrico (ITC-BT-52 e ITC-BT-10 apdo. 5).
 // Cada ejemplo está resuelto a mano en el comentario.
 //
 // Valores normativos usados (comprobados en boe.es el 15/12/2026):

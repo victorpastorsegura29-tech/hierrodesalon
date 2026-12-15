@@ -87,7 +87,7 @@ function ChecksList({ checks }: { checks: EvCheck[] }) {
   );
 }
 
-/** Calculadora E8 · Recarga de vehículo eléctrico. El resultado se recalcula al escribir. */
+/** Calculadora E10 · Recarga de vehículo eléctrico. El resultado se recalcula al escribir. */
 export function EvChargingCalculator() {
   const [mode, setMode] = useState<Mode>("dwelling");
 

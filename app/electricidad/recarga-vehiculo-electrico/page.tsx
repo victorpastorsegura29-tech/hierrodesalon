@@ -4,7 +4,7 @@ import { EvChargingContent, evChargingFaqs } from "@/content/calculadoras/recarg
 import { calculatorPath, calculators } from "@/lib/calculadoras";
 import { EvChargingCalculator } from "./calculator";
 
-const entry = calculators.find((calculator) => calculator.code === "E8")!;
+const entry = calculators.find((calculator) => calculator.code === "E10")!;
 const path = calculatorPath(entry);
 
 const description =

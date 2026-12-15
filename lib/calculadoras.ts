@@ -131,7 +131,7 @@ export const calculators: CalculatorEntry[] = [
     keywords: ["c1", "c2", "c3", "c4", "c5", "cuadro", "diferencial", "pia"],
   },
   {
-    code: "E8",
+    code: "E10",
     category: "electricidad",
     slug: "recarga-vehiculo-electrico",
     name: "Recarga de vehículo eléctrico",
