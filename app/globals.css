@@ -825,3 +825,44 @@ html[data-theme-switching] .site-header {
     print-color-adjust: exact;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Modo obra (<html data-obra>): para usar la web al sol y con guantes.
+   Contraste más alto (texto secundario casi negro, bordes marcados), letra
+   un 12,5 % mayor (todo va en rem, así que crecen también campos y botones)
+   y campos numéricos más altos. El teclado grande lo pinta NumberField.
+   --------------------------------------------------------------------------- */
+html[data-obra] {
+  font-size: 112.5%;
+  --background: #ffffff;
+  --foreground: #000000;
+  --muted: #e6e8e1;
+  --muted-foreground: #262a27;
+  --border: #7c837d;
+  --input: #000000;
+  --primary-soft: #e6e8e1;
+  --warn-text: #6b3d00;
+  --bad-text: #8f0f08;
+  --ok-text: #0b5a2f;
+}
+
+html[data-obra][data-theme="dark"] {
+  --background: #000000;
+  --foreground: #ffffff;
+  --card: #0b0d0c;
+  --muted: #1f2421;
+  --muted-foreground: #dde2de;
+  --border: #6a736d;
+  --input: #ffffff;
+  --primary-soft: #1f2421;
+  --warn-text: #ffd27a;
+  --bad-text: #ffb1a9;
+  --ok-text: #8cf0b9;
+}
+
+html[data-obra] input[inputmode="decimal"],
+html[data-obra] input[inputmode="none"] {
+  height: 3.75rem;
+  font-size: 1.375rem;
+  border-width: 2px;
+}

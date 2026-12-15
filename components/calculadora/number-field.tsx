@@ -1,9 +1,11 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { CircleHelp, TriangleAlert } from "lucide-react";
 import { parseDecimal } from "@/lib/formato";
+import { useObraMode, useTouchScreen } from "@/components/layout/obra-mode";
 import { cn } from "@/lib/utils";
+import { applyKey, ObraKeypad } from "./obra-keypad";
 
 interface NumberFieldProps {
   label: string;
@@ -47,6 +49,14 @@ export function NumberField({
 }: NumberFieldProps) {
   const id = useId();
   const [helpOpen, setHelpOpen] = useState(false);
+  // Modo obra en pantalla táctil: teclado grande propio en vez del del móvil
+  const obra = useObraMode();
+  const touch = useTouchScreen();
+  const ownKeypad = obra && touch;
+  const [keypadOpen, setKeypadOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Justo al entrar en el campo, la primera cifra sustituye lo que había
+  const replaceNext = useRef(false);
   const invalid = value.trim() !== "" && parseDecimal(value) === null;
   const describedBy =
     [helpOpen ? `${id}-help` : null, invalid ? `${id}-error` : null, warning ? `${id}-warning` : null]
@@ -64,9 +74,10 @@ export function NumberField({
 
         <div className="relative col-span-2 row-start-2">
           <input
+            ref={inputRef}
             id={id}
             type="text"
-            inputMode="decimal"
+            inputMode={ownKeypad ? "none" : "decimal"}
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}
@@ -76,7 +87,16 @@ export function NumberField({
             aria-invalid={invalid || undefined}
             aria-describedby={describedBy}
             onChange={(event) => onChange(event.target.value.replace(/[^\d.,\s-]/g, ""))}
-            onFocus={(event) => event.target.select()}
+            onFocus={(event) => {
+              event.target.select();
+              if (ownKeypad) {
+                replaceNext.current = true;
+                setKeypadOpen(true);
+                // Que el campo quede a la vista por encima del teclado
+                event.target.scrollIntoView({ block: "center", behavior: "smooth" });
+              }
+            }}
+            onBlur={() => setKeypadOpen(false)}
             className={cn(
               "h-[3.25rem] w-full rounded-control border-[1.5px] border-input bg-card pl-3.5 font-mono text-lg font-medium text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/60",
               // Las unidades largas (dB/100 m) necesitan más sitio a la derecha
@@ -130,6 +150,19 @@ export function NumberField({
           <CircleHelp aria-hidden className="size-5" />
         </button>
       </div>
+
+      {ownKeypad && keypadOpen ? (
+        <ObraKeypad
+          label={label}
+          value={value}
+          unit={unit}
+          onKey={(key) => {
+            onChange(applyKey(value, key, replaceNext.current));
+            replaceNext.current = false;
+          }}
+          onDone={() => inputRef.current?.blur()}
+        />
+      ) : null}
 
       {suggestions && suggestions.length > 0 ? (
         <div role="group" aria-label={suggestionsLabel ?? "Valores habituales"} className="mt-2 flex flex-wrap gap-1.5">

@@ -9,6 +9,7 @@ import { LoadLine } from "./load-line";
 import { Logo } from "./logo";
 import { pulseLogoContact } from "./logo-contact";
 import { mainNav } from "./nav";
+import { ObraToggle } from "./obra-toggle";
 import { ThemeToggle } from "./theme-toggle";
 
 /**
@@ -115,11 +116,13 @@ export function SiteHeader() {
             </Link>
           ))}
           <span aria-hidden className="mx-1 h-6 w-px bg-border" />
+          <ObraToggle />
           <ThemeToggle />
         </nav>
 
         {/* Controles del móvil */}
         <div className="flex items-center md:hidden">
+          <ObraToggle />
           <ThemeToggle />
           <button
             type="button"
