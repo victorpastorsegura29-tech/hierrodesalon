@@ -377,7 +377,7 @@ export class CameraRig {
     return Math.abs(this.velocity.yaw) > 1e-3 || Math.abs(this.velocity.pitch) > 1e-3 || this.velocity.pan.lengthSq() > 1e-8;
   }
 
-  /** Avanza vuelos e inercia. Devuelve `true` si algo sigue moviéndose. */
+  /** Avanza vuelos e inercia. Devuelve `true` si la cámara se ha movido en este paso. */
   step(dt: number): boolean {
     if (this.flight) {
       const flight = this.flight;
@@ -409,7 +409,9 @@ export class CameraRig {
         }
         this.position.copy(to.target).addScaledVector(this.forward(), -this.distance);
         flight.onDone?.();
-        return false;
+        // Este último paso también ha movido la cámara (de la perspectiva casi
+        // paralela a la ortográfica, por ejemplo): hay que dibujarlo.
+        return true;
       }
       return true;
     }

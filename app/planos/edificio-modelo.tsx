@@ -262,15 +262,16 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
             </>
           ) : null}
           {showing3D ? (
-            <Button variant={walking ? "primary" : "outline"} size="compact" aria-pressed={walking} onClick={() => setMode(walking ? "orbit" : "walk")}>
+            <Button variant={walking ? "primary" : "outline"} size="compact" aria-pressed={walking} aria-label="Recorrer por dentro" onClick={() => setMode(walking ? "orbit" : "walk")}>
               <Footprints aria-hidden />
-              Recorrer por dentro
+              {/* En el móvil, más cortos: caben en menos filas y queda más sitio para el modelo. */}
+              Recorrer<span className="max-sm:hidden"> por dentro</span>
             </Button>
           ) : null}
           {showing3D && several ? (
-            <Button variant={separated ? "primary" : "outline"} size="compact" aria-pressed={separated} onClick={() => setSeparated((value) => !value)}>
+            <Button variant={separated ? "primary" : "outline"} size="compact" aria-pressed={separated} aria-label="Separar plantas" onClick={() => setSeparated((value) => !value)}>
               <Layers aria-hidden />
-              Separar plantas
+              Separar<span className="max-sm:hidden"> plantas</span>
             </Button>
           ) : null}
         </div>
@@ -278,7 +279,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
       {showing3D ? <ViewToolbar className={cn("px-4 pb-3 sm:px-6", expanded && "max-sm:pb-2")} /> : null}
 
       <div className={cn("relative", expanded && "flex min-h-0 flex-1 flex-col")}>
-        <div ref={stageRef} className={cn("relative border-y border-border", expanded ? "min-h-0 flex-1" : "h-[24rem] sm:h-[34rem]")} style={{ background: STAGE_BACKGROUND }}>
+        <div ref={stageRef} className={cn("relative border-y border-border", expanded ? "min-h-0 flex-1" : "h-[max(24rem,min(64svh,34rem))] sm:h-[34rem]")} style={{ background: STAGE_BACKGROUND }}>
           {showing3D ? (
             <Visor3D
               building={building}
@@ -437,11 +438,20 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
           {walking
             ? "Arrastra para mirar alrededor y toca el suelo para ir hasta ese sitio. Con teclado, las flechas o W, A, S y D. La rueda acerca la vista."
             : showing3D
-              ? `Arrastra para girar alrededor de lo que tocas y usa la rueda o dos dedos para acercarte. Toca una vivienda, un local, un tubo o un mecanismo para ver sus datos.${several ? " Toca el nombre de una planta para verla sola; con «Separar plantas» se ve cada una por dentro." : ""}`
+              ? (
+                <>
+                  {/* Con ratón y con dedo se mueve distinto: cada uno ve su explicación. */}
+                  <span className="pointer-coarse:hidden">Arrastra para girar alrededor de lo que tocas y usa la rueda o dos dedos para acercarte.</span>
+                  <span className="hidden pointer-coarse:inline">
+                    Con un dedo giras alrededor de lo que hay en el centro. Con dos dedos pellizca para acercarte, arrastra para mover la vista o tuércelos para girarla. Con doble toque vas hasta ese sitio.
+                  </span>
+                  {` Toca una vivienda, un local, un tubo o un mecanismo para ver sus datos.${several ? " Toca el nombre de una planta para verla sola; con «Separar plantas» se ve cada una por dentro." : ""}`}
+                </>
+              )
               : `Usa la rueda o dos dedos para acercarte y arrastra para moverte. Toca una vivienda, un local, una oficina, un tubo o un mecanismo para ver sus datos.${several ? " Toca el nombre de una planta para verla sola." : ""}`}
         </p>
         {showing3D ? (
-          <ul className={cn("mb-3 flex flex-wrap gap-2", expanded && "max-sm:flex-nowrap max-sm:overflow-x-auto")} aria-label={model === "electric" ? "Circuitos que se dibujan" : "Redes que se dibujan"}>
+          <ul className={cn("mb-3 flex flex-wrap gap-2", expanded && "max-sm:mb-0 max-sm:flex-nowrap max-sm:overflow-x-auto")} aria-label={model === "electric" ? "Circuitos que se dibujan" : "Redes que se dibujan"}>
             {model === "electric" ? (
               <>
                 {codes.map((code) => (
@@ -461,7 +471,8 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
             )}
           </ul>
         ) : null}
-        <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-muted-foreground" aria-label="Leyenda del modelo">
+        {/* A pantalla completa en el móvil la leyenda se quita: el sitio es para el modelo. */}
+        <ul className={cn("flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-muted-foreground", expanded && "max-sm:hidden")} aria-label="Leyenda del modelo">
           {types.map((type) => (
             <LegendSwatch key={type} color={UNIT_TYPE_COLORS[type]} label={UNIT_TYPE_NAMES[type]} square />
           ))}

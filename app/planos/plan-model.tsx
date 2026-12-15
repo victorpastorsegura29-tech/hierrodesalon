@@ -102,9 +102,10 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
             </>
           ) : null}
           {showing3D ? (
-            <Button variant={walking ? "primary" : "outline"} size="compact" aria-pressed={walking} onClick={() => setMode(walking ? "orbit" : "walk")}>
+            <Button variant={walking ? "primary" : "outline"} size="compact" aria-pressed={walking} aria-label="Recorrer por dentro" onClick={() => setMode(walking ? "orbit" : "walk")}>
               <Footprints aria-hidden />
-              Recorrer por dentro
+              {/* En el móvil, más corto: así cabe en la fila de 3D y Planta y queda más sitio para el modelo. */}
+              Recorrer<span className="max-sm:hidden"> por dentro</span>
             </Button>
           ) : null}
         </div>
@@ -112,7 +113,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
       {showing3D ? <ViewToolbar className={cn("px-4 pb-3 sm:px-6", expanded && "max-sm:pb-2")} /> : null}
 
       <div className={cn("relative", expanded && "flex min-h-0 flex-1 flex-col")}>
-        <div ref={stageRef} className={cn("relative border-y border-border", expanded ? "min-h-0 flex-1" : "h-[22rem] sm:h-[32rem]")} style={{ background: STAGE_BACKGROUND }}>
+        <div ref={stageRef} className={cn("relative border-y border-border", expanded ? "min-h-0 flex-1" : "h-[max(22rem,min(62svh,32rem))] sm:h-[32rem]")} style={{ background: STAGE_BACKGROUND }}>
           {showing3D ? (
             <Visor3D
               building={building}
@@ -228,7 +229,17 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
           {walking
             ? "Arrastra para mirar alrededor y toca el suelo para ir hasta ese sitio. Con teclado, las flechas o W, A, S y D. La rueda acerca la vista."
             : showing3D
-              ? "Arrastra para girar alrededor de lo que tocas y usa la rueda o dos dedos para acercarte: de cerca se ven los conductores dentro de cada tubo. Con el botón derecho, Mayús o dos dedos se mueve la vista; con doble toque se va hasta ese sitio. Toca un tubo o un mecanismo para ver sus datos."
+              ? (
+                <>
+                  {/* Con ratón y con dedo se mueve distinto: cada uno ve su explicación. */}
+                  <span className="pointer-coarse:hidden">
+                    Arrastra para girar alrededor de lo que tocas y usa la rueda o dos dedos para acercarte: de cerca se ven los conductores dentro de cada tubo. Con el botón derecho, Mayús o dos dedos se mueve la vista; con doble toque se va hasta ese sitio. Toca un tubo o un mecanismo para ver sus datos.
+                  </span>
+                  <span className="hidden pointer-coarse:inline">
+                    Con un dedo giras alrededor de lo que hay en el centro. Con dos dedos pellizca para acercarte, arrastra para mover la vista o tuércelos para girarla. Con doble toque vas hasta ese sitio: de cerca se ven los conductores dentro de cada tubo. Toca un tubo o un mecanismo para ver sus datos.
+                  </span>
+                </>
+              )
               : "Usa la rueda o dos dedos para acercarte y arrastra para moverte por el plano. Toca un circuito o un punto para ver sus datos."}
         </p>
         {analysis.circuits.length > 0 ? (
