@@ -1,0 +1,503 @@
+"use client";
+
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { FileDown, PackagePlus, PenLine, Plus, Trash2, Unlock } from "lucide-react";
+import { TextAreaField, TextField } from "@/components/agenda/campos";
+import { MeasureField } from "@/components/calculadora/measure-field";
+import { Notice } from "@/components/calculadora/notice";
+import { ToggleField } from "@/components/calculadora/toggle-field";
+import { SignaturePad } from "@/components/partes/signature-pad";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { todayIso } from "@/lib/agenda/fechas";
+import { formatCompact } from "@/lib/formato";
+import { agendaSites, browserStorage, type AgendaSite } from "@/lib/obras/agenda-obras";
+import {
+  addBudgetMaterials,
+  budgetMaterialOptions,
+  emptyWorkOrder,
+  missingForSignature,
+  newId,
+  parseWorkOrders,
+  upsertWorkOrder,
+  WORK_ORDERS_STORAGE_KEY,
+  workedHours,
+  type BudgetMaterialOption,
+  type Material,
+  type WorkOrder,
+} from "@/lib/partes/partes";
+import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY } from "@/lib/planos/extracto";
+import { BUDGET_STORAGE_KEY, buildBudget, parseBudgetSettings } from "@/lib/presupuesto/presupuesto";
+
+const subscribeNothing = () => () => {};
+
+/** Partes de trabajo: solo en el navegador, porque todo vive en el dispositivo. */
+export function PartesApp() {
+  const isClient = useSyncExternalStore(
+    subscribeNothing,
+    () => true,
+    () => false,
+  );
+  if (!isClient) return <Skeleton className="mt-8 h-[36rem] rounded-card" />;
+  return <PartesEditor />;
+}
+
+function loadOrders(): WorkOrder[] {
+  return parseWorkOrders(browserStorage()?.getItem(WORK_ORDERS_STORAGE_KEY) ?? null);
+}
+
+/** Lo que hay en /presupuesto: datos de cabecera y partidas de material. */
+interface BudgetData {
+  client: string;
+  site: string;
+  reference: string;
+  options: BudgetMaterialOption[];
+}
+
+function loadBudget(): BudgetData | null {
+  const storage = browserStorage();
+  if (!storage) return null;
+  const rawSettings = storage.getItem(BUDGET_STORAGE_KEY);
+  const extract = parsePlanExtract(storage.getItem(PLAN_EXTRACT_STORAGE_KEY));
+  if (!rawSettings && !extract) return null;
+  const settings = parseBudgetSettings(rawSettings);
+  // Sin plano solo hay las partidas añadidas a mano
+  const lines = extract
+    ? buildBudget(extract, settings).lines
+    : settings.extras.map((extra) => ({ ...extra, chapter: "other" }));
+  return { client: settings.client, site: settings.site, reference: settings.reference, options: budgetMaterialOptions(lines) };
+}
+
+const formatHours = (hours: number) => `${formatCompact(hours, 2)} h`;
+
+function PartesEditor() {
+  const [orders, setOrders] = useState<WorkOrder[]>(loadOrders);
+  const [order, setOrder] = useState<WorkOrder>(() => orders[0] ?? emptyWorkOrder(orders, todayIso()));
+  const [sites] = useState<AgendaSite[]>(() => agendaSites(browserStorage()));
+  const [budget] = useState<BudgetData | null>(loadBudget);
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [pendingSignature, setPendingSignature] = useState<string | null>(null);
+  const [signer, setSigner] = useState("");
+  const [saveError, setSaveError] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+
+  // Se guarda solo, un momento después de cada cambio
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const next = upsertWorkOrder(loadOrders(), order);
+      try {
+        window.localStorage.setItem(WORK_ORDERS_STORAGE_KEY, JSON.stringify(next));
+        setOrders(next);
+        setSaveError(false);
+      } catch {
+        setSaveError(true);
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [order]);
+
+  const change = (recipe: (draft: WorkOrder) => void) =>
+    setOrder((current) => {
+      const next = structuredClone(current);
+      recipe(next);
+      next.updatedAt = new Date().toISOString();
+      return next;
+    });
+  const changeMaterial = (id: string, recipe: (material: Material) => void) =>
+    change((draft) => {
+      const material = draft.materials.find((item) => item.id === id);
+      if (material) recipe(material);
+    });
+
+  const open = (next: WorkOrder) => {
+    setOrder(next);
+    setPicking(false);
+    setPendingSignature(null);
+    setSigner("");
+  };
+  const newOrder = () => open(emptyWorkOrder(loadOrders(), todayIso()));
+  const deleteOrder = () => {
+    const next = loadOrders().filter((item) => item.id !== order.id);
+    try {
+      window.localStorage.setItem(WORK_ORDERS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Sin almacenamiento: no hay nada guardado que borrar
+    }
+    setOrders(next);
+    open(next[0] ?? emptyWorkOrder(next, todayIso()));
+  };
+
+  const pickSite = (installationId: string) => {
+    const site = sites.find((item) => item.installationId === installationId);
+    change((draft) => {
+      draft.installationId = site?.installationId ?? null;
+      if (site) {
+        draft.client = site.clientName || draft.client;
+        draft.address = site.address || draft.address;
+        draft.phone = site.phone || draft.phone;
+      }
+    });
+  };
+
+  const importBudget = () => {
+    if (!budget) return;
+    const options = budget.options.filter((option) => picked.has(option.budgetLineId));
+    change((draft) => {
+      draft.client ||= budget.client;
+      draft.address ||= budget.site;
+      draft.budgetReference ||= budget.reference;
+      draft.materials = addBudgetMaterials(draft.materials, options);
+    });
+    setPicking(false);
+    setPicked(new Set());
+  };
+
+  const sign = () => {
+    if (!pendingSignature) return;
+    change((draft) => {
+      draft.signature = { image: pendingSignature, signer: signer.trim(), signedAt: new Date().toISOString() };
+    });
+    setPendingSignature(null);
+  };
+
+  const downloadPdf = async () => {
+    setDownloading(true);
+    try {
+      const { workOrderPdf } = await import("@/lib/partes/pdf");
+      const bytes = await workOrderPdf(order);
+      const blob = new Blob([bytes.slice().buffer], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `parte-${order.number}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const signed = order.signature !== null;
+  const missing = missingForSignature(order);
+  const hours = workedHours(order);
+  const presentLines = new Set(order.materials.map((item) => item.budgetLineId).filter(Boolean));
+  // Clave de los campos numéricos: al cambiar de parte vuelven a leer sus valores
+  const k = (id: string) => `${order.id}-${id}`;
+
+  return (
+    <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-8">
+      <div className="grid min-w-0 gap-6">
+        {saveError ? (
+          <Notice tone="warn">Este navegador no deja guardar (¿modo privado?). Descarga el PDF antes de cerrar.</Notice>
+        ) : null}
+
+        {/* Partes guardados */}
+        <div className="flex flex-wrap items-end gap-3">
+          {orders.length > 0 ? (
+            <label className="grid min-w-0 flex-1 basis-60 gap-1.5 text-[0.9375rem] font-medium text-foreground">
+              Partes guardados
+              <select
+                value={order.id}
+                onChange={(event) => {
+                  const found = orders.find((item) => item.id === event.target.value);
+                  if (found) open(found);
+                }}
+                className="h-[3.25rem] rounded-control border-[1.5px] border-input bg-card px-3 text-base"
+              >
+                {orders.some((item) => item.id === order.id) ? null : <option value={order.id}>{order.number} · nuevo</option>}
+                {orders.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.number} · {item.date.split("-").reverse().join("/")} · {item.client || "Sin cliente"}
+                    {item.signature ? " · firmado" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <Button variant="outline" onClick={newOrder}>
+            <Plus aria-hidden />
+            Nuevo parte
+          </Button>
+        </div>
+
+        {signed ? (
+          <Notice tone="info">
+            Este parte está firmado y ya no se puede cambiar. Si hay que corregir algo, quita la firma (abajo) y vuelve a pedirla.
+          </Notice>
+        ) : null}
+
+        {/* Firmado: todo queda bloqueado */}
+        <fieldset disabled={signed} className="grid min-w-0 gap-6 disabled:opacity-80">
+          <Card className="grid gap-5 p-4 sm:p-6">
+            <h2 className="label-instrument text-muted-foreground">Obra · {order.number}</h2>
+            {sites.length > 0 ? (
+              <label className="grid gap-1.5 text-[0.9375rem] font-medium text-foreground">
+                Obra de la agenda
+                <select
+                  value={order.installationId ?? ""}
+                  onChange={(event) => pickSite(event.target.value)}
+                  className="h-[3.25rem] rounded-control border-[1.5px] border-input bg-card px-3 text-base"
+                >
+                  <option value="">Ninguna (escribirla a mano)</option>
+                  {sites.map((site) => (
+                    <option key={site.installationId} value={site.installationId}>
+                      {site.clientName} · {site.address}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <div className="grid gap-5 sm:grid-cols-2">
+              <TextField label="Cliente" value={order.client} onChange={(value) => change((draft) => void (draft.client = value))} />
+              <TextField
+                label="Fecha"
+                type="date"
+                value={order.date}
+                onChange={(value) => change((draft) => void (draft.date = value || draft.date))}
+              />
+            </div>
+            <TextField label="Dirección de la obra" value={order.address} onChange={(value) => change((draft) => void (draft.address = value))} />
+            <div className="grid gap-5 sm:grid-cols-2">
+              <TextField label="Teléfono" type="tel" value={order.phone} onChange={(value) => change((draft) => void (draft.phone = value))} />
+              <TextField
+                label="Presupuesto"
+                value={order.budgetReference}
+                onChange={(value) => change((draft) => void (draft.budgetReference = value))}
+                hint="Referencia del presupuesto al que va este trabajo."
+              />
+            </div>
+          </Card>
+
+          <Card className="grid gap-5 p-4 sm:p-6">
+            <h2 className="label-instrument text-muted-foreground">Horas</h2>
+            <div className="grid gap-5 sm:grid-cols-3">
+              <TextField label="Entrada" type="time" value={order.start} onChange={(value) => change((draft) => void (draft.start = value))} />
+              <TextField label="Salida" type="time" value={order.end} onChange={(value) => change((draft) => void (draft.end = value))} />
+              <MeasureField
+                key={k("operarios")}
+                label="Operarios"
+                unit="pers."
+                value={order.workers}
+                onValue={(value) =>
+                  change((draft) => void (draft.workers = value !== null && value >= 1 ? Math.min(50, Math.round(value)) : 1))
+                }
+                help="Cuántos trabajasteis esas horas."
+              />
+            </div>
+            <p className="text-sm leading-snug text-muted-foreground">
+              {hours === null ? (
+                "Pon la hora de entrada y de salida para contar las horas."
+              ) : (
+                <>
+                  Total: <strong className="font-mono text-foreground">{formatHours(hours)}</strong>
+                  {order.workers > 1 ? ` (${order.workers} operarios)` : ""}
+                </>
+              )}
+            </p>
+          </Card>
+
+          <Card className="grid gap-5 p-4 sm:p-6">
+            <h2 className="label-instrument text-muted-foreground">Trabajo hecho</h2>
+            <TextAreaField
+              label="Qué se ha hecho"
+              rows={4}
+              value={order.work}
+              onChange={(value) => change((draft) => void (draft.work = value))}
+            />
+            <ToggleField
+              label="Trabajo terminado"
+              detail="Quítalo si hay que volver otro día"
+              checked={order.finished}
+              onChange={(value) => change((draft) => void (draft.finished = value))}
+            />
+            {order.finished ? null : (
+              <TextAreaField label="Qué queda pendiente" value={order.pending} onChange={(value) => change((draft) => void (draft.pending = value))} />
+            )}
+          </Card>
+
+          <Card className="grid gap-5 p-4 sm:p-6">
+            <h2 className="label-instrument text-muted-foreground">Material puesto</h2>
+            {order.materials.length > 0 ? (
+              <ul className="grid gap-4">
+                {order.materials.map((material, index) => (
+                  <li key={material.id} className="grid gap-3 rounded-control border border-border p-3 sm:p-4">
+                    <div className="flex items-end gap-2">
+                      <TextField
+                        className="min-w-0 flex-1"
+                        label={`Material ${index + 1}`}
+                        value={material.description}
+                        onChange={(value) => changeMaterial(material.id, (item) => void (item.description = value))}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => change((draft) => void (draft.materials = draft.materials.filter((item) => item.id !== material.id)))}
+                        className="inline-flex size-[3.25rem] shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground"
+                        aria-label={`Quitar ${material.description || `el material ${index + 1}`}`}
+                      >
+                        <Trash2 aria-hidden className="size-5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
+                      <MeasureField
+                        key={k(`${material.id}-q`)}
+                        label="Cantidad"
+                        unit={material.unit || "ud"}
+                        value={material.quantity}
+                        onValue={(value) => changeMaterial(material.id, (item) => void (item.quantity = value))}
+                        help={material.budgetLineId ? "Lo que se ha puesto hoy (del presupuesto)." : "Lo que se ha puesto hoy."}
+                      />
+                      <TextField
+                        label="Unidad"
+                        value={material.unit}
+                        maxLength={12}
+                        onChange={(value) => changeMaterial(material.id, (item) => void (item.unit = value))}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">Sin material apuntado.</p>
+            )}
+            <div className="flex flex-wrap gap-3">
+              <Button
+                variant="outline"
+                onClick={() =>
+                  change(
+                    (draft) =>
+                      void draft.materials.push({ id: newId("m"), description: "", quantity: null, unit: "ud", budgetLineId: null }),
+                  )
+                }
+              >
+                <Plus aria-hidden />
+                Añadir material
+              </Button>
+              {budget && budget.options.length > 0 ? (
+                <Button variant="outline" onClick={() => setPicking((value) => !value)} aria-expanded={picking}>
+                  <PackagePlus aria-hidden />
+                  Traer del presupuesto
+                </Button>
+              ) : null}
+            </div>
+            {picking && budget ? (
+              <div className="grid gap-3 rounded-control border border-border bg-muted/40 p-3 sm:p-4">
+                <p className="text-sm text-muted-foreground">
+                  Marca lo que has puesto hoy. Se añade sin cantidad para que escribas la real; la del presupuesto sale al lado.
+                </p>
+                <ul className="grid max-h-80 gap-1 overflow-y-auto">
+                  {budget.options.map((option) => {
+                    const present = presentLines.has(option.budgetLineId);
+                    return (
+                      <li key={option.budgetLineId}>
+                        <label className="flex min-h-11 items-center gap-3 rounded-control px-2 py-1.5 text-[0.9375rem] hover:bg-card">
+                          <input
+                            type="checkbox"
+                            className="size-5 shrink-0 accent-primary"
+                            disabled={present}
+                            checked={present || picked.has(option.budgetLineId)}
+                            onChange={(event) =>
+                              setPicked((current) => {
+                                const next = new Set(current);
+                                if (event.target.checked) next.add(option.budgetLineId);
+                                else next.delete(option.budgetLineId);
+                                return next;
+                              })
+                            }
+                          />
+                          <span className="min-w-0 flex-1 text-foreground">{option.description}</span>
+                          <span className="shrink-0 font-mono text-sm text-muted-foreground">
+                            {formatCompact(option.budgetQuantity)} {option.unit}
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <Button variant="accent" onClick={importBudget} disabled={picked.size === 0}>
+                  Añadir {picked.size > 0 ? picked.size : ""} al parte
+                </Button>
+              </div>
+            ) : null}
+          </Card>
+        </fieldset>
+
+        <Card className="grid gap-5 p-4 sm:p-6">
+          <h2 className="label-instrument text-muted-foreground">Firma del cliente</h2>
+          {order.signature ? (
+            <div className="grid gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element -- imagen local en data: URL */}
+              <img
+                src={order.signature.image}
+                alt={`Firma de ${order.signature.signer || "el cliente"}`}
+                className="w-full max-w-md rounded-control border border-border bg-white"
+              />
+              <p className="text-sm text-muted-foreground">
+                Firmado por <strong className="text-foreground">{order.signature.signer || "el cliente"}</strong> el{" "}
+                {new Date(order.signature.signedAt).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}.
+              </p>
+              <Button variant="ghost" className="justify-self-start" onClick={() => change((draft) => void (draft.signature = null))}>
+                <Unlock aria-hidden />
+                Quitar la firma para corregir
+              </Button>
+            </div>
+          ) : missing.length > 0 ? (
+            <p className="text-sm text-muted-foreground">Para pedir la firma falta {missing.join(" y ")}.</p>
+          ) : (
+            <div className="grid gap-4">
+              <TextField label="Nombre y DNI de quien firma" value={signer} onChange={setSigner} autoComplete="off" />
+              <SignaturePad key={order.id} onChange={setPendingSignature} />
+              <Button variant="accent" size="lg" onClick={sign} disabled={!pendingSignature}>
+                <PenLine aria-hidden />
+                Firmar el parte
+              </Button>
+              <p className="text-xs leading-snug text-muted-foreground">
+                Al firmar, el cliente da conformidad al trabajo, las horas y el material de este parte. Después ya no se puede cambiar
+                sin quitar la firma.
+              </p>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      {/* Resumen: fijo a la derecha en el escritorio */}
+      <aside className="grid gap-4 lg:sticky lg:top-24">
+        <Card className="overflow-hidden">
+          <div data-theme="dark" className="bg-display p-5 text-on-display">
+            <p className="label-instrument text-on-display-muted">Parte {order.number}</p>
+            <p className="mt-2 text-3xl font-extrabold">{hours === null ? "Sin horas" : formatHours(hours)}</p>
+            <p className="mt-1 text-sm text-on-display-muted">
+              {signed ? "Firmado por el cliente" : "Sin firmar"} · {order.finished ? "terminado" : "queda pendiente"}
+            </p>
+          </div>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 px-4 py-3 text-sm">
+            <dt className="text-muted-foreground">Cliente</dt>
+            <dd className="truncate text-foreground">{order.client || "—"}</dd>
+            <dt className="text-muted-foreground">Presupuesto</dt>
+            <dd className="truncate text-foreground">{order.budgetReference || "—"}</dd>
+            <dt className="text-muted-foreground">Material</dt>
+            <dd className="text-foreground">
+              {order.materials.length} {order.materials.length === 1 ? "línea" : "líneas"}
+            </dd>
+          </dl>
+          <div className="grid gap-2.5 border-t border-border p-4">
+            <Button variant="accent" size="lg" block loading={downloading} onClick={downloadPdf}>
+              <FileDown aria-hidden />
+              Descargar el parte en PDF
+            </Button>
+            <Button variant="ghost" block onClick={deleteOrder}>
+              <Trash2 aria-hidden />
+              Borrar este parte
+            </Button>
+            <p className="text-xs leading-snug text-muted-foreground">
+              Se guarda solo en este dispositivo. Cuando el cliente firma, el PDF lleva su firma y ya no se puede cambiar el parte.
+            </p>
+          </div>
+        </Card>
+      </aside>
+    </div>
+  );
+}
