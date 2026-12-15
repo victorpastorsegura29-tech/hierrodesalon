@@ -1,0 +1,453 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, CalendarPlus, Download, ListTodo, Upload, Users } from "lucide-react";
+import { Notice } from "@/components/calculadora/notice";
+import { SelectField } from "@/components/calculadora/select-field";
+import { ToastProvider, useToast } from "@/components/calculadora/toast";
+import { CalendarView } from "@/components/agenda/calendario";
+import { ClientDetail, ClientsView } from "@/components/agenda/clientes";
+import { AppointmentForm, ClientForm, InspectionForm, InstallationForm, type AppointmentDraft } from "@/components/agenda/formularios";
+import { AlertCard, type AlertActions } from "@/components/agenda/tarjeta-aviso";
+import { Button } from "@/components/ui/button";
+import * as actions from "@/lib/agenda/acciones";
+import { buildAlerts, datesWithItems, type AlertItem } from "@/lib/agenda/avisos";
+import { loadAgenda, parseAgenda, saveAgenda, serializeAgenda } from "@/lib/agenda/almacen";
+import { exampleAgenda } from "@/lib/agenda/ejemplo";
+import { todayIso, yearMonth } from "@/lib/agenda/fechas";
+import { buildIcs } from "@/lib/agenda/ics";
+import { emptyAgenda, type AgendaData } from "@/lib/agenda/tipos";
+import { cn } from "@/lib/utils";
+
+type Tab = "proximo" | "calendario" | "clientes";
+
+/** Ventana abierta encima de la agenda (formularios y ficha). */
+type Overlay =
+  | { kind: "client-detail"; clientId: string }
+  | { kind: "client-form"; clientId: string | null }
+  | { kind: "installation-form"; clientId: string; installationId: string | null }
+  | { kind: "inspection-form"; installationId: string }
+  | { kind: "appointment-form"; appointmentId: string | null; draft?: AppointmentDraft };
+
+function download(filename: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Estado de la agenda guardado en el navegador. */
+function useAgendaStore() {
+  const [data, setData] = useState<AgendaData>(emptyAgenda);
+  const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  // "Hoy" se lee en el navegador, no al generar la página en el servidor.
+  const [today, setToday] = useState("2000-01-01");
+
+  useEffect(() => {
+    const storage = typeof window !== "undefined" ? window.localStorage : null;
+    const result = loadAgenda(storage);
+    // Se lee después de montar para que el HTML del servidor coincida.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setData(result.data);
+    setToday(todayIso());
+    setLoadError(result.error);
+    setReady(true);
+  }, []);
+
+  const update = useCallback((change: (current: AgendaData) => AgendaData) => {
+    setData((current) => {
+      const next = change(current);
+      setSaveFailed(!saveAgenda(window.localStorage, next));
+      return next;
+    });
+  }, []);
+
+  return { data, ready, today, loadError, saveFailed, update };
+}
+
+function AgendaInner() {
+  const { data, ready, today, loadError, saveFailed, update } = useAgendaStore();
+  const toast = useToast();
+  const [tab, setTab] = useState<Tab>("proximo");
+  const [overlays, setOverlays] = useState<Overlay[]>([]);
+  const [chosenMonth, setMonth] = useState<{ year: number; month: number } | null>(null);
+  const [chosenDay, setSelectedDay] = useState<string | null>(null);
+  const month = chosenMonth ?? yearMonth(today);
+  const selectedDay = chosenDay ?? today;
+  const [showLater, setShowLater] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const alerts = useMemo(() => buildAlerts(data, today), [data, today]);
+  const byDate = useMemo(() => datesWithItems(alerts), [alerts]);
+  const groups = useMemo(
+    () => ({
+      vencido: alerts.filter((alert) => alert.urgency === "vencido"),
+      pronto: alerts.filter((alert) => alert.urgency === "pronto"),
+      despues: alerts.filter((alert) => alert.urgency === "despues" && alert.date !== null),
+      faltan: alerts.filter((alert) => alert.date === null),
+    }),
+    [alerts],
+  );
+
+  const open = (overlay: Overlay) => setOverlays((stack) => [...stack, overlay]);
+  const close = useCallback(() => setOverlays((stack) => stack.slice(0, -1)), []);
+  const top = overlays.at(-1) ?? null;
+
+  const installationById = (id: string) => data.installations.find((installation) => installation.id === id) ?? null;
+
+  const alertActions: AlertActions = {
+    openClient: (clientId) => open({ kind: "client-detail", clientId }),
+    openAppointment: (appointmentId) => open({ kind: "appointment-form", appointmentId }),
+    toggleDone: (appointmentId, done) => {
+      update((current) => actions.setAppointmentDone(current, appointmentId, done));
+      toast.show(done ? "Cita marcada como hecha" : "Cita pendiente otra vez");
+    },
+    scheduleFor: (alert: AlertItem) => {
+      if (alert.type !== "inspeccion" && alert.type !== "subsanar") return;
+      open({
+        kind: "appointment-form",
+        appointmentId: null,
+        draft: {
+          kind: "revision",
+          title: alert.type === "inspeccion" ? "Revisión antes de la inspección OCA" : "Corregir defectos de la inspección",
+          clientId: alert.installation.clientId,
+          installationId: alert.installation.id,
+          date: alert.date && alert.date > today ? undefined : today,
+        },
+      });
+    },
+    addInspection: (installationId) => open({ kind: "inspection-form", installationId }),
+    editInstallation: (installationId) => {
+      const installation = installationById(installationId);
+      if (installation) open({ kind: "installation-form", clientId: installation.clientId, installationId });
+    },
+  };
+
+  const importBackup = async (file: File) => {
+    const result = parseAgenda(await file.text());
+    if (!result.ok) return toast.show(result.error, "info");
+    update(() => result.data);
+    toast.show(`Copia cargada: ${result.data.clients.length} clientes`);
+  };
+
+  const counts = { proximo: groups.vencido.length + groups.pronto.length, calendario: 0, clientes: data.clients.length };
+  const tabs: { id: Tab; label: string; icon: typeof ListTodo }[] = [
+    { id: "proximo", label: "Próximo", icon: ListTodo },
+    { id: "calendario", label: "Calendario", icon: CalendarDays },
+    { id: "clientes", label: "Clientes", icon: Users },
+  ];
+  const isEmpty = ready && data.clients.length === 0 && data.appointments.length === 0;
+
+  const renderList = (items: AlertItem[]) => (
+    <ul className="mt-3 grid gap-3">
+      {items.map((alert) => (
+        <AlertCard key={alert.id} alert={alert} today={today} actions={alertActions} />
+      ))}
+    </ul>
+  );
+
+  return (
+    <div className="mt-8">
+      {loadError ? (
+        <Notice tone="warn" className="mb-4">
+          {loadError}
+        </Notice>
+      ) : null}
+      {saveFailed ? (
+        <Notice tone="warn" className="mb-4" title="No se ha podido guardar">
+          Este navegador no deja guardar datos. Descarga una copia antes de cerrar la página.
+        </Notice>
+      ) : null}
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div role="tablist" aria-label="Vistas de la agenda" className="grid grid-cols-3 gap-1 rounded-control bg-muted p-1 sm:inline-grid">
+          {tabs.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`pestana-${id}`}
+              aria-selected={tab === id}
+              aria-controls={`panel-${id}`}
+              onClick={() => setTab(id)}
+              className={cn(
+                "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[8px] px-3 text-[0.9375rem] font-semibold transition-colors",
+                tab === id ? "bg-card text-foreground shadow-card" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Icon aria-hidden className="size-[1.125rem]" />
+              {label}
+              {counts[id] ? <span className="rounded-full bg-primary-soft px-1.5 text-xs text-primary-text tabular-nums">{counts[id]}</span> : null}
+            </button>
+          ))}
+        </div>
+        <Button onClick={() => open({ kind: "appointment-form", appointmentId: null, draft: tab === "calendario" ? { date: selectedDay } : undefined })}>
+          <CalendarPlus aria-hidden />
+          Nueva cita
+        </Button>
+      </div>
+
+      <div className="mt-5 min-h-[18rem]" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`pestana-${tab}`}>
+        {!ready ? (
+          <div className="grid gap-3" aria-hidden>
+            {[0, 1, 2].map((index) => (
+              <div key={index} className="h-28 animate-pulse rounded-card bg-muted" />
+            ))}
+          </div>
+        ) : isEmpty && tab !== "clientes" ? (
+          <div className="rounded-card border border-dashed border-border bg-card px-5 py-8 text-center">
+            <p className="text-lg font-semibold text-foreground">Tu agenda está vacía</p>
+            <p className="mx-auto mt-1 max-w-md text-[0.9375rem] text-muted-foreground">
+              Apunta tus clientes y sus instalaciones con la fecha del certificado. La agenda calcula cuándo les toca la inspección y te avisa con
+              tiempo para ofrecerles la revisión.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Button onClick={() => open({ kind: "client-form", clientId: null })}>Añadir el primer cliente</Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  update(() => exampleAgenda(today));
+                  toast.show("Ejemplo cargado");
+                }}
+              >
+                Ver un ejemplo
+              </Button>
+            </div>
+          </div>
+        ) : tab === "proximo" ? (
+          <div className="grid gap-7">
+            {groups.vencido.length ? (
+              <section aria-labelledby="g-vencido">
+                <h2 id="g-vencido" className="text-lg font-bold text-bad-text">
+                  Vencido ({groups.vencido.length})
+                </h2>
+                {renderList(groups.vencido)}
+              </section>
+            ) : null}
+            <section aria-labelledby="g-pronto">
+              <h2 id="g-pronto" className="text-lg font-bold text-foreground">
+                Próximamente
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Citas de esta semana e inspecciones de los próximos {data.settings.noticeMonths} meses.
+              </p>
+              {groups.pronto.length ? (
+                renderList(groups.pronto)
+              ) : (
+                <p className="mt-3 rounded-card border border-dashed border-border px-4 py-5 text-center text-[0.9375rem] text-muted-foreground">Nada urgente.</p>
+              )}
+            </section>
+            {groups.despues.length ? (
+              <section aria-labelledby="g-despues">
+                <h2 id="g-despues" className="text-lg font-bold text-foreground">
+                  Más adelante ({groups.despues.length})
+                </h2>
+                {renderList(showLater ? groups.despues : groups.despues.slice(0, 5))}
+                {groups.despues.length > 5 ? (
+                  <Button variant="ghost" className="mt-2" onClick={() => setShowLater((value) => !value)}>
+                    {showLater ? "Ver menos" : `Ver las ${groups.despues.length}`}
+                  </Button>
+                ) : null}
+              </section>
+            ) : null}
+            {groups.faltan.length ? (
+              <section aria-labelledby="g-faltan">
+                <h2 id="g-faltan" className="text-lg font-bold text-foreground">
+                  Fichas incompletas ({groups.faltan.length})
+                </h2>
+                {renderList(groups.faltan)}
+              </section>
+            ) : null}
+          </div>
+        ) : tab === "calendario" ? (
+          <CalendarView
+            today={today}
+            month={month}
+            onMonthChange={setMonth}
+            selected={selectedDay}
+            onSelect={setSelectedDay}
+            byDate={byDate}
+            actions={alertActions}
+            onNewAppointment={(date) => open({ kind: "appointment-form", appointmentId: null, draft: { date } })}
+          />
+        ) : (
+          <ClientsView data={data} today={today} onOpen={(clientId) => open({ kind: "client-detail", clientId })} onNew={() => open({ kind: "client-form", clientId: null })} />
+        )}
+      </div>
+
+      {ready ? (
+        <section aria-labelledby="ajustes-agenda" className="mt-12 rounded-card border border-border bg-card p-4 shadow-card sm:p-5">
+          <h2 id="ajustes-agenda" className="text-lg font-bold text-foreground">
+            Ajustes y copia de seguridad
+          </h2>
+          <p className="mt-1 text-[0.9375rem] text-muted-foreground">
+            La agenda se guarda solo en este navegador. Si borras los datos del navegador o cambias de móvil, se pierde: descarga una copia de vez
+            en cuando.
+          </p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <SelectField
+              label="Avisar de las inspecciones con"
+              value={String(data.settings.noticeMonths)}
+              onChange={(value) => update((current) => ({ ...current, settings: { ...current.settings, noticeMonths: Number(value) } }))}
+              options={["1", "2", "3", "6", "12"].map((value) => ({ value, label: value === "1" ? "1 mes de antelación" : `${value} meses de antelación` }))}
+            />
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                download(`agenda-instalacalc-${today}.ics`, buildIcs(alerts), "text/calendar;charset=utf-8");
+                toast.show("Calendario descargado");
+              }}
+              disabled={!alerts.some((alert) => alert.date)}
+            >
+              <CalendarDays aria-hidden />
+              Pasar al calendario del móvil
+            </Button>
+            <Button variant="outline" onClick={() => download(`agenda-instalacalc-copia-${today}.json`, serializeAgenda(data), "application/json")}>
+              <Download aria-hidden />
+              Descargar copia
+            </Button>
+            <Button variant="outline" onClick={() => fileInput.current?.click()}>
+              <Upload aria-hidden />
+              Cargar copia
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void importBackup(file);
+                event.target.value = "";
+              }}
+            />
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">
+            «Pasar al calendario» descarga un archivo .ics con las citas pendientes y las fechas de inspección; ábrelo en el móvil para añadirlas a
+            Google Calendar o al calendario del iPhone. Cargar una copia sustituye lo que hay ahora.
+          </p>
+        </section>
+      ) : null}
+
+      {top?.kind === "client-detail" ? (
+        (() => {
+          const client = data.clients.find((item) => item.id === top.clientId);
+          if (!client) return null;
+          return (
+            <ClientDetail
+              client={client}
+              data={data}
+              today={today}
+              onClose={close}
+              onEdit={() => open({ kind: "client-form", clientId: client.id })}
+              onNewInstallation={() => open({ kind: "installation-form", clientId: client.id, installationId: null })}
+              onEditInstallation={(installationId) => open({ kind: "installation-form", clientId: client.id, installationId })}
+              onAddInspection={(installationId) => open({ kind: "inspection-form", installationId })}
+              onDeleteInspection={(installationId, inspectionId) => update((current) => actions.deleteInspection(current, installationId, inspectionId))}
+              onSchedule={(installationId) =>
+                open({ kind: "appointment-form", appointmentId: null, draft: { clientId: client.id, installationId, kind: installationId ? "revision" : "visita" } })
+              }
+              onOpenAppointment={(appointmentId) => open({ kind: "appointment-form", appointmentId })}
+              onToggleDone={alertActions.toggleDone}
+            />
+          );
+        })()
+      ) : null}
+
+      {top?.kind === "client-form" ? (
+        <ClientForm
+          client={data.clients.find((client) => client.id === top.clientId) ?? null}
+          onClose={close}
+          onSave={(client) => {
+            update((current) => actions.saveClient(current, client));
+            toast.show("Cliente guardado");
+            // Al crear un cliente se abre su ficha para añadir la instalación.
+            setOverlays((stack) => (top.clientId ? stack.slice(0, -1) : [...stack.slice(0, -1), { kind: "client-detail", clientId: client.id }]));
+          }}
+          onDelete={
+            top.clientId
+              ? () => {
+                  update((current) => actions.deleteClient(current, top.clientId!));
+                  toast.show("Cliente borrado");
+                  setOverlays((stack) => stack.filter((overlay) => !("clientId" in overlay) || overlay.clientId !== top.clientId));
+                }
+              : undefined
+          }
+        />
+      ) : null}
+
+      {top?.kind === "installation-form" ? (
+        <InstallationForm
+          installation={top.installationId ? installationById(top.installationId) : null}
+          clientId={top.clientId}
+          onClose={close}
+          onSave={(installation) => {
+            update((current) => actions.saveInstallation(current, installation));
+            toast.show("Instalación guardada");
+            close();
+          }}
+          onDelete={
+            top.installationId
+              ? () => {
+                  update((current) => actions.deleteInstallation(current, top.installationId!));
+                  toast.show("Instalación borrada");
+                  close();
+                }
+              : undefined
+          }
+        />
+      ) : null}
+
+      {top?.kind === "inspection-form" ? (
+        <InspectionForm
+          onClose={close}
+          onSave={(inspection) => {
+            update((current) => actions.addInspection(current, top.installationId, inspection));
+            toast.show("Inspección anotada");
+            close();
+          }}
+        />
+      ) : null}
+
+      {top?.kind === "appointment-form" ? (
+        <AppointmentForm
+          appointment={top.appointmentId ? (data.appointments.find((appointment) => appointment.id === top.appointmentId) ?? null) : null}
+          draft={top.draft}
+          clients={data.clients}
+          installations={data.installations}
+          onClose={close}
+          onSave={(appointment) => {
+            update((current) => actions.saveAppointment(current, appointment));
+            toast.show("Cita guardada");
+            close();
+          }}
+          onDelete={
+            top.appointmentId
+              ? () => {
+                  update((current) => actions.deleteAppointment(current, top.appointmentId!));
+                  toast.show("Cita borrada");
+                  close();
+                }
+              : undefined
+          }
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function AgendaApp() {
+  return (
+    <ToastProvider>
+      <AgendaInner />
+    </ToastProvider>
+  );
+}

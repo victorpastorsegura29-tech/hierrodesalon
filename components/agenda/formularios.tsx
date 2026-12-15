@@ -1,0 +1,414 @@
+"use client";
+
+import { useState } from "react";
+import { Trash2 } from "lucide-react";
+import { SegmentedField } from "@/components/calculadora/segmented-field";
+import { SelectField } from "@/components/calculadora/select-field";
+import { Button } from "@/components/ui/button";
+import { newId } from "@/lib/agenda/almacen";
+import { isIsoDate, todayIso } from "@/lib/agenda/fechas";
+import { initialInspection } from "@/lib/agenda/inspecciones";
+import {
+  APPOINTMENT_KIND_LABELS,
+  type Appointment,
+  type AppointmentKind,
+  type Client,
+  type InitialOverride,
+  type Inspection,
+  type InspectionResult,
+  type Installation,
+} from "@/lib/agenda/tipos";
+import { parseDecimal } from "@/lib/formato";
+import { INSTALLATION_KINDS, type InstallationKind } from "@/lib/normativa/itc-bt-05";
+import { FormError, TextAreaField, TextField } from "./campos";
+import { Sheet } from "./hoja";
+
+/** Botón de borrar en dos pasos, sin ventanas del navegador. */
+export function DeleteButton({ onConfirm, label = "Borrar" }: { onConfirm: () => void; label?: string }) {
+  const [armed, setArmed] = useState(false);
+  return (
+    <Button
+      variant="ghost"
+      size="compact"
+      className="text-bad-text hover:bg-bad-soft"
+      onClick={() => (armed ? onConfirm() : setArmed(true))}
+      onBlur={() => setArmed(false)}
+    >
+      <Trash2 aria-hidden />
+      {armed ? "Pulsa otra vez para borrar" : label}
+    </Button>
+  );
+}
+
+// ---------------------------------------------------------------- Cliente
+
+export function ClientForm({
+  client,
+  onSave,
+  onDelete,
+  onClose,
+}: {
+  client: Client | null;
+  onSave: (client: Client) => void;
+  onDelete?: () => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(client?.name ?? "");
+  const [phone, setPhone] = useState(client?.phone ?? "");
+  const [email, setEmail] = useState(client?.email ?? "");
+  const [notes, setNotes] = useState(client?.notes ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const save = () => {
+    if (!name.trim()) return setError("Pon al menos el nombre del cliente.");
+    onSave({
+      id: client?.id ?? newId("c"),
+      name: name.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      notes: notes.trim(),
+      createdAt: client?.createdAt ?? todayIso(),
+    });
+  };
+
+  return (
+    <Sheet
+      title={client ? "Editar cliente" : "Nuevo cliente"}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={save}>Guardar</Button>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          {onDelete ? (
+            <div className="ml-auto">
+              <DeleteButton onConfirm={onDelete} label="Borrar cliente" />
+            </div>
+          ) : null}
+        </>
+      }
+    >
+      <form className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
+        <TextField label="Nombre o empresa" value={name} onChange={setName} autoComplete="off" autoFocus />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField label="Teléfono" type="tel" inputMode="tel" value={phone} onChange={setPhone} autoComplete="off" />
+          <TextField label="Email" type="email" inputMode="email" value={email} onChange={setEmail} autoComplete="off" />
+        </div>
+        <TextAreaField label="Notas" value={notes} onChange={setNotes} placeholder="Horario, a quién preguntar, llaves…" />
+        {onDelete ? <p className="text-sm text-muted-foreground">Borrar el cliente borra también sus instalaciones.</p> : null}
+        {error ? <FormError>{error}</FormError> : null}
+        <button type="submit" hidden />
+      </form>
+    </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------- Instalación
+
+const kindOptions = (Object.keys(INSTALLATION_KINDS) as InstallationKind[]).map((kind) => ({
+  value: kind,
+  label: INSTALLATION_KINDS[kind].label,
+}));
+
+export function InstallationForm({
+  installation,
+  clientId,
+  onSave,
+  onDelete,
+  onClose,
+}: {
+  installation: Installation | null;
+  clientId: string;
+  onSave: (installation: Installation) => void;
+  onDelete?: () => void;
+  onClose: () => void;
+}) {
+  const [address, setAddress] = useState(installation?.address ?? "");
+  const [kind, setKind] = useState<InstallationKind>(installation?.kind ?? "vivienda");
+  const [power, setPower] = useState(installation?.powerKw != null ? String(installation.powerKw).replace(".", ",") : "");
+  const [spaces, setSpaces] = useState(installation?.parkingSpaces != null ? String(installation.parkingSpaces) : "");
+  const [override, setOverride] = useState<InitialOverride>(installation?.initialOverride ?? "auto");
+  const [certificateDate, setCertificateDate] = useState(installation?.certificateDate ?? "");
+  const [notes, setNotes] = useState(installation?.notes ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const powerKw = power.trim() ? parseDecimal(power) : null;
+  const parkingSpaces = spaces.trim() ? Number.parseInt(spaces, 10) : null;
+  const preview = initialInspection({
+    kind,
+    powerKw: powerKw !== null && powerKw >= 0 ? powerKw : null,
+    parkingSpaces: parkingSpaces !== null && Number.isFinite(parkingSpaces) ? parkingSpaces : null,
+    initialOverride: override,
+  });
+
+  const save = () => {
+    if (!address.trim()) return setError("Pon la dirección o un nombre para reconocer la instalación.");
+    if (power.trim() && (powerKw === null || powerKw < 0)) return setError("La potencia no es un número válido.");
+    if (spaces.trim() && (parkingSpaces === null || !Number.isFinite(parkingSpaces) || parkingSpaces < 0))
+      return setError("El número de plazas no es válido.");
+    if (certificateDate && !isIsoDate(certificateDate)) return setError("La fecha del certificado no es válida.");
+    onSave({
+      id: installation?.id ?? newId("i"),
+      clientId,
+      address: address.trim(),
+      kind,
+      powerKw,
+      parkingSpaces: kind === "aparcamiento" ? parkingSpaces : null,
+      initialOverride: override,
+      certificateDate: certificateDate || null,
+      inspections: installation?.inspections ?? [],
+      notes: notes.trim(),
+      createdAt: installation?.createdAt ?? todayIso(),
+    });
+  };
+
+  return (
+    <Sheet
+      title={installation ? "Editar instalación" : "Nueva instalación"}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={save}>Guardar</Button>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          {onDelete ? (
+            <div className="ml-auto">
+              <DeleteButton onConfirm={onDelete} label="Borrar instalación" />
+            </div>
+          ) : null}
+        </>
+      }
+    >
+      <form className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
+        <TextField label="Dirección o nombre" value={address} onChange={setAddress} autoComplete="off" placeholder="Calle Mayor 4, bajo" />
+        <SelectField label="Tipo de instalación" options={kindOptions} value={kind} onChange={setKind} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField
+            label="Potencia instalada (kW)"
+            inputMode="decimal"
+            value={power}
+            onChange={setPower}
+            placeholder="9,2"
+            hint={kind === "zonas-comunes" ? "La potencia total del edificio." : "La del certificado."}
+          />
+          {kind === "aparcamiento" ? (
+            <TextField label="Plazas de aparcamiento" inputMode="numeric" value={spaces} onChange={setSpaces} placeholder="30" />
+          ) : null}
+          <TextField
+            label="Fecha del certificado"
+            type="date"
+            value={certificateDate}
+            onChange={setCertificateDate}
+            hint="O de la puesta en servicio. Desde aquí se cuenta la primera inspección periódica."
+          />
+        </div>
+        <SegmentedField
+          label="¿Pasó inspección inicial?"
+          value={override}
+          onChange={setOverride}
+          options={[
+            { value: "auto", label: "Según el tipo" },
+            { value: "si", label: "Sí" },
+            { value: "no", label: "No" },
+          ]}
+        />
+        <p
+          className={
+            preview.required === null
+              ? "rounded-control bg-warn-soft px-3.5 py-2.5 text-[0.9375rem] text-warn-text"
+              : "rounded-control bg-muted px-3.5 py-2.5 text-[0.9375rem] text-muted-foreground"
+          }
+        >
+          {preview.reason}
+        </p>
+        <TextAreaField label="Notas" value={notes} onChange={setNotes} placeholder="Dónde está el cuadro, CUPS, nº de certificado…" />
+        {error ? <FormError>{error}</FormError> : null}
+        <button type="submit" hidden />
+      </form>
+    </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------- Inspección
+
+export function InspectionForm({ onSave, onClose }: { onSave: (inspection: Inspection) => void; onClose: () => void }) {
+  const [date, setDate] = useState(todayIso());
+  const [result, setResult] = useState<InspectionResult>("favorable");
+  const [body, setBody] = useState("");
+  const [notes, setNotes] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const save = () => {
+    if (!isIsoDate(date)) return setError("Pon la fecha de la inspección.");
+    onSave({ id: newId("p"), date, result, body: body.trim(), notes: notes.trim() });
+  };
+
+  return (
+    <Sheet
+      title="Anotar inspección"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={save}>Guardar</Button>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+        </>
+      }
+    >
+      <form className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
+        <TextField label="Fecha de la inspección" type="date" value={date} onChange={setDate} />
+        <SegmentedField
+          label="Resultado"
+          value={result}
+          onChange={setResult}
+          options={[
+            { value: "favorable", label: "Favorable" },
+            { value: "condicionada", label: "Condicionada" },
+            { value: "negativa", label: "Negativa" },
+          ]}
+        />
+        {result === "condicionada" ? (
+          <p className="rounded-control bg-warn-soft px-3.5 py-2.5 text-[0.9375rem] text-warn-text">
+            Si la instalación ya está en servicio, hay como máximo 6 meses para corregir los defectos (ITC-BT-05, 5.2.2.b). Te lo apunto en la
+            agenda.
+          </p>
+        ) : null}
+        {result === "negativa" ? (
+          <p className="rounded-control bg-bad-soft px-3.5 py-2.5 text-[0.9375rem] text-bad-text">
+            Con un defecto muy grave, el organismo de control manda el certificado negativo a la comunidad autónoma (ITC-BT-05, 5.2.3).
+          </p>
+        ) : null}
+        <TextField label="Organismo de control" value={body} onChange={setBody} autoComplete="off" />
+        <TextAreaField label="Defectos o notas" value={notes} onChange={setNotes} />
+        {error ? <FormError>{error}</FormError> : null}
+        <button type="submit" hidden />
+      </form>
+    </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------- Cita
+
+const appointmentKindOptions = (Object.keys(APPOINTMENT_KIND_LABELS) as AppointmentKind[]).map((kind) => ({
+  value: kind,
+  label: APPOINTMENT_KIND_LABELS[kind],
+}));
+
+const durationOptions = [
+  { value: "30", label: "30 min" },
+  { value: "60", label: "1 hora" },
+  { value: "120", label: "2 horas" },
+  { value: "240", label: "Media jornada" },
+  { value: "480", label: "Jornada" },
+] as const;
+
+export interface AppointmentDraft {
+  date?: string;
+  kind?: AppointmentKind;
+  title?: string;
+  clientId?: string | null;
+  installationId?: string | null;
+}
+
+export function AppointmentForm({
+  appointment,
+  draft,
+  clients,
+  installations,
+  onSave,
+  onDelete,
+  onClose,
+}: {
+  appointment: Appointment | null;
+  draft?: AppointmentDraft;
+  clients: ReadonlyArray<Client>;
+  installations: ReadonlyArray<Installation>;
+  onSave: (appointment: Appointment) => void;
+  onDelete?: () => void;
+  onClose: () => void;
+}) {
+  const [date, setDate] = useState(appointment?.date ?? draft?.date ?? todayIso());
+  const [time, setTime] = useState(appointment?.time ?? "");
+  const [duration, setDuration] = useState(String(appointment?.durationMin ?? 60));
+  const [kind, setKind] = useState<AppointmentKind>(appointment?.kind ?? draft?.kind ?? "visita");
+  const [title, setTitle] = useState(appointment?.title ?? draft?.title ?? "");
+  const [clientId, setClientId] = useState(appointment?.clientId ?? draft?.clientId ?? "");
+  const [installationId, setInstallationId] = useState(appointment?.installationId ?? draft?.installationId ?? "");
+  const [notes, setNotes] = useState(appointment?.notes ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const clientInstallations = installations.filter((installation) => installation.clientId === clientId);
+  const sortedClients = [...clients].sort((a, b) => a.name.localeCompare(b.name, "es"));
+
+  const save = () => {
+    if (!isIsoDate(date)) return setError("Pon la fecha de la cita.");
+    const finalTitle = title.trim() || `${APPOINTMENT_KIND_LABELS[kind]}${clientId ? ` · ${clients.find((c) => c.id === clientId)?.name ?? ""}` : ""}`;
+    onSave({
+      id: appointment?.id ?? newId("a"),
+      date,
+      time,
+      durationMin: Number(duration) || 60,
+      kind,
+      title: finalTitle,
+      clientId: clientId || null,
+      installationId: clientId && installationId ? installationId : null,
+      done: appointment?.done ?? false,
+      notes: notes.trim(),
+    });
+  };
+
+  return (
+    <Sheet
+      title={appointment ? "Editar cita" : "Nueva cita"}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={save}>Guardar</Button>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          {onDelete ? (
+            <div className="ml-auto">
+              <DeleteButton onConfirm={onDelete} label="Borrar cita" />
+            </div>
+          ) : null}
+        </>
+      }
+    >
+      <form className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
+        <SelectField label="Tipo" options={appointmentKindOptions} value={kind} onChange={setKind} />
+        <TextField label="Qué hay que hacer" value={title} onChange={setTitle} autoComplete="off" placeholder="Cambiar el cuadro" />
+        <div className="grid grid-cols-2 gap-4">
+          <TextField label="Día" type="date" value={date} onChange={setDate} />
+          <TextField label="Hora" type="time" value={time} onChange={setTime} hint="Vacía: todo el día." />
+        </div>
+        {time ? (
+          <SelectField label="Duración" options={durationOptions} value={duration as (typeof durationOptions)[number]["value"]} onChange={setDuration} />
+        ) : null}
+        <SelectField
+          label="Cliente"
+          options={[{ value: "", label: "Sin cliente" }, ...sortedClients.map((client) => ({ value: client.id, label: client.name }))]}
+          value={clientId}
+          onChange={(value) => {
+            setClientId(value);
+            setInstallationId("");
+          }}
+        />
+        {clientInstallations.length > 0 ? (
+          <SelectField
+            label="Instalación"
+            options={[{ value: "", label: "Sin indicar" }, ...clientInstallations.map((installation) => ({ value: installation.id, label: installation.address }))]}
+            value={installationId}
+            onChange={setInstallationId}
+          />
+        ) : null}
+        <TextAreaField label="Notas" value={notes} onChange={setNotes} placeholder="Material que llevar, llaves…" />
+        {error ? <FormError>{error}</FormError> : null}
+        <button type="submit" hidden />
+      </form>
+    </Sheet>
+  );
+}
