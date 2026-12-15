@@ -39,6 +39,7 @@ import {
   type PlanTotals,
   type PreparedPlan,
 } from "./analizar";
+import { applyFloorEdits, type FloorEdits } from "./correcciones";
 import { memberKey, wireUnit, type PremisesCriteria, type UnitCircuit, type UnitMember, type WiringFloor } from "./cableado";
 import { CIRCUIT_BY_KIND, normalizeName, type PointKind } from "./clasificar";
 import type { Segment } from "./aplanar";
@@ -91,6 +92,8 @@ export interface BuildingOptions {
   premises: PremisesCriteria;
   link: LinkOptions;
   telecomHeightsM: { pau: number; outlet: number };
+  /** Correcciones a mano de cada planta, por su clave («0.1»). */
+  edits: Record<string, FloorEdits>;
 }
 
 export interface BuildingOptionsInput {
@@ -101,6 +104,7 @@ export interface BuildingOptionsInput {
   premises?: Partial<PremisesCriteria>;
   link?: Partial<LinkOptions>;
   telecomHeightsM?: Partial<BuildingOptions["telecomHeightsM"]>;
+  edits?: Record<string, FloorEdits>;
 }
 
 export const DEFAULT_PREMISES_CRITERIA: PremisesCriteria = {
@@ -117,6 +121,7 @@ export function resolveBuildingOptions(input: BuildingOptionsInput = {}): Buildi
     premises: { ...DEFAULT_PREMISES_CRITERIA, ...input.premises },
     link: { ...DEFAULT_LINK_OPTIONS, ...input.link },
     telecomHeightsM: { ...DEFAULT_TELECOM_HEIGHTS_M, ...input.telecomHeightsM },
+    edits: input.edits ?? {},
   };
 }
 
@@ -440,7 +445,9 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
     }
     const candidates = findFloorCandidates(prepared);
     const fromName = files.length > 1 ? floorTitleFromFileName(file.name) : null;
-    const add = (candidate: FloorCandidate | null, index: number, reading: FloorReading) => {
+    const add = (candidate: FloorCandidate | null, index: number, read: FloorReading) => {
+      // Las correcciones a mano, antes de nada: cuentan para las unidades, los circuitos y la teleco.
+      const reading = applyFloorEdits(read, options.edits[`${fileIndex}.${index}`], options.plan);
       const title = candidate?.title ?? null;
       const fallback = candidates.length <= 1 ? fromName : null;
       floors.push({
