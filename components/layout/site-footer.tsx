@@ -23,6 +23,7 @@ const footerLinks = [
     title: "Producto",
     links: [
       { href: "/precios", label: "Precios" },
+      { href: "/instalar", label: "Instalar la app (sin cobertura)" },
       { href: "/#preguntas", label: "Preguntas frecuentes" },
     ],
   },

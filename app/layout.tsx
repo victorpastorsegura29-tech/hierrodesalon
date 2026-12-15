@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
+import { PwaProvider } from "@/components/pwa/pwa-provider";
 import { ThemeScript } from "@/components/layout/theme-script";
 import { siteConfig } from "@/config/sitio";
 import "./globals.css";
@@ -31,6 +32,8 @@ export const metadata: Metadata = {
   },
   description: siteConfig.description,
   applicationName: siteConfig.name,
+  // iPhone: al añadirla a la pantalla de inicio se abre como app.
+  appleWebApp: { capable: true, title: siteConfig.name, statusBarStyle: "default" },
   // La web no se indexa hasta la publicación de la fase 4.
   robots: { index: false, follow: false },
 };
@@ -60,6 +63,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         >
           Saltar al contenido
         </a>
+        <PwaProvider />
         <SiteHeader />
         <main id="contenido" className="flex-1">
           {children}
