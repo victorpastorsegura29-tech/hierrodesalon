@@ -1,0 +1,483 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { Eye, EyeOff, LogOut, Trash2, UserRound } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
+import { MIN_PASSWORD_LENGTH } from "@/config/cuentas";
+import { plans } from "@/config/planes";
+import { authErrorMessage } from "@/lib/cuentas/errores";
+import { getSupabase, type Profile } from "@/lib/cuentas/supabase";
+import { isValidEmail, normalizeEmail } from "@/lib/aviso-pro/datos";
+import { cn } from "@/lib/utils";
+
+const CONTROL =
+  "h-11 w-full rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] font-medium text-foreground transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:text-muted-foreground/60 focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none";
+const LABEL = "mb-1 block text-[0.8125rem] leading-tight font-medium text-muted-foreground";
+const LINK = "text-sm font-medium text-foreground underline underline-offset-4";
+
+type View = "entrar" | "registro" | "olvido" | "nueva";
+
+/** Mensaje que se enseña encima del formulario. */
+type Notice = { kind: "error" | "ok"; text: string } | null;
+
+function NoticeBox({ notice }: { notice: Notice }) {
+  if (!notice) return null;
+  return (
+    <p
+      role={notice.kind === "error" ? "alert" : "status"}
+      className={cn(
+        "rounded-control border px-3 py-2.5 text-sm leading-snug font-medium",
+        notice.kind === "error" ? "border-bad/40 bg-bad-soft text-bad-text" : "border-ok/40 bg-ok-soft text-ok-text",
+      )}
+    >
+      {notice.text}
+    </p>
+  );
+}
+
+function EmailField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const id = useId();
+  return (
+    <div>
+      <label htmlFor={id} className={LABEL}>
+        Correo
+      </label>
+      <input
+        id={id}
+        type="email"
+        inputMode="email"
+        autoComplete="email"
+        required
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="nombre@ejemplo.es"
+        className={CONTROL}
+      />
+    </div>
+  );
+}
+
+function PasswordField({
+  label,
+  value,
+  onChange,
+  autoComplete,
+  hint,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: "current-password" | "new-password";
+  hint?: string;
+}) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
+  return (
+    <div>
+      <label htmlFor={id} className={LABEL}>
+        {label}
+      </label>
+      <div className="relative">
+        <input
+          id={id}
+          type={visible ? "text" : "password"}
+          autoComplete={autoComplete}
+          required
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          aria-describedby={hint ? `${id}-hint` : undefined}
+          className={cn(CONTROL, "pr-12")}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((current) => !current)}
+          aria-label={visible ? "Ocultar contraseña" : "Mostrar contraseña"}
+          className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted-foreground hover:text-foreground"
+        >
+          {visible ? <EyeOff aria-hidden className="size-5" /> : <Eye aria-hidden className="size-5" />}
+        </button>
+      </div>
+      {hint ? (
+        <p id={`${id}-hint`} className="mt-1 text-xs leading-snug text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function Card({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="rounded-card border border-border bg-card p-5 sm:p-7">
+      <h2 className="text-xl font-extrabold tracking-[-0.02em] text-foreground">{title}</h2>
+      {intro ? <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">{intro}</p> : null}
+      <div className="mt-5">{children}</div>
+    </section>
+  );
+}
+
+/** Dirección a la que vuelve el enlace del correo (la web publicada o la vista previa). */
+function returnUrl(): string {
+  return `${window.location.origin}/cuenta`;
+}
+
+/** Formularios para entrar, registrarse, recuperar la contraseña o poner una nueva. */
+function AuthForms({ supabase, view, setView }: { supabase: SupabaseClient; view: View; setView: (view: View) => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [accepted, setAccepted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice>(null);
+
+  function go(next: View) {
+    setNotice(null);
+    setPassword("");
+    setView(next);
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setNotice(null);
+    const cleanEmail = normalizeEmail(email);
+    if (view !== "nueva" && !isValidEmail(cleanEmail)) {
+      setNotice({ kind: "error", text: "Ese correo no parece válido. Revísalo." });
+      return;
+    }
+    if ((view === "registro" || view === "nueva") && password.length < MIN_PASSWORD_LENGTH) {
+      setNotice({ kind: "error", text: `La contraseña tiene que tener al menos ${MIN_PASSWORD_LENGTH} caracteres.` });
+      return;
+    }
+    if (view === "registro" && !accepted) {
+      setNotice({ kind: "error", text: "Marca la casilla para confirmar que has leído la política de privacidad." });
+      return;
+    }
+
+    setBusy(true);
+    try {
+      if (view === "entrar") {
+        const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+        if (error) throw error;
+      } else if (view === "registro") {
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password,
+          options: { emailRedirectTo: returnUrl() },
+        });
+        if (error) throw error;
+        // Si el correo ya existía, Supabase no da error (para no revelarlo) pero no crea identidad.
+        if (data.user && data.user.identities && data.user.identities.length === 0) {
+          setNotice({ kind: "error", text: "Ya hay una cuenta con ese correo. Prueba a entrar o a recuperar la contraseña." });
+        } else if (!data.session) {
+          setNotice({
+            kind: "ok",
+            text: `Te hemos enviado un correo a ${cleanEmail}. Pulsa el enlace que lleva para activar tu cuenta (mira también en spam).`,
+          });
+          setPassword("");
+        }
+      } else if (view === "olvido") {
+        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo: returnUrl() });
+        if (error) throw error;
+        setNotice({
+          kind: "ok",
+          text: "Si hay una cuenta con ese correo, te llegará un enlace para poner una contraseña nueva.",
+        });
+      } else {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+        setPassword("");
+        setNotice({ kind: "ok", text: "Contraseña cambiada. Ya puedes usarla para entrar." });
+        setView("entrar");
+      }
+    } catch (error) {
+      setNotice({ kind: "error", text: authErrorMessage(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const titles: Record<View, { title: string; intro: ReactNode; submit: string }> = {
+    entrar: { title: "Entra en tu cuenta", intro: "Con tu correo y tu contraseña.", submit: "Entrar" },
+    registro: {
+      title: "Crea tu cuenta gratis",
+      intro: "Para guardar tu plan y tus datos y tenerlos en el móvil y en el ordenador. Las calculadoras siguen siendo gratis y sin registro.",
+      submit: "Crear cuenta",
+    },
+    olvido: {
+      title: "Recupera tu contraseña",
+      intro: "Escribe tu correo y te enviamos un enlace para poner una nueva.",
+      submit: "Enviar enlace",
+    },
+    nueva: { title: "Pon una contraseña nueva", intro: "La usarás a partir de ahora para entrar.", submit: "Guardar contraseña" },
+  };
+  const copy = titles[view];
+
+  return (
+    <Card title={copy.title} intro={copy.intro}>
+      {view === "entrar" || view === "registro" ? (
+        <div role="tablist" aria-label="Entrar o crear cuenta" className="mb-5 grid grid-cols-2 gap-1 rounded-control bg-muted p-1">
+          {(["entrar", "registro"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={view === tab}
+              onClick={() => go(tab)}
+              className={cn(
+                "min-h-10 rounded-[calc(var(--radius-control)-2px)] text-sm font-semibold transition-colors",
+                view === tab ? "bg-card text-foreground shadow-card" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {tab === "entrar" ? "Entrar" : "Crear cuenta"}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <form onSubmit={handleSubmit} noValidate className="grid gap-4">
+        <NoticeBox notice={notice} />
+        {view !== "nueva" ? <EmailField value={email} onChange={setEmail} /> : null}
+        {view !== "olvido" ? (
+          <PasswordField
+            label={view === "entrar" ? "Contraseña" : "Contraseña nueva"}
+            value={password}
+            onChange={setPassword}
+            autoComplete={view === "entrar" ? "current-password" : "new-password"}
+            hint={view === "entrar" ? undefined : `Al menos ${MIN_PASSWORD_LENGTH} caracteres. Mejor si mezclas letras y números.`}
+          />
+        ) : null}
+        {view === "registro" ? (
+          <label className="flex cursor-pointer items-start gap-3 text-[0.9375rem] leading-snug text-foreground">
+            <input
+              type="checkbox"
+              checked={accepted}
+              onChange={(event) => setAccepted(event.target.checked)}
+              className="mt-0.5 size-5 shrink-0 rounded-[5px] border-[1.5px] border-input accent-primary"
+            />
+            <span>
+              He leído la{" "}
+              <Link href="/privacidad#cuentas" className="underline underline-offset-4">
+                política de privacidad
+              </Link>
+              .
+            </span>
+          </label>
+        ) : null}
+        <button type="submit" disabled={busy} className={buttonVariants({ variant: "primary", block: true })}>
+          {busy ? "Un momento…" : copy.submit}
+        </button>
+      </form>
+
+      <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2">
+        {view === "entrar" ? (
+          <button type="button" onClick={() => go("olvido")} className={LINK}>
+            He olvidado mi contraseña
+          </button>
+        ) : null}
+        {view === "olvido" || view === "nueva" ? (
+          <button type="button" onClick={() => go("entrar")} className={LINK}>
+            Volver a entrar
+          </button>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
+function planName(planId: Profile["plan"]): string {
+  return plans.find((plan) => plan.id === planId)?.name ?? "Gratis";
+}
+
+function formatDate(iso: string): string {
+  return new Intl.DateTimeFormat("es-ES", { dateStyle: "long" }).format(new Date(iso));
+}
+
+/** Panel de quien ya ha entrado: su plan, cambiar contraseña, salir y borrar la cuenta. */
+function AccountPanel({ supabase, session, onChangePassword }: { supabase: SupabaseClient; session: Session; onChangePassword: () => void }) {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    supabase
+      .from("profiles")
+      .select("id, email, plan, document_credits, plan_status, plan_period_end, created_at")
+      .eq("id", session.user.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) setNotice({ kind: "error", text: authErrorMessage(error) });
+        else setProfile(data as Profile | null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase, session.user.id]);
+
+  async function signOut() {
+    setBusy(true);
+    await supabase.auth.signOut();
+    setBusy(false);
+  }
+
+  async function deleteAccount() {
+    setBusy(true);
+    setNotice(null);
+    const { error } = await supabase.rpc("delete_my_account");
+    if (error) {
+      setNotice({ kind: "error", text: authErrorMessage(error) });
+      setBusy(false);
+      return;
+    }
+    // La sesión ya no vale: se borra también del navegador.
+    await supabase.auth.signOut({ scope: "local" });
+    setBusy(false);
+  }
+
+  return (
+    <div className="grid gap-6">
+      <Card title="Tu cuenta">
+        <NoticeBox notice={notice} />
+        <dl className="grid gap-4 text-[0.9375rem]">
+          <div>
+            <dt className={LABEL}>Correo</dt>
+            <dd className="font-medium break-all text-foreground">{session.user.email}</dd>
+          </div>
+          <div>
+            <dt className={LABEL}>Plan</dt>
+            <dd className="font-medium text-foreground">
+              {profile ? planName(profile.plan) : "…"}
+              {profile && profile.plan === "free" ? (
+                <>
+                  {" · "}
+                  <Link href="/precios" className="underline underline-offset-4">
+                    Ver planes
+                  </Link>
+                </>
+              ) : null}
+            </dd>
+          </div>
+          {profile && profile.document_credits > 0 ? (
+            <div>
+              <dt className={LABEL}>Documentos sueltos disponibles</dt>
+              <dd className="font-medium text-foreground">{profile.document_credits}</dd>
+            </div>
+          ) : null}
+          {profile ? (
+            <div>
+              <dt className={LABEL}>Cuenta creada</dt>
+              <dd className="text-foreground">{formatDate(profile.created_at)}</dd>
+            </div>
+          ) : null}
+        </dl>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <button type="button" onClick={onChangePassword} className={buttonVariants({ variant: "outline" })}>
+            Cambiar contraseña
+          </button>
+          <button type="button" onClick={signOut} disabled={busy} className={buttonVariants({ variant: "outline" })}>
+            <LogOut aria-hidden className="size-4" />
+            Cerrar sesión
+          </button>
+        </div>
+      </Card>
+
+      <section className="rounded-card border border-border p-5 sm:p-7">
+        <h2 className="text-lg font-bold text-foreground">Borrar mi cuenta y mis datos</h2>
+        <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">
+          Se borran tu cuenta, tu correo y tu plan de nuestros servidores. No se puede deshacer. Lo que tengas guardado en este
+          aparato (cálculos, agenda...) no se toca.
+        </p>
+        {confirmDelete ? (
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={deleteAccount}
+              disabled={busy}
+              className={cn(buttonVariants({ variant: "outline" }), "border-bad text-bad-text")}
+            >
+              <Trash2 aria-hidden className="size-4" />
+              {busy ? "Borrando…" : "Sí, borrar para siempre"}
+            </button>
+            <button type="button" onClick={() => setConfirmDelete(false)} className={buttonVariants({ variant: "outline" })}>
+              Cancelar
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setConfirmDelete(true)} className={cn(LINK, "mt-4 text-bad-text")}>
+            Quiero borrar mi cuenta
+          </button>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** Página /cuenta: decide qué enseñar según haya sesión o no. */
+export function CuentaApp() {
+  const [supabase, setSupabase] = useState<SupabaseClient | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [view, setView] = useState<View>("entrar");
+
+  useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
+    let cancelled = false;
+    getSupabase()
+      .then(async (client) => {
+        if (cancelled) return;
+        setSupabase(client);
+        const { data } = client.auth.onAuthStateChange((event, nextSession) => {
+          setSession(nextSession);
+          // El enlace de «He olvidado mi contraseña» llega aquí con este aviso.
+          if (event === "PASSWORD_RECOVERY") setView("nueva");
+        });
+        unsubscribe = () => data.subscription.unsubscribe();
+        const { data: current } = await client.auth.getSession();
+        if (!cancelled) {
+          setSession(current.session);
+          setReady(true);
+        }
+      })
+      .catch(() => setLoadError(true));
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, []);
+
+  const changePassword = useCallback(() => setView("nueva"), []);
+
+  return (
+    <>
+      <header className="mb-8">
+        <p className="label-instrument flex items-center gap-2 text-primary-text">
+          <UserRound aria-hidden className="size-4" />
+          Cuenta
+        </p>
+        <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">
+          {session ? "Hola de nuevo" : "Tu cuenta de InstalaCalc"}
+        </h1>
+      </header>
+
+      {loadError ? (
+        <NoticeBox notice={{ kind: "error", text: "No se ha podido cargar. Comprueba la conexión y recarga la página." }} />
+      ) : !ready || !supabase ? (
+        <div aria-busy className="h-72 animate-pulse rounded-card border border-border bg-card" />
+      ) : session && view !== "nueva" ? (
+        <AccountPanel supabase={supabase} session={session} onChangePassword={changePassword} />
+      ) : (
+        <AuthForms supabase={supabase} view={view} setView={setView} />
+      )}
+
+      {session && view === "nueva" ? (
+        <button type="button" onClick={() => setView("entrar")} className={cn(LINK, "mt-5")}>
+          Volver a mi cuenta
+        </button>
+      ) : null}
+    </>
+  );
+}

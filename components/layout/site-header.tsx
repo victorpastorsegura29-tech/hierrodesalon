@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useId, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Calculator, Menu, X } from "lucide-react";
+import { Calculator, Menu, UserRound, X } from "lucide-react";
+import { features } from "@/config/sitio";
 import { cn } from "@/lib/utils";
 import { LoadLine } from "./load-line";
 import { Logo } from "./logo";
@@ -119,12 +120,34 @@ export function SiteHeader() {
           <span aria-hidden className="mx-1 h-6 w-px bg-border" />
           <ObraToggle />
           <ThemeToggle />
+          {features.accounts ? (
+            <Link
+              href="/cuenta"
+              aria-label="Tu cuenta"
+              title="Tu cuenta"
+              aria-current={isActive("/cuenta") ? "page" : undefined}
+              className="inline-flex size-12 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <UserRound aria-hidden className="size-5" />
+            </Link>
+          ) : null}
         </nav>
 
         {/* Controles del móvil */}
         <div className="flex items-center lg:hidden">
           <ObraToggle />
           <ThemeToggle />
+          {features.accounts ? (
+            <Link
+              href="/cuenta"
+              aria-label="Tu cuenta"
+              title="Tu cuenta"
+              aria-current={isActive("/cuenta") ? "page" : undefined}
+              className="inline-flex size-12 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <UserRound aria-hidden className="size-5" />
+            </Link>
+          ) : null}
           <button
             type="button"
             aria-expanded={open}

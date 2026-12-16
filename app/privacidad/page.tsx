@@ -45,7 +45,7 @@ export default function PrivacidadPage() {
         </h1>
         <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           Las calculadoras funcionan sin registro. Lo que calculas y guardas se queda en tu móvil u ordenador: no nos llega.
-          El único dato tuyo que podemos guardar es el correo, si te apuntas a la lista de aviso.
+          Solo guardamos datos tuyos si te creas una cuenta o te apuntas a la lista de aviso, y solo los necesarios.
         </p>
       </header>
 
@@ -67,6 +67,34 @@ export default function PrivacidadPage() {
           <p>
             No usamos cookies de publicidad ni de seguimiento. La web solo recuerda en tu aparato cosas como el tema claro u
             oscuro, para que funcione como lo dejaste.
+          </p>
+        </Section>
+
+        <Section id="cuentas" title="Si te creas una cuenta">
+          <p>
+            <strong className="font-semibold text-foreground">Qué guardamos:</strong> tu correo, tu contraseña (cifrada: ni
+            nosotros podemos leerla), tu plan y la fecha en que creaste la cuenta.
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Para qué:</strong> para que puedas entrar, guardar tu plan y tus
+            datos y usarlos en varios aparatos. Te escribiremos solo lo necesario para la cuenta (confirmar el correo o
+            cambiar la contraseña).
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Por qué podemos:</strong> porque hace falta para darte el servicio
+            que pides al crear la cuenta (artículo 6.1.b del Reglamento General de Protección de Datos).
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Cuánto tiempo:</strong> mientras tengas la cuenta. La puedes
+            borrar tú mismo, con todos sus datos, desde{" "}
+            <Link href="/cuenta" className="text-foreground underline underline-offset-4">
+              tu cuenta
+            </Link>
+            .
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Dónde:</strong> en Supabase, con los datos alojados en la Unión
+            Europea (París). Supabase actúa como encargado del tratamiento.
           </p>
         </Section>
 

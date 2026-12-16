@@ -19,10 +19,10 @@ export const siteConfig = {
  * Mientras falte algo, la página de privacidad lo marca como pendiente.
  */
 export const owner = {
-  /** Nombre y apellidos del titular. PENDIENTE: lo da el titular. */
-  name: null as string | null,
-  /** Correo para ejercer los derechos de protección de datos. PENDIENTE. */
-  contactEmail: null as string | null,
+  /** Nombre y apellidos del titular. */
+  name: "Víctor Pastor Segura" as string | null,
+  /** Correo de contacto (reenvía al titular con Cloudflare Email Routing). */
+  contactEmail: "dudas@instalacalc.es" as string | null,
 };
 
 /**
@@ -32,7 +32,7 @@ export const owner = {
  */
 export const features = {
   /** Cuentas y proyectos guardados (fase 5). */
-  accounts: false,
+  accounts: true,
   /** Informes PDF y pagos con Stripe (fase 6). */
   reports: false,
   payments: false,
