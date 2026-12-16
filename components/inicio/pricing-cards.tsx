@@ -70,12 +70,10 @@ export function PricingCards({ className }: { className?: string }) {
                     Elegir {plan.name}
                   </Link>
                 ) : (
-                  <span
-                    aria-disabled
-                    className={cn(buttonVariants({ variant: "outline", block: true }), "cursor-default text-muted-foreground")}
-                  >
-                    Próximamente
-                  </span>
+                  // Hasta que se pueda pagar, el botón lleva a la lista de aviso.
+                  <Link href="/precios#avisame" className={buttonVariants({ variant: "outline", block: true })}>
+                    Avísame cuando salga
+                  </Link>
                 )}
               </div>
             </div>

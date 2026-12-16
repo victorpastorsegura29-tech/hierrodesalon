@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Check } from "lucide-react";
+import { AvisamePro } from "@/components/inicio/avisame-pro";
 import { FaqList } from "@/components/inicio/faq-list";
 import { PricingCards } from "@/components/inicio/pricing-cards";
 import { PricingComparison } from "@/components/inicio/pricing-comparison";
@@ -43,6 +44,9 @@ export default function PreciosPage() {
       </header>
 
       <PricingCards className="mt-10" />
+
+      {/* Mientras no se pueda pagar, se apuntan a la lista de aviso */}
+      {features.payments ? null : <AvisamePro className="mt-10" />}
 
       {/* El informe que se paga: antes estaba en la portada */}
       <section aria-labelledby="informe" className="mt-14 rounded-card border border-border bg-card bg-grid p-5 sm:p-8 lg:p-10">
