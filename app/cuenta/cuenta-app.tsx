@@ -12,6 +12,7 @@ import { authErrorMessage } from "@/lib/cuentas/errores";
 import { getSupabase, type Profile } from "@/lib/cuentas/supabase";
 import { isValidEmail, normalizeEmail } from "@/lib/aviso-pro/datos";
 import { cn } from "@/lib/utils";
+import { AdminPanel } from "./admin-panel";
 
 const CONTROL =
   "h-11 w-full rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] font-medium text-foreground transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:text-muted-foreground/60 focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none";
@@ -323,6 +324,9 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
     }
   }
 
+  const [profileVersion, setProfileVersion] = useState(0);
+  const [isAdmin, setIsAdmin] = useState(false);
+
   useEffect(() => {
     let cancelled = false;
     supabase
@@ -335,6 +339,17 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
         if (error) setNotice({ kind: "error", text: authErrorMessage(error) });
         else setProfile(data as Profile | null);
       });
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase, session.user.id, profileVersion]);
+
+  useEffect(() => {
+    let cancelled = false;
+    // La base de datos decide quién es administrador (tabla admins).
+    supabase.rpc("is_admin").then(({ data }) => {
+      if (!cancelled) setIsAdmin(data === true);
+    });
     return () => {
       cancelled = true;
     };
@@ -373,6 +388,7 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
             <dt className={LABEL}>Plan</dt>
             <dd className="font-medium text-foreground">
               {profile ? planName(profile.plan) : "…"}
+              {profile?.plan_status === "regalo" ? " (gratis, dado por un administrador)" : null}
               {profile && profile.plan === "free" ? (
                 <>
                   {" · "}
@@ -418,6 +434,14 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
           </button>
         </div>
       </Card>
+
+      {isAdmin ? (
+        <AdminPanel
+          supabase={supabase}
+          ownEmail={session.user.email ?? ""}
+          onGranted={() => setProfileVersion((version) => version + 1)}
+        />
+      ) : null}
 
       <section className="rounded-card border border-border p-5 sm:p-7">
         <h2 className="text-lg font-bold text-foreground">Borrar mi cuenta y mis datos</h2>
