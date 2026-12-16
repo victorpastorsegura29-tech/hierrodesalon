@@ -41,6 +41,7 @@ const footerLinks = [
       { href: "/instalar", label: "Instalar la app (sin cobertura)" },
       { href: "/preguntas-frecuentes", label: "Preguntas frecuentes" },
       { href: "/quienes-somos", label: "Quiénes somos" },
+      { href: "/privacidad", label: "Privacidad" },
     ],
   },
   // Las páginas legales (aviso legal, privacidad, cookies y condiciones) se

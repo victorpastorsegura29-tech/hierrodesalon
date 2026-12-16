@@ -15,6 +15,17 @@ export const siteConfig = {
 } as const;
 
 /**
+ * Titular de la web: quien responde de los datos (RGPD) y cómo contactarle.
+ * Mientras falte algo, la página de privacidad lo marca como pendiente.
+ */
+export const owner = {
+  /** Nombre y apellidos del titular. PENDIENTE: lo da el titular. */
+  name: null as string | null,
+  /** Correo para ejercer los derechos de protección de datos. PENDIENTE. */
+  contactEmail: null as string | null,
+};
+
+/**
  * Interruptores de las partes que aún no están construidas. Mientras estén en
  * `false`, la web lo dice claramente ("Próximamente") en lugar de prometer
  * algo que todavía no funciona. Se activan al terminar cada fase.

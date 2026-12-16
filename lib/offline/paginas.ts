@@ -19,6 +19,7 @@ const EXTRA_OFFLINE_PAGES = [
   "/precios",
   "/instalar",
   "/quienes-somos",
+  "/privacidad",
   "/calculadoras",
   "/en-la-obra",
   "/preguntas-frecuentes",
