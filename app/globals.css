@@ -859,6 +859,21 @@ html[data-theme-switching] .site-header {
   font-weight: 600;
 }
 
+/* En el móvil las tablas se aprietan para que quepan sin desplazarse. */
+@media (max-width: 40rem) {
+  .prose-calc table {
+    font-size: 0.8125rem;
+  }
+  .prose-calc th,
+  .prose-calc td {
+    padding: 0.5rem 0.5rem;
+  }
+  .prose-calc th:first-child,
+  .prose-calc td:first-child {
+    padding-left: 0.75rem;
+  }
+}
+
 .prose-calc td.cumple {
   color: var(--ok-text);
 }

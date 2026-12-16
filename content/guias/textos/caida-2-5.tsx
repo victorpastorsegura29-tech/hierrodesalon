@@ -100,7 +100,10 @@ export function Content() {
                   const ok = result.dropPercent <= limit;
                   return (
                     <td key={currentA} className={`num ${ok ? "cumple" : "no-cumple"}`}>
-                      {formatNumber(result.dropV, 2)} V · {pct(result.dropPercent)} · {ok ? "cumple" : "no cumple"}
+                      <span className="block">{pct(result.dropPercent)}</span>
+                      <span className="block text-[0.85em] font-normal">
+                        {formatNumber(result.dropV, 2)} V · {ok ? "cumple" : "no cumple"}
+                      </span>
                     </td>
                   );
                 })}
@@ -110,7 +113,7 @@ export function Content() {
         </table>
       </div>
 
-      <h2>Ejemplo: 2,5 mm² a 30 m con {DWELLING_CIRCUITS.C2.breakerA} A</h2>
+      <h2>Ejemplo: 2,5 mm² a 30 m con {DWELLING_CIRCUITS.C2.breakerA}{"\u00a0"}A</h2>
       <p>
         Un circuito de tomas de uso general (C2) con su automático de {DWELLING_CIRCUITS.C2.breakerA} A y la toma más alejada
         a 30 m del cuadro:

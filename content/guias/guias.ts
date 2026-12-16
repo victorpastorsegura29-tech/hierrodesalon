@@ -46,7 +46,7 @@ export const GUIDES_PATH = "/guias";
 export const guides: GuideEntry[] = [
   {
     slug: "caida-de-tension-cable-2-5-mm2",
-    title: "Caída de tensión de un cable de 2,5 mm²: tabla por metros",
+    title: "Caída de tensión de un cable de 2,5\u00a0mm²: tabla por metros",
     metaTitle: "Caída de tensión cable 2,5 mm²: tabla por metros",
     description:
       `Cuánto cae la tensión en un cable de 2,5 mm² a 10, 20, 30, 40 y 50 m con 10 y 16 A, y hasta qué longitud cumple el ${dwellingLimit} % de una vivienda.`,
@@ -57,7 +57,7 @@ export const guides: GuideEntry[] = [
   },
   {
     slug: "longitud-maxima-cable-segun-seccion",
-    title: "Longitud máxima de un cable según su sección (1,5 a 10 mm²)",
+    title: "Longitud máxima de un cable según su sección (1,5 a 10\u00a0mm²)",
     metaTitle: "Longitud máxima de cable según la sección",
     description:
       "Hasta cuántos metros llega cada circuito de una vivienda (C1 a C5) sin pasar de la caída de tensión del REBT, con la sección y el automático de la ITC-BT-25.",
@@ -156,7 +156,7 @@ export const guides: GuideEntry[] = [
   },
   {
     slug: "pasar-dbuv-a-dbm",
-    title: "Pasar de dBµV a dBm y dBmV en 75 Ω: fórmula y tabla",
+    title: "Pasar de dBµV a dBm y dBmV en 75\u00a0Ω: fórmula y tabla",
     metaTitle: "Pasar de dBµV a dBm y dBmV (75 Ω): tabla",
     description:
       `La fórmula para pasar de dBµV a dBm y a dBmV en una red de 75 Ω, por qué la diferencia es de ${formatNumber(DBUV_TO_DBM_OFFSET, 2)} dB y una tabla con los niveles más habituales.`,
