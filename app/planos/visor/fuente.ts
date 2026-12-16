@@ -6,7 +6,7 @@
 // solo se reparten las respuestas.
 
 import type { BuildingAnalysis } from "@/lib/planos/edificio";
-import { buildFloorData, SceneCache, type FloorData, type FloorRequest } from "./datos";
+import type { FloorData, FloorRequest, SceneCache } from "./datos";
 
 /** Trabajador que tiene los edificios que ha medido. */
 export interface GeometryWorker {
@@ -78,20 +78,27 @@ export function forgetWorker(worker: GeometryWorker) {
   }
 }
 
-/** En la propia página, cada pieza en su turno para que la página pueda pintar entre una y otra. */
+/**
+ * En la propia página, cada pieza en su turno para que la página pueda pintar
+ * entre una y otra. El código que hace las piezas solo se descarga si hace
+ * falta aquí (lo normal es que las haga el trabajador).
+ */
 function computeHere(building: BuildingAnalysis, request: FloorRequest): Promise<FloorData> {
-  return new Promise<FloorData>((resolve, reject) => {
-    setTimeout(() => {
-      try {
-        let scenes = localScenes.get(building);
-        if (!scenes) {
-          scenes = new SceneCache(building);
-          localScenes.set(building, scenes);
-        }
-        resolve(buildFloorData(building, request, scenes));
-      } catch (problem) {
-        reject(problem);
-      }
-    }, 0);
-  });
+  return import("./datos").then(
+    ({ buildFloorData, SceneCache }) =>
+      new Promise<FloorData>((resolve, reject) => {
+        setTimeout(() => {
+          try {
+            let scenes = localScenes.get(building);
+            if (!scenes) {
+              scenes = new SceneCache(building);
+              localScenes.set(building, scenes);
+            }
+            resolve(buildFloorData(building, request, scenes));
+          } catch (problem) {
+            reject(problem);
+          }
+        }, 0);
+      }),
+  );
 }

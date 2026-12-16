@@ -6,8 +6,8 @@
 // último.
 
 import { useEffect, useRef, useState } from "react";
-import { DxfError, parseDxf, type DxfDocument } from "@/lib/planos/dxf";
-import { analyzeBuilding, type BuildingAnalysis, type BuildingOptionsInput } from "@/lib/planos/edificio";
+import { DxfError, type DxfDocument } from "@/lib/planos/dxf";
+import type { BuildingAnalysis, BuildingOptionsInput } from "@/lib/planos/edificio";
 import type { PdfSymbol, ScaleSource } from "@/lib/planos/pdf-geometria";
 import type { AnalysisRequest, AnalysisResponse, WorkerFile } from "./analisis-worker";
 import { forgetWorker, linkBuildingToWorker, receiveFloorData, type GeometryWorker } from "./visor/fuente";
@@ -96,9 +96,21 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
       start(job);
     };
     const runHere = (job: Job & { id: number }) => {
-      // Un instante después, para que dé tiempo a pintar «Analizando…».
-      timer = window.setTimeout(() => {
+      // Un instante después, para que dé tiempo a pintar «Analizando…». El
+      // análisis solo se descarga si hace falta aquí (lo normal es el trabajador).
+      timer = window.setTimeout(async () => {
         timer = 0;
+        let parseDxf: typeof import("@/lib/planos/dxf").parseDxf;
+        let analyzeBuilding: typeof import("@/lib/planos/edificio").analyzeBuilding;
+        try {
+          [{ parseDxf }, { analyzeBuilding }] = await Promise.all([import("@/lib/planos/dxf"), import("@/lib/planos/edificio")]);
+        } catch (problem) {
+          finish(job, null, failureOf(problem, null));
+          running = null;
+          next();
+          return;
+        }
+        if (disposed) return;
         let current: number | null = null;
         // Los planos que ya no están se olvidan (pueden pesar mucho).
         const ids = new Set(job.files.map((file) => file.id));

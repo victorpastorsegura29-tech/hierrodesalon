@@ -7,7 +7,8 @@
 // plantas, con la parte eléctrica y la de telecomunicaciones por separado.
 // Todo el cálculo está en /lib/planos.
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Download, FilePlus2, FileUp, ScanSearch, X } from "lucide-react";
 import { DataTable } from "@/components/calculadora/data-table";
@@ -36,17 +37,28 @@ import { cn } from "@/lib/utils";
 import { Tile } from "./casilla";
 import { circuitColor } from "./colores";
 import { addPoint, changePoint, changeRoom, RoomsEditor, type PlanEditor } from "./corregir";
-import { BuildingView } from "./edificio-vista";
 import { csvNumber, downloadText, toCsvText } from "./descargar";
 import { readPdf } from "./leer-pdf";
 import { pdfScaleOf, pdfToPlanFiles, PdfSummary, PlanFormatsGuide, SymbolPreview, type PdfScaleChoice } from "./pdf-plano";
-import { PlanModel } from "./plan-model";
 import { PlanHandOff } from "./llevar-a-documentos";
 import { useBuildingAnalysis, type AnalysisFailure, type PlanFile } from "./use-analisis";
 import type { ModelSelection } from "./visor-tipos";
 
 /** Identificador de la tarjeta del modelo, para llevar la página hasta ella. */
 const MODEL_CARD_ID = "modelo-de-la-instalacion";
+
+// El modelo (3D, planta, leyendas) y la vista del edificio solo hacen falta con
+// un resultado: van aparte para que la página entre antes en un móvil lento, y
+// se piden en cuanto hay un plano (mientras se analiza ya se van cargando).
+const loadPlanModel = () => import("./plan-model");
+const loadBuildingView = () => import("./edificio-vista");
+
+function ModelLoading() {
+  return <Card className="grid h-[28rem] place-items-center text-sm text-muted-foreground">Preparando el modelo…</Card>;
+}
+
+const PlanModel = dynamic(() => loadPlanModel().then((module) => module.PlanModel), { loading: ModelLoading });
+const BuildingView = dynamic(() => loadBuildingView().then((module) => module.BuildingView), { loading: ModelLoading });
 
 /** Tamaño a partir del cual no se intenta leer el archivo en el navegador. */
 const MAX_FILE_BYTES = 60 * 1024 * 1024;
@@ -249,6 +261,13 @@ export function PlanWorkspace() {
 
   const { building, failure, busy: computing } = useBuildingAnalysis(files, options);
   const busy = reading || computing;
+  const hasPlan = files.length > 0 || reading;
+  useEffect(() => {
+    if (!hasPlan) return;
+    // Si falla (sin conexión), se vuelve a pedir al pintar el resultado.
+    loadPlanModel().catch(() => undefined);
+    loadBuildingView().catch(() => undefined);
+  }, [hasPlan]);
   const analysis = building?.single ? building.floors[0].analysis : null;
 
   /**

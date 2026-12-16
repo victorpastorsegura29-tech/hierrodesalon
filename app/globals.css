@@ -632,6 +632,18 @@ html[data-theme-switching] .site-header {
   text-transform: uppercase;
 }
 
+/*
+ * Sección que no se ve al entrar: el navegador no la coloca ni la pinta hasta
+ * que se acerca a la pantalla (en un móvil lento, la primera colocación de la
+ * portada entera era la tarea más larga de la carga). Con «auto» recuerda su
+ * alto de verdad en cuanto se ha pintado una vez. Solo al final de la página:
+ * delante de un ancla (#precios) su alto supuesto haría caer mal el enlace.
+ */
+@utility render-later {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48rem;
+}
+
 /* Regla con una marca cada 12 px, como la de un plano: cabeceras de sección */
 @utility ruler {
   height: 7px;

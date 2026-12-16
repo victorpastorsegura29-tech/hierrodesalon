@@ -143,16 +143,18 @@ export default function HomePage() {
         </Reveal>
       </Section>
 
+      {/* Las dos últimas secciones se colocan al acercarse a la pantalla (render-later).
+          Las de antes no: con alturas supuestas, los enlaces a #precios o #preguntas caerían mal. */}
       <Section
         id="preguntas"
         eyebrow="Preguntas frecuentes"
         title="Lo que conviene saber antes de usarlo"
-        className="border-t border-border bg-card"
+        className="render-later border-t border-border bg-card"
       >
         <FaqList items={faqs} />
       </Section>
 
-      <section className="border-t border-border">
+      <section className="render-later border-t border-border [contain-intrinsic-size:auto_16rem]">
         <Reveal className="mx-auto flex max-w-6xl flex-col items-start gap-6 px-4 py-14 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:py-16">
           <div>
             <h2 className="text-[1.875rem] leading-[1.05] font-extrabold tracking-[-0.025em] text-balance text-foreground">
