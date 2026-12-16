@@ -252,9 +252,21 @@ export function ResultPanel({
             />
 
             {/* Cifra y sello: en el móvil esta franja es la barra pegada abajo */}
-            <div className="relative flex h-[5.25rem] items-center justify-between gap-3 px-4 lg:h-auto lg:items-end lg:px-6 lg:pt-6 lg:pb-5">
+            <div
+              className={cn(
+                "relative flex items-center justify-between gap-3 px-4 lg:h-auto lg:items-end lg:px-6 lg:pt-6 lg:pb-5",
+                expanded ? "min-h-[5.25rem] py-3" : "h-[5.25rem]",
+              )}
+            >
               <div className="min-w-0 flex-1">
-                <p className="label-instrument truncate text-on-display-muted">
+                {/* Un título largo («Potencia instalada del circuito C13») se lee entero en
+                    hasta dos líneas; solo en la barra plegada del móvil va en una línea. */}
+                <p
+                  className={cn(
+                    "label-instrument leading-snug break-words text-on-display-muted lg:line-clamp-2 lg:whitespace-normal",
+                    expanded ? "line-clamp-2" : "max-lg:truncate",
+                  )}
+                >
                   {result ? result.label : "Resultado"}
                 </p>
                 <p className="mt-0.5 flex min-w-0 items-baseline gap-1.5 font-mono font-bold text-on-display lg:mt-3" aria-live="off">
@@ -326,16 +338,21 @@ export function ResultPanel({
                     </>
                   ) : null}
 
-                  {/* Otras cifras, unidas por una línea de puntos */}
+                  {/* Otras cifras, unidas por una línea de puntos. Si la cifra es un
+                      texto largo («Lo dimensiona el proyectista») y no cabe junto a la
+                      etiqueta, baja a la línea siguiente alineada a la derecha: nunca
+                      se monta encima de la etiqueta. */}
                   {secondary.length > 0 ? (
                     <dl className={cn("grid gap-2.5", result.limit && "mt-5")}>
                       {secondary.map((item) => (
-                        <div key={item.label} className="flex items-baseline gap-2">
-                          <dt className="flex min-w-0 flex-1 items-baseline gap-2 text-sm text-on-display-muted">
-                            <span className="min-w-0">{item.label}</span>
+                        <div key={item.label} className="flex flex-wrap items-baseline justify-end gap-x-2 gap-y-0.5">
+                          <dt className="flex min-w-0 flex-[1_1_9rem] items-baseline gap-2 text-sm text-on-display-muted">
+                            <span className="min-w-0 break-words">{item.label}</span>
                             <span aria-hidden className="min-w-4 flex-1 -translate-y-[3px] border-b border-dotted border-on-display/30" />
                           </dt>
-                          <dd className="shrink-0 font-mono text-[0.9375rem] font-semibold text-on-display">{item.value}</dd>
+                          <dd className="max-w-full min-w-0 text-right font-mono text-[0.9375rem] font-semibold break-words text-on-display">
+                            {item.value}
+                          </dd>
                         </div>
                       ))}
                     </dl>

@@ -80,7 +80,8 @@ export async function drawShareImage(card: ShareCard): Promise<Blob> {
   if (card.label.toLowerCase() !== card.title.toLowerCase()) {
     y += 74;
     context.fillStyle = COLORS.muted;
-    context.font = `500 40px ${sans}`;
+    const labelSize = fitSize(context, card.label, sans, 500, 40, WIDTH - 2 * PAD);
+    context.font = `500 ${labelSize}px ${sans}`;
     context.fillText(card.label, PAD, y);
   }
 
@@ -127,6 +128,13 @@ export async function drawShareImage(card: ShareCard): Promise<Blob> {
     context.font = `700 36px ${mono}`;
     context.fillStyle = COLORS.text;
     const valueWidthRow = context.measureText(row.value).width;
+    // Si la cifra es un texto largo y no cabe junto a la etiqueta, baja a la
+    // línea siguiente (a la derecha) en vez de montarse encima de la etiqueta.
+    if (labelWidth + 48 + valueWidthRow > WIDTH - 2 * PAD) {
+      y += 48;
+      context.fillText(row.value, WIDTH - PAD - valueWidthRow, y);
+      continue;
+    }
     context.fillText(row.value, WIDTH - PAD - valueWidthRow, y);
     context.strokeStyle = "rgba(241,243,238,0.25)";
     context.setLineDash([3, 8]);
