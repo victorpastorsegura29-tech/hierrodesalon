@@ -211,8 +211,8 @@ export interface Palette {
   glass: THREE.Color;
 }
 
-function themeColor(name: string, fallback: string): THREE.Color {
-  const value = typeof window === "undefined" ? "" : getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function themeColor(style: CSSStyleDeclaration | null, name: string, fallback: string): THREE.Color {
+  const value = style ? style.getPropertyValue(name).trim() : "";
   const color = new THREE.Color();
   try {
     color.setStyle(value || fallback);
@@ -224,11 +224,13 @@ function themeColor(name: string, fallback: string): THREE.Color {
 
 /** Colores del modelo, sacados del tema de la web. */
 export function readPalette(): Palette {
-  const foreground = themeColor("--foreground", "#0f172a");
-  const card = themeColor("--card", "#ffffff");
-  const muted = themeColor("--muted", "#f1f5f9");
-  const primary = themeColor("--primary", "#1d4ed8");
-  const mutedForeground = themeColor("--muted-foreground", "#475569");
+  // Los estilos se calculan una vez y de ahí se leen todos los colores.
+  const style = typeof window === "undefined" ? null : getComputedStyle(document.documentElement);
+  const foreground = themeColor(style, "--foreground", "#0f172a");
+  const card = themeColor(style, "--card", "#ffffff");
+  const muted = themeColor(style, "--muted", "#f1f5f9");
+  const primary = themeColor(style, "--primary", "#1d4ed8");
+  const mutedForeground = themeColor(style, "--muted-foreground", "#475569");
   const dark = card.getHSL({ h: 0, s: 0, l: 0 }).l < 0.4;
   return {
     dark,

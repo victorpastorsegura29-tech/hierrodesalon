@@ -19,7 +19,7 @@ import { isMouseWheelNotch, watchWheelGestures, wheelPixels, wheelZoomFactor } f
 import type { ModelSelection, ViewMode } from "../visor-tipos";
 import { CameraRig, isFlatView, ORTHO_MAX_SHARE, VIEW_ANGLES, type Pose } from "./camara";
 import { InstanceBatch, MergedLayer } from "./capas";
-import { buildingFrame, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorInstall, type InstanceKind, type ModelKind } from "./datos";
+import { buildingFrame, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorData, type FloorInstall, type InstanceKind, type ModelKind } from "./datos";
 import { VIEW_ORDER, viewStore, type DisplayMode, type PlanLink, type ViewName, type ViewState } from "./estado";
 import { requestFloorData } from "./fuente";
 import { drawSymbolAtlas, SYMBOL_KEYS } from "../simbolos-mecanismos";
@@ -76,12 +76,60 @@ const LIGHTING = {
 const CLOSE_UP_TUBE_PX = 92;
 /** Una imagen que tarda más que esto mientras se mueve es lenta (no da para ir suave). */
 const SLOW_FRAME_MS = 40;
+
+/** Calidad de dibujo del visor, decidida una vez según el equipo. */
+interface RenderQuality {
+  /** Resolución máxima (píxeles del lienzo por píxel CSS). */
+  maxPixelRatio: number;
+  /** Suavizado de bordes (MSAA): solo cuando la resolución es baja y hace falta. */
+  antialias: boolean;
+  /** Reflejos de un entorno en tubos, conductores y mecanismos. */
+  environment: boolean;
+  /** Nombre para las pruebas (`data-quality` en el visor). */
+  name: "normal" | "movil" | "ligera";
+}
+
+/**
+ * Elige la calidad según el equipo:
+ * - Ordenador (ratón o panel táctil): como siempre (resolución hasta 2, MSAA y reflejos).
+ * - Móvil o tableta: sin MSAA a partir de resolución 1,5 (los dientes casi no se
+ *   ven y es lo que más le cuesta a su tarjeta gráfica).
+ * - Móvil o tableta con pocos núcleos o poca memoria: además, resolución como
+ *   mucho 1,5 y sin reflejos.
+ */
+function chooseRenderQuality(): RenderQuality {
+  // Para probar en un equipo concreto: localStorage «instalacalc-visor-calidad» = normal, movil o ligera.
+  let forced: string | null = null;
+  try {
+    forced = window.localStorage.getItem("instalacalc-visor-calidad");
+  } catch {
+    forced = null;
+  }
+  if (forced === "ligera") return { maxPixelRatio: 1.5, antialias: window.devicePixelRatio < 1.5, environment: false, name: "ligera" };
+  if (forced === "movil") return { maxPixelRatio: 2, antialias: window.devicePixelRatio < 1.5, environment: true, name: "movil" };
+  if (forced === "normal") return { maxPixelRatio: 2, antialias: true, environment: true, name: "normal" };
+  const touchOnly = window.matchMedia("(pointer: coarse)").matches && !window.matchMedia("(any-pointer: fine)").matches;
+  if (!touchOnly) return { maxPixelRatio: 2, antialias: true, environment: true, name: "normal" };
+  const cores = navigator.hardwareConcurrency || 8;
+  const memoryGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+  const weak = cores <= 4 || memoryGb <= 4;
+  const maxPixelRatio = weak ? 1.5 : 2;
+  const pixelRatio = Math.min(window.devicePixelRatio, maxPixelRatio);
+  return { maxPixelRatio, antialias: pixelRatio < 1.5, environment: !weak, name: weak ? "ligera" : "movil" };
+}
 /** Ancho del tubo en pantalla a partir del cual se aclara y se ven los conductores. */
 const WIRE_REVEAL_PX = 16;
 /** Ancho del tubo en pantalla a partir del cual se dibuja con todo su detalle. */
 const NEAR_CONDUIT_PX = 7;
 /** Margen de las dos distancias anteriores (antes de tiempo mejor que tarde). */
 const DETAIL_MARGIN = 1.4;
+/**
+ * Piezas pequeñas de los mecanismos (tapas redondas, pilotos, bombillas): de
+ * lejos no llegan a estos píxeles de ancho y el símbolo ya dice qué son, así
+ * que no se dibujan. En el edificio entero son casi la mitad de los vértices.
+ */
+const MECHANISM_PART_RADIUS_M = 0.04;
+const MECHANISM_PART_PX = 3;
 /** Al cambiar de vista se sigue en la zona mirada si se ve menos de esta parte de lo que se vería entero. */
 const KEEP_FOCUS_SHARE = 0.6;
 const DOOR_GHOST_RANGE_M = 2.5;
@@ -572,11 +620,19 @@ export class Engine {
   private themeObserver: MutationObserver | null = null;
   private reducedMotion = false;
   private pixelRatio = 1;
+  private quality: RenderQuality | null = null;
+  /** Lo último que se ha escrito en el visor (escala, cubo, atributos): solo se escribe lo que cambia. */
+  private hud = new Map<string, string>();
   private lowRes = false;
   private slowFrames = 0;
   private lastFrameAt = 0;
-  private wiresShown = true;
-  private nearConduits = true;
+  // Detalle que se ve ahora (`null`: aún sin decidir para este edificio).
+  private wiresShown: boolean | null = null;
+  private nearConduits: boolean | null = null;
+  private mechanismParts: boolean | null = null;
+  /** Piezas del trabajador que esperan su imagen para entrar en la escena. */
+  private arrivals: Array<{ content: Content; data: FloorData }> = [];
+  private arrivalFrame = 0;
   private settleTimer = 0;
   private interactionUntil = 0;
   private detachEvents: (() => void) | null = null;
@@ -662,32 +718,40 @@ export class Engine {
   mount(dom: VisorDom, props: VisorProps, events: VisorEvents): boolean {
     if (!this.available) return false;
     if (!this.renderer) {
+      this.quality = chooseRenderQuality();
       try {
-        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias, alpha: true });
       } catch {
         this.available = false;
         return false;
       }
+      // Leer los registros de cada sombreador frena la primera imagen: solo al programar.
+      this.renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
       this.renderer.setClearColor(0x000000, 0);
       this.renderer.domElement.style.display = "block";
       this.renderer.domElement.style.touchAction = "none";
       this.renderer.domElement.style.width = "100%";
       this.renderer.domElement.style.height = "100%";
-      // Reflejos suaves para tubos, conductores y mecanismos (una sola vez).
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      const room = new RoomEnvironment();
-      this.scene.environment = pmrem.fromScene(room, 0.04).texture;
-      room.dispose();
-      pmrem.dispose();
+      // Reflejos suaves para tubos, conductores y mecanismos (una sola vez). En
+      // equipos lentos no: cuesta al arrancar y en cada imagen, y casi no se nota.
+      if (this.quality.environment) {
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        const room = new RoomEnvironment();
+        this.scene.environment = pmrem.fromScene(room, 0.04).texture;
+        room.dispose();
+        pmrem.dispose();
+      }
     }
     this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.dom = dom;
     this.events = events;
     dom.host.appendChild(this.renderer.domElement);
     dom.root.appendChild(this.labels.element);
-    this.pixelRatio = Math.min(window.devicePixelRatio, 2);
+    this.pixelRatio = Math.min(window.devicePixelRatio, this.quality?.maxPixelRatio ?? 2);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.lowRes = false;
+    this.hud.clear();
+    dom.root.dataset.quality = this.quality?.name ?? "normal";
     this.applyTheme();
     this.themeObserver = new MutationObserver(() => {
       this.applyTheme();
@@ -767,6 +831,10 @@ export class Engine {
     this.content?.dispose();
     this.content = new Content(building, this);
     this.scene.add(this.content.group);
+    // Las capas nuevas empiezan con todo: el detalle se decide otra vez en la primera imagen.
+    this.wiresShown = null;
+    this.nearConduits = null;
+    this.mechanismParts = null;
     this.labels.setLabels(this.content.labels);
     this.lifts.fill(0);
     this.liftGoal.fill(0);
@@ -857,6 +925,38 @@ export class Engine {
   }
 
   /** Pide las piezas que faltan de las plantas que se ven (primero las bases). */
+  /**
+   * Las piezas que llegan del trabajador entran de una en una, cada una en su
+   * imagen: si llegan varias a la vez no se juntan en una sola tarea larga y la
+   * página sigue respondiendo mientras aparece el modelo.
+   */
+  private queueArrival(content: Content, data: FloorData) {
+    this.arrivals.push({ content, data });
+    if (!this.arrivalFrame) this.arrivalFrame = requestAnimationFrame(this.takeArrival);
+  }
+
+  private takeArrival = () => {
+    this.arrivalFrame = 0;
+    const next = this.arrivals.shift();
+    const content = this.content;
+    if (next && content && next.content === content) {
+      const data = next.data;
+      if (data.part === "base") content.addBase(data.base);
+      else content.addInstall(data.install);
+      this.refreshChannels();
+      this.refreshUnitTints();
+      this.updateFloors(false);
+      this.updateCutState();
+      this.applyDisplay();
+      this.warmUp();
+      this.requestVisible();
+      this.invalidate();
+    }
+    // Las de un edificio que ya no se ve se tiran.
+    this.arrivals = this.arrivals.filter((item) => item.content === this.content);
+    if (this.arrivals.length > 0) this.arrivalFrame = requestAnimationFrame(this.takeArrival);
+  };
+
   private requestVisible() {
     const content = this.content;
     const props = this.props;
@@ -875,16 +975,7 @@ export class Engine {
       requestFloorData(content.building, part === "base" ? { floorIndex: index, part: "base" } : { floorIndex: index, part })
         .then((data) => {
           if (this.content !== content) return;
-          if (data.part === "base") content.addBase(data.base);
-          else content.addInstall(data.install);
-          this.refreshChannels();
-          this.refreshUnitTints();
-          this.updateFloors(false);
-          this.updateCutState();
-          this.applyDisplay();
-          this.warmUp();
-          this.requestVisible();
-          this.invalidate();
+          this.queueArrival(content, data);
         })
         .catch(() => {
           slot.requested.delete(part);
@@ -1381,9 +1472,9 @@ export class Engine {
   };
 
   /**
-   * Resolución adaptable: si mientras se mueve las imágenes tardan más de lo
-   * que da para ir suave, se dibuja a la mitad de resolución hasta que se para
-   * (entonces vuelve a la nítida).
+   * Resolución adaptable: en cuanto una imagen tarda, mientras se mueve, más
+   * de lo que da para ir suave, se dibuja a la mitad de resolución hasta que se
+   * para (entonces vuelve a la nítida).
    */
   private adaptResolution(now: number, moving: boolean) {
     const renderer = this.renderer!;
@@ -1396,7 +1487,7 @@ export class Engine {
       if (interval > SLOW_FRAME_MS) this.slowFrames++;
       else this.slowFrames = Math.max(0, this.slowFrames - 1);
     }
-    if (!this.lowRes && this.slowFrames >= 2) {
+    if (!this.lowRes && this.slowFrames >= 1) {
       this.lowRes = true;
       renderer.setPixelRatio(Math.max(0.5, this.pixelRatio * 0.5));
       this.shared.uPixelRatio.value = renderer.getPixelRatio();
@@ -1449,7 +1540,14 @@ export class Engine {
       this.wiresShown = wires;
       content.layers.wires.setWanted(wires);
     }
-    if (this.dom) this.dom.root.dataset.detalle = `${near ? "cerca" : "lejos"}${wires ? "+conductores" : ""}`;
+    const parts = reaches(MECHANISM_PART_RADIUS_M, MECHANISM_PART_PX);
+    if (parts !== this.mechanismParts) {
+      this.mechanismParts = parts;
+      content.batches.litCylinder.setWanted(parts);
+      content.batches.unlitBox.setWanted(parts);
+      content.batches.unlitSphere.setWanted(parts);
+    }
+    if (this.dom) this.setData(this.dom.root, "detalle", `${near ? "cerca" : "lejos"}${wires ? "+conductores" : ""}${parts ? "" : "+sin-piezas"}`);
   }
 
   private stepLifts(dt: number): boolean {
@@ -1571,35 +1669,59 @@ export class Engine {
     } else this.labels.setMarker(null);
   }
 
+  /**
+   * Escribe en el visor solo si cambia: en cada imagen se recalculan la escala,
+   * el cubo y los atributos que leen las pruebas, pero tocar el DOM cuesta
+   * (sobre todo en móviles lentos) y casi siempre son iguales.
+   */
+  private changed(key: string, value: string): boolean {
+    if (this.hud.get(key) === value) return false;
+    this.hud.set(key, value);
+    return true;
+  }
+
+  private setData(root: HTMLElement, key: string, value: string) {
+    if (this.changed(`data:${key}`, value)) root.dataset[key] = value;
+  }
+
   private updateHud() {
     const dom = this.dom;
     if (!dom) return;
     const rig = this.rig;
-    dom.root.dataset.distance = rig.distance.toFixed(3);
-    dom.root.dataset.fov = rig.fov.toFixed(1);
-    dom.root.dataset.camera = `${rig.position.x.toFixed(2)},${rig.position.y.toFixed(2)},${rig.position.z.toFixed(2)},${rig.yaw.toFixed(3)},${rig.pitch.toFixed(3)},${rig.ortho ? rig.orthoHalf.toFixed(2) : "p"}`;
-    dom.root.dataset.view = this.viewState.view;
-    dom.root.dataset.cut = this.viewState.cut === null ? "" : this.viewState.cut.toFixed(2);
-    dom.root.dataset.display = this.viewState.display;
-    dom.root.dataset.projection = rig.ortho ? "ortho" : "perspective";
-    dom.root.dataset.labels = String(this.labels.shownCount());
+    const root = dom.root;
+    this.setData(root, "distance", rig.distance.toFixed(3));
+    this.setData(root, "fov", rig.fov.toFixed(1));
+    this.setData(root, "camera", `${rig.position.x.toFixed(2)},${rig.position.y.toFixed(2)},${rig.position.z.toFixed(2)},${rig.yaw.toFixed(3)},${rig.pitch.toFixed(3)},${rig.ortho ? rig.orthoHalf.toFixed(2) : "p"}`);
+    this.setData(root, "view", this.viewState.view);
+    this.setData(root, "cut", this.viewState.cut === null ? "" : this.viewState.cut.toFixed(2));
+    this.setData(root, "display", this.viewState.display);
+    this.setData(root, "projection", rig.ortho ? "ortho" : "perspective");
+    this.setData(root, "labels", String(this.labels.shownCount()));
     // Cubo de orientación: gira como el edificio visto desde la cámara.
     const cube = viewStore.cube();
-    if (cube) cube.style.transform = `rotateX(${(-rig.pitch).toFixed(4)}rad) rotateY(${(-rig.yaw).toFixed(4)}rad)`;
+    if (cube) {
+      const transform = `rotateX(${(-rig.pitch).toFixed(4)}rad) rotateY(${(-rig.yaw).toFixed(4)}rad)`;
+      // Si el cubo es otro (se ha vuelto a montar), se escribe aunque el giro sea el mismo.
+      if (this.changed("cube", transform) || cube.style.transform === "") cube.style.transform = transform;
+    }
     const bar = dom.scaleBar;
     const text = dom.scaleText;
     if (bar && text) {
-      bar.style.display = this.viewMode === "walk" ? "none" : "";
-      if (this.viewMode === "walk") {
-        text.textContent = `Zoom ×${formatNumber(Math.tan(THREE.MathUtils.degToRad(WALK_FOV) / 2) / Math.tan(THREE.MathUtils.degToRad(rig.fov) / 2), 1)}`;
+      const walking = this.viewMode === "walk";
+      if (this.changed("bar-display", walking ? "none" : "")) bar.style.display = walking ? "none" : "";
+      let label: string;
+      if (walking) {
+        label = `Zoom ×${formatNumber(Math.tan(THREE.MathUtils.degToRad(WALK_FOV) / 2) / Math.tan(THREE.MathUtils.degToRad(rig.fov) / 2), 1)}`;
       } else {
         const scale = rig.metersPerPixel(rig.distance);
         const limit = scale * 120;
         const power = Math.pow(10, Math.floor(Math.log10(limit)));
         const nice = [5, 2, 1].map((digit) => digit * power).find((value) => value <= limit) ?? power;
-        bar.style.width = `${Math.round(nice / scale)}px`;
-        text.textContent = lengthLabel(nice);
+        const width = `${Math.round(nice / scale)}px`;
+        if (this.changed("bar-width", width)) bar.style.width = width;
+        label = lengthLabel(nice);
       }
+      if (text.textContent !== label) text.textContent = label;
     }
     const where = dom.place;
     if (where) {
@@ -1609,10 +1731,10 @@ export class Engine {
         const id = roomIdAt(slot.floor.analysis.floor, this.planX(slot.floor, rig.position.x), this.planY(slot.floor, rig.position.z));
         const room = id > 0 ? slot.floor.analysis.rooms.find((item) => item.id === id) : undefined;
         name = room ? `${room.name} · ${formatNumber(room.areaM2, 1)} m²` : "";
-        dom.root.dataset.room = room ? room.name : "";
+        this.setData(root, "room", room ? room.name : "");
       }
       if (where.textContent !== name) where.textContent = name;
-      where.style.display = name ? "" : "none";
+      if (this.changed("place-display", name ? "" : "none")) where.style.display = name ? "" : "none";
     }
   }
 
