@@ -48,3 +48,4 @@ Thumbs.db
 # pruebas
 /test-results/
 /playwright-report/
+.wrangler/
