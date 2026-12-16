@@ -106,7 +106,7 @@ export function checkoutParams(
   // de lo que se use (artículos 103.m y 108.3 del TRLGDCU).
   params["custom_text[submit][message]"] =
     item.mode === "subscription"
-      ? `Al pagar aceptas las condiciones de compra (${options.origin}/condiciones). El plan empieza ya: puedes cancelar cuando quieras y desistir en 14 días (7 si compras como profesional) recuperando la parte no usada.`
+      ? `Al pagar aceptas las condiciones de compra (${options.origin}/condiciones). El plan empieza ya: puedes cancelar cuando quieras. Desistimiento: 14 días si eres particular; 7 días y sin haberlo usado si compras como profesional.`
       : `Al pagar aceptas las condiciones de compra (${options.origin}/condiciones). Los documentos están disponibles al momento: puedes desistir de los que no hayas usado en 14 días (7 si compras como profesional).`;
   if (options.customerId) {
     params.customer = options.customerId;
