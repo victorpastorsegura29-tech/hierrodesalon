@@ -129,7 +129,7 @@ export default function HomePage() {
         id="precios"
         eyebrow="Precios"
         title="Las calculadoras son gratis. Pagas por ahorrar tiempo."
-        intro="Informes PDF con tu logo, proyectos guardados y presupuestos."
+        intro="Boletines, memorias y presupuestos con tu logo, y planos con los metros de cable."
       >
         <PricingCards className="mt-10" />
         <Reveal className="mt-6">

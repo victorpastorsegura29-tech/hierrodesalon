@@ -1,74 +1,229 @@
-// Planes y precios. Los importes llevan el IVA incluido y son una propuesta
-// de partida: se cambian SOLO en este archivo (y en Stripe cuando se conecte).
+// Planes y precios. Los importes llevan el IVA incluido. Se cambian SOLO en
+// este archivo (y en Stripe cuando se conecte en la fase 6).
+// Decidido por el titular el 16-dic-2026: gratis, documentos sueltos (1, 3 o 5), Pro
+// y Pro con planos, con precio de lanzamiento para los primeros suscriptores.
 
-export type PlanId = "free" | "pack5" | "proMonthly" | "proYearly";
+export type PlanId = "free" | "packs" | "pro" | "proPlanos";
+
+export interface PlanPrice {
+  /** Precio al mes en euros, IVA incluido (o el pago único del pack). */
+  monthly: number;
+  /** Precio al año en euros, IVA incluido. Sin valor si no hay pago anual. */
+  yearly?: number;
+}
+
+export interface PackOption {
+  /** Boletines o memorias que incluye. */
+  documents: number;
+  /** Precio en euros, IVA incluido, pago único. */
+  price: number;
+}
 
 export interface Plan {
   id: PlanId;
   name: string;
-  /** Precio en euros, IVA incluido. */
-  price: number;
+  /** Precio normal. */
+  price: PlanPrice;
+  /** Precio de lanzamiento, mientras `launchOffer.active` sea true. */
+  launchPrice?: PlanPrice;
   /** Texto que acompaña al precio: "pago único", "al mes"... */
   period: string;
   summary: string;
-  features: string[];
+  /** Lo principal que incluye (se marca con ✓ en la tarjeta). */
+  includes: string[];
+  /** Lo principal que NO incluye (se marca con ✕ en la tarjeta). */
+  excludes: string[];
+  /** Opciones de compra sin suscripción (solo documentos sueltos). */
+  packOptions?: PackOption[];
   /** Plan que se destaca visualmente en la comparativa. */
   highlighted?: boolean;
   /** Los planes de pago no se pueden contratar hasta conectar Stripe (fase 6). */
   paid: boolean;
 }
 
-/** Límite de uso razonable de informes en los planes Pro. */
-export const PRO_MONTHLY_REPORT_LIMIT = 200;
+/** Límite de uso razonable de documentos en los planes Pro. */
+export const PRO_MONTHLY_DOCUMENT_LIMIT = 200;
+
+/** Boletines o memorias al mes en el plan gratuito. */
+export const FREE_MONTHLY_DOCUMENTS = 2;
 
 /** Proyectos que se pueden guardar en el plan gratuito. */
 export const FREE_PROJECT_LIMIT = 3;
+
+/**
+ * Promoción de lanzamiento: los primeros suscriptores pagan menos mientras
+ * sigan suscritos. Es una promesa: si se cambia, hay que respetarla a quien
+ * ya la tenga. Para quitarla de la web, `active: false`.
+ */
+export const launchOffer = {
+  active: true,
+  /** Plazas con precio de lanzamiento. */
+  seats: 100,
+  label: "Precio de lanzamiento",
+  description:
+    "Para los 100 primeros suscriptores de Pro o Pro con planos. Mantienes ese precio mientras sigas suscrito, aunque después suba.",
+} as const;
 
 export const plans: Plan[] = [
   {
     id: "free",
     name: "Gratis",
-    price: 0,
+    price: { monthly: 0 },
     period: "para siempre",
-    summary: "Todas las calculadoras, sin registro.",
-    features: [
-      "Todas las calculadoras con el cálculo paso a paso",
-      `${FREE_PROJECT_LIMIT} proyectos guardados`,
-      "1 informe PDF de regalo al registrarte (con marca de InstalaCalc)",
+    summary: "Para estudiantes y para quien calcula de vez en cuando.",
+    includes: [
+      "Todas las calculadoras, sin registro",
+      `${FREE_MONTHLY_DOCUMENTS} boletines o memorias al mes`,
+      "Ver tu plano en 3D (1 plano)",
     ],
+    excludes: ["Tu logo en los documentos", "Presupuestos guardados"],
     paid: false,
   },
   {
-    id: "pack5",
-    name: "Pack 5 informes",
-    price: 9.9,
+    id: "packs",
+    name: "Documentos sueltos",
+    price: { monthly: 3.9 },
     period: "pago único",
-    summary: "Para quien entrega informes de vez en cuando.",
-    features: ["5 informes PDF con tu logo", "Sin caducidad", "Sin suscripción"],
+    summary: "Para quien tiene pocas obras al año y no quiere cuotas.",
+    packOptions: [
+      { documents: 1, price: 3.9 },
+      { documents: 3, price: 6.9 },
+      { documents: 5, price: 9.9 },
+    ],
+    includes: ["Boletines o memorias con tu logo", "Sin caducidad", "Sin suscripción"],
+    excludes: ["Planos completos"],
     paid: true,
   },
   {
-    id: "proMonthly",
-    name: "Pro mensual",
-    price: 9.9,
+    id: "pro",
+    name: "Pro",
+    price: { monthly: 14.9, yearly: 149 },
+    launchPrice: { monthly: 9.9, yearly: 99 },
     period: "al mes",
-    summary: "Para quien documenta todas sus obras.",
-    features: [
-      `Informes ilimitados (uso razonable: ${PRO_MONTHLY_REPORT_LIMIT} al mes)`,
-      "Proyectos ilimitados",
-      "Presupuestos e informe combinado",
-      "Sin marca de InstalaCalc en los documentos",
+    summary: "Para el autónomo que documenta todas sus obras.",
+    includes: [
+      "Boletines y memorias sin límite",
+      "Tu logo y sin marca de InstalaCalc",
+      "Presupuestos, actas de pruebas y partes",
+      "Agenda con avisos de inspección por correo",
     ],
+    excludes: ["Planos completos"],
     highlighted: true,
     paid: true,
   },
   {
-    id: "proYearly",
-    name: "Pro anual",
-    price: 99,
-    period: "al año",
-    summary: "Lo mismo que Pro mensual, con dos meses gratis.",
-    features: ["Todo lo de Pro mensual", "Dos meses gratis frente al pago mensual"],
+    id: "proPlanos",
+    name: "Pro con planos",
+    price: { monthly: 24.9, yearly: 249 },
+    launchPrice: { monthly: 16.9, yearly: 169 },
+    period: "al mes",
+    summary: "Para quien recibe planos y presupuesta obras grandes.",
+    includes: [
+      "Todo lo de Pro",
+      "Planos DXF y PDF sin límite: 3D y metros de cable",
+      "Edificios por plantas y teleco",
+      "Del plano a la memoria y al presupuesto",
+    ],
+    excludes: [],
     paid: true,
   },
 ];
+
+/** Valor de una celda de la comparativa: sí, no o un texto corto. */
+export type FeatureValue = boolean | string;
+
+export interface FeatureRow {
+  label: string;
+  values: Record<PlanId, FeatureValue>;
+}
+
+export interface FeatureGroup {
+  title: string;
+  rows: FeatureRow[];
+}
+
+/** Comparativa completa de la página de precios: qué incluye cada plan. */
+export const featureGroups: FeatureGroup[] = [
+  {
+    title: "Calculadoras",
+    rows: [
+      {
+        label: "Calculadoras eléctricas y de teleco con el paso a paso",
+        values: { free: true, packs: true, pro: true, proPlanos: true },
+      },
+      {
+        label: "Etiquetas del cuadro y bloques DXF",
+        values: { free: true, packs: true, pro: true, proPlanos: true },
+      },
+      {
+        label: "Informe PDF del cálculo",
+        values: { free: "Con marca", packs: "Con tu logo", pro: "Con tu logo", proPlanos: "Con tu logo" },
+      },
+    ],
+  },
+  {
+    title: "Papeleo",
+    rows: [
+      {
+        label: "Boletín (CIE) y memoria técnica (MTD)",
+        values: {
+          free: `${FREE_MONTHLY_DOCUMENTS} al mes`,
+          packs: "1, 3 o 5, sin caducidad",
+          pro: "Sin límite",
+          proPlanos: "Sin límite",
+        },
+      },
+      {
+        label: "Presupuestos, actas de pruebas y partes",
+        values: { free: "Probar sin guardar", packs: "Los de esas obras", pro: true, proPlanos: true },
+      },
+      {
+        label: "Sin marca de InstalaCalc",
+        values: { free: false, packs: true, pro: true, proPlanos: true },
+      },
+    ],
+  },
+  {
+    title: "Organización",
+    rows: [
+      {
+        label: "Proyectos guardados",
+        values: { free: String(FREE_PROJECT_LIMIT), packs: "5", pro: "Sin límite", proPlanos: "Sin límite" },
+      },
+      {
+        label: "Agenda de clientes e inspecciones",
+        values: { free: "En este aparato", packs: "En este aparato", pro: true, proPlanos: true },
+      },
+      {
+        label: "Avisos por correo y en todos tus aparatos",
+        values: { free: false, packs: false, pro: true, proPlanos: true },
+      },
+    ],
+  },
+  {
+    title: "Planos",
+    rows: [
+      {
+        label: "Abrir un plano DXF o PDF y verlo en 3D",
+        values: { free: "1 plano", packs: "1 plano", pro: "1 plano", proPlanos: "Sin límite" },
+      },
+      {
+        label: "Metros de cable, edificios por plantas y teleco",
+        values: { free: false, packs: false, pro: false, proPlanos: true },
+      },
+      {
+        label: "Corregir el plano y guardarlo",
+        values: { free: false, packs: false, pro: false, proPlanos: true },
+      },
+      {
+        label: "Pasar lo medido a la memoria y al presupuesto",
+        values: { free: false, packs: false, pro: false, proPlanos: true },
+      },
+    ],
+  },
+];
+
+/** Precio que se cobra hoy: el de lanzamiento si la promoción sigue activa. */
+export function currentPrice(plan: Plan): PlanPrice {
+  return launchOffer.active && plan.launchPrice ? plan.launchPrice : plan.price;
+}

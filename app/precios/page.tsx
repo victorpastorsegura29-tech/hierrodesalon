@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { FaqList } from "@/components/inicio/faq-list";
 import { PricingCards } from "@/components/inicio/pricing-cards";
+import { PricingComparison } from "@/components/inicio/pricing-comparison";
 import { siteConfig } from "@/config/sitio";
 import { faqs } from "@/content/preguntas";
 
 export const metadata: Metadata = {
   title: "Precios",
-  description: `Planes de ${siteConfig.name}: calculadoras gratis y sin registro, packs de informes PDF con tu logo y plan Pro. Precios con IVA incluido y sin permanencia.`,
+  description: `Planes de ${siteConfig.name}: calculadoras gratis y sin registro, documentos sueltos, Pro y Pro con planos. Precios con IVA incluido y sin permanencia.`,
   alternates: { canonical: "/precios" },
 };
 
@@ -24,11 +25,18 @@ export default function PreciosPage() {
           Las calculadoras son gratis. Pagas por ahorrar tiempo.
         </h1>
         <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">
-          Informes PDF con tu logo, proyectos guardados y presupuestos. Sin permanencia.
+          Boletines, memorias y presupuestos con tu logo, y planos en 3D con los metros de cable. Sin permanencia.
         </p>
       </header>
 
       <PricingCards className="mt-10" />
+
+      <section aria-labelledby="comparativa" className="mt-14">
+        <h2 id="comparativa" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+          Qué incluye cada plan
+        </h2>
+        <PricingComparison className="mt-5" />
+      </section>
 
       {/* BORRADOR: estas condiciones las tiene que confirmar el titular antes de publicar. */}
       <section aria-labelledby="condiciones" className="mt-14 max-w-3xl">
@@ -43,9 +51,9 @@ export default function PreciosPage() {
             </dd>
           </div>
           <div>
-            <dt className="font-semibold text-foreground">Los informes comprados son tuyos</dt>
+            <dt className="font-semibold text-foreground">Los documentos comprados son tuyos</dt>
             <dd className="text-muted-foreground">
-              Los informes de un pack no caducan. Los PDF que ya hayas generado se pueden volver a descargar desde su
+              Los documentos sueltos que compres no caducan. Los PDF que ya hayas generado se pueden volver a descargar desde su
               proyecto, también si cancelas el plan Pro.
             </dd>
           </div>

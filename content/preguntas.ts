@@ -29,7 +29,7 @@ export const faqs: Faq[] = [
   },
   {
     question: "¿Cuánto cuesta?",
-    answer: `Las calculadoras son gratis y no hace falta registrarse. Lo que se paga es ahorrar tiempo: informes PDF con tu logo, proyectos guardados sin límite y presupuestos. Tienes los precios en la página de precios de ${siteConfig.name}.`,
+    answer: `Las calculadoras son gratis y no hace falta registrarse. Lo que se paga es ahorrar tiempo: boletines y memorias sin límite, tu logo, presupuestos y, en Pro con planos, leer planos DXF y PDF con los metros de cable. Tienes los precios en la página de precios de ${siteConfig.name}.`,
   },
   {
     question: "¿Cómo se paga?",
