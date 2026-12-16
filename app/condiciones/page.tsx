@@ -88,8 +88,8 @@ export default function CondicionesPage() {
           abajo). Te devolvemos el dinero en 14 días como mucho, por el mismo medio con el que pagaste y sin ningún coste.
         </p>
         <p>
-          <Strong>Suscripciones:</Strong> como el servicio empieza en cuanto pagas porque así lo pides, si desistes dentro de
-          los 14 días te devolvemos el importe menos la parte de los días que ya has usado.
+          <Strong>Suscripciones:</Strong> como el servicio empieza en cuanto pagas porque así lo pides, si desistes dentro del
+          plazo te devolvemos el importe menos la parte de los días que ya has usado.
         </p>
         <p>
           <Strong>Documentos sueltos:</Strong> te devolvemos los documentos que no hayas usado. Los documentos ya descargados
@@ -97,10 +97,11 @@ export default function CondicionesPage() {
           la Ley General para la Defensa de los Consumidores y Usuarios).
         </p>
         <p>
-          Aunque la ley reserva el desistimiento a los consumidores, lo aplicamos igual si compras como autónomo o empresa.
+          <Strong>Si compras como autónomo o empresa</Strong> para tu actividad, la ley no te da derecho de desistimiento,
+          pero te damos 7 días naturales desde la compra, con las mismas condiciones de arriba.
         </p>
         <p>
-          Fuera de estos 14 días no se devuelve lo ya pagado, salvo que un fallo nuestro te haya impedido usar lo que
+          Fuera de esos plazos no se devuelve lo ya pagado, salvo que un fallo nuestro te haya impedido usar lo que
           contrataste. En ese caso escríbenos y te lo compensamos o te devolvemos la parte que corresponda.
         </p>
         <div className="rounded-card border border-border bg-card p-4 text-sm leading-relaxed">

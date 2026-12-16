@@ -100,7 +100,7 @@ export function PricingCards({ className }: { className?: string }) {
           <>
             <SecurePayment />
             <p className="max-w-md text-sm leading-snug text-muted-foreground">
-              Sin permanencia: cancelas cuando quieras. Tienes 14 días para desistir. Lee las{" "}
+              Sin permanencia: cancelas cuando quieras. Para desistir tienes 14 días si eres particular y 7 si compras como profesional. Lee las{" "}
               <Link href="/condiciones" className="text-foreground underline underline-offset-4">
                 condiciones de compra
               </Link>
