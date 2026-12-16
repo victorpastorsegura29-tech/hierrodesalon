@@ -203,7 +203,7 @@ export class InstanceBatch {
     const first = this.meshes[0];
     const matrix = copy(this.capacity > 0 ? first.instanceMatrix : null, 16);
     const color = copy(this.capacity > 0 ? first.instanceColor : null, 3);
-    for (const name of ["aChannel", "aFloor", "aOpacity"]) {
+    for (const name of ["aChannel", "aFloor", "aOpacity", "aSymbol"]) {
       this.geometry.setAttribute(name, copy(this.capacity > 0 ? (this.geometry.getAttribute(name) as THREE.BufferAttribute) : null, 1));
     }
     for (const mesh of this.meshes) {
@@ -236,6 +236,7 @@ export class InstanceBatch {
     write(this.geometry.getAttribute("aChannel") as THREE.BufferAttribute, chunk.channels, 1, remap ? (value) => (value < 0 ? value : remap(value)) : undefined);
     write(this.geometry.getAttribute("aFloor") as THREE.BufferAttribute, chunk.floors, 1);
     write(this.geometry.getAttribute("aOpacity") as THREE.BufferAttribute, chunk.opacity, 1);
+    write(this.geometry.getAttribute("aSymbol") as THREE.BufferAttribute, chunk.symbols, 1);
     this.count += chunk.count;
     for (const mesh of this.meshes) {
       mesh.count = this.count;

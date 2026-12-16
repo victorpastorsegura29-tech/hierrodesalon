@@ -17,7 +17,9 @@ import { cn } from "@/lib/utils";
 import { circuitColor } from "./colores";
 import { EDITABLE_KINDS, PointEditor, type PlanEditor } from "./corregir";
 import { BUTTON_ZOOM, CircuitSheet, PointSheet, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover } from "./fichas";
+import { SymbolIcon, SymbolLegend, toggleSymbol } from "./leyenda-mecanismos";
 import { PlanView2D } from "./plan-view-2d";
+import { countSymbols, symbolOfPoint } from "./simbolos-mecanismos";
 import { OrientationCube, ViewToolbar } from "./visor/barra-vistas";
 import type { ModelSelection, ViewerApi, ViewMode } from "./visor-tipos";
 
@@ -57,6 +59,9 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
   const [mode, setMode] = useState<ViewMode>("orbit");
   // Circuito sobre el que está el cursor en la leyenda.
   const [highlight, setHighlight] = useState<string | null>(null);
+  // Tipos de mecanismo ocultos desde la leyenda de mecanismos.
+  const [hiddenSymbols, setHiddenSymbols] = useState<ReadonlySet<string>>(() => new Set());
+  const symbolCounts = useMemo(() => countSymbols(analysis.points.map((point) => symbolOfPoint(point.kind, point.wet))), [analysis]);
   const [expanded, setExpanded] = useState(false);
   const [placing, setPlacing] = useState<Placing | null>(null);
   // Tipo de punto que se añade (se recuerda el último).
@@ -160,6 +165,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
               hidden={hidden}
               filterBy="circuit"
               highlight={highlight}
+              hiddenSymbols={hiddenSymbols}
               selection={active}
               onSelect={onSelect}
               selectedUnit={null}
@@ -177,6 +183,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
               analysis={analysis}
               floorKey={building.floors[0].key}
               hidden={hidden}
+              hiddenSymbols={hiddenSymbols}
               selection={active}
               onSelect={onSelect}
               highlight={highlight}
@@ -275,7 +282,13 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
                     </span>
                   </>
                 ) : chosenPoint ? (
-                  <span>{POINT_KIND_NAMES[chosenPoint.kind]}</span>
+                  <>
+                    {(() => {
+                      const symbol = symbolOfPoint(chosenPoint.kind, chosenPoint.wet);
+                      return symbol ? <SymbolIcon symbol={symbol} className="mt-px size-6" /> : null;
+                    })()}
+                    <span>{POINT_KIND_NAMES[chosenPoint.kind]}</span>
+                  </>
                 ) : null}
               </h3>
               <button type="button" aria-label="Cerrar la ficha" onClick={() => onSelect(null)} className="-mt-1.5 -mr-1.5 grid size-9 shrink-0 place-items-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
@@ -333,6 +346,17 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
               )
               : "Usa la rueda o dos dedos para acercarte y arrastra para moverte por el plano. Toca un circuito o un punto para ver sus datos."}
         </p>
+        {symbolCounts.length > 0 ? (
+          <>
+            <p className={cn("label-instrument mb-2 text-muted-foreground", expanded && "max-sm:sr-only")}>Mecanismos</p>
+            <SymbolLegend items={symbolCounts} hidden={hiddenSymbols} onToggle={(symbol) => {
+                // Al ocultar el tipo del mecanismo elegido, su ficha se cierra.
+                if (!hiddenSymbols.has(symbol) && chosenPoint && symbolOfPoint(chosenPoint.kind, chosenPoint.wet) === symbol) onSelect(null);
+                setHiddenSymbols((value) => toggleSymbol(value, symbol));
+              }} compact={expanded} className="mb-4" />
+          </>
+        ) : null}
+        {analysis.circuits.length > 0 ? <p className={cn("label-instrument mb-2 text-muted-foreground", expanded && "max-sm:sr-only")}>Circuitos</p> : null}
         {analysis.circuits.length > 0 ? (
           <ul className={cn("flex flex-wrap gap-2", expanded && "max-sm:flex-nowrap max-sm:overflow-x-auto")} aria-label="Circuitos que se dibujan">
             {analysis.circuits.map((circuit) => {

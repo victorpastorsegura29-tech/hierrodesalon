@@ -22,6 +22,7 @@ import { InstanceBatch, MergedLayer } from "./capas";
 import { buildingFrame, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorInstall, type InstanceKind, type ModelKind } from "./datos";
 import { VIEW_ORDER, viewStore, type DisplayMode, type PlanLink, type ViewName, type ViewState } from "./estado";
 import { requestFloorData } from "./fuente";
+import { drawSymbolAtlas, SYMBOL_KEYS } from "../simbolos-mecanismos";
 import { TOUCH_ORBIT_RAD_PER_PX, twistTurn, wrapAngle } from "./gestos";
 import {
   applySurfaceTheme,
@@ -30,6 +31,7 @@ import {
   createChannelTable,
   createConduitMaterial,
   createDotsMaterial,
+  createSymbolAtlas,
   createGlassMaterial,
   createGroundShadowMaterial,
   createHaloMaterial,
@@ -139,6 +141,8 @@ export interface VisorProps {
   filterBy: "circuit" | "code" | "network";
   /** Filtro resaltado desde la leyenda. */
   highlight: string | null;
+  /** Tipos de mecanismo (claves de `SYMBOLS`) que se han ocultado en la leyenda. */
+  hiddenSymbols: ReadonlySet<string>;
   selection: ModelSelection | null;
   selectedUnit: string | null;
   mode: ViewMode;
@@ -278,7 +282,7 @@ class Content {
       conduits: new MergedLayer({ position: 3, normal: 3, aAxis: 3, aAlong: 1, aChannel: 1, aFloors: 1 }, true, [conduitA, conduitB]),
       conduitsFar: new MergedLayer({ position: 3, normal: 3, aAxis: 3, aAlong: 1, aChannel: 1, aFloors: 1 }, true, [conduitFarA, conduitFarB]),
       wires: new MergedLayer({ position: 3, normal: 3, aChannel: 1, aFloors: 1, aWire: 1 }, true, [mesh(m.wire, 0)]),
-      dots: new MergedLayer({ position: 3, aColor: 3, aSize: 1, aChannel: 1, aFloor: 1, aPanel: 1 }, false, [dots]),
+      dots: new MergedLayer({ position: 3, aSymbol: 1, aSize: 1, aChannel: 1, aFloor: 1 }, false, [dots]),
       halos: new MergedLayer({ position: 3, aChannel: 1, aFloor: 1 }, false, [halos]),
     };
     const g = engine.unitGeometries;
@@ -630,7 +634,7 @@ export class Engine {
       conduitFarA: createConduitMaterial(this.shared, 0, true),
       conduitFarB: createConduitMaterial(this.shared, 1, true),
       wire: createWireMaterial(this.shared),
-      dots: createDotsMaterial(this.shared),
+      dots: createDotsMaterial(this.shared, createSymbolAtlas(drawSymbolAtlas)),
       halos: createHaloMaterial(this.shared),
     };
     this.lights.bounce.position.set(0.3, -1, -0.25);
@@ -744,6 +748,7 @@ export class Engine {
       this.requestVisible();
     }
     this.refreshChannels();
+    if (!previous || previous.hiddenSymbols !== props.hiddenSymbols) this.refreshSymbols();
     if (!previous || previous.selectedUnit !== props.selectedUnit || previous.building !== props.building) this.refreshUnitTints();
     if (!previous || previous.coverLeft !== props.coverLeft) this.setCover(props.coverLeft);
     if (previous && previous.mode !== props.mode) this.setMode(props.mode);
@@ -976,6 +981,22 @@ export class Engine {
     this.invalidate();
   }
 
+  /** Tipos de mecanismo que se ven (los ocultos en la leyenda no se pintan ni se pueden tocar). */
+  private refreshSymbols() {
+    const shown = this.shared.uSymbolShown.value;
+    const hidden = this.props?.hiddenSymbols;
+    SYMBOL_KEYS.forEach((key, index) => {
+      shown[index] = hidden?.has(key) ? 0 : 1;
+    });
+    // Si lo que se ocultó estaba bajo el cursor, se suelta.
+    if (this.hover?.kind === "point" && this.hover.pointId !== null) this.setHover(null);
+    this.invalidate();
+  }
+
+  private symbolHidden(symbol: number): boolean {
+    return symbol >= 0 && this.shared.uSymbolShown.value[symbol] < 0.5;
+  }
+
   /** Color de cada unidad en el suelo (edificios). */
   private refreshUnitTints() {
     const content = this.content;
@@ -1019,9 +1040,8 @@ export class Engine {
     style(this.lineStyles.uEdgeStyle.value, palette.foreground, palette.dark ? 0.32 : 0.42);
     style(this.lineStyles.uFrameStyle.value, palette.glass, 0.85);
     style(this.lineStyles.uMarkStyle.value, palette.mutedForeground, 0.55);
-    this.materials.dots.uniforms.uRing.value.copy(palette.card);
-    this.materials.dots.uniforms.uPanelColor.value.set(palette.dark ? "#e2e8f0" : "#0f172a");
-    this.materials.halos.uniforms.uOpacity.value = palette.dark ? 0.75 : 0.6;
+    // Los símbolos llevan su propio borde claro y su sombra: valen para los dos temas.
+    this.materials.halos.uniforms.uOpacity.value = palette.dark ? 0.85 : 0.7;
     const content = this.content;
     if (content) for (const item of content.themed) content.batches[item.batch].setColor(item.index, palette.cap);
     this.labels.remeasure();
@@ -1638,7 +1658,7 @@ export class Engine {
       const lift = this.lifts[index];
       const cutY = this.cutWorldAt(index);
       for (const point of install.points) {
-        if (this.channelHidden(point.channel)) continue;
+        if (this.channelHidden(point.channel) || this.symbolHidden(point.symbol)) continue;
         position.set(point.x, point.y + lift, point.z);
         if (position.y > cutY) continue;
         const screen = this.rig.project(position, scratch);

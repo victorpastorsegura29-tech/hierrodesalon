@@ -115,6 +115,8 @@ export type MountKind = "wall" | "ceiling" | "free";
 export interface PointScene {
   id: number;
   kind: PointKind;
+  /** Si está en un baño o una cocina (los enchufes de ahí llevan otro símbolo). */
+  wet: boolean;
   circuitId: string | null;
   /** Dónde se dibuja: sobre la pared, si tiene una cerca. */
   position: Point3;
@@ -662,6 +664,7 @@ export function buildPlanScene(analysis: PlanAnalysis): PlanScene {
     const base = {
       id: point.id,
       kind: point.kind,
+      wet: point.wet,
       circuitId: point.circuitId,
       widthM: point.kind === "panel" ? Math.max(PANEL_MIN_WIDTH_M, fed.length * MANIFOLD_PITCH_M + 0.05) : null,
       circuitIds: fed.map((circuit) => circuit.id),

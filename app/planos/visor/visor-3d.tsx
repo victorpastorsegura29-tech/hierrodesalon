@@ -20,6 +20,8 @@ export interface Visor3DProps {
   filterBy: "circuit" | "code" | "network";
   /** Filtro resaltado desde la leyenda. */
   highlight: string | null;
+  /** Tipos de mecanismo ocultos desde la leyenda de mecanismos. */
+  hiddenSymbols: ReadonlySet<string>;
   selection: ModelSelection | null;
   onSelect: (selection: ModelSelection | null) => void;
   selectedUnit: string | null;
@@ -45,6 +47,7 @@ function visorProps(props: Visor3DProps): VisorProps {
     hidden: props.hidden,
     filterBy: props.filterBy,
     highlight: props.highlight,
+    hiddenSymbols: props.hiddenSymbols,
     selection: props.selection,
     selectedUnit: props.selectedUnit,
     mode: props.mode,
@@ -98,7 +101,7 @@ export default function Visor3D(props: Visor3DProps) {
     };
   }, [apiRef]);
 
-  const { building, floorKeys, model, separated, hidden, filterBy, highlight, selection, selectedUnit, mode, coverLeft } = props;
+  const { building, floorKeys, model, separated, hidden, filterBy, highlight, hiddenSymbols, selection, selectedUnit, mode, coverLeft } = props;
   useEffect(() => {
     if (!mounted.current) return;
     const engine = getEngine();
@@ -109,8 +112,8 @@ export default function Visor3D(props: Visor3DProps) {
       onIsolateFloor: (key) => latest.current.onIsolateFloor(key),
       onUnavailable: () => latest.current.onUnavailable(),
     };
-    engine.update({ building, floorKeys, model, separated, hidden, filterBy, highlight, selection, selectedUnit, mode, coverLeft }, events);
-  }, [building, floorKeys, model, separated, hidden, filterBy, highlight, selection, selectedUnit, mode, coverLeft]);
+    engine.update({ building, floorKeys, model, separated, hidden, filterBy, highlight, hiddenSymbols, selection, selectedUnit, mode, coverLeft }, events);
+  }, [building, floorKeys, model, separated, hidden, filterBy, highlight, hiddenSymbols, selection, selectedUnit, mode, coverLeft]);
 
   return (
     <div

@@ -9,7 +9,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { PlanAnalysis } from "@/lib/planos/analizar";
 import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
-import { circuitColor, pointColor } from "./colores";
+import { circuitColor } from "./colores";
+import { GLYPH_STROKE, SYMBOLS, symbolLayers, symbolOfPoint } from "./simbolos-mecanismos";
 import { viewStore } from "./visor/estado";
 import { paintPlanOverlay, PlanMotion, type PlanFrame } from "./visor/plano-movimiento";
 import { LabelLayer, roomLabelText, type LabelSpec } from "./visor/rotulos";
@@ -21,6 +22,8 @@ interface PlanView2DProps {
   floorKey: string;
   /** Circuitos que no se dibujan. */
   hidden: ReadonlySet<string>;
+  /** Tipos de mecanismo que no se dibujan (claves de `SYMBOLS`). */
+  hiddenSymbols: ReadonlySet<string>;
   /** Circuito o punto elegido. */
   selection: ModelSelection | null;
   onSelect: (selection: ModelSelection | null) => void;
@@ -86,7 +89,7 @@ function targetOf(element: Element | null): { circuit: string | null; point: num
 }
 
 /** Vista en planta: muros, estancias, puntos y el recorrido de cada circuito. */
-export function PlanView2D({ analysis, floorKey, hidden, selection, onSelect, highlight, apiRef, onPlace = null }: PlanView2DProps) {
+export function PlanView2D({ analysis, floorKey, hidden, hiddenSymbols, selection, onSelect, highlight, apiRef, onPlace = null }: PlanView2DProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -130,7 +133,7 @@ export function PlanView2D({ analysis, floorKey, hidden, selection, onSelect, hi
       walls: path(analysis.geometry.walls),
       openings: path([...analysis.geometry.openings, ...analysis.geometry.doorLeaves]),
       circuits: analysis.circuits.map((circuit) => ({ id: circuit.id, name: circuit.name, color: circuitColor(circuit.code), d: path(circuit.segments) })),
-      points: analysis.points.map((point) => ({ ...point, x: x(point.position.x), y: y(point.position.y) })),
+      points: analysis.points.map((point) => ({ ...point, symbol: symbolOfPoint(point.kind, point.wet), x: x(point.position.x), y: y(point.position.y) })),
       labels,
     };
   }, [analysis, extent]);
@@ -319,12 +322,19 @@ export function PlanView2D({ analysis, floorKey, hidden, selection, onSelect, hi
   /** Metros del dibujo que ocupa un píxel. */
   const pixel = scale ? 1 / scale : 0.015;
 
-  // Tamaños que no crecen sin fin al acercar: los puntos se quedan en unos píxeles.
-  const dot = clamp(0.09, 3 * pixel, 6.5 * pixel);
+  // Tamaños que no crecen sin fin al acercar: los símbolos se quedan entre unos píxeles y otros.
+  const dot = clamp(0.13, 5.5 * pixel, 9 * pixel);
 
   const chosenCircuit = selection?.kind === "circuit" ? selection.id : selection?.kind === "point" ? (analysis.points.find((point) => point.id === selection.id)?.circuitId ?? null) : null;
   const soft = hover ?? highlight;
   const chosenPoint = selection?.kind === "point" ? drawing.points.find((point) => point.id === selection.id) : undefined;
+  // Mecanismos que se ven: ni de un circuito oculto ni de un tipo oculto en la leyenda.
+  const shownPoints = drawing.points.filter((point) => point.symbol !== null && !hiddenSymbols.has(point.symbol) && !(point.circuitId && hidden.has(point.circuitId)));
+  // Un trazado por tipo de símbolo (y por si está atenuado), no un grupo por punto.
+  const layers = symbolLayers(
+    shownPoints.map((point) => ({ symbol: point.symbol!, x: point.x, y: point.y, dim: chosenCircuit !== null && point.kind !== "panel" && point.circuitId !== chosenCircuit })),
+    dot,
+  );
 
   return (
     <div
@@ -363,27 +373,30 @@ export function PlanView2D({ analysis, floorKey, hidden, selection, onSelect, hi
             </g>
           );
         })}
-        {drawing.points.map((point) => {
-          if (point.circuitId && hidden.has(point.circuitId)) return null;
-          const dimmed = chosenCircuit !== null && point.kind !== "panel" && point.circuitId !== chosenCircuit;
+        {layers.map((layer) => {
+          const spec = SYMBOLS[layer.symbol];
           return (
-            <g key={point.id} opacity={dimmed ? 0.3 : 1}>
-              {point.kind === "panel" ? (
-                <rect x={point.x - dot * 1.55} y={point.y - dot * 1.55} width={dot * 3.1} height={dot * 3.1} rx={dot * 0.45} fill={pointColor(point.kind)} stroke="var(--card)" strokeWidth={dot * 0.33} />
-              ) : (
-                <circle cx={point.x} cy={point.y} r={dot} fill={pointColor(point.kind)} stroke="var(--card)" strokeWidth={dot * 0.28} />
-              )}
-              {/* Lo corregido a mano lleva un aro discontinuo. */}
-              {point.edited ? (
-                <circle cx={point.x} cy={point.y} r={dot * 1.9} fill="none" stroke="var(--primary)" strokeWidth={1.6} strokeDasharray="3 2" vectorEffect="non-scaling-stroke" pointerEvents="none" data-edited={point.edited} />
-              ) : null}
-              <circle cx={point.x} cy={point.y} r={Math.max(dot * 1.6, 11 * pixel)} fill="transparent" className="cursor-pointer" data-point={point.id} data-owner={point.circuitId ?? undefined}>
-                <title>{[POINT_KIND_NAMES[point.kind], point.roomName, point.circuitId].filter(Boolean).join(" · ")}</title>
-              </circle>
+            <g key={`${layer.symbol}-${layer.dim ? "apagado" : "encendido"}`} opacity={layer.dim ? 0.3 : 1} pointerEvents="none" data-symbol={layer.symbol}>
+              <path d={layer.outline} fill="var(--card)" />
+              <path d={layer.shape} fill={spec.fill} />
+              {layer.stroke ? <path d={layer.stroke} fill="none" stroke={spec.ink} strokeWidth={GLYPH_STROKE * dot} strokeLinecap="round" strokeLinejoin="round" /> : null}
+              {layer.fill ? <path d={layer.fill} fill={spec.ink} /> : null}
             </g>
           );
         })}
-        {chosenPoint ? <circle cx={chosenPoint.x} cy={chosenPoint.y} r={dot + 5 * pixel} fill="none" stroke="var(--primary)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" pointerEvents="none" /> : null}
+        {shownPoints.map((point) => (
+          <g key={point.id}>
+            {/* Lo corregido a mano lleva un aro discontinuo. */}
+            {point.edited ? (
+              <circle cx={point.x} cy={point.y} r={dot * 1.75} fill="none" stroke="var(--primary)" strokeWidth={1.6} strokeDasharray="3 2" vectorEffect="non-scaling-stroke" pointerEvents="none" data-edited={point.edited} />
+            ) : null}
+            {/* Zona invisible para acertar con el dedo. */}
+            <circle cx={point.x} cy={point.y} r={Math.max(dot * 1.3, 11 * pixel)} fill="transparent" className="cursor-pointer" data-point={point.id} data-owner={point.circuitId ?? undefined}>
+              <title>{[POINT_KIND_NAMES[point.kind], point.roomName, point.circuitId].filter(Boolean).join(" · ")}</title>
+            </circle>
+          </g>
+        ))}
+        {chosenPoint ? <circle cx={chosenPoint.x} cy={chosenPoint.y} r={dot * 1.35 + 4 * pixel} fill="none" stroke="var(--primary)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" pointerEvents="none" /> : null}
       </svg>
       {/* Escala: cuánto mide en la realidad lo que se está viendo (la recoloca el movimiento). */}
       <div data-label-block className="pointer-events-none absolute bottom-3 left-3 z-[1] flex items-end gap-2 rounded-control bg-card/85 px-2 py-1 shadow-card" style={{ display: size ? undefined : "none" }}>

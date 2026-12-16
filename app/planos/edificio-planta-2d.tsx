@@ -12,12 +12,13 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { formatNumber } from "@/lib/formato";
 import type { Segment } from "@/lib/planos/aplanar";
-import { POINT_KIND_NAMES, type PointKind } from "@/lib/planos/clasificar";
+import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
 import type { BuildingAnalysis, BuildingFloor } from "@/lib/planos/edificio";
 import { cellIndexAt } from "@/lib/planos/escena";
 import { cableOfService, type TelecomCable } from "@/lib/planos/teleco";
 import { UNIT_TYPE_NAMES, type UnitType } from "@/lib/planos/unidades";
-import { circuitColor, LINK_COLORS, pointColor, TELECOM_COLORS, UNIT_TYPE_COLORS } from "./colores";
+import { circuitColor, LINK_COLORS, TELECOM_COLORS, UNIT_TYPE_COLORS } from "./colores";
+import { countSymbols, GLYPH_STROKE, SYMBOLS, symbolLayers, symbolOfOutlet, symbolOfPoint, type SymbolKey } from "./simbolos-mecanismos";
 import { viewStore } from "./visor/estado";
 import { paintPlanOverlay, PlanMotion, type PlanFrame } from "./visor/plano-movimiento";
 import { floorLabelText, LabelLayer, unitLabelRoom, unitLabelText, type LabelSpec } from "./visor/rotulos";
@@ -39,6 +40,8 @@ interface BuildingPlan2DProps {
   apiRef: RefObject<ViewerApi | null>;
   /** Píxeles que tapa por la izquierda la ficha de la unidad elegida (0 si no tapa nada). */
   coverLeft?: number;
+  /** Tipos de mecanismo que no se dibujan (claves de `SYMBOLS`). */
+  hiddenSymbols: ReadonlySet<string>;
 }
 
 // Criterios de la vista (no son datos de la medición).
@@ -266,53 +269,112 @@ function floorStrokes(building: BuildingAnalysis, placed: Placed, model: Buildin
     if (individual.length > 0) strokes.push({ key: "di", d: pathOf(individual, placed), color: LINK_COLORS.individual, widthPx: 3, unitKey: null });
     const general = building.links.general?.parts.filter((part) => part.floorKey === floor.key).flatMap((part) => part.segments) ?? [];
     if (general.length > 0) strokes.push({ key: "lga", d: pathOf(general, placed), color: LINK_COLORS.general, widthPx: 4.2, unitKey: null });
-    // Puntos eléctricos, por color.
-    const byColor = new Map<string, Array<{ x: number; y: number }>>();
-    for (const point of floor.analysis.points) {
-      if (point.kind === "telecom" || point.kind === "ignored" || point.kind === "panel") continue;
-      const color = pointColor(point.kind as PointKind);
-      byColor.set(color, [...(byColor.get(color) ?? []), point.position]);
-    }
-    for (const [color, points] of byColor) strokes.push({ key: `p-${color}`, d: dotsOf(points, placed), color, widthPx: 5.5, unitKey: null });
-    const panels = floor.analysis.points.filter((point) => point.kind === "panel").map((point) => point.position);
-    if (panels.length > 0) strokes.push({ key: "panels", d: dotsOf(panels, placed), color: pointColor("panel"), widthPx: 9, unitKey: null, square: true });
-    const boxes = [
-      ...building.links.meters.filter((meters) => meters.floorKey === floor.key).map((meters) => meters.position),
-      ...(building.links.cgp?.floorKey === floor.key ? [building.links.cgp.position] : []),
-    ];
-    if (boxes.length > 0) strokes.push({ key: "boxes", d: dotsOf(boxes, placed), color: LINK_COLORS.general, widthPx: 12, unitKey: null, square: true });
   } else {
-    const byCable = new Map<TelecomCable | "other", Segment[]>();
-    const outletsByCable = new Map<TelecomCable | "other", Array<{ x: number; y: number }>>();
     const secondary: Segment[] = [];
-    const paus: Array<{ x: number; y: number }> = [];
     for (const unit of building.telecom.units) {
       const unitStrokes = new Map<TelecomCable | "other", Segment[]>();
       for (const outlet of unit.outlets) {
         if (outlet.floorKey !== floor.key) continue;
         const cable = outlet.services.map((service) => cableOfService(service)).find((value) => value !== null) ?? "other";
         unitStrokes.set(cable, [...(unitStrokes.get(cable) ?? []), ...outlet.segments]);
-        outletsByCable.set(cable, [...(outletsByCable.get(cable) ?? []), outlet.position]);
       }
       for (const [cable, segments] of unitStrokes) {
         strokes.push({ key: `t-${unit.unitKey}-${cable}`, d: pathOf(segments, placed), color: TELECOM_COLORS[cable], widthPx: 1.8, unitKey: unit.unitKey });
-        byCable.set(cable, [...(byCable.get(cable) ?? []), ...segments]);
       }
       if (unit.secondary?.floorKey === floor.key) secondary.push(...unit.secondary.segments);
-      if (unit.pau?.floorKey === floor.key) paus.push(unit.pau.position);
     }
     if (secondary.length > 0) strokes.push({ key: "secondary", d: pathOf(secondary, placed), color: TELECOM_COLORS.secondary, widthPx: 3, unitKey: null });
-    for (const [cable, points] of outletsByCable) strokes.push({ key: `o-${cable}`, d: dotsOf(points, placed), color: TELECOM_COLORS[cable], widthPx: 6, unitKey: null });
-    if (paus.length > 0) strokes.push({ key: "paus", d: dotsOf(paus, placed), color: TELECOM_COLORS.pau, widthPx: 9, unitKey: null, square: true });
-    const registers = building.telecom.secondaryRegisters.filter((register) => register.floorKey === floor.key).map((register) => register.position);
-    if (registers.length > 0) strokes.push({ key: "registers", d: dotsOf(registers, placed), color: TELECOM_COLORS.secondary, widthPx: 10, unitKey: null, square: true });
+    // Paso de la canalización principal por la planta (no es un mecanismo: un punto gordo).
     const riser = building.telecom.riser?.floors.filter((item) => item.floorKey === floor.key).map((item) => item.position) ?? [];
     if (riser.length > 0) strokes.push({ key: "riser", d: dotsOf(riser, placed), color: TELECOM_COLORS.principal, widthPx: 12, unitKey: null });
-    const enclosures = building.telecom.enclosures.filter((enclosure) => enclosure.floorKey === floor.key).map((enclosure) => enclosure.position);
-    if (enclosures.length > 0) strokes.push({ key: "enclosures", d: dotsOf(enclosures, placed), color: TELECOM_COLORS.principal, widthPx: 14, unitKey: null, square: true });
   }
   return strokes;
 }
+
+/** Un mecanismo (o una pieza común) en la hoja, con su símbolo. */
+interface SheetSymbol {
+  symbol: SymbolKey;
+  x: number;
+  y: number;
+  /** Circuito al que pertenece (para atenuar los de los demás al elegir uno). */
+  circuitId: string | null;
+}
+
+/**
+ * Recorre los mecanismos y piezas comunes de una planta con su símbolo, en
+ * metros de la planta. Lo usan la hoja (para dibujarlos) y la leyenda (para
+ * contarlos), y coincide con lo que dibuja el 3D.
+ */
+function eachFloorSymbol(building: BuildingAnalysis, floor: BuildingFloor, model: BuildingModelKind, visit: (symbol: SymbolKey, position: { x: number; y: number }, circuitId: string | null) => void) {
+  if (model === "electric") {
+    for (const point of floor.analysis.points) {
+      if (point.kind === "telecom" && !building.single) continue;
+      const symbol = symbolOfPoint(point.kind, point.wet);
+      if (symbol) visit(symbol, point.position, point.circuitId);
+    }
+    for (const meters of building.links.meters) if (meters.floorKey === floor.key) visit("meters", meters.position, null);
+    if (building.links.cgp?.floorKey === floor.key) visit("cgp", building.links.cgp.position, null);
+    return;
+  }
+  const services = new Map<number, SymbolKey>();
+  for (const unit of building.telecom.units) {
+    for (const outlet of unit.outlets) if (outlet.floorKey === floor.key) services.set(outlet.pointId, symbolOfOutlet(outlet.services));
+    if (unit.pau?.floorKey === floor.key) visit("pau", unit.pau.position, null);
+  }
+  for (const point of floor.analysis.points) if (point.kind === "telecom") visit(services.get(point.id) ?? "telecomOther", point.position, null);
+  for (const register of building.telecom.secondaryRegisters) if (register.floorKey === floor.key) visit("register", register.position, null);
+  for (const enclosure of building.telecom.enclosures) if (enclosure.floorKey === floor.key) visit("enclosure", enclosure.position, null);
+}
+
+/** Mecanismos y piezas comunes de cada planta con su símbolo, ya en la hoja. No cambian al mover la vista. */
+function floorSymbols(building: BuildingAnalysis, placed: Placed, model: BuildingModelKind): SheetSymbol[] {
+  const { x, y } = toSheet(placed);
+  const items: SheetSymbol[] = [];
+  eachFloorSymbol(building, placed.floor, model, (symbol, position, circuitId) => items.push({ symbol, x: x(position.x), y: y(position.y), circuitId }));
+  return items;
+}
+
+/** Cuántos mecanismos de cada tipo se dibujan en las plantas elegidas (para la leyenda). */
+export function buildingSymbolCounts(building: BuildingAnalysis, floorKeys: ReadonlyArray<string>, model: BuildingModelKind): Array<{ symbol: SymbolKey; count: number }> {
+  const symbols: SymbolKey[] = [];
+  for (const floor of building.floors) if (floorKeys.includes(floor.key)) eachFloorSymbol(building, floor, model, (symbol) => symbols.push(symbol));
+  return countSymbols(symbols);
+}
+
+interface SymbolsProps {
+  items: ReadonlyArray<SheetSymbol>;
+  /** «Radio» de cada símbolo en metros de la hoja (cambia con el zoom, al soltar). */
+  size: number;
+  hiddenSymbols: ReadonlySet<string>;
+  chosenCircuit: string | null;
+}
+
+/** Los símbolos de todas las plantas: un trazado por tipo, no un nodo por mecanismo. */
+const Symbols = memo(function Symbols({ items, size, hiddenSymbols, chosenCircuit }: SymbolsProps) {
+  const layers = useMemo(
+    () =>
+      symbolLayers(
+        items.filter((item) => !hiddenSymbols.has(item.symbol)).map((item) => ({ ...item, dim: chosenCircuit !== null && item.symbol !== "panel" && item.circuitId !== chosenCircuit })),
+        size,
+      ),
+    [items, size, hiddenSymbols, chosenCircuit],
+  );
+  return (
+    <>
+      {layers.map((layer) => {
+        const spec = SYMBOLS[layer.symbol];
+        return (
+          <g key={`${layer.symbol}-${layer.dim ? "apagado" : "encendido"}`} opacity={layer.dim ? 0.3 : 1} pointerEvents="none" data-symbol={layer.symbol}>
+            <path d={layer.outline} fill="var(--card)" />
+            <path d={layer.shape} fill={spec.fill} />
+            {layer.stroke ? <path d={layer.stroke} fill="none" stroke={spec.ink} strokeWidth={GLYPH_STROKE * size} strokeLinecap="round" strokeLinejoin="round" /> : null}
+            {layer.fill ? <path d={layer.fill} fill={spec.ink} /> : null}
+          </g>
+        );
+      })}
+    </>
+  );
+});
 
 interface FloorsProps {
   building: BuildingAnalysis;
@@ -431,7 +493,7 @@ type Hit =
   | { kind: "circuit"; id: string; floor: BuildingFloor; at: { x: number; y: number; h: number }; name: string; detail: string }
   | { kind: "unit"; unitKey: string; floor: BuildingFloor };
 
-function hitOnSheet(building: BuildingAnalysis, sheet: Sheet, model: BuildingModelKind, sx: number, sy: number, toleranceM: number): Hit | null {
+function hitOnSheet(building: BuildingAnalysis, sheet: Sheet, model: BuildingModelKind, sx: number, sy: number, toleranceM: number, hiddenSymbols: ReadonlySet<string>): Hit | null {
   for (const placed of sheet.placed) {
     if (sx < placed.left || sx > placed.left + sheet.cellWidth || sy < placed.top || sy > placed.top + sheet.cellHeight) continue;
     const floor = placed.floor;
@@ -442,6 +504,9 @@ function hitOnSheet(building: BuildingAnalysis, sheet: Sheet, model: BuildingMod
     let best = toleranceM;
     for (const item of floor.analysis.points) {
       if (item.kind === "ignored" || (model === "electric") === (item.kind === "telecom")) continue;
+      // Los tipos ocultos en la leyenda no se pueden tocar (las tomas de teleco se ocultan por su servicio).
+      const symbol = item.kind === "telecom" ? telecomSymbolOf(building, floor.key, item.id) : symbolOfPoint(item.kind, item.wet);
+      if (symbol && hiddenSymbols.has(symbol)) continue;
       const gap = Math.hypot(item.position.x - x, item.position.y - y);
       if (gap <= best) {
         best = gap;
@@ -475,6 +540,15 @@ function hitOnSheet(building: BuildingAnalysis, sheet: Sheet, model: BuildingMod
   return null;
 }
 
+/** Símbolo de una toma de teleco (por los servicios que tiene en el cálculo). */
+export function telecomSymbolOf(building: BuildingAnalysis, floorKey: string, pointId: number): SymbolKey {
+  for (const unit of building.telecom.units) {
+    const outlet = unit.outlets.find((item) => item.floorKey === floorKey && item.pointId === pointId);
+    if (outlet) return symbolOfOutlet(outlet.services);
+  }
+  return "telecomOther";
+}
+
 /** Sitio de un mecanismo en la hoja, o `null` si su planta no se ve. */
 function pointOnSheet(sheet: Sheet, selection: ModelSelection | null): { x: number; y: number } | null {
   if (selection?.kind !== "point") return null;
@@ -492,7 +566,7 @@ function boostOf(selectedUnit: string | null): (spec: LabelSpec) => number {
 }
 
 /** Vista en planta del edificio: las plantas elegidas una junto a otra. */
-export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSelectUnit, selection, onSelect, onIsolateFloor, apiRef, coverLeft = 0 }: BuildingPlan2DProps) {
+export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSelectUnit, selection, onSelect, onIsolateFloor, apiRef, coverLeft = 0, hiddenSymbols }: BuildingPlan2DProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -523,6 +597,7 @@ export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSel
     return map;
   }, [floors, typeOf, selectedUnit]);
   const labels = useMemo(() => (sheet ? sheetLabels(building, sheet, onIsolateFloor) : []), [building, sheet, onIsolateFloor]);
+  const symbols = useMemo(() => (sheet ? sheet.placed.flatMap((placed) => floorSymbols(building, placed, model)) : []), [building, sheet, model]);
 
   // Otras plantas u otra forma de colocarlas: se enseñan enteras.
   const [shownFor, setShownFor] = useState(sheet);
@@ -533,9 +608,9 @@ export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSel
 
   const current: Frame | null = sheet ? (frame && size ? clampFrame(frame, sheet, size, coverLeft) : { cx: sheet.width / 2, cy: sheet.height / 2, zoom: 1 }) : null;
   // Lo último de todo, para que los gestos no tengan que volver a engancharse.
-  const latest = useRef({ frame: current, size, sheet, building, model, selectedUnit, onSelectUnit, selection, onSelect, coverLeft });
+  const latest = useRef({ frame: current, size, sheet, building, model, selectedUnit, onSelectUnit, selection, onSelect, coverLeft, hiddenSymbols });
   useLayoutEffect(() => {
-    latest.current = { frame: current, size, sheet, building, model, selectedUnit, onSelectUnit, selection, onSelect, coverLeft };
+    latest.current = { frame: current, size, sheet, building, model, selectedUnit, onSelectUnit, selection, onSelect, coverLeft, hiddenSymbols };
   });
   const hasSheet = sheet !== null;
   const sized = size !== null;
@@ -563,12 +638,12 @@ export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSel
     };
     /** Lo que hay en un sitio de la pantalla; con el dedo se apunta con más margen. */
     const hitAt = (clientX: number, clientY: number, touch: boolean): Hit | null => {
-      const { sheet: area, building: plan, model: kind } = latest.current;
+      const { sheet: area, building: plan, model: kind, hiddenSymbols: hiddenKinds } = latest.current;
       const spot = motion.toSheet(clientX, clientY);
       const fit = scaleOf();
       const now = motion.current();
       if (!area || !spot || !fit || !now) return null;
-      return hitOnSheet(plan, area, kind, spot.x, spot.y, (touch ? HIT_TOUCH_PX : HIT_MOUSE_PX) / (fit * now.zoom));
+      return hitOnSheet(plan, area, kind, spot.x, spot.y, (touch ? HIT_TOUCH_PX : HIT_MOUSE_PX) / (fit * now.zoom), hiddenKinds);
     };
     const showTip = (hit: Hit | null, clientX: number, clientY: number) => {
       const tip = tipRef.current;
@@ -806,6 +881,8 @@ export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSel
   const viewBox = size ? `${short(current.cx - halfWidth)} ${short(current.cy - halfHeight)} ${short(halfWidth * 2)} ${short(halfHeight * 2)}` : `0 0 ${short(sheet.width)} ${short(sheet.height)}`;
   /** Metros de la hoja que ocupa un píxel. */
   const pixel = scale ? 1 / scale : 0.02;
+  // Los símbolos se quedan entre unos píxeles y otros a cualquier aumento.
+  const symbolSize = clamp(0.14, 5 * pixel, 8.5 * pixel);
   const ring = pointOnSheet(sheet, selection);
   // Con un mecanismo elegido se resalta su circuito (como en la vivienda).
   const pointCircuit =
@@ -827,6 +904,7 @@ export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSel
     >
       <svg ref={svgRef} viewBox={viewBox} role="img" aria-label="Plantas del edificio una junto a otra" className="block h-full w-full" preserveAspectRatio="xMidYMid meet">
         <Floors building={building} sheet={sheet} model={model} selectedUnit={selectedUnit} chosenCircuit={chosenCircuit} tints={tints} />
+        <Symbols items={symbols} size={symbolSize} hiddenSymbols={hiddenSymbols} chosenCircuit={chosenCircuit} />
         {ring ? <circle cx={ring.x} cy={ring.y} r={RING_PX * pixel} fill="none" stroke="var(--primary)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" pointerEvents="none" /> : null}
       </svg>
       <div ref={tipRef} className="pointer-events-none absolute top-0 left-0 z-[2] max-w-64 rounded-control bg-foreground px-2.5 py-1.5 text-background shadow-raised" style={{ display: "none" }}>

@@ -8,6 +8,7 @@
 
 import * as THREE from "three";
 import { CONDUCTOR_DRAW_COLORS, PROTECTION_STRIPE_COLOR } from "../colores";
+import { ATLAS_COLUMNS, SYMBOL_INDEX, SYMBOL_SLOTS } from "../simbolos-mecanismos";
 
 /**
  * Plantas que caben en la tabla de plantas. Cada planta ocupa un texel:
@@ -35,6 +36,8 @@ export interface SharedUniforms {
   uChosenActive: { value: number };
   /** 0 en «Solo instalación»: muros, suelos y forjados no se pintan. */
   uStructure: { value: number };
+  /** 1 si se ven los mecanismos de cada símbolo (por su número en `SYMBOL_KEYS`), 0 si se han ocultado en la leyenda. */
+  uSymbolShown: { value: Float32Array };
 }
 
 export function createFloorTable(): THREE.DataTexture {
@@ -64,6 +67,7 @@ export function createSharedUniforms(): SharedUniforms {
     uEmphasisActive: { value: 0 },
     uChosenActive: { value: 0 },
     uStructure: { value: 1 },
+    uSymbolShown: { value: new Float32Array(SYMBOL_SLOTS).fill(1) },
   };
 }
 
@@ -77,6 +81,7 @@ uniform highp sampler2D uChannelTable;
 uniform float uStructure;
 uniform float uEmphasisActive;
 uniform float uXray;
+uniform float uSymbolShown[ ${SYMBOL_SLOTS} ];
 varying float vEngineY;
 varying float vEngineCut;
 vec4 engineFloor( float index ) {
@@ -118,6 +123,11 @@ const CHANNEL = /* glsl */ `
   engineShow *= 1.0 - engineC1.x;
 `;
 
+/** Mecanismos: si su tipo se ha ocultado en la leyenda, no se pintan. */
+const SYMBOL = /* glsl */ `
+  if ( aSymbol > - 0.5 ) engineShow *= uSymbolShown[ int( aSymbol + 0.5 ) ];
+`;
+
 const PROJECT = /* glsl */ `
 vec4 mvPosition = vec4( transformed, 1.0 );
 #ifdef USE_INSTANCING
@@ -147,6 +157,8 @@ const FRAGMENT_CUT = /* glsl */ `
 interface PatchOptions {
   floors: "single" | "pair";
   channel: boolean;
+  /** Copias que pueden ser de un mecanismo (atributo `aSymbol`). */
+  symbol?: boolean;
   /** Atributos y varyings propios del material. */
   vertexPars?: string;
   /** Código al principio de main(), después de calcular la planta y el canal. */
@@ -164,10 +176,10 @@ interface PatchOptions {
 function patch(material: THREE.Material, shared: SharedUniforms, key: string, options: PatchOptions) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared, options.uniforms ?? {});
-    const attributes = [options.floors === "single" ? "attribute float aFloor;" : "attribute float aFloors;", options.channel ? "attribute float aChannel;" : ""].join("\n");
+    const attributes = [options.floors === "single" ? "attribute float aFloor;" : "attribute float aFloors;", options.channel ? "attribute float aChannel;" : "", options.symbol ? "attribute float aSymbol;" : ""].join("\n");
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${VERTEX_PARS}\n${attributes}\n${options.vertexPars ?? ""}`)
-      .replace("void main() {", `void main() {\n${options.floors === "single" ? FLOOR_SINGLE : FLOOR_PAIR}\n${options.channel ? CHANNEL : ""}\n  engineShow *= ${options.channel ? "1.0" : "uStructure"};\n${options.vertexMain ?? ""}`)
+      .replace("void main() {", `void main() {\n${options.floors === "single" ? FLOOR_SINGLE : FLOOR_PAIR}\n${options.channel ? CHANNEL : ""}\n${options.symbol ? SYMBOL : ""}\n  engineShow *= ${options.channel ? "1.0" : "uStructure"};\n${options.vertexMain ?? ""}`)
       .replace("#include <project_vertex>", PROJECT);
     if (options.beginVertex) shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", options.beginVertex);
     let fragment = shader.fragmentShader
@@ -498,13 +510,14 @@ const INSTANCE_OPACITY = { vertexPars: "attribute float aOpacity;\nvarying float
 
 export function createInstanceMaterials(shared: SharedUniforms) {
   const lit = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 });
-  patch(lit, shared, "instance-lit", { floors: "single", channel: true });
+  patch(lit, shared, "instance-lit", { floors: "single", channel: true, symbol: true });
   const unlit = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  patch(unlit, shared, "instance-unlit", { floors: "single", channel: true });
+  patch(unlit, shared, "instance-unlit", { floors: "single", channel: true, symbol: true });
   const glass = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0, transparent: true, depthWrite: false });
   patch(glass, shared, "instance-glass", {
     floors: "single",
     channel: true,
+    symbol: true,
     ...INSTANCE_OPACITY,
     fragmentPars: "varying float vOpacity;",
     fragmentReplace: [["#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= vOpacity;"]],
@@ -700,66 +713,103 @@ float pointsMetersPerPixel( vec4 viewPosition ) {
 }
 `;
 
-/** Tamaño real de un mecanismo: cuando ya se ve más grande que el punto, el punto sobra. */
+/** Tamaño real de un mecanismo: cuando ya se ve más grande que su símbolo, el símbolo sobra. */
 const REAL_MECHANISM_M = 0.082;
+/** De lejos (un píxel son varios centímetros) los símbolos se encogen hasta esta parte, para no taparse unos a otros. */
+const FAR_SYMBOL_SCALE = 0.66;
+const ATLAS_ROWS = Math.ceil(SYMBOL_SLOTS / ATLAS_COLUMNS);
+/** Cuánto se adelanta cada símbolo hacia la cámara (metros): más que el radio de un tubo y menos que el grueso de un tabique. */
+const SYMBOL_LIFT_M = 0.18;
 
-export function createDotsMaterial(shared: SharedUniforms): THREE.ShaderMaterial {
+/**
+ * Símbolos de lejos: cada mecanismo con el dibujo de su tipo, tomado de una
+ * imagen con todos los símbolos (`drawSymbolAtlas`). Una sola llamada de
+ * dibujo para todos; ocultar un tipo es cambiar un número de `uSymbolShown`.
+ */
+export function createDotsMaterial(shared: SharedUniforms, atlas: THREE.Texture | null): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    premultipliedAlpha: true,
     uniforms: {
       uFloorTable: shared.uFloorTable,
       uChannelTable: shared.uChannelTable,
       uViewportHeight: shared.uViewportHeight,
       uPixelRatio: shared.uPixelRatio,
       uChosenActive: shared.uChosenActive,
-      uRing: { value: new THREE.Color("#ffffff") },
-      uPanelColor: { value: new THREE.Color("#0f172a") },
+      uSymbolShown: shared.uSymbolShown,
+      uAtlas: { value: atlas },
       uRealSize: { value: REAL_MECHANISM_M },
     },
     vertexShader: /* glsl */ `
 ${POINTS_VERTEX_PARS}
-attribute vec3 aColor;
+attribute float aSymbol;
 attribute float aSize;
-attribute float aPanel;
 uniform float uRealSize;
 uniform float uChosenActive;
-uniform vec3 uPanelColor;
-varying vec3 vColor;
+uniform float uSymbolShown[ ${SYMBOL_SLOTS} ];
+varying vec2 vCell;
 varying float vAlpha;
 void main() {
   vec4 floorData = engineFloor( aFloor );
   vec4 c1 = aChannel > -0.5 ? engineChannel( aChannel, 1 ) : vec4( 0.0, 0.0, 1.0, 0.0 );
   vec3 world = ( modelMatrix * vec4( position, 1.0 ) ).xyz + vec3( 0.0, floorData.x, 0.0 );
   vec4 viewPosition = viewMatrix * vec4( world, 1.0 );
+  // El símbolo se adelanta hacia la cámara (sin moverse en pantalla) para que
+  // el tubo que llega al mecanismo no lo cruce por delante.
+  float depth = length( viewPosition.xyz );
+  if ( projectionMatrix[ 2 ][ 3 ] == 0.0 ) viewPosition.z += ${SYMBOL_LIFT_M.toFixed(2)};
+  else if ( depth > ${(SYMBOL_LIFT_M * 2).toFixed(2)} ) viewPosition.xyz *= 1.0 - ${SYMBOL_LIFT_M.toFixed(2)} / depth;
   gl_Position = projectionMatrix * viewPosition;
-  float realPx = uRealSize / pointsMetersPerPixel( viewPosition );
-  float alpha = floorData.y * ( 1.0 - c1.x ) * ( 1.0 - smoothstep( aSize * 1.1, aSize * 2.6, realPx ) );
+  float metersPerPixel = pointsMetersPerPixel( viewPosition );
+  float size = aSize * mix( 1.0, ${FAR_SYMBOL_SCALE.toFixed(2)}, smoothstep( 0.03, 0.1, metersPerPixel ) );
+  float realPx = uRealSize / metersPerPixel;
+  int symbol = int( aSymbol + 0.5 );
+  float alpha = floorData.y * ( 1.0 - c1.x ) * uSymbolShown[ symbol ] * ( 1.0 - smoothstep( size * 1.1, size * 2.6, realPx ) );
   // Por encima del corte no se ve.
   if ( world.y > floorData.w ) alpha = 0.0;
-  // Con un circuito elegido, los puntos de los demás se apagan.
-  if ( uChosenActive > 0.5 && aPanel < 0.5 && c1.y < 1.5 ) alpha *= 0.3;
+  // Con un circuito elegido, los mecanismos de los demás se apagan (el cuadro no).
+  if ( uChosenActive > 0.5 && symbol != ${SYMBOL_INDEX.panel} && c1.y < 1.5 ) alpha *= 0.3;
   vAlpha = alpha;
-  gl_PointSize = aSize * uPixelRatio;
-  vColor = aPanel > 0.5 ? uPanelColor : aColor;
+  gl_PointSize = size * uPixelRatio;
+  vCell = vec2( float( symbol % ${ATLAS_COLUMNS} ), float( symbol / ${ATLAS_COLUMNS} ) );
   if ( alpha < 0.01 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
 }`,
     fragmentShader: /* glsl */ `
-uniform vec3 uRing;
-varying vec3 vColor;
+uniform sampler2D uAtlas;
+varying vec2 vCell;
 varying float vAlpha;
 void main() {
-  float reach = length( gl_PointCoord - 0.5 ) * 2.0;
-  if ( reach > 1.0 || vAlpha < 0.02 ) discard;
-  vec3 color = mix( vColor, uRing, smoothstep( 0.62, 0.74, reach ) );
-  gl_FragColor = vec4( color, vAlpha * smoothstep( 1.0, 0.88, reach ) );
+  if ( vAlpha < 0.02 ) discard;
+  // La imagen va con el alfa ya multiplicado (así no salen cercos oscuros al reducirla).
+  // Se lee un poco más nítida de lo normal (sesgo negativo): el dibujo es fino y se reduce mucho.
+  vec4 texel = texture2D( uAtlas, ( vCell + gl_PointCoord ) / vec2( ${ATLAS_COLUMNS}.0, ${ATLAS_ROWS}.0 ), -0.7 );
+  if ( texel.a < 0.004 ) discard;
+  gl_FragColor = vec4( texel.rgb / texel.a, texel.a * vAlpha );
   #include <colorspace_fragment>
+  gl_FragColor.rgb *= gl_FragColor.a;
 }`,
   });
 }
 
+/** Imagen de los símbolos para el 3D: se dibuja una vez en un lienzo. */
+export function createSymbolAtlas(draw: (canvas: HTMLCanvasElement) => boolean): THREE.Texture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  if (!draw(canvas)) return null;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.flipY = false;
+  texture.premultiplyAlpha = true;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 /** Tamaño del halo cálido bajo cada luz, en metros. */
-const HALO_M = 0.7;
+const HALO_M = 0.85;
 
 export function createHaloMaterial(shared: SharedUniforms): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -771,10 +821,12 @@ export function createHaloMaterial(shared: SharedUniforms): THREE.ShaderMaterial
       uViewportHeight: shared.uViewportHeight,
       uPixelRatio: shared.uPixelRatio,
       uStructure: shared.uStructure,
-      uOpacity: { value: 0.6 },
+      uSymbolShown: shared.uSymbolShown,
+      uOpacity: { value: 0.7 },
     },
     vertexShader: /* glsl */ `
 ${POINTS_VERTEX_PARS}
+uniform float uSymbolShown[ ${SYMBOL_SLOTS} ];
 varying float vAlpha;
 void main() {
   vec4 floorData = engineFloor( aFloor );
@@ -783,7 +835,8 @@ void main() {
   vec4 viewPosition = viewMatrix * vec4( world, 1.0 );
   gl_Position = projectionMatrix * viewPosition;
   float sizePx = ${HALO_M.toFixed(2)} / pointsMetersPerPixel( viewPosition );
-  vAlpha = floorData.y * ( 1.0 - c1.x ) * ( 1.0 - smoothstep( 300.0, 600.0, sizePx ) );
+  // Si las luces se han ocultado en la leyenda, su halo tampoco se ve.
+  vAlpha = floorData.y * ( 1.0 - c1.x ) * uSymbolShown[ ${SYMBOL_INDEX.light} ] * ( 1.0 - smoothstep( 300.0, 600.0, sizePx ) );
   if ( world.y > floorData.w ) vAlpha = 0.0;
   gl_PointSize = min( sizePx, 600.0 ) * uPixelRatio;
   if ( vAlpha < 0.01 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );

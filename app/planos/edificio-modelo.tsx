@@ -7,7 +7,7 @@
 // Todo lo que enseña sale de la medición (/lib/planos).
 
 import dynamic from "next/dynamic";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Box, Footprints, Layers, Map as MapIcon, Maximize2, Minimize2, Minus, Plus, RotateCcw, ScanSearch, X } from "lucide-react";
 import { StatusLight } from "@/components/calculadora/status-light";
 import { Button } from "@/components/ui/button";
@@ -20,8 +20,10 @@ import { TELECOM_CABLE_NAMES } from "@/lib/planos/teleco";
 import { UNIT_TYPE_NAMES, type UnitType } from "@/lib/planos/unidades";
 import { cn } from "@/lib/utils";
 import { circuitColor, LINK_COLORS, TELECOM_COLORS, UNIT_TYPE_COLORS } from "./colores";
-import { BuildingPlan2D } from "./edificio-planta-2d";
+import { BuildingPlan2D, buildingSymbolCounts, telecomSymbolOf } from "./edificio-planta-2d";
 import { BUTTON_ZOOM, CircuitSheet, PointSheet, Row, SHEET_GRID, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover } from "./fichas";
+import { SymbolIcon, SymbolLegend, toggleSymbol } from "./leyenda-mecanismos";
+import { symbolOfPoint, type SymbolKey } from "./simbolos-mecanismos";
 import { OrientationCube, ViewToolbar } from "./visor/barra-vistas";
 import type { BuildingModelKind, ModelSelection, ViewerApi, ViewMode } from "./visor-tipos";
 
@@ -193,6 +195,8 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
   // Partes de la instalación apagadas (tipos de circuito, derivaciones o redes) y la que se resalta.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const [highlight, setHighlight] = useState<string | null>(null);
+  // Tipos de mecanismo que no se dibujan (en el 3D y en la planta).
+  const [hiddenSymbols, setHiddenSymbols] = useState<ReadonlySet<string>>(() => new Set());
   const apiRef = useRef<ViewerApi | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
@@ -229,6 +233,15 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
     });
   };
   const highlightOf = (key: string) => (on: boolean) => setHighlight(on ? key : null);
+
+  // Símbolo del mecanismo elegido (las tomas de teleco, por sus servicios).
+  const chosenSymbol: SymbolKey | null = chosenPoint && pointFloor ? (chosenPoint.kind === "telecom" && model === "telecom" ? telecomSymbolOf(building, pointFloor.key, chosenPoint.id) : symbolOfPoint(chosenPoint.kind, chosenPoint.wet)) : null;
+  const symbolCounts = useMemo(() => buildingSymbolCounts(building, floorKeys, model), [building, floorKeys, model]);
+  const toggleSymbolShown = (symbol: SymbolKey) => {
+    // Al ocultar el tipo del mecanismo elegido, su ficha se cierra.
+    if (!hiddenSymbols.has(symbol) && chosenSymbol === symbol) onSelect(null);
+    setHiddenSymbols((previous) => toggleSymbol(previous, symbol));
+  };
 
   return (
     <Card id={id} className={cn("overflow-hidden", expanded && "fixed inset-0 z-[45] flex flex-col rounded-none border-0")} data-expanded={expanded}>
@@ -287,6 +300,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
               model={model}
               separated={separated}
               hidden={hidden}
+              hiddenSymbols={hiddenSymbols}
               filterBy={model === "electric" ? "code" : "network"}
               highlight={highlight}
               selection={active}
@@ -313,6 +327,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
               onIsolateFloor={onIsolateFloor}
               apiRef={apiRef}
               coverLeft={coverLeft}
+              hiddenSymbols={hiddenSymbols}
             />
           )}
 
@@ -368,10 +383,13 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
                     </span>
                   </>
                 ) : chosenPoint && pointFloor ? (
-                  <span>
-                    {POINT_KIND_NAMES[chosenPoint.kind]}
-                    <span className="block text-sm font-normal text-muted-foreground">{pointFloor.name}</span>
-                  </span>
+                  <>
+                    {chosenSymbol ? <SymbolIcon symbol={chosenSymbol} className="mt-px size-6" /> : null}
+                    <span>
+                      {POINT_KIND_NAMES[chosenPoint.kind]}
+                      <span className="block text-sm font-normal text-muted-foreground">{pointFloor.name}</span>
+                    </span>
+                  </>
                 ) : null}
               </h3>
               <button type="button" aria-label="Cerrar la ficha" onClick={() => onSelect(null)} className="-mt-1.5 -mr-1.5 grid size-9 shrink-0 place-items-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
@@ -450,6 +468,20 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
               )
               : `Usa la rueda o dos dedos para acercarte y arrastra para moverte. Toca una vivienda, un local, una oficina, un tubo o un mecanismo para ver sus datos.${several ? " Toca el nombre de una planta para verla sola." : ""}`}
         </p>
+        {symbolCounts.length > 0 ? (
+          <>
+            <p className={cn("label-instrument mb-2 text-muted-foreground", expanded && "max-sm:sr-only")}>{model === "electric" ? "Mecanismos" : "Tomas y registros"}</p>
+            <SymbolLegend
+              items={symbolCounts}
+              hidden={hiddenSymbols}
+              onToggle={toggleSymbolShown}
+              label={model === "electric" ? "Mecanismos que se dibujan" : "Tomas y registros que se dibujan"}
+              compact={expanded}
+              className={cn("mb-4", expanded && "max-sm:mb-2")}
+            />
+          </>
+        ) : null}
+        {showing3D ? <p className={cn("label-instrument mb-2 text-muted-foreground", expanded && "max-sm:sr-only")}>{model === "electric" ? "Circuitos" : "Redes"}</p> : null}
         {showing3D ? (
           <ul className={cn("mb-3 flex flex-wrap gap-2", expanded && "max-sm:mb-0 max-sm:flex-nowrap max-sm:overflow-x-auto")} aria-label={model === "electric" ? "Circuitos que se dibujan" : "Redes que se dibujan"}>
             {model === "electric" ? (
@@ -496,9 +528,8 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
                   <LegendSwatch color={TELECOM_COLORS.fiber} label="Fibra óptica" />
                 </>
               )}
-              <LegendSwatch color={TELECOM_COLORS.pau} label="PAU" square />
               {!showing3D && building.telecom.secondaryRegisters.length > 0 ? <LegendSwatch color={TELECOM_COLORS.secondary} label="Canalización secundaria" /> : null}
-              {building.telecom.riser ? <LegendSwatch color={TELECOM_COLORS.principal} label="Canalización principal y recintos" /> : null}
+              {building.telecom.riser ? <LegendSwatch color={TELECOM_COLORS.principal} label="Canalización principal" /> : null}
             </>
           )}
         </ul>

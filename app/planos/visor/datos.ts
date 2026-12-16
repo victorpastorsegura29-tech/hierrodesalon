@@ -14,8 +14,9 @@
 import type { BuildingAnalysis, BuildingFloor } from "@/lib/planos/edificio";
 import { buildPlanScene, type PlanScene, type PointScene, type WallFace } from "@/lib/planos/escena";
 import type { Point2 } from "@/lib/planos/dxf";
-import type { TelecomCable } from "@/lib/planos/teleco";
+import type { TelecomCable, TelecomOutlet } from "@/lib/planos/teleco";
 import { circuitColor, LINK_COLORS, pointColor, TELECOM_COLORS } from "../colores";
+import { SYMBOL_INDEX, symbolOfOutlet, symbolOfPoint, type SymbolKey } from "../simbolos-mecanismos";
 
 export type ModelKind = "electric" | "telecom";
 
@@ -49,6 +50,8 @@ export interface InstanceChunk {
   floors: Float32Array;
   /** Opacidad de cada copia (1 = maciza). */
   opacity: Float32Array;
+  /** Símbolo del mecanismo al que pertenece cada copia (su número en `SYMBOL_KEYS`), o −1 si no es de un mecanismo. */
+  symbols: Float32Array;
 }
 
 /** Tipos de copias: cada uno es una sola llamada de dibujo para todo el edificio. */
@@ -110,6 +113,8 @@ export const SEGMENT_STRIDE = 10;
 export interface PointPick {
   id: number;
   kind: string;
+  /** Símbolo con el que se dibuja (número en `SYMBOL_KEYS`): si su tipo está oculto, no se puede tocar. */
+  symbol: number;
   /** Canal (índice en la lista de canales del trozo) o −1. */
   channel: number;
   circuitId: string | null;
@@ -134,7 +139,7 @@ export interface FloorInstall {
   /** Atributos: position, normal, aChannel, aFloors, aWire (papel del conductor + vuelta / 1,01). */
   wires: MeshChunk;
   instances: Partial<Record<InstanceKind, InstanceChunk>>;
-  /** Atributos: position, aColor, aSize, aChannel, aFloor, aPanel. */
+  /** Símbolos de lejos. Atributos: position, aSymbol (número en `SYMBOL_KEYS`), aSize, aChannel, aFloor. */
   dots: MeshChunk;
   /** Atributos: position (centro), aChannel, aFloor. */
   halos: MeshChunk;
@@ -165,6 +170,14 @@ const BOX_DEPTH_M = 0.032;
 const PANEL_HEIGHT_M = 0.42;
 const PANEL_DEPTH_M = 0.1;
 const BREAKER_WIDTH_M = 0.018;
+/**
+ * Lado en pantalla (píxeles CSS) del recuadro del símbolo de un mecanismo, de
+ * un cuadro y de las piezas comunes del edificio. El símbolo con su borde
+ * ocupa unas tres cuartas partes del recuadro (unos 18, 21 y 23 píxeles).
+ */
+const SYMBOL_PX = 23;
+const SYMBOL_PANEL_PX = 27;
+const SYMBOL_COMMON_PX = 29;
 /** Tramos de tubo de como mucho un metro (el grosor mínimo se calcula en cada anillo). */
 const TUBE_PIECE_M = 1;
 const CONDUIT_SIDES = 12;
@@ -298,17 +311,27 @@ class Instances {
   channels = new Floats(64);
   floors = new Floats(64);
   opacity = new Floats(64);
+  symbols = new Floats(64);
   count = 0;
-  add(tx: number, ty: number, tz: number, rotY: number, rotX: number, sx: number, sy: number, sz: number, color: string, channel: number, floor: number, opacity = 1) {
+  add(tx: number, ty: number, tz: number, rotY: number, rotX: number, sx: number, sy: number, sz: number, color: string, channel: number, floor: number, opacity = 1, symbol = -1) {
     compose(this.matrices, tx, ty, tz, rotY, rotX, sx, sy, sz);
     this.colors.push(...linearRgb(color));
     this.channels.push(channel);
     this.floors.push(floor);
     this.opacity.push(opacity);
+    this.symbols.push(symbol);
     this.count++;
   }
   done(): InstanceChunk {
-    return { count: this.count, matrices: this.matrices.done(), colors: this.colors.done(), channels: this.channels.done(), floors: this.floors.done(), opacity: this.opacity.done() };
+    return {
+      count: this.count,
+      matrices: this.matrices.done(),
+      colors: this.colors.done(),
+      channels: this.channels.done(),
+      floors: this.floors.done(),
+      opacity: this.opacity.done(),
+      symbols: this.symbols.done(),
+    };
   }
 }
 
@@ -969,7 +992,7 @@ function buildTubes(segments: TubeSegment[], wireRadius: Map<number, number>): {
 // Mecanismos, puntos de color y halos
 // ---------------------------------------------------------------------------
 
-function addMechanism(instances: InstanceSet, point: PointScene, place: Placer, floor: number, channel: number, colorOfChannel: (id: string) => string, channelOf: (id: string | null) => number) {
+function addMechanism(instances: InstanceSet, point: PointScene, place: Placer, floor: number, channel: number, colorOfChannel: (id: string) => string, channelOf: (id: string | null) => number, symbol: number) {
   const gx = place.x(point.position.x);
   const gy = place.y(point.position.h);
   const gz = place.z(point.position.y);
@@ -978,8 +1001,8 @@ function addMechanism(instances: InstanceSet, point: PointScene, place: Placer, 
   const sin = Math.sin(rotY);
   const at = (x: number, y: number, z: number): [number, number, number] => [gx + x * cos + z * sin, gy + y, gz - x * sin + z * cos];
   const box = (kind: InstanceKind, x: number, y: number, z: number, w: number, h: number, d: number, color: string, part = channel, rotX = 0, opacity = 1) =>
-    instances.of(kind).add(...at(x, y, z), rotY, rotX, w, h, d, color, part, floor, opacity);
-  const disc = (x: number, y: number, z: number, radius: number, depth: number, color: string) => instances.of("litCylinder").add(...at(x, y, z), rotY, Math.PI / 2, radius, depth, radius, color, channel, floor);
+    instances.of(kind).add(...at(x, y, z), rotY, rotX, w, h, d, color, part, floor, opacity, symbol);
+  const disc = (x: number, y: number, z: number, radius: number, depth: number, color: string) => instances.of("litCylinder").add(...at(x, y, z), rotY, Math.PI / 2, radius, depth, radius, color, channel, floor, 1, symbol);
   const front = BOX_DEPTH_M;
   const wallBox = () => {
     box("litBox", 0, 0, BOX_DEPTH_M / 2, PLATE_M, PLATE_M, BOX_DEPTH_M, PIECE_COLORS.white);
@@ -987,8 +1010,8 @@ function addMechanism(instances: InstanceSet, point: PointScene, place: Placer, 
   };
   switch (point.kind) {
     case "light":
-      instances.of("litCylinder").add(...at(0, -0.007, 0), rotY, 0, 0.062, 0.014, 0.062, PIECE_COLORS.white, channel, floor);
-      instances.of("unlitSphere").add(...at(0, -0.016, 0), rotY, 0, 0.046, 0.023, 0.046, PIECE_COLORS.lamp, channel, floor);
+      instances.of("litCylinder").add(...at(0, -0.007, 0), rotY, 0, 0.062, 0.014, 0.062, PIECE_COLORS.white, channel, floor, 1, symbol);
+      instances.of("unlitSphere").add(...at(0, -0.016, 0), rotY, 0, 0.046, 0.023, 0.046, PIECE_COLORS.lamp, channel, floor, 1, symbol);
       break;
     case "panel": {
       const width = point.widthM ?? 0.3;
@@ -1037,7 +1060,7 @@ class InstallBuilder {
   segments: TubeSegment[] = [];
   instances = new InstanceSet();
   points: PointPick[] = [];
-  dots = { positions: new Floats(), colors: new Floats(), sizes: new Floats(), channels: new Floats(), floors: new Floats(), panels: new Floats(), count: 0 };
+  dots = { positions: new Floats(), symbols: new Floats(), sizes: new Floats(), channels: new Floats(), floors: new Floats(), count: 0 };
   halos = { positions: new Floats(), channels: new Floats(), floors: new Floats(), count: 0 };
 
   channel(key: string, color: string, radiusM: number): number {
@@ -1055,14 +1078,26 @@ class InstallBuilder {
     this.segments.push({ ax: a[0], ay: a[1], az: a[2], bx: b[0], by: b[1], bz: b[2], channel, floorA, floorB, pointId: pointId ?? -1, part });
   }
 
-  point(point: PointScene, place: Placer, floor: number, channel: number, colorOfChannel: (id: string) => string, channelOf: (id: string | null) => number) {
-    addMechanism(this.instances, point, place, floor, channel, colorOfChannel, channelOf);
+  /** Símbolo de lejos en un sitio del mundo (`size` en píxeles de pantalla). */
+  marker(x: number, y: number, z: number, symbol: SymbolKey, size: number, channel: number, floor: number) {
+    this.dots.positions.push(x, y, z);
+    this.dots.symbols.push(SYMBOL_INDEX[symbol]);
+    this.dots.sizes.push(size);
+    this.dots.channels.push(channel);
+    this.dots.floors.push(floor);
+    this.dots.count++;
+  }
+
+  point(point: PointScene, place: Placer, floor: number, channel: number, colorOfChannel: (id: string) => string, channelOf: (id: string | null) => number, symbol: SymbolKey | null = symbolOfPoint(point.kind, point.wet)) {
+    const symbolIndex = symbol ? SYMBOL_INDEX[symbol] : -1;
+    addMechanism(this.instances, point, place, floor, channel, colorOfChannel, channelOf, symbolIndex);
     const out = point.facing ? 0.03 : 0;
     const fx = point.facing ? point.facing.x : 0;
     const fz = point.facing ? -point.facing.y : 0;
     this.points.push({
       id: point.id,
       kind: point.kind,
+      symbol: symbolIndex,
       channel,
       circuitId: point.circuitId,
       x: place.x(point.position.x) + fx * out,
@@ -1072,15 +1107,11 @@ class InstallBuilder {
       fz,
       floorIndex: floor,
     });
-    // Punto de color de lejos, un poco separado de la pared o del techo.
-    const far = point.facing ? 0.05 : 0;
-    this.dots.positions.push(place.x(point.position.x) + fx * far, place.y(point.position.h - (point.kind === "light" ? 0.05 : 0)), place.z(point.position.y) + fz * far);
-    this.dots.colors.push(...linearRgb(pointColor(point.kind)));
-    this.dots.sizes.push(point.kind === "panel" ? 12 : 8.5);
-    this.dots.channels.push(channel);
-    this.dots.floors.push(floor);
-    this.dots.panels.push(point.kind === "panel" ? 1 : 0);
-    this.dots.count++;
+    // Símbolo de lejos, un poco separado de la pared o del techo.
+    if (symbol) {
+      const far = point.facing ? 0.05 : 0;
+      this.marker(place.x(point.position.x) + fx * far, place.y(point.position.h - (point.kind === "light" ? 0.05 : 0)), place.z(point.position.y) + fz * far, symbol, point.kind === "panel" ? SYMBOL_PANEL_PX : SYMBOL_PX, channel, floor);
+    }
     if (point.kind === "light") {
       this.halos.positions.push(place.x(point.position.x), place.y(point.position.h - 0.04), place.z(point.position.y));
       this.halos.channels.push(channel);
@@ -1107,11 +1138,10 @@ class InstallBuilder {
         count: this.dots.count,
         attributes: {
           position: this.dots.positions.done(),
-          aColor: this.dots.colors.done(),
+          aSymbol: this.dots.symbols.done(),
           aSize: this.dots.sizes.done(),
           aChannel: this.dots.channels.done(),
           aFloor: this.dots.floors.done(),
-          aPanel: this.dots.panels.done(),
         },
         index: null,
       },
@@ -1163,11 +1193,15 @@ function buildElectric(building: BuildingAnalysis, floorIndex: number, frame: Bu
     for (const part of building.links.general?.parts ?? []) if (part.floorKey === floor.key) flat(part.segments, general);
     for (const meters of building.links.meters) {
       if (meters.floorKey !== floor.key) continue;
-      builder.instances.of("litBox").add(place.x(meters.position.x), place.y(building.options.link.heightsM.meters), place.z(meters.position.y), 0, 0, 1.2, 1.5, 0.3, PIECE_COLORS.meters, individual, floorIndex);
+      const height = building.options.link.heightsM.meters;
+      builder.instances.of("litBox").add(place.x(meters.position.x), place.y(height), place.z(meters.position.y), 0, 0, 1.2, 1.5, 0.3, PIECE_COLORS.meters, individual, floorIndex, 1, SYMBOL_INDEX.meters);
+      builder.marker(place.x(meters.position.x), place.y(height + 0.95), place.z(meters.position.y), "meters", SYMBOL_COMMON_PX, individual, floorIndex);
     }
     if (building.links.cgp?.floorKey === floor.key) {
       const cgp = building.links.cgp;
-      builder.instances.of("litBox").add(place.x(cgp.position.x), place.y(building.options.link.heightsM.cgp), place.z(cgp.position.y), 0, 0, 0.45, 0.6, 0.2, LINK_COLORS.general, general, floorIndex);
+      const height = building.options.link.heightsM.cgp;
+      builder.instances.of("litBox").add(place.x(cgp.position.x), place.y(height), place.z(cgp.position.y), 0, 0, 0.45, 0.6, 0.2, LINK_COLORS.general, general, floorIndex, 1, SYMBOL_INDEX.cgp);
+      builder.marker(place.x(cgp.position.x), place.y(height + 0.5), place.z(cgp.position.y), "cgp", SYMBOL_COMMON_PX, general, floorIndex);
     }
 
     // Lo que sube a la planta de encima: montantes de los circuitos y canaladura de las derivaciones.
@@ -1233,17 +1267,22 @@ function buildTelecom(building: BuildingAnalysis, floorIndex: number, frame: Bui
       for (const segment of unit.secondary.segments) builder.tube(at(segment.a, level), at(segment.b, level), secondary, floorIndex, floorIndex, 3, null);
     }
     if (unit.pau?.floorKey === floor.key) {
-      builder.instances.of("litBox").add(...at(unit.pau.position, building.options.telecomHeightsM.pau), 0, 0, 0.3, 0.4, 0.1, TELECOM_COLORS.pau, none, floorIndex);
+      const height = building.options.telecomHeightsM.pau;
+      builder.instances.of("litBox").add(...at(unit.pau.position, height), 0, 0, 0.3, 0.4, 0.1, TELECOM_COLORS.pau, none, floorIndex, 1, SYMBOL_INDEX.pau);
+      builder.marker(...at(unit.pau.position, height + 0.34), "pau", SYMBOL_PANEL_PX, none, floorIndex);
     }
   }
   for (const register of building.telecom.secondaryRegisters) {
     if (register.floorKey !== floor.key) continue;
-    builder.instances.of("litBox").add(...at(register.position, Math.min(2, floor.clearHeightM - 0.4)), 0, 0, 0.45, 0.45, 0.15, TELECOM_COLORS.secondary, secondary, floorIndex);
+    const height = Math.min(2, floor.clearHeightM - 0.4);
+    builder.instances.of("litBox").add(...at(register.position, height), 0, 0, 0.45, 0.45, 0.15, TELECOM_COLORS.secondary, secondary, floorIndex, 1, SYMBOL_INDEX.register);
+    builder.marker(...at(register.position, height + 0.36), "register", SYMBOL_PANEL_PX, secondary, floorIndex);
   }
   const principal = builder.channel(telecomChannel("principal"), TELECOM_COLORS.principal, PRINCIPAL_RADIUS_M);
   for (const enclosure of building.telecom.enclosures) {
     if (enclosure.floorKey !== floor.key) continue;
-    builder.instances.of("litBox").add(...at(enclosure.position, 0.9), 0, 0, 0.8, 1.8, 0.45, TELECOM_COLORS.principal, none, floorIndex);
+    builder.instances.of("litBox").add(...at(enclosure.position, 0.9), 0, 0, 0.8, 1.8, 0.45, TELECOM_COLORS.principal, none, floorIndex, 1, SYMBOL_INDEX.enclosure);
+    builder.marker(...at(enclosure.position, 2.0), "enclosure", SYMBOL_COMMON_PX, none, floorIndex);
   }
   // Canalización principal hasta la planta de encima.
   const riser = building.telecom.riser;
@@ -1258,9 +1297,12 @@ function buildTelecom(building: BuildingAnalysis, floorIndex: number, frame: Bui
       builder.tube(at(here.position, level), [upperPlace.x(there.position.x), upperPlace.y(levelOf(upper)), upperPlace.z(there.position.y)], principal, floorIndex, building.floors.indexOf(upper), 0, null);
     }
   }
+  // Cada toma con el símbolo de su servicio (el de su cable).
+  const servicesOf = new Map<number, TelecomOutlet["services"]>();
+  for (const unit of building.telecom.units) for (const outlet of unit.outlets) if (outlet.floorKey === floor.key) servicesOf.set(outlet.pointId, outlet.services);
   for (const point of scene.points) {
     if (point.kind !== "telecom") continue;
-    builder.point(point, place, floorIndex, none, () => TELECOM_COLORS.utp, () => none);
+    builder.point(point, place, floorIndex, none, () => TELECOM_COLORS.utp, () => none, symbolOfOutlet(servicesOf.get(point.id) ?? []));
   }
   return builder.done(floorIndex, "telecom");
 }
@@ -1295,6 +1337,7 @@ export function transferablesOf(data: FloorData): ArrayBuffer[] {
       add(item.channels);
       add(item.floors);
       add(item.opacity);
+      add(item.symbols);
     }
   };
   if (data.part === "base") {
