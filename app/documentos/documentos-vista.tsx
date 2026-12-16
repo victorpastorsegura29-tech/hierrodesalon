@@ -8,8 +8,11 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, Maximize2, Minimize2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
+import { LimitNotice } from "@/components/cuentas/limites";
 import { Button } from "@/components/ui/button";
+import { limitsActive, requestDocument, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
 import type { DocumentSet } from "@/lib/documentos/documentos";
+import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
 import type { DocFile } from "@/lib/documentos/pagina";
 import type { Dossier } from "@/lib/documentos/tipos";
 import { cn } from "@/lib/utils";
@@ -29,6 +32,19 @@ function slug(text: string): string {
     .slice(0, 40);
 }
 
+/** Lo que queda del plan tras una descarga, en una frase. */
+function allowanceText(result: Extract<LimitResult, { ok: true }>): string | null {
+  if (result.source === "free" && result.freeLeft !== undefined) {
+    return result.freeLeft === 0
+      ? "Has usado los 2 documentos gratis de este mes. Este expediente lo puedes volver a descargar cuando quieras."
+      : `Te queda ${result.freeLeft} documento gratis este mes. Este expediente lo puedes volver a descargar sin gastar otro.`;
+  }
+  if (result.source === "pack" && result.credits !== undefined) {
+    return `Has usado un documento suelto: te ${result.credits === 1 ? "queda 1" : `quedan ${result.credits}`}.`;
+  }
+  return null;
+}
+
 interface DocumentsViewProps {
   set: DocumentSet;
   dossier: Dossier;
@@ -42,6 +58,8 @@ export function DocumentsView({ set, dossier, assetBase, className }: DocumentsV
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState<"all" | "one" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<Extract<LimitResult, { ok: false }>["reason"] | null>(null);
+  const [allowanceNote, setAllowanceNote] = useState<string | null>(null);
 
   const tabs: ReadonlyArray<{ id: TabId; label: string; file: DocFile }> = [
     { id: "mtd", label: "Memoria", file: set.mtd },
@@ -55,7 +73,21 @@ export function DocumentsView({ set, dossier, assetBase, className }: DocumentsV
   const download = async (files: ReadonlyArray<DocFile>, fileName: string, which: "all" | "one") => {
     setBusy(which);
     setError(null);
+    setBlocked(null);
+    setAllowanceNote(null);
     try {
+      // Con los pagos encendidos, cada expediente nuevo gasta uno de los
+      // documentos del plan (los ejemplos no). Volver a descargarlo no gasta.
+      let unbranded = false;
+      if (limitsActive() && !isExampleDossier(dossier)) {
+        const allowance = await requestDocument(await sha256Hex(dossierIdentity(dossier)));
+        if (!allowance.ok) {
+          setBlocked(allowance.reason);
+          return;
+        }
+        unbranded = allowance.source === "plan" || allowance.source === "pack";
+        setAllowanceNote(allowanceText(allowance));
+      }
       // pdf-lib solo se descarga cuando se pide el primer PDF
       const { renderPdf } = await import("@/lib/documentos/pdf");
       const bytes = await renderPdf(
@@ -65,7 +97,7 @@ export function DocumentsView({ set, dossier, assetBase, className }: DocumentsV
           if (!response.ok) throw new Error(`No se ha podido leer el impreso (${response.status})`);
           return new Uint8Array(await response.arrayBuffer());
         },
-        { author: dossier.installer.company || dossier.installer.installerName || undefined, subject: "Instalación eléctrica en baja tensión" },
+        { author: dossier.installer.company || dossier.installer.installerName || undefined, subject: "Instalación eléctrica en baja tensión", unbranded },
       );
       const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
       await saveFile(fileName, new Blob([buffer], { type: "application/pdf" }));
@@ -167,6 +199,12 @@ export function DocumentsView({ set, dossier, assetBase, className }: DocumentsV
       </div>
 
       <div className="border-t border-border px-3 py-3 sm:px-4">
+        {blocked ? <LimitNotice reason={blocked} kind="document" className="mb-3" /> : null}
+        {allowanceNote ? (
+          <p role="status" className="mb-2 text-sm text-muted-foreground">
+            {allowanceNote}
+          </p>
+        ) : null}
         {error ? (
           <p role="alert" className="mb-2 text-sm font-medium text-bad-text">
             {error}

@@ -6,7 +6,7 @@ import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { CreditCard, Eye, EyeOff, LogOut, Trash2, UserRound } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { MIN_PASSWORD_LENGTH } from "@/config/cuentas";
-import { plans } from "@/config/planes";
+import { FREE_MONTHLY_DOCUMENTS, plans } from "@/config/planes";
 import { features } from "@/config/sitio";
 import { authErrorMessage } from "@/lib/cuentas/errores";
 import { getSupabase, type Profile } from "@/lib/cuentas/supabase";
@@ -339,6 +339,19 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
 
   const [profileVersion, setProfileVersion] = useState(0);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [usage, setUsage] = useState<{ free_used: number; plans_used: number } | null>(null);
+
+  useEffect(() => {
+    if (!features.payments) return;
+    let cancelled = false;
+    // Lo gastado este mes (supabase/migrations/0004_limites.sql)
+    supabase.rpc("my_usage").then(({ data }) => {
+      if (!cancelled && data) setUsage(data as { free_used: number; plans_used: number });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase, session.user.id, profileVersion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -416,6 +429,20 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
             <div>
               <dt className={LABEL}>{profile.plan_status === "cancela_al_final" ? "Se acaba el" : "Próxima renovación"}</dt>
               <dd className="text-foreground">{formatDate(profile.plan_period_end)}</dd>
+            </div>
+          ) : null}
+          {profile && usage && profile.plan === "free" ? (
+            <div>
+              <dt className={LABEL}>Documentos gratis este mes</dt>
+              <dd className="font-medium text-foreground">
+                {Math.min(usage.free_used, FREE_MONTHLY_DOCUMENTS)} de {FREE_MONTHLY_DOCUMENTS} usados
+              </dd>
+            </div>
+          ) : null}
+          {profile && usage && profile.plan !== "proPlanos" ? (
+            <div>
+              <dt className={LABEL}>Plano propio</dt>
+              <dd className="font-medium text-foreground">{usage.plans_used > 0 ? "Ya has abierto tu plano (lo puedes volver a abrir)" : "Te queda 1 por abrir"}</dd>
             </div>
           ) : null}
           {profile && profile.document_credits > 0 ? (

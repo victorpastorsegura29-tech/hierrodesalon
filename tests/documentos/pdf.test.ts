@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { inflateSync } from "node:zlib";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { buildDocuments } from "@/lib/documentos/documentos";
@@ -47,5 +48,42 @@ describe("PDF de los documentos", () => {
     const { bytes } = await examplePdf("dwelling", "general");
     expect(new TextDecoder("latin1").decode(bytes.slice(0, 5))).toBe("%PDF-");
     expect(bytes.length).toBeLessThan(100_000);
+  });
+});
+
+describe("marca de InstalaCalc en el PDF", () => {
+  // pdf-lib escribe el texto en hexadecimal (WinAnsi): se busca así en el archivo
+  const hex = (text: string) => [...text].map((char) => char.charCodeAt(0).toString(16).padStart(2, "0").toUpperCase()).join("");
+  const render = async (unbranded: boolean) => {
+    const set = buildDocuments(exampleDossier("dwelling", FIXED_DATE));
+    const bytes = await renderPdf([set.calculations], loadTemplate, { date: new Date("2026-12-14T12:00:00Z"), unbranded });
+    // Las hojas van comprimidas: se descomprime cada «stream» para leer lo que se dibuja
+    const raw = Buffer.from(bytes);
+    const parts: string[] = [];
+    let at = 0;
+    for (;;) {
+      const start = raw.indexOf("stream", at);
+      if (start < 0) break;
+      const dataStart = start + (raw[start + 6] === 0x0d ? 8 : 7);
+      const end = raw.indexOf("endstream", dataStart);
+      if (end < 0) break;
+      try {
+        parts.push(inflateSync(raw.subarray(dataStart, end)).toString("latin1"));
+      } catch {
+        // no es un stream comprimido
+      }
+      at = end + 9;
+    }
+    return parts.join("\n");
+  };
+
+  it("el plan gratis lleva «Hecho con InstalaCalc» al pie", async () => {
+    expect(await render(false)).toContain(hex("Hecho con InstalaCalc"));
+  });
+
+  it("los de pago salen sin la marca, pero con la versión de los datos normativos", async () => {
+    const text = await render(true);
+    expect(text).not.toContain(hex("Hecho con InstalaCalc"));
+    expect(text).toContain(hex("Datos normativos"));
   });
 });
