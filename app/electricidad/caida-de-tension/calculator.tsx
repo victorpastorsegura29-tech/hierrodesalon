@@ -5,6 +5,7 @@ import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspa
 import { FromQuery } from "@/components/calculadora/from-query";
 import { PrefillNotice } from "@/components/calculadora/prefill-notice";
 import { NumberField } from "@/components/calculadora/number-field";
+import { LoadRuleNotice, PowerFactorField, usePowerFactorField } from "@/components/calculadora/power-factor-field";
 import { ResultPanel, type Recommendation } from "@/components/calculadora/result-panel";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
@@ -21,8 +22,10 @@ import {
   type VoltageDropResult,
 } from "@/lib/calc/caida-tension";
 import type { SecondaryValue } from "@/components/calculadora/result-panel";
+import { dischargeMaxLampPower, dischargeMinimumCurrent, dischargeMinimumVA } from "@/lib/cargas/tipos-de-carga";
 import { lineFromQuery, lineToQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
+import { DISCHARGE_LAMP_VA_PER_W } from "@/lib/normativa/receptores";
 import {
   INSULATION_MAX_TEMPERATURE,
   NOMINAL_VOLTAGE,
@@ -104,7 +107,8 @@ const stretchGroups = (["Instalación interior", "Derivación individual", "Lín
 );
 
 const sectionSuggestions = ["1,5", "2,5", "4", "6", "10", "16", "25"];
-const powerFactorSuggestions = ["1", "0,9", "0,85", "0,8"];
+/** Potencia de ejemplo para explicar el 1,8 de las lámparas de descarga (ITC-BT-44). */
+const EXAMPLE_LAMPS_W = 1000;
 
 const MUST_BE_POSITIVE = "Tiene que ser mayor que cero.";
 
@@ -135,7 +139,7 @@ export function VoltageDropCalculator({
   const [loadKind, setLoadKind] = useState<LoadKind>("power");
   const power = usePowerField(prefill?.powerW !== undefined ? toFieldText(prefill.powerW) : "3000");
   const [current, setCurrent] = useState("16");
-  const [powerFactor, setPowerFactor] = useState("0,9");
+  const powerFactor = usePowerFactorField("0,9");
   const [length, setLength] = useState(
     prefill?.lengthM !== undefined ? toFieldText(prefill.lengthM) : prefill ? "" : "25",
   );
@@ -145,7 +149,7 @@ export function VoltageDropCalculator({
   const [stretch, setStretch] = useState<InstallationStretch>(prefill?.stretch ?? "dwelling");
 
   const currentA = parseDecimal(current);
-  const cos = parseDecimal(powerFactor);
+  const cos = powerFactor.value;
   const lengthM = parseDecimal(length);
   const sectionMm2 = parseDecimal(section);
 
@@ -163,6 +167,8 @@ export function VoltageDropCalculator({
   let result: VoltageDropResult | MaxLengthResult | MaxPowerResult | null = null;
   let dropResult: VoltageDropResult | null = null;
   let secondary: SecondaryValue[] = [];
+  // Con lámparas de descarga y «Potencia máx.»: lo que pueden sumar las lámparas (ITC-BT-44)
+  let maxLampPowerW: number | null = null;
   if (question === "drop") {
     const parsed = voltageDropInputSchema.safeParse(raw);
     dropResult = parsed.success ? calculateVoltageDrop(parsed.data) : null;
@@ -204,6 +210,7 @@ export function VoltageDropCalculator({
     const powerResult = parsed.success ? calculateMaxPower(parsed.data) : null;
     result = powerResult;
     if (powerResult) {
+      maxLampPowerW = dischargeMaxLampPower(powerResult.maxPowerW);
       secondary = [
         {
           label: "En kilovatios",
@@ -252,6 +259,23 @@ export function VoltageDropCalculator({
 
   const notPositive = (value: number | null) => (value !== null && value <= 0 ? MUST_BE_POSITIVE : undefined);
 
+  // En la caída solo cuenta el 1,8 de las lámparas de descarga. El 125 % de los
+  // motores (ITC-BT-47) es para que el cable no se caliente, no para la caída.
+  const dischargeRule = powerFactor.rule === "discharge" ? "discharge" : null;
+  const exampleVA = formatNumber(dischargeMinimumVA(EXAMPLE_LAMPS_W), 0);
+  const exampleCurrent = formatCompact(
+    dischargeMinimumCurrent(EXAMPLE_LAMPS_W, lineType, NOMINAL_VOLTAGE[lineType]),
+    2,
+  );
+  const dischargeCurrentTip =
+    lineType === "singlePhase"
+      ? `Si das la intensidad, que sea la de esos voltamperios: ${exampleVA} VA son ${exampleCurrent} A a ${NOMINAL_VOLTAGE.singlePhase} V.`
+      : `Si das la intensidad, que sea la de esos voltamperios: ${exampleVA} VA son ${exampleCurrent} A por fase a ${NOMINAL_VOLTAGE.threePhase} V.`;
+  const dischargeMaxPowerTip =
+    maxLampPowerW !== null
+      ? `Con esta línea, las lámparas pueden sumar como mucho ${formatNumber(maxLampPowerW, 0)} W.`
+      : undefined;
+
   return (
     <CalculatorWorkspace
       notice={
@@ -271,16 +295,13 @@ export function VoltageDropCalculator({
           <SegmentedField label="Tipo de línea" options={lineOptions} value={lineType} onChange={setLineType} />
 
           {question === "power" ? (
-            <NumberField
-              label="Factor de potencia (cos φ)"
-              unit=""
-              value={powerFactor}
-              onChange={setPowerFactor}
-              help="Solo para dar también la intensidad máxima. Lo habitual es 1 en alumbrado y 0,9 en fuerza."
-              warning={cos !== null && (cos <= 0 || cos > 1) ? "El cos φ tiene que estar entre 0 y 1." : undefined}
-              suggestions={powerFactorSuggestions}
-              suggestionsLabel="Valores habituales de cos φ"
-            />
+            <>
+              <PowerFactorField
+                field={powerFactor}
+                help="Solo para dar también la intensidad máxima. Viene en la placa o la ficha del aparato."
+              />
+              <LoadRuleNotice rule={dischargeRule} extra={dischargeMaxPowerTip} />
+            </>
           ) : (
             <SegmentedField label="Dato de la carga" options={loadOptions} value={loadKind} onChange={setLoadKind} />
           )}
@@ -293,7 +314,7 @@ export function VoltageDropCalculator({
               onUnitChange={power.changeUnit}
               value={power.text}
               onChange={power.setText}
-              help="Potencia activa que alimenta la línea. Puedes escribirla en vatios o en kilovatios."
+              help={`Potencia activa que alimenta la línea. Puedes escribirla en vatios o en kilovatios. Si son lámparas de descarga (fluorescentes, vapor de sodio...), la ITC-BT-44 pide calcular con ${formatCompact(DISCHARGE_LAMP_VA_PER_W)} veces su potencia.`}
               warning={notPositive(power.value)}
             />
           ) : (
@@ -306,16 +327,11 @@ export function VoltageDropCalculator({
                 help="Corriente que circula por la línea, en amperios."
                 warning={notPositive(currentA)}
               />
-              <NumberField
-                label="Factor de potencia (cos φ)"
-                unit=""
-                value={powerFactor}
-                onChange={setPowerFactor}
-                help="Entre 0 y 1. Lo habitual es 1 en alumbrado y 0,9 en fuerza."
-                warning={cos !== null && (cos <= 0 || cos > 1) ? "El cos φ tiene que estar entre 0 y 1." : undefined}
-                suggestions={powerFactorSuggestions}
-                suggestionsLabel="Valores habituales de cos φ"
+              <PowerFactorField
+                field={powerFactor}
+                help="Entre 0 y 1. Viene en la placa o la ficha del aparato. Si dudas, 1 es el lado seguro: da la caída más alta."
               />
+              <LoadRuleNotice rule={dischargeRule} extra={dischargeCurrentTip} />
             </>
           )}
 

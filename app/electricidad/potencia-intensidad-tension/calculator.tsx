@@ -3,11 +3,14 @@
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { NumberField } from "@/components/calculadora/number-field";
+import { LoadRuleNotice, PowerFactorField, usePowerFactorField } from "@/components/calculadora/power-factor-field";
 import { ResultPanel, type SecondaryValue } from "@/components/calculadora/result-panel";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
 import { calculatePower, powerInputSchema, type PowerUnknown } from "@/lib/calc/potencia";
+import { dischargeMinimumCurrent, motorCableCurrent } from "@/lib/cargas/tipos-de-carga";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
+import { DISCHARGE_LAMP_VA_PER_W, MOTOR_CABLE_CURRENT_FACTOR } from "@/lib/normativa/receptores";
 import { NOMINAL_VOLTAGE, type LineType } from "@/lib/normativa/rebt";
 
 const unknownOptions = [
@@ -21,7 +24,6 @@ const lineOptions = [
   { value: "threePhase", label: "Trifásica" },
 ] as const;
 
-const powerFactorSuggestions = ["1", "0,9", "0,85", "0,8"];
 const voltageSuggestions = [String(NOMINAL_VOLTAGE.singlePhase), String(NOMINAL_VOLTAGE.threePhase)];
 
 const MUST_BE_POSITIVE = "Tiene que ser mayor que cero.";
@@ -33,11 +35,11 @@ export function PowerCalculator() {
   const [voltage, setVoltage] = useState(String(NOMINAL_VOLTAGE.singlePhase));
   const [current, setCurrent] = useState("16");
   const power = usePowerField("3000");
-  const [powerFactor, setPowerFactor] = useState("0,9");
+  const powerFactor = usePowerFactorField("0,9");
 
   const voltageV = parseDecimal(voltage);
   const currentA = parseDecimal(current);
-  const cos = parseDecimal(powerFactor);
+  const cos = powerFactor.value;
 
   // Al cambiar el tipo de línea, la tensión pasa a la nominal de la nueva
   // línea solo si el usuario no había escrito otra distinta.
@@ -58,6 +60,19 @@ export function PowerCalculator() {
 
   const secondary: SecondaryValue[] = [];
   if (result) {
+    // Reglas de la norma según el tipo de carga elegido. El 1,8 de la ITC-BT-44
+    // va sobre la potencia de las lámparas, así que solo sale cuando es un dato.
+    if (powerFactor.rule === "discharge" && result.solveFor === "current") {
+      secondary.push({
+        label: `Mínimo a prever, ${formatCompact(DISCHARGE_LAMP_VA_PER_W)} × P (ITC-BT-44)`,
+        value: `${formatCompact(dischargeMinimumCurrent(result.powerW, lineType, result.voltageV), 2)} A`,
+      });
+    } else if (powerFactor.rule === "motor") {
+      secondary.push({
+        label: `Para la sección, ${formatCompact(MOTOR_CABLE_CURRENT_FACTOR * 100)} % (ITC-BT-47)`,
+        value: `${formatCompact(motorCableCurrent(result.currentA), 2)} A`,
+      });
+    }
     if (result.solveFor === "power") {
       secondary.push({ label: "En kilovatios", value: `${formatCompact(result.powerW / 1000, 3)} kW` });
     } else {
@@ -122,16 +137,11 @@ export function PowerCalculator() {
             />
           ) : null}
 
-          <NumberField
-            label="Factor de potencia (cos φ)"
-            unit=""
-            value={powerFactor}
-            onChange={setPowerFactor}
-            help="Entre 0 y 1. Es 1 en cargas resistivas (calefacción, termo) y suele estar entre 0,8 y 0,9 en motores."
-            warning={cos !== null && (cos <= 0 || cos > 1) ? "El cos φ tiene que estar entre 0 y 1." : undefined}
-            suggestions={powerFactorSuggestions}
-            suggestionsLabel="Valores habituales de cos φ"
+          <PowerFactorField
+            field={powerFactor}
+            help="Entre 0 y 1. Viene en la placa o la ficha del aparato. Es 1 en cargas resistivas (calefacción, termo) y suele estar entre 0,8 y 0,9 en motores."
           />
+          <LoadRuleNotice rule={powerFactor.rule} />
         </>
       }
       result={

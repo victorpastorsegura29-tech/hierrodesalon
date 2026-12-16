@@ -5,8 +5,10 @@
 // calculadora, así que nunca se desajustan.
 
 import { calculatePower } from "@/lib/calc/potencia";
+import { LOAD_TYPES } from "@/lib/cargas/tipos-de-carga";
 import type { Faq } from "@/content/preguntas";
-import { formatNumber } from "@/lib/formato";
+import { formatCompact, formatNumber } from "@/lib/formato";
+import { DISCHARGE_LAMP_VA_PER_W, MOTOR_CABLE_CURRENT_FACTOR } from "@/lib/normativa/receptores";
 import { NOMINAL_VOLTAGE } from "@/lib/normativa/rebt";
 
 const U1 = NOMINAL_VOLTAGE.singlePhase;
@@ -41,12 +43,12 @@ export const powerFaqs: Faq[] = [
   {
     question: "¿Qué cos φ pongo si no lo sé?",
     answer:
-      "Mira primero la placa de características del receptor. Si no lo tienes, como orientación: 1 en cargas resistivas (calefacción, termo, horno), y entre 0,8 y 0,9 en motores. Ante la duda, un valor más bajo da una intensidad mayor, que es el lado seguro para dimensionar.",
+      `Mira primero la placa de características del receptor. Si no la tienes, elige el tipo de carga y se rellena con un valor orientativo: ${formatCompact(LOAD_TYPES.resistive.powerFactor)} en cargas resistivas (calefacción, termo, horno) y halógenas, ${formatCompact(LOAD_TYPES.discharge.powerFactor)} en fluorescentes y en LED de más de 25 W, ${formatCompact(LOAD_TYPES.ledSmall.powerFactor)} en bombillas LED pequeñas y ${formatCompact(LOAD_TYPES.motorSinglePhase.powerFactor)} o ${formatCompact(LOAD_TYPES.motorThreePhase.powerFactor)} en motores. Ante la duda, un valor más bajo da una intensidad mayor, que es el lado seguro para dimensionar.`,
   },
   {
     question: "¿La intensidad que sale es la que tiene que aguantar el cable?",
     answer:
-      "Es la intensidad de la carga, que es el punto de partida. Para elegir el cable hay que comparar esa intensidad con la que admite el cable según cómo está instalado, y comprobar además la caída de tensión y la protección.",
+      `Es la intensidad de la carga, que es el punto de partida. Para elegir el cable hay que comparar esa intensidad con la que admite el cable según cómo está instalado, y comprobar además la caída de tensión y la protección. Con un motor, la ITC-BT-47 pide que el cable aguante el ${formatCompact(MOTOR_CABLE_CURRENT_FACTOR * 100)} % de su intensidad a plena carga; con lámparas de descarga, la ITC-BT-44 pide prever ${formatCompact(DISCHARGE_LAMP_VA_PER_W)} veces su potencia en voltamperios. Si calculas la intensidad y eliges ese tipo de carga, la calculadora te da esa cifra.`,
   },
 ];
 

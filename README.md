@@ -48,6 +48,7 @@ Otros comandos:
 | `components/confianza/`   | Etiqueta de norma, aviso de responsabilidad, pago seguro                   |
 | `lib/calc/`               | Cálculos como funciones puras (sin nada de interfaz)                       |
 | `lib/normativa/`          | Valores normativos con su artículo. Los pendientes llevan `// VERIFICAR`   |
+| `lib/cargas/`             | cos φ orientativo por tipo de aparato (no es norma: el bueno es la placa)  |
 | `lib/demo/`               | Tablas inventadas para probar la sección de cable. Nunca salen publicadas  |
 | `lib/calculadoras.ts`     | Catálogo de calculadoras: nombre, URL, norma y si está publicada           |
 | `config/sitio.ts`         | Nombre, dominio e interruptores de lo que aún no está construido           |

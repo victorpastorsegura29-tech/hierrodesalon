@@ -6,6 +6,7 @@
 // desajustan si cambia un valor en /lib/normativa.
 
 import { calculateVoltageDrop } from "@/lib/calc/caida-tension";
+import { LOAD_TYPES } from "@/lib/cargas/tipos-de-carga";
 import type { Faq } from "@/content/preguntas";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { CONDUCTIVITY, VOLTAGE_DROP_LIMITS } from "@/lib/normativa/rebt";
@@ -54,7 +55,7 @@ export const voltageDropFaqs: Faq[] = [
   {
     question: "¿Qué cos φ pongo?",
     answer:
-      "Solo hace falta si das la carga como intensidad. Si no conoces el del receptor, lo habitual es usar 1 en alumbrado y 0,9 en fuerza. Si das la carga como potencia activa, el cos φ no interviene en esta fórmula.",
+      `Solo hace falta si das la carga como intensidad (o para ver la intensidad que corresponde a la potencia máxima). Si das la carga como potencia activa, el cos φ no interviene en esta fórmula. Si no conoces el del receptor, elige el tipo de carga y se rellena con un valor orientativo: ${formatCompact(LOAD_TYPES.resistive.powerFactor)} en resistencias y halógenas, ${formatCompact(LOAD_TYPES.discharge.powerFactor)} en fluorescentes y en LED de más de 25 W, ${formatCompact(LOAD_TYPES.ledSmall.powerFactor)} en bombillas LED pequeñas y ${formatCompact(LOAD_TYPES.motorSinglePhase.powerFactor)} o ${formatCompact(LOAD_TYPES.motorThreePhase.powerFactor)} en motores. El dato bueno está en la placa del aparato. Con la intensidad, ante la duda, 1 es el lado seguro: da la caída más alta.`,
   },
   {
     question: "¿La caída de la derivación individual se suma a la de la instalación interior?",

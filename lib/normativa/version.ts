@@ -14,7 +14,9 @@
 // nombres de los métodos A1 a G se comprueban con las filas de esa tabla.
 // 0.6.1: autoconsumo (RD 244/2019 a 27/11/2026, RD 1699/2011, ITC-BT-03, 04 y 40) en autoconsumo.ts.
 // 0.6.2: ITC-BT-52 (recarga de vehículo eléctrico) e ITC-BT-10 apdo. 5, leídas en boe.es el 15/12/2026.
-export const NORMATIVE_VERSION = "0.6.2-revision-parcial";
+// 0.6.3: receptores.ts con la ITC-BT-44 (1,8 en lámparas de descarga), la ITC-BT-47 (125 % en motores)
+// y el factor de desplazamiento mínimo de los LED (Reglamento (UE) 2019/2020), leídos en boe.es el 16/12/2026.
+export const NORMATIVE_VERSION = "0.6.3-revision-parcial";
 
 /**
  * Fecha (AAAA-MM-DD) de la última revisión de los valores contra el texto
