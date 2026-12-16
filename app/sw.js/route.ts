@@ -1,5 +1,8 @@
 import { buildServiceWorker } from "@/lib/offline/service-worker";
 
+// Se genera una sola vez al compilar: la web se publica como archivos estáticos.
+export const dynamic = "force-static";
+
 // Sirve el service worker en /sw.js (tiene que estar en la raíz para poder
 // encargarse de toda la web). El sello cambia en cada compilación.
 export function GET() {

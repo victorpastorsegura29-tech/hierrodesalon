@@ -9,11 +9,8 @@ export const siteConfig = {
   headline: "Calcula, cumple la norma y entrega el informe en 1 minuto",
   description:
     "Calculadoras técnicas gratuitas para instaladores eléctricos y de telecomunicaciones en España, con el cálculo paso a paso y la referencia al REBT y al reglamento de ICT.",
-  /**
-   * Dirección pública de la web, sin barra final.
-   * PENDIENTE: cambiar por el dominio definitivo cuando se compre.
-   */
-  url: "https://hierrodesalon.com",
+  /** Dirección pública de la web, sin barra final. */
+  url: "https://instalacalc.es",
   locale: "es-ES",
 } as const;
 

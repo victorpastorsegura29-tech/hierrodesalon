@@ -1,6 +1,9 @@
 import type { MetadataRoute } from "next";
 import { siteConfig } from "@/config/sitio";
 
+// Se genera una sola vez al compilar: la web se publica como archivos estáticos.
+export const dynamic = "force-static";
+
 // Ficha de la app: es lo que lee el móvil para ofrecer "Instalar" o
 // "Añadir a pantalla de inicio" y para abrirla a pantalla completa.
 export default function manifest(): MetadataRoute.Manifest {

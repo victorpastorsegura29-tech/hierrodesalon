@@ -1,0 +1,10 @@
+# Cabeceras que aplica Cloudflare Pages.
+# El service worker nunca se guarda en cachés intermedias: así el móvil
+# nota enseguida que hay versión nueva.
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+  Content-Type: application/javascript; charset=utf-8
+
+# Los archivos de Next llevan su huella en el nombre: se pueden guardar un año.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
