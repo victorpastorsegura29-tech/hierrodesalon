@@ -13,7 +13,7 @@
 //   node tests/navegador/medir-visor.cjs --url http://localhost:3000
 //   node tests/navegador/medir-visor.cjs --url http://localhost:3000 --movil
 //
-// Opciones: --vivienda (mide el piso de ejemplo: abrir, girar, ocultar un
+// Opciones: --cpu n (con --movil; 6 = móvil lento), --vivienda (mide el piso de ejemplo: abrir, girar, ocultar un
 // circuito, elegir otro y cambiar de tema), --movil (390 × 844, CPU cuatro
 // veces más lenta y toques de verdad), --salida archivo.json (guarda los datos), --pausa ms (espera tras
 // cada paso; por defecto 3000) y --cabeza (abre la ventana del navegador).
@@ -33,6 +33,8 @@ function option(name, fallback) {
 
 const BASE = String(option("url", "http://localhost:3000")).replace(/\/$/, "");
 const MOBILE = option("movil", false) === true;
+/** Cuántas veces más lenta va la CPU en --movil (4 = gama media, 6 = móvil lento). */
+const CPU_RATE = Number(option("cpu", 4));
 const OUT = option("salida", null);
 const PAUSE_MS = Number(option("pausa", 3000));
 const HEADED = option("cabeza", false) === true;
@@ -123,7 +125,7 @@ async function main() {
     localStorage.setItem("tema", "light");
     document.documentElement.setAttribute("data-theme", "light");
   });
-  if (MOBILE) await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  if (MOBILE) await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_RATE });
 
   const metric = async (name) => {
     const { metrics } = await cdp.send("Performance.getMetrics");

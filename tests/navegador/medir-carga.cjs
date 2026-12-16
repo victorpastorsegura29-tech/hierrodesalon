@@ -14,7 +14,7 @@
 //   node tests/navegador/medir-carga.cjs --url http://localhost:3100
 //   node tests/navegador/medir-carga.cjs --url http://localhost:3100 --movil
 //
-// Opciones: --veces n (repite cada página y da la mediana; por defecto 3),
+// Opciones: --cpu n (con --movil; 6 = móvil lento), --veces n (repite cada página y da la mediana; por defecto 3),
 // --paginas /,/planos (solo esas) y --salida archivo.json.
 
 const { chromium } = require("playwright");
@@ -29,6 +29,8 @@ function option(name, fallback) {
 
 const BASE = String(option("url", "http://localhost:3000")).replace(/\/$/, "");
 const MOBILE = option("movil", false) === true;
+/** Cuántas veces más lenta va la CPU en --movil (4 = gama media, 6 = móvil lento). */
+const CPU_RATE = Number(option("cpu", 4));
 const RUNS = Number(option("veces", 3));
 const OUT = option("salida", null);
 const PAGES = option("paginas", null)
@@ -79,7 +81,7 @@ async function measure(browser, path) {
   await cdp.send("Network.enable");
   await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
   if (MOBILE) {
-    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_RATE });
     await cdp.send("Network.emulateNetworkConditions", {
       offline: false,
       latency: 150,

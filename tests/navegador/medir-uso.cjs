@@ -9,9 +9,10 @@
 //   node tests/navegador/medir-uso.cjs --url http://localhost:3100 [--movil]
 //     [--pdf ruta/a/plano.pdf] [--salida archivo.json]
 //
-// --movil: 390 × 844 y CPU cuatro veces más lenta. En un equipo sin tarjeta
-// gráfica el 3D va con SwiftShader: los tiempos sirven para comparar antes y
-// después, no como lo que verá un móvil de verdad.
+// --movil: 390 × 844 y CPU cuatro veces más lenta (--cpu 6 para un móvil
+// lento). En un equipo sin tarjeta gráfica el 3D va con SwiftShader: los
+// tiempos sirven para comparar antes y después, no como lo que verá un móvil
+// de verdad.
 
 const { chromium } = require("playwright");
 const fs = require("node:fs");
@@ -25,6 +26,8 @@ function option(name, fallback) {
 
 const BASE = String(option("url", "http://localhost:3000")).replace(/\/$/, "");
 const MOBILE = option("movil", false) === true;
+/** Cuántas veces más lenta va la CPU en --movil (4 = gama media, 6 = móvil lento). */
+const CPU_RATE = Number(option("cpu", 4));
 const PDF = option("pdf", null);
 const OUT = option("salida", null);
 
@@ -52,7 +55,7 @@ async function newPage(browser) {
   await page.addInitScript(instrument);
   if (MOBILE) {
     const cdp = await context.newCDPSession(page);
-    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_RATE });
   }
   return { context, page };
 }

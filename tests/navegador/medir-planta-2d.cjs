@@ -64,7 +64,7 @@ function summary(frames) {
     if (message.type() === "error") errors.push(message.text());
   });
   await page.goto(`${BASE}/planos`, { waitUntil: "networkidle", timeout: 180000 });
-  await page.locator('input[aria-label="Archivos DXF del plano"]').setInputFiles(files);
+  await page.locator('input[aria-label="Archivos DXF o PDF del plano"]').setInputFiles(files);
   const card = page.locator("#modelo-del-edificio");
   await card.waitFor({ timeout: 180000 });
   await card.locator("[role=application][data-ready=true]").first().waitFor({ timeout: 180000 });
