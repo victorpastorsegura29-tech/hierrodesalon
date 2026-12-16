@@ -36,10 +36,10 @@ export const features = {
   /** Informes PDF y pagos con Stripe (fase 6). */
   reports: false,
   /**
-   * Pagos con Stripe. En esta rama está en true para probar en modo de prueba en
-   * la vista previa. ¡NO subir a main así hasta que el titular active los cobros reales!
+   * Pagos con Stripe. Apagado en la web publicada hasta que el titular active los
+   * cobros reales; en la rama de la vista previa está en true (modo de prueba).
    */
-  payments: true,
+  payments: false,
 } as const;
 
 /** Texto fijo de responsabilidad que acompaña a cada resultado y a cada PDF. */
