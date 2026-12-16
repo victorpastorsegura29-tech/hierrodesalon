@@ -4,6 +4,10 @@ import { ArrowRight, BookOpenCheck, Check, EyeOff, ListChecks, UserX } from "luc
 import { CalculatorGrid } from "@/components/inicio/calculator-grid";
 import { FaqList } from "@/components/inicio/faq-list";
 import { Hero } from "@/components/inicio/hero";
+import { CalculatorSearch } from "@/components/inicio/calculator-search";
+import { HeroDemo } from "@/components/inicio/hero-demo";
+import { MainTools } from "@/components/inicio/main-tools";
+import { WorkTools } from "@/components/inicio/work-tools";
 import { RecentCalcsStrip } from "@/components/historial/saved-list";
 import { PricingCards } from "@/components/inicio/pricing-cards";
 import { ReportSheet } from "@/components/inicio/report-sheet";
@@ -16,7 +20,7 @@ import { features, siteConfig } from "@/config/sitio";
 import { faqs } from "@/content/preguntas";
 
 export const metadata: Metadata = {
-  title: { absolute: `${siteConfig.name} · Calculadoras REBT e ICT para instaladores` },
+  title: { absolute: `${siteConfig.name} · Planos, memorias y cálculos para instaladores` },
   description: siteConfig.description,
   alternates: { canonical: "/" },
 };
@@ -25,7 +29,7 @@ const trustPoints = [
   {
     icon: BookOpenCheck,
     title: "Normativa a la vista",
-    text: "Cada calculadora indica la norma y el artículo en que se basa.",
+    text: "Cada herramienta indica la norma y el artículo en que se basa.",
   },
   {
     icon: ListChecks,
@@ -35,13 +39,19 @@ const trustPoints = [
   {
     icon: UserX,
     title: "Sin registro",
-    text: "Entras, calculas y listo. Sin cuenta y sin dar tu correo.",
+    text: "Entras y trabajas. Sin cuenta y sin dar tu correo.",
   },
   {
     icon: EyeOff,
     title: "Sin publicidad",
     text: "Ni anuncios ni venta de datos a terceros.",
   },
+];
+
+const calculatorPromises = [
+  "Gratis y sin registro, también sin cobertura si instalas la app",
+  "La norma y el artículo a la vista en cada resultado",
+  "Paso a paso con la fórmula y los valores sustituidos",
 ];
 
 const reportContents = [
@@ -78,12 +88,56 @@ export default function HomePage() {
       </section>
 
       <Section
-        id="calculadoras"
-        eyebrow="Calculadoras"
-        title="Elige el cálculo que necesitas"
-        intro="Todas siguen el mismo formato: datos, resultado con semáforo de cumplimiento y cálculo paso a paso."
+        id="que-puedes-hacer"
+        eyebrow="Qué puedes hacer"
+        title="El trabajo de oficina de una instalación, en un mismo sitio"
+        intro="Empieza por el plano o por los datos que ya tienes. Cada herramienta cita el artículo de la norma en que se basa, para que puedas comprobarlo."
       >
-        <div className="mt-10 grid gap-12">
+        <MainTools />
+      </Section>
+
+      <Section
+        id="en-la-obra"
+        eyebrow="En la obra"
+        title="Y para el día a día, desde el móvil"
+        intro="Herramientas pequeñas para lo que se apunta y se entrega a pie de obra."
+        className="border-y border-border bg-card"
+      >
+        <WorkTools />
+      </Section>
+
+      <Section
+        id="calculadoras"
+        eyebrow="Calculadoras gratis"
+        title="Cuando solo necesitas un cálculo"
+        intro="Caída de tensión, sección de cable, previsión de cargas, niveles de señal y más. Cada una da el resultado, dice si cumple y enseña el cálculo paso a paso."
+      >
+        <div className="mt-10 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12">
+          <Reveal className="lg:pt-2">
+            <CalculatorSearch />
+            <ul className="mt-6 grid gap-3">
+              {calculatorPromises.map((item) => (
+                <li key={item} className="flex items-start gap-3 text-base leading-snug text-foreground">
+                  <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-tag border border-input bg-card">
+                    <Check aria-hidden className="size-3.5 text-foreground" strokeWidth={2.5} />
+                  </span>
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </Reveal>
+          <Reveal delay={120} className="mx-auto w-full max-w-md lg:max-w-none">
+            <HeroDemo />
+            <Link
+              href="/electricidad/caida-de-tension"
+              className="group mt-3 inline-flex min-h-12 items-center gap-1.5 text-[0.9375rem] font-semibold text-primary-text"
+            >
+              Probar esta calculadora
+              <ArrowRight aria-hidden className="size-4 transition-transform duration-200 ease-out group-hover:translate-x-1" />
+            </Link>
+          </Reveal>
+        </div>
+        <div className="mt-14 grid gap-12">
           <CalculatorGrid category="electricidad" withHeading />
           <CalculatorGrid category="ict" withHeading />
         </div>
@@ -158,16 +212,19 @@ export default function HomePage() {
         <Reveal className="mx-auto flex max-w-6xl flex-col items-start gap-6 px-4 py-14 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:py-16">
           <div>
             <h2 className="text-[1.875rem] leading-[1.05] font-extrabold tracking-[-0.025em] text-balance text-foreground">
-              Haz tu próximo cálculo en un minuto
+              Empieza con lo que tengas a mano
             </h2>
-            <p className="mt-2 text-lg text-muted-foreground">Sin registro y con la norma a la vista.</p>
+            <p className="mt-2 text-lg text-muted-foreground">Un plano, los datos de la instalación o un solo cálculo. Sin registro.</p>
           </div>
           <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-            <Link href="/electricidad" className={buttonVariants({ variant: "primary", size: "lg" })}>
-              Calculadoras de electricidad
+            <Link href="/planos" className={buttonVariants({ variant: "primary", size: "lg" })}>
+              Subir un plano
             </Link>
-            <Link href="/ict" className={buttonVariants({ variant: "outline", size: "lg" })}>
-              Calculadoras de ICT
+            <Link href="/documentos" className={buttonVariants({ variant: "outline", size: "lg" })}>
+              Hacer una memoria
+            </Link>
+            <Link href="#calculadoras" className={buttonVariants({ variant: "outline", size: "lg" })}>
+              Ver calculadoras
             </Link>
           </div>
         </Reveal>

@@ -4,11 +4,11 @@ export const siteConfig = {
   /** Nombre comercial (provisional). */
   name: "InstalaCalc",
   /** Frase corta que acompaña al nombre en títulos y pie. */
-  tagline: "Calculadoras para instaladores eléctricos y de telecomunicaciones",
+  tagline: "Planos, memorias y cálculos para instaladores eléctricos y de telecomunicaciones",
   /** Titular de la portada. */
-  headline: "Calcula, cumple la norma y entrega el informe en 1 minuto",
+  headline: "Del plano a la memoria técnica, sin pelearte con el papeleo",
   description:
-    "Calculadoras técnicas gratuitas para instaladores eléctricos y de telecomunicaciones en España, con el cálculo paso a paso y la referencia al REBT y al reglamento de ICT.",
+    "Medición de cable sobre plano, memoria técnica y boletín, presupuestos y calculadoras gratuitas para instaladores eléctricos y de telecomunicaciones en España, con la referencia al REBT y al reglamento de ICT.",
   /** Dirección pública de la web, sin barra final. */
   url: "https://instalacalc.es",
   locale: "es-ES",

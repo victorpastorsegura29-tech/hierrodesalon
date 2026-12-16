@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 // Botón base (convención de shadcn/ui). Todos miden al menos 48 px de alto
 // para poder pulsarse con guantes, y al pulsarlos se encogen un poco.
-export const buttonVariants = cva(
+const buttonStyles = cva(
   "inline-flex min-h-12 select-none items-center justify-center gap-2 rounded-control border-[1.5px] border-transparent px-5 text-[0.9375rem] font-semibold whitespace-nowrap transition-[background-color,border-color,color,translate,scale,box-shadow] duration-[120ms] active:scale-[0.975] active:duration-[90ms] disabled:pointer-events-none disabled:opacity-55 aria-disabled:pointer-events-none aria-disabled:opacity-55 [&_svg]:size-[1.125rem] [&_svg]:shrink-0",
   {
     variants: {
@@ -34,9 +34,19 @@ export const buttonVariants = cva(
   },
 );
 
+/**
+ * Clases del botón ya resueltas: el borde de la variante (por ejemplo, el de
+ * tinta de «outline») sustituye al transparente de la base. Sin pasar por cn,
+ * las dos clases de borde quedaban a la vez y ganaba la transparente, así que
+ * un enlace con aspecto de botón «outline» salía sin borde.
+ */
+export function buttonVariants(props?: Parameters<typeof buttonStyles>[0]): string {
+  return cn(buttonStyles(props));
+}
+
 export interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {
+    VariantProps<typeof buttonStyles> {
   /** Muestra el estado de carga y bloquea el botón. */
   loading?: boolean;
 }

@@ -93,14 +93,14 @@ export function SiteHeader() {
         </Link>
 
         {/* Menú de escritorio */}
-        <nav aria-label="Principal" className="hidden items-center gap-1 md:flex">
+        <nav aria-label="Principal" className="hidden items-center gap-1 lg:flex">
           {mainNav.map((item) => (
             <Link
               key={item.href}
               href={item.href}
               aria-current={isActive(item.href) ? "page" : undefined}
               className={cn(
-                "flex min-h-12 items-center rounded-control px-3.5 text-[0.9375rem] font-medium text-muted-foreground transition-colors hover:text-foreground",
+                "flex min-h-12 items-center rounded-control px-3 text-[0.9375rem] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground",
                 isActive(item.href) && "text-foreground",
               )}
             >
@@ -121,7 +121,7 @@ export function SiteHeader() {
         </nav>
 
         {/* Controles del móvil */}
-        <div className="flex items-center md:hidden">
+        <div className="flex items-center lg:hidden">
           <ObraToggle />
           <ThemeToggle />
           <button
@@ -145,7 +145,7 @@ export function SiteHeader() {
         aria-label="Principal"
         hidden={menu === "closed"}
         className={cn(
-          "relative border-b border-border bg-background px-4 pt-1 pb-4 shadow-raised md:hidden",
+          "relative border-b border-border bg-background px-4 pt-1 pb-4 shadow-raised lg:hidden",
           menu === "open" ? "menu-in" : menu === "closing" ? "menu-out" : null,
         )}
       >

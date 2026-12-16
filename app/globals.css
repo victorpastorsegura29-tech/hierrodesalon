@@ -238,6 +238,9 @@
     font-family: var(--font-display);
     font-stretch: 88%;
     font-feature-settings: normal;
+    /* Archivo estrecha y con las letras apretadas deja el espacio entre
+       palabras muy corto («Pagaspor ahorrar»): se abre un poco. */
+    word-spacing: 0.12em;
   }
 
   :where(h1):not([data-print-root] *) {
@@ -693,6 +696,7 @@ html[data-theme-switching] .site-header {
   font-stretch: 88%;
   font-feature-settings: normal;
   letter-spacing: -0.025em;
+  word-spacing: 0.12em;
 }
 
 /* Frase subrayada en flúor dentro de un titular. El texto va siempre en

@@ -13,6 +13,18 @@ function formatReviewDate(isoDate: string): string {
 
 const footerLinks = [
   {
+    title: "Herramientas",
+    links: [
+      { href: "/planos", label: "Planos y metros de cable" },
+      { href: "/documentos", label: "Memoria y boletín" },
+      { href: "/presupuesto", label: "Presupuesto" },
+      { href: "/acta-pruebas", label: "Acta de pruebas" },
+      { href: "/partes", label: "Partes de trabajo" },
+      { href: "/agenda", label: "Agenda" },
+      { href: "/guardados", label: "Cálculos guardados" },
+    ],
+  },
+  {
     title: "Calculadoras",
     links: [
       { href: "/electricidad", label: "Electricidad (REBT)" },
@@ -37,7 +49,7 @@ export function SiteFooter() {
     // El pie es una pantalla oscura en los dos temas: lleva data-theme="dark"
     // para que dentro valgan los colores del modo oscuro y el logo invertido.
     <footer data-theme="dark" className="mt-auto border-t border-display-line bg-display text-foreground">
-      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr]">
+      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
         <div className="max-w-sm">
           <Logo />
           <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{siteConfig.tagline}.</p>

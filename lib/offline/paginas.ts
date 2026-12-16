@@ -7,6 +7,7 @@
 // worker; los archivos de /public que no salen en el HTML van en offlineAssets.
 
 import { calculatorPath, calculators, categories } from "@/lib/calculadoras";
+import { homeImagePaths } from "@/components/inicio/home-images";
 import { MTD_VALENCIA_FILES, MTD_VALENCIA_SOURCE } from "@/lib/documentos/modelos/valencia/origen";
 
 /** Página que se enseña si se abre sin cobertura algo que no está guardado. */
@@ -42,5 +43,6 @@ export function offlineAssets(): string[] {
   // Iconos de la app (los del manifest): el navegador solo los pide al
   // instalarla, así que se guardan de antemano.
   const icons = ["/iconos/icon-192.png", "/iconos/icon-512.png", "/iconos/icon-maskable-512.png"];
-  return [MTD_VALENCIA_FILES.pdf, ...pages, ...icons];
+  // Capturas de la portada: van en <img>, que el service worker no busca en el HTML.
+  return [MTD_VALENCIA_FILES.pdf, ...pages, ...icons, ...homeImagePaths];
 }
