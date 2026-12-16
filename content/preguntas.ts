@@ -42,6 +42,6 @@ export const faqs: Faq[] = [
   {
     question: "¿Qué pasa con mis datos?",
     answer:
-      "Para usar las calculadoras no tienes que dar ningún dato: el cálculo se hace en tu propio navegador. No hay publicidad ni se venden datos a nadie.",
+      "Para usar las calculadoras no tienes que dar ningún dato: el cálculo se hace en tu propio navegador. No hay publicidad ni se venden datos a nadie. Para saber cuántas visitas tiene cada página usamos Cloudflare Web Analytics, que no usa cookies ni sigue a nadie de una web a otra.",
   },
 ];

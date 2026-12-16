@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { BookOpenCheck, EyeOff, ListChecks, UserX } from "lucide-react";
+import { JsonLd } from "@/components/confianza/json-ld";
 import { RecentCalcsStrip } from "@/components/historial/saved-list";
 import { Hero } from "@/components/inicio/hero";
 import { Section } from "@/components/inicio/section";
@@ -44,6 +45,26 @@ const trustPoints = [
 export default function HomePage() {
   return (
     <>
+      {/* Datos para Google: el nombre del sitio y quién lo publica */}
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "WebSite",
+          name: siteConfig.name,
+          url: siteConfig.url,
+          inLanguage: "es",
+          description: siteConfig.description,
+        }}
+      />
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          name: siteConfig.name,
+          url: siteConfig.url,
+          logo: `${siteConfig.url}/iconos/icon-512.png`,
+        }}
+      />
       <Hero />
 
       {/* Solo aparece si ya hay cálculos guardados en este dispositivo */}

@@ -87,8 +87,23 @@ export const metadata: Metadata = {
   applicationName: siteConfig.name,
   // iPhone: al añadirla a la pantalla de inicio se abre como app.
   appleWebApp: { capable: true, title: siteConfig.name, statusBarStyle: "default" },
-  // La web no se indexa hasta la publicación de la fase 4.
-  robots: { index: false, follow: false },
+  // Se indexa desde el 16-dic-2026. Las páginas que guardan datos en el
+  // propio navegador (agenda, guardados) y la de sin conexión llevan su propio
+  // noindex. El sitemap y el robots.txt salen de app/sitemap.ts y app/robots.ts.
+  robots: { index: true, follow: true },
+  // Vista previa al compartir un enlace (WhatsApp, Telegram, redes...).
+  // La imagen es app/opengraph-image.png y vale para todas las páginas.
+  openGraph: {
+    type: "website",
+    siteName: siteConfig.name,
+    locale: "es_ES",
+    // Sin título ni descripción aquí: si no, todas las páginas compartirían
+    // los de la portada. Sin ellos, las redes usan el <title> y la
+    // descripción de cada página.
+  },
+  twitter: { card: "summary_large_image" },
+  // Para el alta en Google Search Console se usa el registro DNS del dominio,
+  // así que aquí no hace falta ninguna etiqueta de verificación.
 };
 
 export const viewport: Viewport = {
