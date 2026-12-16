@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X } from "lucide-react";
+import { Calculator, Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LoadLine } from "./load-line";
 import { Logo } from "./logo";
@@ -100,10 +100,11 @@ export function SiteHeader() {
               href={item.href}
               aria-current={isActive(item.href) ? "page" : undefined}
               className={cn(
-                "flex min-h-12 items-center rounded-control px-3 text-[0.9375rem] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground",
+                "flex min-h-12 items-center gap-1.5 rounded-control px-3 text-[0.9375rem] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground",
                 isActive(item.href) && "text-foreground",
               )}
             >
+              {item.calculator ? <Calculator aria-hidden className="size-4 shrink-0" /> : null}
               <span
                 className={cn(
                   // El enlace de la página abierta lleva un subrayado de tinta de 2 px
@@ -161,11 +162,12 @@ export function SiteHeader() {
                 aria-current={isActive(item.href) ? "page" : undefined}
                 onClick={() => setOpen(false)}
                 className={cn(
-                  "flex min-h-14 items-center rounded-control px-3 text-lg font-medium text-foreground hover:bg-muted",
+                  "flex min-h-14 items-center gap-2.5 rounded-control px-3 text-lg font-medium text-foreground hover:bg-muted",
                   isActive(item.href) && "bg-muted",
                 )}
               >
-                {item.label}
+                {item.calculator ? <Calculator aria-hidden className="size-5 shrink-0 text-muted-foreground" /> : null}
+                {item.mobileLabel ?? item.label}
               </Link>
             </li>
           ))}
