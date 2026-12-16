@@ -55,6 +55,17 @@ Otros comandos:
 | `config/planes.ts`        | Planes y precios                                                           |
 | `content/`                | Textos: preguntas frecuentes y explicación de cada calculadora             |
 | `tests/`                  | Tests automáticos: ejemplos resueltos a mano de cada calculadora           |
+| `functions/`              | Lo poco que corre en el servidor (Cloudflare Pages Functions)              |
+
+### Lista «Avísame cuando salga Pro»
+
+El formulario de `/precios` envía el correo a `functions/api/avisame.ts`, que lo
+guarda en el almacén KV de Cloudflare «instalacalc-avisos-pro» (datos en la UE).
+En el proyecto de Pages tiene que estar enlazado con el nombre `AVISOS_PRO`
+(Configuración → Enlaces), en Preview y en Production; si falta, el formulario
+avisa de que la lista no está activa. Los correos se ven en Cloudflare →
+Storage & databases → Workers KV → instalacalc-avisos-pro (uno por clave
+`correo:...`). Después de enviar el aviso, se borra la lista.
 
 ## Reglas del proyecto
 
