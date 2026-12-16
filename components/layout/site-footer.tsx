@@ -25,10 +25,11 @@ const footerLinks = [
       { href: "/precios", label: "Precios" },
       { href: "/instalar", label: "Instalar la app (sin cobertura)" },
       { href: "/#preguntas", label: "Preguntas frecuentes" },
+      { href: "/quienes-somos", label: "Quiénes somos" },
     ],
   },
-  // Las páginas legales (aviso legal, privacidad, cookies y condiciones) y
-  // "Sobre InstalaCalc" se enlazarán aquí en la fase 4, antes de publicar.
+  // Las páginas legales (aviso legal, privacidad, cookies y condiciones) se
+  // enlazarán aquí en la fase 4, antes de publicar.
 ];
 
 export function SiteFooter() {

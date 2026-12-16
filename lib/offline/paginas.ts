@@ -17,6 +17,7 @@ const EXTRA_OFFLINE_PAGES = [
   "/",
   "/precios",
   "/instalar",
+  "/quienes-somos",
   "/planos",
   "/planos/bloques",
   "/documentos",
