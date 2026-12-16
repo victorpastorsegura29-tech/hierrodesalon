@@ -13,6 +13,7 @@ import { circuitColor } from "./colores";
 import { GLYPH_STROKE, SYMBOLS, symbolLayers, symbolOfPoint } from "./simbolos-mecanismos";
 import { viewStore } from "./visor/estado";
 import { paintPlanOverlay, PlanMotion, type PlanFrame } from "./visor/plano-movimiento";
+import { SelectionRing } from "./anillo-seleccion";
 import { LabelLayer, roomLabelText, type LabelSpec } from "./visor/rotulos";
 import type { ModelSelection, ViewerApi } from "./visor-tipos";
 
@@ -396,7 +397,7 @@ export function PlanView2D({ analysis, floorKey, hidden, hiddenSymbols, selectio
             </circle>
           </g>
         ))}
-        {chosenPoint ? <circle cx={chosenPoint.x} cy={chosenPoint.y} r={dot * 1.35 + 4 * pixel} fill="none" stroke="var(--primary)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" pointerEvents="none" /> : null}
+        {chosenPoint ? <SelectionRing x={chosenPoint.x} y={chosenPoint.y} r={dot * 1.35 + 4 * pixel} /> : null}
       </svg>
       {/* Escala: cuánto mide en la realidad lo que se está viendo (la recoloca el movimiento). */}
       <div data-label-block className="pointer-events-none absolute bottom-3 left-3 z-[1] flex items-end gap-2 rounded-control bg-card/85 px-2 py-1 shadow-card" style={{ display: size ? undefined : "none" }}>

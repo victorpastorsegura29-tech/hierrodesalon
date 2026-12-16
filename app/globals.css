@@ -55,6 +55,8 @@
   --display-line: #2a2f2c;
   --on-display: #f4f5f0;
   --on-display-muted: #a7aea8;
+  /* Fondo del lienzo de /planos: papel en claro y pantalla en oscuro. */
+  --stage: var(--background);
 
   /* Símbolo del logo: caja de tinta, línea de papel y punto flúor */
   --logo-box: #0e1110;
@@ -131,6 +133,7 @@
 :root[data-theme="dark"] {
   --display: #060807;
   --display-line: #29302c;
+  --stage: var(--display);
 }
 
 /* Fuente de reserva de los titulares mientras carga Archivo: Arial negrita

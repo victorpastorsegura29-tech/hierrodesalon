@@ -19,13 +19,14 @@ const DOT_RADIUS = 7;
  *
  * La cuchilla se dibuja tumbada y se abre con CSS (.logo-blade), para poder
  * cerrarla: al pasar el ratón por un enlace con la clase `logo-trigger` o
- * poniendo `data-closed` en el símbolo.
+ * poniendo `data-closed` en el símbolo (o con `closed`).
  */
-export function LogoMark({ className }: { className?: string }) {
+export function LogoMark({ className, closed }: { className?: string; closed?: boolean }) {
   return (
     <svg
       viewBox={`0 0 ${GRID} ${GRID}`}
       aria-hidden
+      data-closed={closed ? "" : undefined}
       className={cn("logo-mark size-9 shrink-0", className)}
       style={{ "--logo-hinge-x": `${HINGE_X}px`, "--logo-hinge-y": `${LINE_Y}px` } as CSSProperties}
     >

@@ -1,7 +1,7 @@
 // PDF del presupuesto con pdf-lib: una o varias hojas A4 con la cabecera, las
 // partidas por capítulos y el total con IVA. Funciona en el navegador y en Node.
 
-import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
+import { LineCapStyle, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { sanitizeText } from "@/lib/documentos/texto";
 import { formatNumber } from "@/lib/formato";
 import type { PlanExtract } from "@/lib/planos/extracto";
@@ -9,9 +9,10 @@ import { BUDGET_CHAPTER_NAMES, type Budget, type BudgetSettings } from "./presup
 
 const A4 = { width: 595.28, height: 841.89 };
 const MARGIN = 48;
-const GREY = rgb(0.42, 0.45, 0.5);
-const LINE = rgb(0.82, 0.84, 0.87);
-const INK = rgb(0.1, 0.11, 0.13);
+// Tinta y grises neutros de la web (sin el tinte azul de antes).
+const GREY = rgb(0.4, 0.43, 0.41);
+const LINE = rgb(0.83, 0.84, 0.82);
+const INK = rgb(0.055, 0.067, 0.063);
 
 /** Columnas: descripción, cantidad, unidad, precio e importe (x de su borde derecho, salvo la descripción). */
 const COLUMNS = { description: MARGIN, quantity: 380, unit: 392, price: 470, amount: A4.width - MARGIN };
@@ -147,5 +148,24 @@ export async function budgetPdf({ budget, settings, extract, date, issuer }: Bud
     y -= 11;
   }
 
+  for (const sheet of pdf.getPages()) drawSymbol(sheet, A4.width - MARGIN - 14, MARGIN / 2 - 4, 14);
+
   return pdf.save();
+}
+
+/**
+ * Símbolo de InstalaCalc a una tinta (contacto abierto: línea, cuchilla y
+ * punto), dibujado con trazos para no incrustar imágenes. Mismas medidas que
+ * public/logo-simbolo.svg en su rejilla de 64. (x, y) es la esquina de abajo a
+ * la izquierda y `size` el lado del cuadrado, en puntos.
+ */
+function drawSymbol(page: PDFPage, x: number, y: number, size: number) {
+  const scale = size / 64;
+  const at = (gx: number, gy: number) => ({ x: x + gx * scale, y: y + (64 - gy) * scale });
+  const stroke = { thickness: 9 * scale, color: INK, lineCap: LineCapStyle.Round };
+  page.drawLine({ start: at(9, 40), end: at(21, 40), ...stroke });
+  page.drawLine({ start: at(21, 40), end: at(40.92, 23.29), ...stroke });
+  page.drawLine({ start: at(47, 40), end: at(55, 40), ...stroke });
+  const dot = at(47, 40);
+  page.drawCircle({ x: dot.x, y: dot.y, size: 7 * scale, color: INK });
 }

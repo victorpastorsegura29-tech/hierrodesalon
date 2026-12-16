@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { WifiOff } from "lucide-react";
+import { ConnectionMark } from "@/components/pwa/connection-mark";
 import { calculatorPath, calculators } from "@/lib/calculadoras";
 
 export const metadata: Metadata = {
@@ -13,8 +13,8 @@ export default function SinConexionPage() {
   const available = calculators.filter((entry) => entry.available);
   return (
     <div className="mx-auto max-w-2xl px-4 py-16 sm:px-6">
-      <WifiOff aria-hidden className="size-8 text-muted-foreground" />
-      <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-foreground">Sin conexión</h1>
+      <ConnectionMark />
+      <h1 className="mt-5 text-3xl font-extrabold tracking-tight text-foreground">Sin conexión</h1>
       <p className="mt-3 text-lg leading-relaxed text-muted-foreground">
         Esta página no estaba guardada en el dispositivo. Estas calculadoras sí funcionan sin cobertura:
       </p>

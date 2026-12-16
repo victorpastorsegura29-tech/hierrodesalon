@@ -23,6 +23,7 @@ import { viewStore } from "./visor/estado";
 import { paintPlanOverlay, PlanMotion, type PlanFrame } from "./visor/plano-movimiento";
 import { floorLabelText, LabelLayer, unitLabelRoom, unitLabelText, type LabelSpec } from "./visor/rotulos";
 import type { BuildingModelKind, ModelSelection, ViewerApi } from "./visor-tipos";
+import { SelectionRing } from "./anillo-seleccion";
 
 interface BuildingPlan2DProps {
   building: BuildingAnalysis;
@@ -905,7 +906,7 @@ export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSel
       <svg ref={svgRef} viewBox={viewBox} role="img" aria-label="Plantas del edificio una junto a otra" className="block h-full w-full" preserveAspectRatio="xMidYMid meet">
         <Floors building={building} sheet={sheet} model={model} selectedUnit={selectedUnit} chosenCircuit={chosenCircuit} tints={tints} />
         <Symbols items={symbols} size={symbolSize} hiddenSymbols={hiddenSymbols} chosenCircuit={chosenCircuit} />
-        {ring ? <circle cx={ring.x} cy={ring.y} r={RING_PX * pixel} fill="none" stroke="var(--primary)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" pointerEvents="none" /> : null}
+        {ring ? <SelectionRing x={ring.x} y={ring.y} r={RING_PX * pixel} /> : null}
       </svg>
       <div ref={tipRef} className="pointer-events-none absolute top-0 left-0 z-[2] max-w-64 rounded-control bg-foreground px-2.5 py-1.5 text-background shadow-raised" style={{ display: "none" }}>
         <p className="text-sm leading-snug font-semibold" />

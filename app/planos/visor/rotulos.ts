@@ -126,9 +126,10 @@ export class LabelLayer {
     this.svg.setAttribute("class", "absolute inset-0 h-full w-full");
     this.svg.setAttribute("aria-hidden", "true");
     this.element.appendChild(this.svg);
-    // Aro del mecanismo elegido.
+    // Aro del mecanismo elegido: flúor con canto de tinta por dentro y por fuera.
     this.marker = document.createElement("div");
-    this.marker.className = "absolute top-0 left-0 size-[22px] rounded-full border-[2.5px] border-primary";
+    this.marker.className =
+      "absolute top-0 left-0 size-[22px] rounded-full border-[3px] border-accent shadow-[0_0_0_1.5px_var(--accent-foreground),inset_0_0_0_1.5px_var(--accent-foreground)]";
     this.marker.style.display = "none";
     this.marker.setAttribute("aria-hidden", "true");
     this.element.appendChild(this.marker);

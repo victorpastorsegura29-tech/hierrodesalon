@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarPlus, Check, ClipboardCheck, MessageCircle, Phone, RotateCcw } from "lucide-react";
+import { AlertTriangle, CalendarPlus, Check, ClipboardCheck, Clock, MessageCircle, Phone, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { AlertItem } from "@/lib/agenda/avisos";
@@ -25,11 +25,27 @@ const MISSING_TEXT = {
   fecha: "Falta la fecha del certificado para calcular la próxima inspección.",
 } as const;
 
-const urgencyStyles = {
-  vencido: "border-l-bad",
-  pronto: "border-l-warn",
-  despues: "border-l-border",
+/**
+ * Chip de urgencia: punto, icono y texto, para que se entienda sin distinguir
+ * colores. Lo que queda para más adelante no lleva chip. El color de estado
+ * solo vive aquí; la tarjeta y la etiqueta del tipo son neutras.
+ */
+const urgencyChips = {
+  vencido: { label: "Vencido", Icon: AlertTriangle, className: "bg-bad-soft text-bad-text", dot: "bg-bad" },
+  pronto: { label: "Pronto", Icon: Clock, className: "bg-warn-soft text-warn-text", dot: "bg-warn" },
 } as const;
+
+function UrgencyChip({ urgency }: { urgency: AlertItem["urgency"] }) {
+  if (urgency === "despues") return null;
+  const { label, Icon, className, dot } = urgencyChips[urgency];
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 rounded-tag px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap", className)}>
+      <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dot)} />
+      <Icon aria-hidden className="size-3.5" />
+      {label}
+    </span>
+  );
+}
 
 /** Una línea de la agenda: cita, inspección que vence, plazo o dato que falta. */
 export function AlertCard({ alert, today, actions }: { alert: AlertItem; today: string; actions: AlertActions }) {
@@ -59,7 +75,7 @@ export function AlertCard({ alert, today, actions }: { alert: AlertItem; today: 
     );
   } else if (alert.type === "inspeccion") {
     const overdue = alert.urgency === "vencido";
-    badge = <Badge variant={overdue ? "bad" : alert.urgency === "pronto" ? "warn" : "neutral"}>Inspección OCA</Badge>;
+    badge = <Badge variant="primary">Inspección OCA</Badge>;
     title = overdue ? "Inspección periódica vencida" : "Vence la inspección periódica";
     detail = `${alert.installation.address} · ${INSTALLATION_KINDS[alert.installation.kind].label}, cada ${alert.everyYears} años`;
     const wa = client?.phone ? whatsappLink(client.phone, inspectionOfferText(client, alert.installation, alert.date, overdue)) : null;
@@ -82,7 +98,7 @@ export function AlertCard({ alert, today, actions }: { alert: AlertItem; today: 
       </>
     );
   } else if (alert.type === "subsanar") {
-    badge = <Badge variant={alert.urgency === "vencido" ? "bad" : "warn"}>Defectos</Badge>;
+    badge = <Badge variant="primary">Defectos</Badge>;
     title = "Fin del plazo para corregir defectos";
     detail = `${alert.installation.address} · inspección condicionada, 6 meses como máximo`;
     buttons = (
@@ -98,7 +114,7 @@ export function AlertCard({ alert, today, actions }: { alert: AlertItem; today: 
       </>
     );
   } else {
-    badge = <Badge variant="warn">Falta un dato</Badge>;
+    badge = <Badge variant="primary">Falta un dato</Badge>;
     title = alert.installation.address;
     detail = MISSING_TEXT[alert.missing];
     buttons = (
@@ -109,8 +125,9 @@ export function AlertCard({ alert, today, actions }: { alert: AlertItem; today: 
   }
 
   return (
-    <li className={cn("rounded-card border border-l-4 border-border bg-card p-3.5 shadow-card sm:p-4", urgencyStyles[alert.urgency])}>
+    <li className="rounded-card border border-border bg-card p-3.5 shadow-card sm:p-4">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <UrgencyChip urgency={alert.urgency} />
         {badge}
         {alert.date ? (
           <span className="text-sm font-medium text-muted-foreground">

@@ -13,8 +13,8 @@ import { CONDUCTOR_DRAW_COLORS, PROTECTION_STRIPE_COLOR } from "./colores";
 
 /** Lo que acerca o aleja cada pulsación de los botones. */
 export const BUTTON_ZOOM = 1.7;
-/** Fondo del modelo: más claro arriba, como un plató. Usa los colores del tema. */
-export const STAGE_BACKGROUND = "radial-gradient(120% 85% at 50% 0%, var(--card) 0%, var(--muted) 100%)";
+/** Fondo del lienzo del modelo (--stage: papel en claro, pantalla en oscuro). */
+export const STAGE_BACKGROUND = "var(--stage)";
 /** Rejilla de las fichas: el dato no se parte en dos líneas; si falta sitio, se parte el nombre. */
 export const SHEET_GRID = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-sm";
 

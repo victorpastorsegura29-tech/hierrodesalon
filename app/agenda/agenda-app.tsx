@@ -225,7 +225,7 @@ function AgendaInner() {
           <div className="grid gap-7">
             {groups.vencido.length ? (
               <section aria-labelledby="g-vencido">
-                <h2 id="g-vencido" className="text-lg font-bold text-bad-text">
+                <h2 id="g-vencido" className="text-lg font-bold text-foreground">
                   Vencido ({groups.vencido.length})
                 </h2>
                 {renderList(groups.vencido)}
