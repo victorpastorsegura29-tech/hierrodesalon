@@ -97,7 +97,16 @@ export function PricingCards({ className }: { className?: string }) {
           ))}
         </ul>
         {features.payments ? (
-          <SecurePayment />
+          <>
+            <SecurePayment />
+            <p className="max-w-md text-sm leading-snug text-muted-foreground">
+              Sin permanencia: cancelas cuando quieras. Tienes 14 días para desistir. Lee las{" "}
+              <Link href="/condiciones" className="text-foreground underline underline-offset-4">
+                condiciones de compra
+              </Link>
+              .
+            </p>
+          </>
         ) : (
           <p className="max-w-md text-sm leading-snug text-muted-foreground">
             Los planes de pago se activarán próximamente. El pago será con Stripe: no guardaremos los datos de tu

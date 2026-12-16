@@ -20,6 +20,8 @@ const EXTRA_OFFLINE_PAGES = [
   "/instalar",
   "/quienes-somos",
   "/privacidad",
+  "/aviso-legal",
+  "/condiciones",
   "/calculadoras",
   "/en-la-obra",
   "/preguntas-frecuentes",

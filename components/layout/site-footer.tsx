@@ -42,10 +42,10 @@ const footerLinks = [
       { href: "/preguntas-frecuentes", label: "Preguntas frecuentes" },
       { href: "/quienes-somos", label: "Quiénes somos" },
       { href: "/privacidad", label: "Privacidad" },
+      { href: "/aviso-legal", label: "Aviso legal" },
+      { href: "/condiciones", label: "Condiciones de compra" },
     ],
   },
-  // Las páginas legales (aviso legal, privacidad, cookies y condiciones) se
-  // enlazarán aquí en la fase 4, antes de publicar.
 ];
 
 export function SiteFooter() {

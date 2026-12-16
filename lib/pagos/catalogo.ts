@@ -102,6 +102,12 @@ export function checkoutParams(
     "line_items[0][price_data][product_data][name]": item.name,
   };
   if (item.interval) params["line_items[0][price_data][recurring][interval]"] = item.interval;
+  // Junto al botón de pagar: condiciones y renuncia informada al desistimiento
+  // de lo que se use (artículos 103.m y 108.3 del TRLGDCU).
+  params["custom_text[submit][message]"] =
+    item.mode === "subscription"
+      ? `Al pagar aceptas las condiciones de compra (${options.origin}/condiciones). El plan empieza ya: puedes cancelar cuando quieras y, en los 14 primeros días, desistir y recuperar la parte no usada.`
+      : `Al pagar aceptas las condiciones de compra (${options.origin}/condiciones). Los documentos están disponibles al momento: en los 14 primeros días puedes desistir de los que no hayas usado.`;
   if (options.customerId) {
     params.customer = options.customerId;
   } else {
