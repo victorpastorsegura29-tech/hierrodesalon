@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Calculator } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AccountLink } from "./account-link";
 import { LoadLine } from "./load-line";
 import { Logo } from "./logo";
 import { pulseLogoContact } from "./logo-contact";
@@ -20,7 +21,7 @@ import { ThemeToggle } from "./theme-toggle";
  * contenido de debajo no salta).
  *
  * En el móvil y la tableta tiene dos filas: arriba el logo y los botones de
- * modo obra y tema; debajo, una barra con todos los apartados que se desliza
+ * modo obra y tema y el acceso a la cuenta; debajo, una barra con todos los apartados que se desliza
  * de lado con el dedo. Al bajar por la página la fila del logo se va con el
  * contenido y la barra se queda pegada arriba (es `sticky` con `top`
  * negativo, sin JavaScript), así los apartados están siempre a un toque.
@@ -70,7 +71,7 @@ export function SiteHeader() {
 
       <div
         className={cn(
-          "relative mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 transition-transform duration-300 ease-out sm:px-6 lg:h-16",
+          "relative mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 lg:gap-4 transition-transform duration-300 ease-out sm:px-6 lg:h-16",
           compact && "lg:-translate-y-1.5",
         )}
       >
@@ -90,14 +91,14 @@ export function SiteHeader() {
         </Link>
 
         {/* Menú de escritorio */}
-        <nav aria-label="Principal" className="hidden items-center gap-1 lg:flex">
+        <nav aria-label="Principal" className="hidden items-center gap-0.5 lg:flex xl:gap-1">
           {mainNav.map((item) => (
             <Link
               key={item.href}
               href={item.href}
               aria-current={isActive(item.href) ? "page" : undefined}
               className={cn(
-                "flex min-h-12 items-center gap-1.5 rounded-control px-3 text-[0.9375rem] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground",
+                "flex min-h-12 items-center gap-1.5 rounded-control px-2.5 text-[0.9375rem] xl:px-3 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground",
                 isActive(item.href) && "text-foreground",
               )}
             >
@@ -116,12 +117,14 @@ export function SiteHeader() {
           <span aria-hidden className="mx-1 h-6 w-px bg-border" />
           <ObraToggle />
           <ThemeToggle />
+          <AccountLink className="ml-1" />
         </nav>
 
         {/* Controles del móvil */}
         <div className="-mr-2 flex items-center lg:hidden">
           <ObraToggle />
           <ThemeToggle />
+          <AccountLink />
         </div>
       </div>
 

@@ -10,6 +10,7 @@ import { plans } from "@/config/planes";
 import { features } from "@/config/sitio";
 import { authErrorMessage } from "@/lib/cuentas/errores";
 import { getSupabase, type Profile } from "@/lib/cuentas/supabase";
+import { notifySessionChange } from "@/lib/cuentas/sesion-local";
 import { isValidEmail, normalizeEmail } from "@/lib/aviso-pro/datos";
 import { cn } from "@/lib/utils";
 import { AdminPanel } from "./admin-panel";
@@ -125,13 +126,20 @@ function returnUrl(): string {
   return `${window.location.origin}/cuenta`;
 }
 
+/** Aviso a quien llega desde «Comprar» en Precios sin haber entrado. */
+function guestNotice(): Notice {
+  if (typeof window === "undefined") return null;
+  if (new URLSearchParams(window.location.search).get("siguiente") !== "precios") return null;
+  return { kind: "ok", text: "Para comprar un plan o documentos necesitas una cuenta (crearla es gratis). Después vuelve a Precios." };
+}
+
 /** Formularios para entrar, registrarse, recuperar la contraseña o poner una nueva. */
 function AuthForms({ supabase, view, setView }: { supabase: SupabaseClient; view: View; setView: (view: View) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<Notice>(null);
+  const [notice, setNotice] = useState<Notice>(guestNotice);
 
   function go(next: View) {
     setNotice(null);
@@ -293,6 +301,11 @@ function planName(planId: Profile["plan"]): string {
 
 function formatDate(iso: string): string {
   return new Intl.DateTimeFormat("es-ES", { dateStyle: "long" }).format(new Date(iso));
+}
+
+/** Pestaña con la que se abre: `?vista=registro` abre «Crear cuenta». */
+function initialView(): View {
+  return new URLSearchParams(window.location.search).get("vista") === "registro" ? "registro" : "entrar";
 }
 
 /** Aviso al volver de la página de pago de Stripe o de «Elegir plan» sin sesión. */
@@ -491,6 +504,7 @@ export function CuentaApp() {
         setSupabase(client);
         const { data } = client.auth.onAuthStateChange((event, nextSession) => {
           setSession(nextSession);
+          notifySessionChange();
           // El enlace de «He olvidado mi contraseña» llega aquí con este aviso.
           if (event === "PASSWORD_RECOVERY") setView("nueva");
         });
@@ -498,6 +512,9 @@ export function CuentaApp() {
         const { data: current } = await client.auth.getSession();
         if (!cancelled) {
           setSession(current.session);
+          // Se lee aquí y no al crear el estado: al llegar con un enlace
+          // interno, la dirección nueva aún no está puesta en el primer pintado.
+          setView((previous) => (previous === "entrar" ? initialView() : previous));
           setReady(true);
         }
       })
