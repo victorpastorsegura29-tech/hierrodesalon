@@ -50,6 +50,9 @@ export const FREE_MONTHLY_DOCUMENTS = 2;
 /** Proyectos que se pueden guardar en el plan gratuito. */
 export const FREE_PROJECT_LIMIT = 3;
 
+/** Proyectos que puede guardar quien ha comprado documentos sueltos. */
+export const PACK_PROJECT_LIMIT = 5;
+
 /**
  * Promoción de lanzamiento: los primeros suscriptores pagan menos mientras
  * sigan suscritos. Es una promesa: si se cambia, hay que respetarla a quien
@@ -188,7 +191,7 @@ export const featureGroups: FeatureGroup[] = [
     rows: [
       {
         label: "Proyectos guardados",
-        values: { free: String(FREE_PROJECT_LIMIT), packs: "5", pro: "Sin límite", proPlanos: "Sin límite" },
+        values: { free: String(FREE_PROJECT_LIMIT), packs: String(PACK_PROJECT_LIMIT), pro: "Sin límite", proPlanos: "Sin límite" },
       },
       {
         label: "Agenda de clientes e inspecciones",
