@@ -57,6 +57,9 @@ describe("precio que pone el servidor", () => {
     expect(params.customer_email).toBe("a@b.es");
     expect(params.customer_creation).toBeUndefined();
     expect(params.success_url).toBe("https://instalacalc.es/cuenta?pago=ok");
+    // Junto al botón de pagar: enlace a las condiciones (Stripe admite hasta 1.200 caracteres)
+    expect(params["custom_text[submit][message]"]).toContain("https://instalacalc.es/condiciones");
+    expect(params["custom_text[submit][message]"].length).toBeLessThan(1200);
   });
   it("pack con cliente ya creado en Stripe", () => {
     const item = checkoutItem({ kind: "pack", documents: 1 }, USER, 0);

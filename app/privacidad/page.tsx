@@ -53,7 +53,9 @@ export default function PrivacidadPage() {
         <Section title="Quién es el responsable">
           <p>
             Responsable: <OwnerField value={owner.name} missing="Pendiente: nombre del titular" />, titular de{" "}
-            {siteConfig.name} ({siteConfig.url.replace("https://", "")}).
+            {siteConfig.name} ({siteConfig.url.replace("https://", "")}), con NIF{" "}
+            <OwnerField value={owner.nif} missing="Pendiente: NIF" /> y domicilio en{" "}
+            <OwnerField value={owner.address} missing="Pendiente: domicilio" />.
           </p>
           <p>Contacto para cualquier tema de datos: {contact}.</p>
         </Section>
@@ -95,6 +97,30 @@ export default function PrivacidadPage() {
           <p>
             <strong className="font-semibold text-foreground">Dónde:</strong> en Supabase, con los datos alojados en la Unión
             Europea (París). Supabase actúa como encargado del tratamiento.
+          </p>
+        </Section>
+
+        <Section id="pagos" title="Si compras un plan o documentos">
+          <p>
+            <strong className="font-semibold text-foreground">Quién cobra:</strong> el pago lo hace Stripe (Stripe Payments
+            Europe, en Irlanda). Los datos de tu tarjeta los trata Stripe directamente: nosotros no los vemos ni los guardamos.
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Qué guardamos:</strong> qué has comprado, cuándo, el estado de tu
+            plan y el código de cliente que nos da Stripe, junto a tu cuenta.
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Por qué podemos:</strong> porque hace falta para el contrato
+            (artículo 6.1.b del Reglamento General de Protección de Datos) y para cumplir las obligaciones fiscales (artículo
+            6.1.c).
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Cuánto tiempo:</strong> mientras tengas la cuenta y, después, los
+            registros de cobro el tiempo que exigen las leyes fiscales y mercantiles (hasta 6 años). Más en las{" "}
+            <Link href="/condiciones" className="text-foreground underline underline-offset-4">
+              condiciones de compra
+            </Link>
+            .
           </p>
         </Section>
 

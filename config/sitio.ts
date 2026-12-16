@@ -23,6 +23,10 @@ export const owner = {
   name: "Víctor Pastor Segura" as string | null,
   /** Correo de contacto (reenvía al titular con Cloudflare Email Routing). */
   contactEmail: "dudas@instalacalc.es" as string | null,
+  /** NIF del titular (sale en el aviso legal, lo exige la LSSI). */
+  nif: "23944731Y" as string | null,
+  /** Domicilio del titular para el aviso legal (calle, número, CP, localidad y provincia). */
+  address: "Calle Comandante Martí, 6, puerta 6, 46135 Albalat dels Sorells (Valencia)" as string | null,
 };
 
 /**
