@@ -340,12 +340,12 @@ export function ResultPanel({
 
                   {/* Otras cifras, unidas por una línea de puntos. Si la cifra es un
                       texto largo («Lo dimensiona el proyectista») y no cabe junto a la
-                      etiqueta, baja a la línea siguiente alineada a la derecha: nunca
-                      se monta encima de la etiqueta. */}
+                      etiqueta, sube a la línea de encima de su etiqueta, alineada a la
+                      derecha: nunca se monta sobre ella ni queda entre dos filas. */}
                   {secondary.length > 0 ? (
                     <dl className={cn("grid gap-2.5", result.limit && "mt-5")}>
                       {secondary.map((item) => (
-                        <div key={item.label} className="flex flex-wrap items-baseline justify-end gap-x-2 gap-y-0.5">
+                        <div key={item.label} className="flex flex-wrap-reverse items-baseline justify-end gap-x-2 gap-y-0.5">
                           <dt className="flex min-w-0 flex-[1_1_9rem] items-baseline gap-2 text-sm text-on-display-muted">
                             <span className="min-w-0 break-words">{item.label}</span>
                             <span aria-hidden className="min-w-4 flex-1 -translate-y-[3px] border-b border-dotted border-on-display/30" />

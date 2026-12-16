@@ -122,20 +122,24 @@ export async function drawShareImage(card: ShareCard): Promise<Blob> {
   for (const row of card.rows) {
     y += 70;
     context.font = `500 34px ${sans}`;
-    context.fillStyle = COLORS.muted;
-    context.fillText(row.label, PAD, y);
     const labelWidth = context.measureText(row.label).width;
     context.font = `700 36px ${mono}`;
-    context.fillStyle = COLORS.text;
     const valueWidthRow = context.measureText(row.value).width;
-    // Si la cifra es un texto largo y no cabe junto a la etiqueta, baja a la
-    // línea siguiente (a la derecha) en vez de montarse encima de la etiqueta.
+    context.fillStyle = COLORS.text;
+    // Si la cifra es un texto largo y no cabe junto a la etiqueta, va en la
+    // línea de encima (a la derecha) en vez de montarse sobre la etiqueta.
     if (labelWidth + 48 + valueWidthRow > WIDTH - 2 * PAD) {
-      y += 48;
       context.fillText(row.value, WIDTH - PAD - valueWidthRow, y);
+      y += 48;
+      context.font = `500 34px ${sans}`;
+      context.fillStyle = COLORS.muted;
+      context.fillText(row.label, PAD, y);
       continue;
     }
     context.fillText(row.value, WIDTH - PAD - valueWidthRow, y);
+    context.font = `500 34px ${sans}`;
+    context.fillStyle = COLORS.muted;
+    context.fillText(row.label, PAD, y);
     context.strokeStyle = "rgba(241,243,238,0.25)";
     context.setLineDash([3, 8]);
     context.lineWidth = 2;
