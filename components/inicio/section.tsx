@@ -21,7 +21,7 @@ interface SectionProps {
  */
 export function Section({ id, eyebrow, title, intro, number, children, className }: SectionProps) {
   return (
-    <section id={id} aria-labelledby={id ? `${id}-titulo` : undefined} className={cn("py-14 lg:py-24", className)}>
+    <section id={id} aria-labelledby={id ? `${id}-titulo` : undefined} className={cn("py-10 sm:py-14 lg:py-24", className)}>
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <Reveal>
           <div className="flex items-center gap-3.5">
@@ -33,12 +33,12 @@ export function Section({ id, eyebrow, title, intro, number, children, className
           </div>
           <h2
             id={id ? `${id}-titulo` : undefined}
-            className="mt-5 max-w-3xl text-[1.875rem] leading-[1.05] font-extrabold tracking-[-0.025em] text-balance text-foreground"
+            className="mt-4 max-w-3xl text-[1.625rem] sm:mt-5 sm:text-[1.875rem] leading-[1.05] font-extrabold tracking-[-0.025em] text-balance text-foreground"
           >
             {title}
           </h2>
           {intro ? (
-            <p className="mt-3 max-w-2xl text-lg leading-relaxed text-pretty text-muted-foreground">{intro}</p>
+            <p className="mt-3 max-w-2xl text-base leading-relaxed sm:text-lg text-pretty text-muted-foreground">{intro}</p>
           ) : null}
         </Reveal>
         {children}

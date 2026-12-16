@@ -72,15 +72,15 @@ export default function HomePage() {
 
       {/* Motivos de confianza: solo afirmaciones comprobables */}
       <section aria-label="Por qué fiarte" className="border-y border-border bg-card">
-        <ul className="mx-auto grid max-w-6xl gap-x-8 gap-y-6 px-4 py-8 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
+        <ul className="mx-auto grid max-w-6xl grid-cols-2 gap-x-4 gap-y-5 px-4 py-6 sm:gap-x-8 sm:gap-y-6 sm:px-6 sm:py-8 lg:grid-cols-4">
           {trustPoints.map((point, index) => (
-            <Reveal as="li" key={point.title} delay={index * 60} className="flex items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-muted text-foreground">
+            <Reveal as="li" key={point.title} delay={index * 60} className="flex flex-col items-start gap-2 sm:flex-row sm:gap-3">
+              <span className="flex size-9 shrink-0 sm:size-10 items-center justify-center rounded-control bg-muted text-foreground">
                 <point.icon aria-hidden className="size-5" />
               </span>
               <div>
-                <p className="text-[0.9375rem] font-semibold text-foreground">{point.title}</p>
-                <p className="mt-0.5 text-sm leading-snug text-muted-foreground">{point.text}</p>
+                <p className="text-sm font-semibold text-foreground sm:text-[0.9375rem]">{point.title}</p>
+                <p className="mt-0.5 text-[0.8125rem] leading-snug text-muted-foreground sm:text-sm">{point.text}</p>
               </div>
             </Reveal>
           ))}

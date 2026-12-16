@@ -78,8 +78,8 @@ export function LoadLine({ compact = false }: { compact?: boolean }) {
       aria-hidden
       data-state={state === "idle" ? undefined : state}
       className={cn(
-        "load-line pointer-events-none absolute inset-x-0 top-[calc(4rem-2px)] z-10 h-0.5 bg-ring",
-        compact && "-translate-y-3",
+        "load-line pointer-events-none absolute inset-x-0 bottom-0 z-10 h-0.5 bg-ring",
+        compact && "lg:-translate-y-3",
       )}
     />
   );
