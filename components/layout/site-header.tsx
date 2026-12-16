@@ -63,7 +63,7 @@ export function SiteHeader() {
       <div
         aria-hidden
         className={cn(
-          "absolute inset-0 origin-top border-b border-border bg-background/80 backdrop-blur-md transition-transform duration-300 ease-out",
+          "absolute inset-0 origin-top border-b border-border bg-background/95 backdrop-blur-md transition-transform lg:bg-background/80 duration-300 ease-out",
           compact && "lg:scale-y-[0.8125] lg:shadow-card",
         )}
       />
