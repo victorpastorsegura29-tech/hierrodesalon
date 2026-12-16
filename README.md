@@ -6,9 +6,10 @@ eléctricos y de telecomunicaciones en España (REBT e ICT).
 El nombre «InstalaCalc» es provisional: se cambia en un solo archivo,
 `config/sitio.ts`.
 
-> **Estado: fase 3 de 8 (ocho calculadoras de la primera versión).** La web publicada en el dominio sigue
-> mostrando la página «Próximamente» (`index.html`, en la rama `main`). Este
-> proyecto no se publica hasta la fase 4.
+> **Publicación:** la rama `main` se publica sola en https://instalacalc.es
+> con Cloudflare Pages (proyecto «hierrodesalon»). Cloudflare ejecuta
+> `npx next build` y sirve la carpeta `out` como archivos estáticos
+> (`output: "export"` en `next.config.ts`; cabeceras en `public/_headers`).
 >
 > La calculadora de sección de cable está construida pero aparece como
 > «Próximamente» hasta que se rellenen las tablas de intensidades admisibles
