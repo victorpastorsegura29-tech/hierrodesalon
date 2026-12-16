@@ -25,6 +25,7 @@ const STATIC_PAGES = [
   "/precios",
   "/preguntas-frecuentes",
   "/quienes-somos",
+  "/privacidad",
   "/instalar",
   GUIDES_PATH,
 ];
