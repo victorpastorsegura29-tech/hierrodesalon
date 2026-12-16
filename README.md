@@ -85,3 +85,12 @@ Para ver la lista completa:
 ```bash
 grep -rn "VERIFICAR" lib config app components content
 ```
+
+### Pagos con Stripe (modo de prueba)
+
+- `functions/api/pagos/crear.ts` crea el pago (Stripe Checkout). El precio sale de `config/planes.ts`, nunca del navegador.
+- `functions/api/pagos/stripe.ts` recibe los avisos firmados de Stripe y es lo único que cambia el plan o los documentos.
+- `functions/api/pagos/portal.ts` abre el portal de cliente (tarjeta, cancelar, recibos).
+- Secretos en Cloudflare (Settings → Variables and secrets, tipo Secret): `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SUPABASE_SECRET_KEY`. Nunca en el código.
+- Base de datos: ejecutar `supabase/migrations/0002_pagos.sql` después de `0001_perfiles.sql`.
+- `features.payments` en `config/sitio.ts` enseña los botones de pago. No activarlo en producción hasta cobrar de verdad.
