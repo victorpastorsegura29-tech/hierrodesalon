@@ -20,7 +20,9 @@ import { StatusLight } from "@/components/calculadora/status-light";
 import { ToggleField } from "@/components/calculadora/toggle-field";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { LimitNotice, UpgradeCard, useEntitlement } from "@/components/cuentas/limites";
 import { DISCLAIMER } from "@/config/sitio";
+import { limitsActive, loadEntitlement, requestPlan, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
 import { formatNumber, parseDecimal } from "@/lib/formato";
 import type { LayerInfo, PlanAnalysis } from "@/lib/planos/analizar";
 import { POINT_KIND_NAMES, type LayerRole, type PointKind } from "@/lib/planos/clasificar";
@@ -241,6 +243,9 @@ export function PlanWorkspace() {
   const [fromExample, setFromExample] = useState(false);
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
   const [readError, setReadError] = useState<string | null>(null);
+  // Plano propio que el plan no deja abrir: sin cuenta, ya usado el plano gratis o un edificio sin Pro con planos.
+  const [planBlocked, setPlanBlocked] = useState<Extract<LimitResult, { ok: false }>["reason"] | "building" | null>(null);
+  const entitlement = useEntitlement();
   const [reading, setReading] = useState(false);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   // Circuito o punto elegido en el modelo.
@@ -261,6 +266,9 @@ export function PlanWorkspace() {
 
   const { building, failure, busy: computing } = useBuildingAnalysis(files, options);
   const busy = reading || computing;
+  // Con los pagos encendidos, los metros de cable, los edificios, las
+  // correcciones y el paso a la memoria son de Pro con planos (los ejemplos se ven enteros).
+  const fullPlans = fromExample || entitlement?.fullPlans === true;
   const hasPlan = files.length > 0 || reading;
   useEffect(() => {
     if (!hasPlan) return;
@@ -299,7 +307,25 @@ export function PlanWorkspace() {
         return;
       }
       setReading(true);
+      setPlanBlocked(null);
       try {
+        // Con los pagos encendidos: un plano propio por cuenta (el mismo se
+        // vuelve a abrir siempre); varios archivos o plantas, solo con Pro con planos.
+        if (limitsActive()) {
+          const adding = mode === "add" && files.length > 0 && !fromExample;
+          if (chosen.length > 1 || adding) {
+            const { fullPlans } = await loadEntitlement();
+            if (!fullPlans) {
+              setPlanBlocked("building");
+              return;
+            }
+          }
+          const allowance = await requestPlan(await sha256Hex(new Uint8Array(await chosen[0].arrayBuffer())));
+          if (!allowance.ok) {
+            setPlanBlocked(allowance.reason);
+            return;
+          }
+        }
         const read: PlanFile[] = [];
         const scale = pdfScaleOf(pdfScale, pdfScaleOther);
         for (const file of chosen) {
@@ -509,7 +535,7 @@ export function PlanWorkspace() {
             }}
           />
           <div className="flex shrink-0 flex-wrap gap-2">
-            {files.length > 0 && !fromExample ? (
+            {files.length > 0 && !fromExample && fullPlans ? (
               <Button variant="outline" onClick={() => addRef.current?.click()} disabled={reading}>
                 <FilePlus2 aria-hidden />
                 Añadir planta
@@ -591,6 +617,15 @@ export function PlanWorkspace() {
         </div>
       </Card>
 
+      {planBlocked === "building" ? (
+        <UpgradeCard
+          title="Varios archivos o plantas: Pro con planos"
+          text="Con tu plan puedes abrir un plano de una sola planta. Los edificios por plantas, locales y oficinas van en Pro con planos."
+        />
+      ) : planBlocked ? (
+        <LimitNotice reason={planBlocked} kind="plan" />
+      ) : null}
+
       {readError || analysisError ? (
         <Notice tone="warn" title="No se ha podido leer el plano">
           {readError ?? analysisError}
@@ -606,20 +641,24 @@ export function PlanWorkspace() {
       {analysis && building ? (
         <>
           {/* ----- Resumen ----- */}
-          <div className={cn("grid grid-cols-2 gap-3 transition-opacity lg:grid-cols-6", busy && "opacity-60")} aria-busy={busy}>
+          <div className={cn("grid grid-cols-2 gap-3 transition-opacity", fullPlans ? "lg:grid-cols-6" : "lg:grid-cols-4", busy && "opacity-60")} aria-busy={busy}>
             <Tile label="Superficie útil" value={formatNumber(analysis.usefulAreaM2, 1)} unit="m²" />
             <Tile label="Estancias" value={String(analysis.rooms.length)} />
             <Tile label="Puntos" value={String(wiredPoints)} />
             <Tile label="Circuitos" value={String(analysis.circuits.length)} />
-            <Tile label="Tubo" value={formatNumber(analysis.totals.conduitM, 0)} unit="m" />
-            <Tile label="Conductor" value={formatNumber(analysis.totals.cableM, 0)} unit="m" />
+            {fullPlans ? (
+              <>
+                <Tile label="Tubo" value={formatNumber(analysis.totals.conduitM, 0)} unit="m" />
+                <Tile label="Conductor" value={formatNumber(analysis.totals.cableM, 0)} unit="m" />
+              </>
+            ) : null}
           </div>
 
           {/* ----- Modelo ----- */}
-          <PlanModel id={MODEL_CARD_ID} building={building} hidden={hidden} onToggleCircuit={toggleCircuit} selection={selection} onSelect={setSelection} editor={editor ?? undefined} />
+          <PlanModel id={MODEL_CARD_ID} building={building} hidden={hidden} onToggleCircuit={toggleCircuit} selection={selection} onSelect={setSelection} editor={fullPlans ? (editor ?? undefined) : undefined} />
 
           {/* ----- Correcciones a mano ----- */}
-          {editCount > 0 ? (
+          {!fullPlans ? null : editCount > 0 ? (
             <Notice title="Medición corregida a mano">
               <span className="block">
                 {analysis.warnings.find((warning) => warning.code === "manual-edits")?.message.replace("Medición con correcciones a mano: ", "Has hecho ") ?? `Has hecho ${editCount} correcciones`}. Los circuitos, los metros y la caída de tensión ya
@@ -653,8 +692,15 @@ export function PlanWorkspace() {
             </Notice>
           ))}
 
+          {!fullPlans ? (
+            <UpgradeCard
+              title="Circuitos, metros de cable y lista de material: Pro con planos"
+              text="Con tu plan ves el plano en 3D, sus estancias y sus puntos. Los circuitos con sus metros de tubo y conductor, la caída de tensión, la lista de material, las correcciones a mano y el paso a la memoria y al presupuesto van en Pro con planos."
+            />
+          ) : null}
+
           {/* ----- Circuitos ----- */}
-          {analysis.circuits.length > 0 ? (
+          {fullPlans && analysis.circuits.length > 0 ? (
             <Card className="overflow-hidden p-4 sm:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <h2 className="label-instrument text-muted-foreground">Circuitos</h2>
@@ -730,7 +776,7 @@ export function PlanWorkspace() {
           ) : null}
 
           {/* ----- Material ----- */}
-          {analysis.totals.cableBySection.length > 0 ? (
+          {fullPlans && analysis.totals.cableBySection.length > 0 ? (
             <Card className="overflow-hidden p-4 sm:p-6">
               <h2 className="label-instrument mb-4 text-muted-foreground">Lista de material</h2>
               <DataTable
@@ -768,7 +814,7 @@ export function PlanWorkspace() {
                   return { key: String(room.id), cells: [room.name, `${formatNumber(room.areaM2, 2)} m²`, counts.lights, counts.sockets, counts.others] };
                 })}
               />
-              {editor ? <RoomsEditor rooms={analysis.rooms} editor={editor} /> : null}
+              {editor && fullPlans ? <RoomsEditor rooms={analysis.rooms} editor={editor} /> : null}
               {analysis.dwelling ? (
                 <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
                   Con esta superficie y estos puntos, la ITC-BT-25 pide electrificación {analysis.dwelling.gradeName.toLowerCase()}: al menos {formatNumber(analysis.dwelling.minPowerW, 0)} W
@@ -780,7 +826,13 @@ export function PlanWorkspace() {
         </>
       ) : null}
 
-      {building && !building.single ? (
+      {building && !building.single && !fullPlans ? (
+        <UpgradeCard
+          title="Edificios por plantas: Pro con planos"
+          text="Este plano es de un edificio (varias plantas, locales u oficinas). Verlo por plantas, con la parte eléctrica y la de teleco, va en Pro con planos."
+        />
+      ) : null}
+      {building && !building.single && fullPlans ? (
         <BuildingView
           building={building}
           busy={busy}
@@ -794,7 +846,7 @@ export function PlanWorkspace() {
       {building && info ? (
         <>
           {/* ----- Memoria y presupuesto ----- */}
-          <PlanHandOff building={building} />
+          {fullPlans ? <PlanHandOff building={building} /> : null}
 
           {/* ----- Ajustes ----- */}
           <Card className="p-4 sm:p-6">

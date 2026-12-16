@@ -29,6 +29,8 @@ export interface TextItem {
   align?: "left" | "center" | "right";
   /** Texto en vertical, leyendo de abajo arriba (girado 90°). */
   vertical?: boolean;
+  /** Texto que va en su lugar en los documentos sin la marca de InstalaCalc (planes de pago). */
+  unbranded?: string;
 }
 
 export interface LineItem {
