@@ -78,7 +78,7 @@ function decorate(title: string, subtitle: string, dossier: Dossier): (page: Doc
       text(right, MARGIN + 23, site, 7.5, { align: "right", color: GREY }),
       { kind: "line", x1: MARGIN, y1: MARGIN + 31, x2: right, y2: MARGIN + 31, width: 1.2, color: BLACK },
       { kind: "line", x1: MARGIN, y1: page.height - MARGIN - 8, x2: right, y2: page.height - MARGIN - 8, width: 0.4, color: LIGHT },
-      text(MARGIN, page.height - MARGIN + 1, `Hecho con InstalaCalc · datos normativos ${NORMATIVE_VERSION}`, 6.5, { color: GREY }),
+      text(MARGIN, page.height - MARGIN + 1, `Hecho con InstalaCalc · datos normativos ${NORMATIVE_VERSION}`, 6.5, { color: GREY, unbranded: `Datos normativos ${NORMATIVE_VERSION}` }),
       text(right, page.height - MARGIN + 1, `Hoja ${pageNumber}`, 6.5, { align: "right", color: GREY }),
     );
     return MARGIN + 38;

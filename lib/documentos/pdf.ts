@@ -16,6 +16,8 @@ export interface PdfMeta {
   subject?: string;
   /** Fecha de creación; si no se da, la de ahora. */
   date?: Date;
+  /** Sin la marca «Hecho con InstalaCalc» (planes de pago y documentos sueltos). */
+  unbranded?: boolean;
 }
 
 interface Fonts {
@@ -152,7 +154,10 @@ export async function renderPdf(files: ReadonlyArray<DocFile>, loadTemplate: Tem
       } else {
         page = pdf.addPage([docPage.width, docPage.height]);
       }
-      for (const item of docPage.items) drawItem(page, item, fonts);
+      for (const item of docPage.items) {
+        const shown = meta.unbranded && item.kind === "text" && item.unbranded !== undefined ? { ...item, text: item.unbranded } : item;
+        drawItem(page, shown, fonts);
+      }
     }
   }
 
@@ -160,7 +165,7 @@ export async function renderPdf(files: ReadonlyArray<DocFile>, loadTemplate: Tem
   pdf.setTitle(files.map((file) => file.title).join(" · "));
   if (meta.author) pdf.setAuthor(meta.author);
   if (meta.subject) pdf.setSubject(meta.subject);
-  pdf.setCreator("InstalaCalc");
+  if (!meta.unbranded) pdf.setCreator("InstalaCalc");
   pdf.setProducer("InstalaCalc (pdf-lib)");
   pdf.setLanguage("es-ES");
   pdf.setCreationDate(date);
