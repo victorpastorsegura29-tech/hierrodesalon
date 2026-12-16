@@ -2,6 +2,7 @@
 // dirección de la página de pago de Stripe. Responde en /api/pagos/crear.
 // El navegador manda qué quiere; el precio lo pone el servidor (lib/pagos/catalogo.ts).
 
+import { features } from "../../../config/sitio";
 import { checkoutItem, checkoutParams, parsePurchaseRequest } from "../../../lib/pagos/catalogo";
 import {
   getBillingProfile,
@@ -20,6 +21,9 @@ interface Context {
 
 export async function onRequestPost({ request, env }: Context): Promise<Response> {
   if (!sameOrigin(request)) return json(403, { ok: false, error: "origen" });
+  // Con los pagos apagados en la web no se crea ningún cobro, aunque las claves
+  // de Stripe ya estén puestas en Cloudflare.
+  if (!features.payments) return json(503, { ok: false, error: "pagos-apagados" });
   if (!env.STRIPE_SECRET_KEY || !env.SUPABASE_SECRET_KEY) return json(503, { ok: false, error: "sin-configurar" });
 
   const user = await userFromRequest(request);
