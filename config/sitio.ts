@@ -35,7 +35,11 @@ export const features = {
   accounts: true,
   /** Informes PDF y pagos con Stripe (fase 6). */
   reports: false,
-  payments: false,
+  /**
+   * Pagos con Stripe. En esta rama está en true para probar en modo de prueba en
+   * la vista previa. ¡NO subir a main así hasta que el titular active los cobros reales!
+   */
+  payments: true,
 } as const;
 
 /** Texto fijo de responsabilidad que acompaña a cada resultado y a cada PDF. */

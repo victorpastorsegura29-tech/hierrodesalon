@@ -1,0 +1,62 @@
+// Función de Cloudflare Pages: crea un pago con Stripe Checkout y devuelve la
+// dirección de la página de pago de Stripe. Responde en /api/pagos/crear.
+// El navegador manda qué quiere; el precio lo pone el servidor (lib/pagos/catalogo.ts).
+
+import { checkoutItem, checkoutParams, parsePurchaseRequest } from "../../../lib/pagos/catalogo";
+import {
+  getBillingProfile,
+  json,
+  launchSeatsTaken,
+  sameOrigin,
+  stripeRequest,
+  userFromRequest,
+  type PaymentsEnv,
+} from "../../../lib/pagos/servidor";
+
+interface Context {
+  request: Request;
+  env: PaymentsEnv;
+}
+
+export async function onRequestPost({ request, env }: Context): Promise<Response> {
+  if (!sameOrigin(request)) return json(403, { ok: false, error: "origen" });
+  if (!env.STRIPE_SECRET_KEY || !env.SUPABASE_SECRET_KEY) return json(503, { ok: false, error: "sin-configurar" });
+
+  const user = await userFromRequest(request);
+  if (!user) return json(401, { ok: false, error: "sesion" });
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return json(400, { ok: false, error: "peticion" });
+  }
+  const purchase = parsePurchaseRequest(body);
+  if (!purchase) return json(400, { ok: false, error: "peticion" });
+
+  try {
+    const profile = await getBillingProfile(env.SUPABASE_SECRET_KEY, user.id);
+    if (!profile) return json(409, { ok: false, error: "perfil" });
+    // Con una suscripción en marcha, los cambios se hacen desde «Gestionar mi plan».
+    if (purchase.kind === "subscription" && profile.plan !== "free") {
+      return json(409, { ok: false, error: "ya-suscrito" });
+    }
+    const seats = purchase.kind === "subscription" ? await launchSeatsTaken(env.SUPABASE_SECRET_KEY) : 0;
+    const item = checkoutItem(purchase, user.id, seats);
+    const params = checkoutParams(item, {
+      origin: new URL(request.url).origin,
+      customerId: profile.stripe_customer_id,
+      email: user.email,
+      userId: user.id,
+    });
+    const session = await stripeRequest<{ url: string }>(env.STRIPE_SECRET_KEY, "POST", "checkout/sessions", params);
+    return json(200, { ok: true, url: session.url });
+  } catch (error) {
+    console.error("crear pago", error);
+    return json(502, { ok: false, error: "stripe" });
+  }
+}
+
+export function onRequest(): Response {
+  return json(405, { ok: false, error: "metodo" });
+}

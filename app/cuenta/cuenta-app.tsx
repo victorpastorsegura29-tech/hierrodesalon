@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
-import { Eye, EyeOff, LogOut, Trash2, UserRound } from "lucide-react";
+import { CreditCard, Eye, EyeOff, LogOut, Trash2, UserRound } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { MIN_PASSWORD_LENGTH } from "@/config/cuentas";
 import { plans } from "@/config/planes";
+import { features } from "@/config/sitio";
 import { authErrorMessage } from "@/lib/cuentas/errores";
 import { getSupabase, type Profile } from "@/lib/cuentas/supabase";
 import { isValidEmail, normalizeEmail } from "@/lib/aviso-pro/datos";
@@ -293,18 +294,40 @@ function formatDate(iso: string): string {
   return new Intl.DateTimeFormat("es-ES", { dateStyle: "long" }).format(new Date(iso));
 }
 
+/** Aviso al volver de la página de pago de Stripe o de «Elegir plan» sin sesión. */
+function returnNotice(): Notice {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("pago") === "ok") {
+    return { kind: "ok", text: "Pago hecho. Tu plan o tus documentos aparecen aquí en unos segundos (si no, recarga la página)." };
+  }
+  if (params.get("siguiente") === "precios") return { kind: "ok", text: "Ya has entrado. Vuelve a Precios para elegir tu plan." };
+  return null;
+}
+
 /** Panel de quien ya ha entrado: su plan, cambiar contraseña, salir y borrar la cuenta. */
 function AccountPanel({ supabase, session, onChangePassword }: { supabase: SupabaseClient; session: Session; onChangePassword: () => void }) {
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [notice, setNotice] = useState<Notice>(null);
+  const [notice, setNotice] = useState<Notice>(returnNotice);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  async function manageBilling() {
+    setBusy(true);
+    setNotice(null);
+    const { openBillingPortal } = await import("@/lib/pagos/cliente");
+    const result = await openBillingPortal();
+    if (!result.ok) {
+      setNotice({ kind: "error", text: result.message });
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
     supabase
       .from("profiles")
-      .select("id, email, plan, document_credits, plan_status, plan_period_end, created_at")
+      .select("id, email, plan, document_credits, plan_status, plan_period_end, stripe_customer_id, created_at")
       .eq("id", session.user.id)
       .maybeSingle()
       .then(({ data, error }) => {
@@ -360,6 +383,12 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
               ) : null}
             </dd>
           </div>
+          {profile && profile.plan !== "free" && profile.plan_period_end ? (
+            <div>
+              <dt className={LABEL}>{profile.plan_status === "cancela_al_final" ? "Se acaba el" : "Próxima renovación"}</dt>
+              <dd className="text-foreground">{formatDate(profile.plan_period_end)}</dd>
+            </div>
+          ) : null}
           {profile && profile.document_credits > 0 ? (
             <div>
               <dt className={LABEL}>Documentos sueltos disponibles</dt>
@@ -374,6 +403,12 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
           ) : null}
         </dl>
         <div className="mt-6 flex flex-wrap gap-3">
+          {features.payments && profile?.stripe_customer_id ? (
+            <button type="button" onClick={manageBilling} disabled={busy} className={buttonVariants({ variant: "primary" })}>
+              <CreditCard aria-hidden className="size-4" />
+              Gestionar mi plan y recibos
+            </button>
+          ) : null}
           <button type="button" onClick={onChangePassword} className={buttonVariants({ variant: "outline" })}>
             Cambiar contraseña
           </button>

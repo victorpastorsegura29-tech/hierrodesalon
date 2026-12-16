@@ -1,0 +1,95 @@
+// Qué hacer con cada aviso (webhook) de Stripe. Separado de la función para
+// poder probarlo sin red.
+
+export interface StripeSubscription {
+  id: string;
+  status: string;
+  customer: string;
+  metadata?: Record<string, string>;
+  current_period_end?: number;
+  cancel_at_period_end?: boolean;
+  items?: { data?: { current_period_end?: number }[] };
+}
+
+export interface StripeCheckoutSession {
+  id: string;
+  mode: "payment" | "subscription" | "setup";
+  payment_status: string;
+  customer: string | null;
+  subscription: string | null;
+  metadata?: Record<string, string>;
+}
+
+export interface StripeEvent {
+  id: string;
+  type: string;
+  data: { object: Record<string, unknown> };
+}
+
+/** Estados en los que el plan sigue activo (past_due: Stripe está reintentando el cobro). */
+const ACTIVE_STATUSES = new Set(["active", "trialing", "past_due"]);
+const PAID_PLANS = new Set(["pro", "proPlanos"]);
+
+export interface ProfilePatch {
+  plan: string;
+  plan_status: string;
+  plan_period_end: string | null;
+  stripe_customer_id: string;
+  launch_price: boolean;
+}
+
+/**
+ * Cómo queda el perfil según el estado ACTUAL de la suscripción (se pide a
+ * Stripe en cada aviso, así da igual el orden en que lleguen).
+ * Devuelve null si la suscripción no es de InstalaCalc o le faltan datos.
+ */
+export function profileFromSubscription(subscription: StripeSubscription): { userId: string; patch: ProfilePatch } | null {
+  const userId = subscription.metadata?.user_id;
+  const plan = subscription.metadata?.plan;
+  if (!userId || !plan || !PAID_PLANS.has(plan)) return null;
+  const active = ACTIVE_STATUSES.has(subscription.status);
+  const periodEnd = subscription.current_period_end ?? subscription.items?.data?.[0]?.current_period_end;
+  return {
+    userId,
+    patch: {
+      plan: active ? plan : "free",
+      plan_status: subscription.cancel_at_period_end && active ? "cancela_al_final" : subscription.status,
+      plan_period_end: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
+      stripe_customer_id: subscription.customer,
+      // La plaza de lanzamiento dura mientras siga suscrito; al darse de baja se libera.
+      launch_price: active && subscription.metadata?.launch === "1",
+    },
+  };
+}
+
+export type WebhookAction =
+  | { type: "syncSubscription"; subscriptionId: string }
+  | { type: "grantPack"; sessionId: string; userId: string; documents: number; customerId: string | null }
+  | { type: "ignore" };
+
+/** Decide qué hacer con un aviso. */
+export function actionForEvent(event: StripeEvent): WebhookAction {
+  const object = event.data.object;
+  switch (event.type) {
+    case "customer.subscription.created":
+    case "customer.subscription.updated":
+    case "customer.subscription.deleted":
+      return typeof object.id === "string" ? { type: "syncSubscription", subscriptionId: object.id } : { type: "ignore" };
+    case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded": {
+      const session = object as unknown as StripeCheckoutSession;
+      if (session.mode === "subscription" && session.subscription) {
+        return { type: "syncSubscription", subscriptionId: session.subscription };
+      }
+      if (session.mode !== "payment" || session.payment_status !== "paid") return { type: "ignore" };
+      const userId = session.metadata?.user_id;
+      const documents = Number(session.metadata?.documents);
+      if (session.metadata?.kind !== "pack" || !userId || !Number.isInteger(documents) || documents <= 0) {
+        return { type: "ignore" };
+      }
+      return { type: "grantPack", sessionId: session.id, userId, documents, customerId: session.customer };
+    }
+    default:
+      return { type: "ignore" };
+  }
+}

@@ -1,0 +1,71 @@
+// Función de Cloudflare Pages: recibe los avisos (webhooks) de Stripe y
+// actualiza el plan o los documentos del usuario. Responde en /api/pagos/stripe.
+// Es lo ÚNICO que cambia el plan: el navegador nunca puede hacerlo.
+
+import { actionForEvent, profileFromSubscription, type StripeEvent, type StripeSubscription } from "../../../lib/pagos/avisos";
+import { json, stripeRequest, supabaseAdmin, verifyStripeSignature, type PaymentsEnv } from "../../../lib/pagos/servidor";
+
+interface Context {
+  request: Request;
+  env: PaymentsEnv;
+}
+
+/** Los avisos de Stripe pesan pocos KB; más de esto no es de Stripe. */
+const MAX_BODY_BYTES = 512 * 1024;
+
+export async function onRequestPost({ request, env }: Context): Promise<Response> {
+  if (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET || !env.SUPABASE_SECRET_KEY) {
+    return json(503, { ok: false, error: "sin-configurar" });
+  }
+  const payload = await request.text();
+  if (payload.length > MAX_BODY_BYTES) return json(413, { ok: false });
+  const valid = await verifyStripeSignature(payload, request.headers.get("Stripe-Signature"), env.STRIPE_WEBHOOK_SECRET);
+  if (!valid) return json(400, { ok: false, error: "firma" });
+
+  let event: StripeEvent;
+  try {
+    event = JSON.parse(payload) as StripeEvent;
+  } catch {
+    return json(400, { ok: false });
+  }
+
+  const action = actionForEvent(event);
+  try {
+    if (action.type === "syncSubscription") {
+      const subscription = await stripeRequest<StripeSubscription>(
+        env.STRIPE_SECRET_KEY,
+        "GET",
+        `subscriptions/${encodeURIComponent(action.subscriptionId)}`,
+      );
+      const result = profileFromSubscription(subscription);
+      if (result) {
+        await supabaseAdmin(env.SUPABASE_SECRET_KEY, `profiles?id=eq.${encodeURIComponent(result.userId)}`, {
+          method: "PATCH",
+          body: result.patch,
+          prefer: "return=minimal",
+        });
+      }
+    } else if (action.type === "grantPack") {
+      // La función de la base suma los documentos una sola vez por pago,
+      // aunque Stripe mande el aviso varias veces.
+      await supabaseAdmin(env.SUPABASE_SECRET_KEY, "rpc/grant_pack_credits", {
+        method: "POST",
+        body: {
+          p_session_id: action.sessionId,
+          p_user_id: action.userId,
+          p_documents: action.documents,
+          p_customer_id: action.customerId,
+        },
+      });
+    }
+  } catch (error) {
+    // Con un 500, Stripe vuelve a mandar el aviso más tarde.
+    console.error("aviso de Stripe", event.type, error);
+    return json(500, { ok: false });
+  }
+  return json(200, { ok: true });
+}
+
+export function onRequest(): Response {
+  return json(405, { ok: false, error: "metodo" });
+}

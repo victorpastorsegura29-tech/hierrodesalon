@@ -23,5 +23,6 @@ export interface Profile {
   document_credits: number;
   plan_status: string | null;
   plan_period_end: string | null;
+  stripe_customer_id: string | null;
   created_at: string;
 }

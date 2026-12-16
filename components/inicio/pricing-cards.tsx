@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Check, X } from "lucide-react";
 import { SecurePayment } from "@/components/confianza/secure-payment";
 import { Badge } from "@/components/ui/badge";
+import { PlanBuyButtons } from "@/components/inicio/plan-buy-buttons";
 import { buttonVariants } from "@/components/ui/button";
 import { Reveal } from "@/components/ui/reveal";
 import { currentPrice, launchOffer, plans, type Plan } from "@/config/planes";
@@ -64,11 +65,7 @@ export function PricingCards({ className }: { className?: string }) {
                     Empezar gratis
                   </Link>
                 ) : features.payments ? (
-                  // El enlace al pago con Stripe se conectará en la fase 6. El flúor ya
-                  // lo lleva la etiqueta: el botón del plan recomendado va en papel.
-                  <Link href="/precios" className={buttonVariants({ variant: plan.highlighted ? "primary" : "outline", block: true })}>
-                    Elegir {plan.name}
-                  </Link>
+                  <PlanBuyButtons plan={plan} />
                 ) : (
                   // Hasta que se pueda pagar, el botón lleva a la lista de aviso.
                   <Link href="/precios#avisame" className={buttonVariants({ variant: "outline", block: true })}>
