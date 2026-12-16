@@ -60,7 +60,7 @@ export function PricingCards({ className }: { className?: string }) {
 
               <div className="mt-auto">
                 {!plan.paid ? (
-                  <Link href="/#calculadoras" className={buttonVariants({ variant: "primary", block: true })}>
+                  <Link href="/calculadoras" className={buttonVariants({ variant: "primary", block: true })}>
                     Empezar gratis
                   </Link>
                 ) : features.payments ? (

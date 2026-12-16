@@ -1,0 +1,138 @@
+import Link from "next/link";
+import { ArrowRight, Calculator, HardHat, Receipt, Tag } from "lucide-react";
+import type { ReactNode } from "react";
+import { Reveal } from "@/components/ui/reveal";
+import { calculators } from "@/lib/calculadoras";
+import { homeImages } from "./home-images";
+
+const calculatorCount = calculators.filter((entry) => entry.available).length;
+
+interface BigCardProps {
+  href: string;
+  eyebrow: string;
+  title: string;
+  text: string;
+  action: string;
+  image: { src: string; width: number; height: number };
+  alt: string;
+  /** Fondo detrás de la captura (las hojas de la memoria van en blanco). */
+  imageBackground: string;
+}
+
+/** Tarjeta grande con captura: para las dos herramientas principales. */
+function BigCard({ href, eyebrow, title, text, action, image, alt, imageBackground }: BigCardProps) {
+  return (
+    <Link
+      href={href}
+      className="group flex h-full flex-col overflow-hidden rounded-card border border-border bg-card transition-[transform,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-foreground active:translate-y-0 active:scale-[0.995]"
+    >
+      <div className="flex aspect-[16/9] items-center justify-center overflow-hidden border-b border-border" style={{ background: imageBackground }}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- web estática: las imágenes ya van optimizadas en /public */}
+        <img
+          src={image.src}
+          width={image.width}
+          height={image.height}
+          alt={alt}
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-cover object-center"
+        />
+      </div>
+      <div className="flex flex-1 flex-col p-5 sm:p-6">
+        <p className="label-instrument text-muted-foreground">{eyebrow}</p>
+        <h3 className="mt-2 text-[1.5rem] leading-[1.1] font-extrabold tracking-[-0.02em] text-balance text-foreground">{title}</h3>
+        <p className="mt-2 text-base leading-relaxed text-pretty text-muted-foreground">{text}</p>
+        <span className="mt-auto inline-flex items-center gap-1.5 pt-5 text-[0.9375rem] font-semibold text-foreground">
+          {action}
+          <ArrowRight aria-hidden className="size-4 transition-transform duration-200 ease-out group-hover:translate-x-1" />
+        </span>
+      </div>
+    </Link>
+  );
+}
+
+const smallCards: Array<{ href: string; icon: typeof Calculator; title: string; text: ReactNode }> = [
+  {
+    href: "/calculadoras",
+    icon: Calculator,
+    title: "Calculadoras",
+    text: `${calculatorCount} cálculos de electricidad y de teleco, gratis y con el paso a paso.`,
+  },
+  {
+    href: "/presupuesto",
+    icon: Receipt,
+    title: "Presupuesto",
+    text: "Con lo medido en el plano y tus precios, en PDF.",
+  },
+  {
+    href: "/en-la-obra",
+    icon: HardHat,
+    title: "En la obra",
+    text: "Acta de pruebas, partes de trabajo, agenda y etiquetas del cuadro.",
+  },
+  {
+    href: "/precios",
+    icon: Tag,
+    title: "Precios",
+    text: "Gratis para empezar. Documentos sueltos o plan Pro, sin permanencia.",
+  },
+];
+
+/**
+ * «Por dónde empezar»: la portada no repite cada apartado entero, solo enseña
+ * qué hay y lleva a su página. Planos y memorias, con captura y más grandes;
+ * el resto, en tarjetas pequeñas.
+ */
+export function StartHere() {
+  return (
+    <div className="mt-10 grid gap-3 sm:gap-4">
+      <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
+        <Reveal className="grid">
+          <BigCard
+            href="/planos"
+            eyebrow="Planos y proyectos"
+            title="Sube el plano y saca los metros de tubo y de cable"
+            text="DXF o PDF de una vivienda, un local o un edificio entero, en 3D y en planta. Lo medido pasa a la memoria y al presupuesto."
+            action="Abrir planos"
+            image={homeImages.building3d}
+            alt="Edificio de cuatro plantas en 3D con el recorrido de los circuitos en colores"
+            imageBackground="#F4F5F0"
+          />
+        </Reveal>
+        <Reveal delay={80} className="grid">
+          <BigCard
+            href="/documentos"
+            eyebrow="Memorias y documentos"
+            title="La memoria técnica y el boletín, listos en PDF"
+            text="Memoria técnica de diseño con esquema unifilar y cálculos, y el borrador del certificado. En la Comunitat Valenciana, en su impreso oficial."
+            action="Hacer una memoria"
+            image={homeImages.singleLine}
+            alt="Esquema unifilar de una vivienda hecho con la web"
+            imageBackground="#FFFFFF"
+          />
+        </Reveal>
+      </div>
+
+      <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
+        {smallCards.map((card, index) => (
+          <Reveal as="li" key={card.href} delay={160 + index * 50} className="grid">
+            <Link
+              href={card.href}
+              className="group relative flex h-full flex-col rounded-card border border-border bg-card p-5 transition-[transform,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-foreground active:translate-y-0 active:scale-[0.99]"
+            >
+              <span className="flex size-10 items-center justify-center rounded-control bg-muted text-foreground">
+                <card.icon aria-hidden className="size-5" />
+              </span>
+              <span className="mt-4 text-[1.0625rem] leading-snug font-bold text-foreground">{card.title}</span>
+              <span className="mt-1 pr-6 text-sm leading-relaxed text-muted-foreground">{card.text}</span>
+              <ArrowRight
+                aria-hidden
+                className="absolute right-5 bottom-5 size-5 text-foreground transition-transform duration-200 ease-out group-hover:translate-x-1"
+              />
+            </Link>
+          </Reveal>
+        ))}
+      </ul>
+    </div>
+  );
+}

@@ -46,7 +46,7 @@ export function CalculatorSearch() {
             {shown.length === 0 ? (
               <p className="px-4 py-4 text-[0.9375rem] text-muted-foreground">
                 No hay ninguna calculadora con «{trimmed}». Prueba con otra palabra o mira la{" "}
-                <a href="#calculadoras" className="font-medium text-primary-text underline underline-offset-4">
+                <a href="/calculadoras#lista" className="font-medium text-primary-text underline underline-offset-4">
                   lista completa
                 </a>
                 .
@@ -89,7 +89,7 @@ export function CalculatorSearch() {
             {results.length > MAX_RESULTS ? (
               <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground">
                 Y {results.length - MAX_RESULTS} más en la{" "}
-                <a href="#calculadoras" className="font-medium text-primary-text underline underline-offset-4">
+                <a href="/calculadoras#lista" className="font-medium text-primary-text underline underline-offset-4">
                   lista completa
                 </a>{" "}
                 ({calculators.length} calculadoras).

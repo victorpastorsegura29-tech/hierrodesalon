@@ -21,12 +21,14 @@ const footerLinks = [
       { href: "/acta-pruebas", label: "Acta de pruebas" },
       { href: "/partes", label: "Partes de trabajo" },
       { href: "/agenda", label: "Agenda" },
+      { href: "/en-la-obra", label: "Más herramientas de obra" },
       { href: "/guardados", label: "Cálculos guardados" },
     ],
   },
   {
     title: "Calculadoras",
     links: [
+      { href: "/calculadoras", label: "Todas las calculadoras" },
       { href: "/electricidad", label: "Electricidad (REBT)" },
       { href: "/ict", label: "Telecomunicaciones (ICT)" },
     ],
@@ -36,7 +38,7 @@ const footerLinks = [
     links: [
       { href: "/precios", label: "Precios" },
       { href: "/instalar", label: "Instalar la app (sin cobertura)" },
-      { href: "/#preguntas", label: "Preguntas frecuentes" },
+      { href: "/preguntas-frecuentes", label: "Preguntas frecuentes" },
       { href: "/quienes-somos", label: "Quiénes somos" },
     ],
   },

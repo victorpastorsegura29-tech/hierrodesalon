@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
+import { Check } from "lucide-react";
 import { FaqList } from "@/components/inicio/faq-list";
 import { PricingCards } from "@/components/inicio/pricing-cards";
 import { PricingComparison } from "@/components/inicio/pricing-comparison";
-import { siteConfig } from "@/config/sitio";
+import { ReportSheet } from "@/components/inicio/report-sheet";
+import { Tilt } from "@/components/inicio/tilt";
+import { MotionProvider } from "@/components/motion/motion-provider";
+import { Reveal } from "@/components/ui/reveal";
+import { features, siteConfig } from "@/config/sitio";
 import { faqs } from "@/content/preguntas";
 
 export const metadata: Metadata = {
@@ -15,6 +20,14 @@ export const metadata: Metadata = {
 const pricingFaqs = faqs.filter((faq) =>
   ["¿Cuánto cuesta?", "¿Cómo se paga?", "¿Cómo se cancela?", "¿Qué pasa con mis datos?"].includes(faq.question),
 );
+
+const reportContents = [
+  "Cabecera con tu logo, tus colores y los datos de tu empresa instaladora",
+  "Datos de la obra y tabla de datos de entrada con sus unidades",
+  "Desarrollo del cálculo: fórmula, valores sustituidos y resultados intermedios",
+  "Conclusión «CUMPLE» o «NO CUMPLE» con el límite de la norma",
+  "Código de verificación con QR para comprobar que nadie lo ha modificado",
+];
 
 export default function PreciosPage() {
   return (
@@ -30,6 +43,43 @@ export default function PreciosPage() {
       </header>
 
       <PricingCards className="mt-10" />
+
+      {/* El informe que se paga: antes estaba en la portada */}
+      <section aria-labelledby="informe" className="mt-14 rounded-card border border-border bg-card bg-grid p-5 sm:p-8 lg:p-10">
+        <h2 id="informe" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+          El informe que entregas a tu cliente
+        </h2>
+        <p className="mt-2 max-w-2xl text-lg leading-relaxed text-pretty text-muted-foreground">
+          El cálculo se convierte en un documento con tu marca, listo para adjuntar al presupuesto o a la documentación de la obra.
+        </p>
+        <div className="mt-8 grid items-center gap-10 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-16">
+          <Reveal>
+            <MotionProvider>
+              <Tilt className="mx-auto max-w-sm" maxDegrees={7}>
+                <ReportSheet />
+              </Tilt>
+            </MotionProvider>
+          </Reveal>
+          <Reveal delay={120}>
+            <h3 className="text-xl font-bold text-foreground">Qué lleva cada informe</h3>
+            <ul className="mt-4 grid gap-3.5">
+              {reportContents.map((item) => (
+                <li key={item} className="flex items-start gap-3 text-base leading-snug text-foreground">
+                  <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-tag border border-input bg-card">
+                    <Check aria-hidden className="size-3.5 text-foreground" strokeWidth={2.5} />
+                  </span>
+                  {item}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-6 max-w-xl text-sm leading-relaxed text-muted-foreground">
+              {features.reports
+                ? "Puedes descargar un informe de muestra antes de pagar, para ver exactamente lo que compras."
+                : "La imagen es un ejemplo del diseño. Los informes PDF se activarán próximamente; las calculadoras son gratis desde el primer día."}
+            </p>
+          </Reveal>
+        </div>
+      </section>
 
       <section aria-labelledby="comparativa" className="mt-14">
         <h2 id="comparativa" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">

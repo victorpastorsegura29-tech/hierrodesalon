@@ -1,6 +1,6 @@
 // Enlaces del menú principal. "Entrar" se añadirá con las cuentas (fase 5).
 // Primero las herramientas que más tiempo ahorran (planos y documentos).
-// Acta, partes, agenda y guardados están en la portada («En la obra») y en el pie.
+// Acta, partes, agenda y guardados están en /en-la-obra y en el pie.
 // Las calculadoras llevan el icono de calculadora y la palabra «Cálculo» para
 // que se sepa que son para calcular; en el menú del móvil, con su norma.
 export interface NavItem {
@@ -17,6 +17,6 @@ export const mainNav: readonly NavItem[] = [
   { href: "/documentos", label: "Memorias" },
   { href: "/electricidad", label: "Cálculo eléctrico", mobileLabel: "Cálculo eléctrico (REBT)", calculator: true },
   { href: "/ict", label: "Cálculo ICT", mobileLabel: "Cálculo de teleco (ICT)", calculator: true },
-  { href: "/#en-la-obra", label: "En la obra" },
+  { href: "/en-la-obra", label: "En la obra" },
   { href: "/precios", label: "Precios" },
 ];
