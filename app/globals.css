@@ -801,6 +801,68 @@ html[data-theme-switching] .site-header {
   text-underline-offset: 3px;
 }
 
+/* Tablas de las guías: van dentro de un <div class="tabla"> que se desplaza
+   de lado en el móvil si no caben. Cifras con ancho fijo para que se alineen. */
+.prose-calc .tabla {
+  margin-bottom: 1.25rem;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--card);
+}
+
+.prose-calc table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.prose-calc caption {
+  padding: 0.75rem 1rem 0.25rem;
+  text-align: left;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+
+.prose-calc th,
+.prose-calc td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+  color: var(--foreground);
+}
+
+.prose-calc thead th {
+  font-weight: 700;
+  background: var(--muted);
+}
+
+.prose-calc tbody tr:last-child th,
+.prose-calc tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.prose-calc tbody th {
+  font-weight: 600;
+}
+
+.prose-calc td.num,
+.prose-calc th.num {
+  text-align: right;
+}
+
+.prose-calc td.no-cumple {
+  color: var(--bad-text);
+  font-weight: 600;
+}
+
+.prose-calc td.cumple {
+  color: var(--ok-text);
+}
+
 /* Fórmulas y ejemplos resueltos */
 .prose-calc pre {
   margin-bottom: 1rem;

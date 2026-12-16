@@ -31,6 +31,7 @@ const footerLinks = [
       { href: "/calculadoras", label: "Todas las calculadoras" },
       { href: "/electricidad", label: "Electricidad (REBT)" },
       { href: "/ict", label: "Telecomunicaciones (ICT)" },
+      { href: "/guias", label: "Guías para instaladores" },
     ],
   },
   {

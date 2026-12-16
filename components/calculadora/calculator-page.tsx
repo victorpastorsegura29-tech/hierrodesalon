@@ -5,8 +5,10 @@ import { JsonLd } from "@/components/confianza/json-ld";
 import { NormTag } from "@/components/confianza/norm-tag";
 import { CalculatorCard, calculatorTransitionName } from "@/components/inicio/calculator-card";
 import { CalculatorIcon } from "@/components/inicio/calculator-icon";
+import { GuideList } from "@/components/guias/guide-page";
 import { FaqList } from "@/components/inicio/faq-list";
 import { siteConfig } from "@/config/sitio";
+import { guidesForTool } from "@/content/guias/guias";
 import type { Faq } from "@/content/preguntas";
 import { calculatorPath, calculators, type CalculatorEntry } from "@/lib/calculadoras";
 
@@ -55,6 +57,8 @@ export function CalculatorPage({
   // La calculadora de esta página en el catálogo: su icono y su título vienen
   // viajando desde la tarjeta en la que se pulsó.
   const entry = path ? calculators.find((candidate) => calculatorPath(candidate) === path) : undefined;
+  // Guías que llevan a esta calculadora (respuestas a dudas concretas).
+  const guides = path ? guidesForTool(path) : [];
 
   return (
     // El margen inferior extra en el móvil deja sitio a la barra de resultado.
@@ -136,6 +140,15 @@ export function CalculatorPage({
             Preguntas frecuentes
           </h2>
           <FaqList items={faqs} className="mt-4" />
+        </section>
+      ) : null}
+
+      {guides.length > 0 ? (
+        <section aria-labelledby="guias-calculadora" className="mt-12 lg:mt-16">
+          <h2 id="guias-calculadora" className="text-xl font-extrabold tracking-[-0.02em] text-foreground">
+            Guías con casos resueltos
+          </h2>
+          <GuideList items={guides} className="mt-4" />
         </section>
       ) : null}
 

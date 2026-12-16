@@ -1,0 +1,177 @@
+// Guías: páginas que responden a preguntas concretas de instaladores
+// («caída de tensión 2,5 mm² 30 m», «cómo hacer la MTD en Valencia»...).
+// Sirven para que la web aparezca en esas búsquedas y llevan siempre a la
+// herramienta que lo calcula.
+//
+// Regla del proyecto: ningún valor normativo se escribe a mano en los textos.
+// Las cifras salen de /lib/normativa y de las mismas funciones que usan las
+// calculadoras, así que si cambia un valor, cambia también la guía.
+//
+// BORRADOR: textos pendientes de revisión por el titular.
+
+import { formatCompact, formatNumber } from "@/lib/formato";
+import { VOLTAGE_DROP_LIMITS } from "@/lib/normativa/rebt";
+import { DBUV_TO_DBM_OFFSET } from "@/lib/calc/unidades-senal";
+
+const dwellingLimit = formatCompact(VOLTAGE_DROP_LIMITS.dwelling.percent);
+
+export type GuideCategory = "electricidad" | "telecomunicaciones" | "documentos";
+
+export interface GuideEntry {
+  /** Dirección: /guias/<slug>. */
+  slug: string;
+  /** Titular (h1): la pregunta tal como la buscaría el instalador. */
+  title: string;
+  /** Título para Google, de menos de 60 caracteres contando « | InstalaCalc». */
+  metaTitle: string;
+  /** Descripción para Google: unos 150 caracteres. */
+  description: string;
+  category: GuideCategory;
+  /** Norma de la que salen los datos, para la etiqueta de la cabecera. */
+  norm: string;
+  /** Herramienta que lo calcula: el botón principal de la guía. */
+  tool: { href: string; label: string };
+  /** Fecha de la última revisión del texto (AAAA-MM-DD). */
+  updated: string;
+}
+
+export const GUIDE_CATEGORY_NAMES: Record<GuideCategory, string> = {
+  electricidad: "Electricidad (REBT)",
+  telecomunicaciones: "Telecomunicaciones (ICT)",
+  documentos: "Papeleo e inspecciones",
+};
+
+export const GUIDES_PATH = "/guias";
+
+export const guides: GuideEntry[] = [
+  {
+    slug: "caida-de-tension-cable-2-5-mm2",
+    title: "Caída de tensión de un cable de 2,5 mm²: tabla por metros",
+    metaTitle: "Caída de tensión cable 2,5 mm²: tabla por metros",
+    description:
+      `Cuánto cae la tensión en un cable de 2,5 mm² a 10, 20, 30, 40 y 50 m con 10 y 16 A, y hasta qué longitud cumple el ${dwellingLimit} % de una vivienda.`,
+    category: "electricidad",
+    norm: "REBT · ITC-BT-19",
+    tool: { href: "/electricidad/caida-de-tension", label: "Calcular mi caída de tensión" },
+    updated: "2026-12-16",
+  },
+  {
+    slug: "longitud-maxima-cable-segun-seccion",
+    title: "Longitud máxima de un cable según su sección (1,5 a 10 mm²)",
+    metaTitle: "Longitud máxima de cable según la sección",
+    description:
+      "Hasta cuántos metros llega cada circuito de una vivienda (C1 a C5) sin pasar de la caída de tensión del REBT, con la sección y el automático de la ITC-BT-25.",
+    category: "electricidad",
+    norm: "REBT · ITC-BT-19 · ITC-BT-25",
+    tool: { href: "/electricidad/caida-de-tension", label: "Calcular la longitud máxima" },
+    updated: "2026-12-16",
+  },
+  {
+    slug: "circuitos-vivienda-electrificacion-basica-elevada",
+    title: "Circuitos de una vivienda: electrificación básica y elevada",
+    metaTitle: "Circuitos de una vivienda: básica y elevada",
+    description:
+      "Qué circuitos lleva una vivienda (C1 a C12), con qué sección, automático y tubo, y cuándo pasa a electrificación elevada según la ITC-BT-25.",
+    category: "electricidad",
+    norm: "REBT · ITC-BT-10 · ITC-BT-25",
+    tool: { href: "/electricidad/circuitos-vivienda", label: "Sacar los circuitos de mi vivienda" },
+    updated: "2026-12-16",
+  },
+  {
+    slug: "prevision-de-cargas-edificio-viviendas",
+    title: "Previsión de cargas de un edificio de viviendas: ejemplo resuelto",
+    metaTitle: "Previsión de cargas de un edificio: ejemplo",
+    description:
+      "Cómo se calcula la potencia de un edificio según la ITC-BT-10: viviendas con su coeficiente de simultaneidad, servicios generales, locales y garaje.",
+    category: "electricidad",
+    norm: "REBT · ITC-BT-10",
+    tool: { href: "/electricidad/prevision-de-cargas", label: "Calcular la previsión de mi edificio" },
+    updated: "2026-12-16",
+  },
+  {
+    slug: "punto-de-recarga-coche-electrico-garaje",
+    title: "Punto de recarga de coche eléctrico en el garaje: qué pide la ITC-BT-52",
+    metaTitle: "Recarga de coche eléctrico en garaje (ITC-BT-52)",
+    description:
+      "Potencias del circuito C13, sección mínima, caída de tensión, diferencial, tipo de conector y previsión de cargas para garajes, según la ITC-BT-52.",
+    category: "electricidad",
+    norm: "REBT · ITC-BT-52 · ITC-BT-10",
+    tool: { href: "/electricidad/recarga-vehiculo-electrico", label: "Calcular el punto de recarga" },
+    updated: "2026-12-16",
+  },
+  {
+    slug: "memoria-tecnica-de-diseno-comunitat-valenciana",
+    title: "Cómo hacer la memoria técnica de diseño (MTD) en la Comunitat Valenciana",
+    metaTitle: "Cómo hacer la MTD en la Comunitat Valenciana",
+    description:
+      "Qué es la MTD, cuándo basta y cuándo hace falta proyecto, qué tiene que llevar según la ITC-BT-04 y cómo se presenta con el impreso de la Generalitat.",
+    category: "documentos",
+    norm: "REBT · ITC-BT-04",
+    tool: { href: "/documentos", label: "Hacer la memoria técnica" },
+    updated: "2026-12-16",
+  },
+  {
+    slug: "inspeccion-periodica-instalacion-electrica",
+    title: "Inspección de la instalación eléctrica: cuándo toca y cada cuánto",
+    metaTitle: "Inspección eléctrica: cuándo y cada cuánto",
+    description:
+      "Qué instalaciones pasan inspección inicial de un organismo de control y cada cuántos años toca la periódica, según el apartado 4 de la ITC-BT-05.",
+    category: "documentos",
+    norm: "REBT · ITC-BT-05",
+    tool: { href: "/agenda", label: "Llevar las inspecciones en la agenda" },
+    updated: "2026-12-16",
+  },
+  {
+    slug: "nivel-de-senal-tdt-en-la-toma",
+    title: "Nivel de señal de TDT en la toma: mínimo y máximo",
+    metaTitle: "Nivel de señal TDT en la toma: mínimo y máximo",
+    description:
+      "Entre cuántos dBµV tiene que llegar la televisión digital terrestre a cada toma según el reglamento de ICT, y cómo se calcula la toma peor y la mejor.",
+    category: "telecomunicaciones",
+    norm: "ICT · RD 346/2011",
+    tool: { href: "/ict/niveles-de-senal", label: "Calcular los niveles de mi edificio" },
+    updated: "2026-12-16",
+  },
+  {
+    slug: "tomas-tv-y-datos-por-vivienda-ict",
+    title: "Cuántas tomas de TV y de datos lleva una vivienda (ICT)",
+    metaTitle: "Tomas de TV y datos por vivienda (ICT)",
+    description:
+      "Registros de toma mínimos de una vivienda según el reglamento de ICT: pares trenzados, coaxial de RTV y de TBA, fibra y toma configurable, con un ejemplo.",
+    category: "telecomunicaciones",
+    norm: "ICT · RD 346/2011 · Orden ECE/983/2019",
+    tool: { href: "/ict/tomas-por-vivienda", label: "Contar las tomas de mi vivienda" },
+    updated: "2026-12-16",
+  },
+  {
+    slug: "orientar-parabolica-astra-hispasat",
+    title: "Orientar la parabólica a Astra e Hispasat: tabla por ciudades",
+    metaTitle: "Orientar parabólica a Astra e Hispasat por ciudad",
+    description:
+      "Azimut, elevación y giro del LNB para apuntar a Astra 19,2° E e Hispasat 30° O desde las principales ciudades de España, calculados con la misma fórmula.",
+    category: "telecomunicaciones",
+    norm: "Geometría de la órbita geoestacionaria",
+    tool: { href: "/ict/orientacion-parabolica", label: "Calcular desde mi dirección" },
+    updated: "2026-12-16",
+  },
+  {
+    slug: "pasar-dbuv-a-dbm",
+    title: "Pasar de dBµV a dBm y dBmV en 75 Ω: fórmula y tabla",
+    metaTitle: "Pasar de dBµV a dBm y dBmV (75 Ω): tabla",
+    description:
+      `La fórmula para pasar de dBµV a dBm y a dBmV en una red de 75 Ω, por qué la diferencia es de ${formatNumber(DBUV_TO_DBM_OFFSET, 2)} dB y una tabla con los niveles más habituales.`,
+    category: "telecomunicaciones",
+    norm: "ICT · 75 Ω",
+    tool: { href: "/ict/conversor-unidades-senal", label: "Convertir otro nivel" },
+    updated: "2026-12-16",
+  },
+];
+
+export function guidePath(guide: GuideEntry): string {
+  return `${GUIDES_PATH}/${guide.slug}`;
+}
+
+/** Guías que llevan a una herramienta (para enlazarlas desde su página). */
+export function guidesForTool(toolPath: string): GuideEntry[] {
+  return guides.filter((guide) => guide.tool.href === toolPath);
+}
