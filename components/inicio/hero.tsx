@@ -3,11 +3,13 @@ import { ArrowRight, Calculator, Check } from "lucide-react";
 import { NormTag } from "@/components/confianza/norm-tag";
 import { buttonVariants } from "@/components/ui/button";
 import { categories } from "@/lib/calculadoras";
+import { cn } from "@/lib/utils";
 import { HeroShowcase } from "./hero-showcase";
 
+// En el móvil van dos en una fila, como en escritorio: con un nombre corto
 const calculatorLinks = [
-  { href: "/electricidad", label: "Electricidad · REBT" },
-  { href: "/ict", label: "Telecomunicaciones · ICT" },
+  { href: "/electricidad", label: "Electricidad · REBT", shortLabel: "Eléctrico · REBT" },
+  { href: "/ict", label: "Telecomunicaciones · ICT", shortLabel: "Teleco · ICT" },
 ];
 
 const points = [
@@ -30,18 +32,22 @@ const points = [
  * La línea fina, como un conductor de un esquema, cruza la sección a la altura
  * de las etiquetas de norma y entra en la captura. Solo en escritorio: en el
  * móvil cruzaría el titular.
+ *
+ * En el móvil se mantiene el orden y el reparto de escritorio en pequeño: los
+ * dos botones y los dos enlaces de calculadoras van lado a lado, no uno debajo
+ * de otro, para que la captura llegue antes a la pantalla.
  */
 export function Hero() {
   return (
     <section className="relative isolate overflow-x-clip">
-      <div className="mx-auto grid max-w-6xl gap-12 px-4 pt-10 pb-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-12 lg:pt-16 lg:pb-24">
+      <div className="mx-auto grid max-w-6xl gap-8 px-4 pt-6 pb-12 sm:gap-12 sm:px-6 sm:pt-10 sm:pb-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-12 lg:pt-16 lg:pb-24">
         <div className="lg:pt-4">
           <div className="flex flex-wrap gap-2">
             <NormTag>{categories.electricidad.norm}</NormTag>
             <NormTag>{categories.ict.norm}</NormTag>
           </div>
 
-          <p className="label-instrument mt-6 text-muted-foreground">
+          <p className="label-instrument mt-4 text-muted-foreground sm:mt-6">
             Para instaladores eléctricos y de telecomunicaciones
           </p>
 
@@ -51,7 +57,7 @@ export function Hero() {
             <span className="mark-fluor">sin pelearte con el papeleo</span>
           </h1>
 
-          <p className="mt-6 max-w-[34rem] text-lg leading-relaxed text-pretty text-muted-foreground">
+          <p className="mt-4 max-w-[34rem] text-base leading-relaxed sm:mt-6 sm:text-lg text-pretty text-muted-foreground">
             InstalaCalc es una web para autónomos y pequeñas empresas
             instaladoras. Sube el plano y saca los metros de tubo y de cable,
             prepara la memoria técnica y el boletín, haz el presupuesto y
@@ -59,17 +65,19 @@ export function Hero() {
             vista.
           </p>
 
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+          <div className="mt-6 grid grid-cols-2 gap-2 sm:mt-8 sm:flex sm:gap-3">
             <Link
               href="/planos"
-              className={buttonVariants({ variant: "primary", size: "lg" })}
+              className={cn(buttonVariants({ variant: "primary", size: "lg" }), "max-sm:px-2 max-sm:text-[0.9375rem]")}
             >
-              Empezar con un plano
-              <ArrowRight aria-hidden />
+              {/* En el móvil, con nombre corto para que quepan los dos en una fila */}
+              <span className="sm:hidden">Subir un plano</span>
+              <span className="max-sm:hidden">Empezar con un plano</span>
+              <ArrowRight aria-hidden className="max-sm:hidden" />
             </Link>
             <Link
               href="/documentos"
-              className={buttonVariants({ variant: "outline", size: "lg" })}
+              className={cn(buttonVariants({ variant: "outline", size: "lg" }), "max-sm:px-2 max-sm:text-[0.9375rem]")}
             >
               Hacer una memoria
             </Link>
@@ -81,14 +89,15 @@ export function Hero() {
               <Calculator aria-hidden className="size-4" />
               Calculadoras gratis
             </p>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
               {calculatorLinks.map((link) => (
                 <Link
                   key={link.href}
                   href={link.href}
-                  className="group inline-flex min-h-11 items-center gap-1.5 rounded-control border border-input bg-card px-3.5 text-[0.9375rem] font-semibold text-foreground transition-colors hover:border-foreground"
+                  className="group inline-flex min-h-11 items-center justify-center gap-1.5 rounded-control border border-input bg-card px-2 text-[0.9375rem] font-semibold whitespace-nowrap text-foreground transition-colors hover:border-foreground sm:justify-start sm:px-3.5"
                 >
-                  {link.label}
+                  <span className="sm:hidden">{link.shortLabel}</span>
+                  <span className="max-sm:hidden">{link.label}</span>
                   <ArrowRight
                     aria-hidden
                     className="size-4 transition-transform duration-200 ease-out group-hover:translate-x-0.5"
@@ -98,11 +107,11 @@ export function Hero() {
             </div>
           </div>
 
-          <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t border-border pt-5">
+          <ul className="mt-5 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-border pt-4 sm:mt-6 sm:gap-x-5 sm:gap-y-2 sm:pt-5">
             {points.map((point) => (
               <li
                 key={point}
-                className="flex items-center gap-1.5 text-sm font-medium text-foreground"
+                className="flex items-center gap-1.5 text-[0.8125rem] font-medium text-foreground sm:text-sm"
               >
                 <Check
                   aria-hidden

@@ -157,7 +157,7 @@ export function CalculatorPage({
           <h2 id="relacionadas" className="text-xl font-extrabold tracking-[-0.02em] text-foreground">
             Calculadoras relacionadas
           </h2>
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
             {related.map((entry) => (
               <li key={entry.slug}>
                 <CalculatorCard entry={entry} />

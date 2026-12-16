@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Calculator, Menu, UserRound, X } from "lucide-react";
-import { features } from "@/config/sitio";
+import { Calculator } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LoadLine } from "./load-line";
 import { Logo } from "./logo";
@@ -14,32 +13,22 @@ import { ObraToggle } from "./obra-toggle";
 import { ThemeToggle } from "./theme-toggle";
 
 /**
- * Cabecera fija con fondo translúcido desenfocado. Al hacer scroll se compacta
- * usando solo `transform` (el hueco que ocupa no cambia, así el contenido de
- * debajo no salta).
+ * Cabecera fija con fondo translúcido desenfocado.
+ *
+ * En escritorio (desde 1024 px) es una sola fila que al hacer scroll se
+ * compacta usando solo `transform` (el hueco que ocupa no cambia, así el
+ * contenido de debajo no salta).
+ *
+ * En el móvil y la tableta tiene dos filas: arriba el logo y los botones de
+ * modo obra y tema; debajo, una barra con todos los apartados que se desliza
+ * de lado con el dedo. Al bajar por la página la fila del logo se va con el
+ * contenido y la barra se queda pegada arriba (es `sticky` con `top`
+ * negativo, sin JavaScript), así los apartados están siempre a un toque.
  */
 export function SiteHeader() {
   const pathname = usePathname();
-  const menuId = useId();
   const [compact, setCompact] = useState(false);
-  // El menú del móvil sale en 160 ms antes de ocultarse: "closing" es ese momento.
-  const [menu, setMenu] = useState<"closed" | "open" | "closing">("closed");
-  const open = menu === "open";
-  const setOpen = useCallback((next: boolean | ((value: boolean) => boolean)) => {
-    setMenu((current) => {
-      const wasOpen = current === "open";
-      const wantOpen = typeof next === "function" ? next(wasOpen) : next;
-      if (wantOpen) return "open";
-      return wasOpen ? "closing" : current;
-    });
-  }, []);
-
-  useEffect(() => {
-    if (menu !== "closing") return;
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = window.setTimeout(() => setMenu((current) => (current === "closing" ? "closed" : current)), reduceMotion ? 0 : 160);
-    return () => window.clearTimeout(timer);
-  }, [menu]);
+  const barRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onScroll = () => setCompact(window.scrollY > 24);
@@ -48,33 +37,41 @@ export function SiteHeader() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // El menú del móvil se cierra con Escape.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, setOpen]);
-
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
+  // En la barra del móvil, el apartado abierto se coloca a la vista (centrado
+  // si se puede) al llegar a una página. Se mueve solo la barra, no la página.
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const active = bar.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!active) {
+      bar.scrollTo({ left: 0 });
+      return;
+    }
+    const target = active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    bar.scrollTo({ left: Math.max(0, target), behavior: reduceMotion ? "auto" : "smooth" });
+  }, [pathname]);
+
   return (
-    <header className="site-header sticky top-0 z-40 h-16" data-compact={compact || undefined}>
-      {/* Fondo: se encoge en vertical al compactar */}
+    <header
+      className="site-header sticky top-[-3.5rem] z-40 h-[6.5rem] lg:top-0 lg:h-16"
+      data-compact={compact || undefined}
+    >
+      {/* Fondo: en escritorio se encoge en vertical al compactar */}
       <div
         aria-hidden
         className={cn(
-          "absolute inset-0 origin-top border-b border-border bg-background/80 backdrop-blur-md transition-transform duration-300 ease-out",
-          compact && !open && "scale-y-[0.8125] shadow-card",
+          "absolute inset-0 origin-top border-b border-border bg-background/95 backdrop-blur-md transition-transform lg:bg-background/80 duration-300 ease-out",
+          compact && "lg:scale-y-[0.8125] lg:shadow-card",
         )}
       />
 
       <div
         className={cn(
-          "relative mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 transition-transform duration-300 ease-out sm:px-6",
-          compact && !open && "-translate-y-1.5",
+          "relative mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 transition-transform duration-300 ease-out sm:px-6 lg:h-16",
+          compact && "lg:-translate-y-1.5",
         )}
       >
         <Link
@@ -82,10 +79,9 @@ export function SiteHeader() {
           aria-label="InstalaCalc, ir al inicio"
           className={cn(
             "logo-trigger -ml-1 flex min-h-12 origin-left items-center rounded-control px-1 transition-transform duration-300 ease-out",
-            compact && !open && "scale-[0.94]",
+            compact && "lg:scale-[0.94]",
           )}
           onClick={() => {
-            setOpen(false);
             // Al tocar el logo el contacto se cierra y vuelve a abrir a los 1,1 s
             pulseLogoContact(1100);
           }}
@@ -120,82 +116,47 @@ export function SiteHeader() {
           <span aria-hidden className="mx-1 h-6 w-px bg-border" />
           <ObraToggle />
           <ThemeToggle />
-          {features.accounts ? (
-            <Link
-              href="/cuenta"
-              aria-label="Tu cuenta"
-              title="Tu cuenta"
-              aria-current={isActive("/cuenta") ? "page" : undefined}
-              className="inline-flex size-12 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <UserRound aria-hidden className="size-5" />
-            </Link>
-          ) : null}
         </nav>
 
         {/* Controles del móvil */}
-        <div className="flex items-center lg:hidden">
+        <div className="-mr-2 flex items-center lg:hidden">
           <ObraToggle />
           <ThemeToggle />
-          {features.accounts ? (
-            <Link
-              href="/cuenta"
-              aria-label="Tu cuenta"
-              title="Tu cuenta"
-              aria-current={isActive("/cuenta") ? "page" : undefined}
-              className="inline-flex size-12 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <UserRound aria-hidden className="size-5" />
-            </Link>
-          ) : null}
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={menuId}
-            aria-label={open ? "Cerrar menú" : "Abrir menú"}
-            onClick={() => setOpen((value) => !value)}
-            className="-mr-2 inline-flex size-12 items-center justify-center rounded-control text-foreground transition-colors hover:bg-muted active:scale-95"
-          >
-            {open ? <X aria-hidden className="size-6" /> : <Menu aria-hidden className="size-6" />}
-          </button>
         </div>
       </div>
 
-      <LoadLine compact={compact && !open} />
-
-      {/* Menú desplegable del móvil */}
-      <nav
-        id={menuId}
-        aria-label="Principal"
-        hidden={menu === "closed"}
-        className={cn(
-          "relative border-b border-border bg-background px-4 pt-1 pb-4 shadow-raised lg:hidden",
-          menu === "open" ? "menu-in" : menu === "closing" ? "menu-out" : null,
-        )}
-      >
-        <ul className="grid gap-1">
-          {mainNav.map((item, index) => (
-            <li
-              key={item.href}
-              className={cn(menu === "open" && "menu-in")}
-              style={{ "--menu-delay": `${index * 30}ms` } as CSSProperties}
-            >
+      {/* Barra de apartados del móvil: se desliza de lado. Los bordes se
+          difuminan para que se note que hay más a los lados. */}
+      <nav aria-label="Principal" className="relative lg:hidden">
+        <div
+          ref={barRef}
+          className="nav-bar flex h-12 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-4 sm:px-6"
+        >
+          {mainNav.map((item) => {
+            const active = isActive(item.href);
+            return (
               <Link
+                key={item.href}
                 href={item.href}
-                aria-current={isActive(item.href) ? "page" : undefined}
-                onClick={() => setOpen(false)}
+                aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex min-h-14 items-center gap-2.5 rounded-control px-3 text-lg font-medium text-foreground hover:bg-muted",
-                  isActive(item.href) && "bg-muted",
+                  "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[0.9375rem] font-medium whitespace-nowrap transition-colors active:scale-[0.97]",
+                  active
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border bg-card text-foreground hover:border-foreground",
                 )}
               >
-                {item.calculator ? <Calculator aria-hidden className="size-5 shrink-0 text-muted-foreground" /> : null}
-                {item.mobileLabel ?? item.label}
+                {item.calculator ? <Calculator aria-hidden className="size-4 shrink-0" /> : null}
+                {item.label}
               </Link>
-            </li>
-          ))}
-        </ul>
+            );
+          })}
+          {/* Hueco al final para que el último no quede bajo el difuminado */}
+          <span aria-hidden className="w-2 shrink-0" />
+        </div>
       </nav>
+
+      <LoadLine compact={compact} />
     </header>
   );
 }

@@ -38,13 +38,13 @@ function BigCard({ href, eyebrow, title, text, action, image, alt, imageBackgrou
           className="h-full w-full object-cover object-center"
         />
       </div>
-      <div className="flex flex-1 flex-col p-5 sm:p-6">
+      <div className="flex flex-1 flex-col p-3.5 sm:p-6">
         <p className="label-instrument text-muted-foreground">{eyebrow}</p>
-        <h3 className="mt-2 text-[1.5rem] leading-[1.1] font-extrabold tracking-[-0.02em] text-balance text-foreground">{title}</h3>
-        <p className="mt-2 text-base leading-relaxed text-pretty text-muted-foreground">{text}</p>
-        <span className="mt-auto inline-flex items-center gap-1.5 pt-5 text-[0.9375rem] font-semibold text-foreground">
+        <h3 className="mt-1.5 text-[1.0625rem] leading-[1.15] font-extrabold tracking-[-0.02em] text-balance text-foreground sm:mt-2 sm:text-[1.5rem] sm:leading-[1.1]">{title}</h3>
+        <p className="mt-1.5 text-[0.8125rem] leading-snug text-pretty text-muted-foreground sm:mt-2 sm:text-base sm:leading-relaxed">{text}</p>
+        <span className="mt-auto inline-flex items-center gap-1.5 pt-3.5 text-sm font-semibold whitespace-nowrap text-foreground sm:pt-5 sm:text-[0.9375rem]">
           {action}
-          <ArrowRight aria-hidden className="size-4 transition-transform duration-200 ease-out group-hover:translate-x-1" />
+          <ArrowRight aria-hidden className="size-4 transition-transform duration-200 ease-out group-hover:translate-x-1 max-sm:hidden" />
         </span>
       </div>
     </Link>
@@ -85,8 +85,9 @@ const smallCards: Array<{ href: string; icon: typeof Calculator; title: string; 
  */
 export function StartHere() {
   return (
-    <div className="mt-10 grid gap-3 sm:gap-4">
-      <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
+    <div className="mt-6 grid gap-2.5 sm:mt-10 sm:gap-4">
+      {/* Dos columnas también en el móvil, como en escritorio */}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
         <Reveal className="grid">
           <BigCard
             href="/planos"
@@ -113,21 +114,21 @@ export function StartHere() {
         </Reveal>
       </div>
 
-      <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
+      <ul className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
         {smallCards.map((card, index) => (
           <Reveal as="li" key={card.href} delay={160 + index * 50} className="grid">
             <Link
               href={card.href}
-              className="group relative flex h-full flex-col rounded-card border border-border bg-card p-5 transition-[transform,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-foreground active:translate-y-0 active:scale-[0.99]"
+              className="group relative flex h-full flex-col rounded-card border border-border bg-card p-3.5 transition-[transform,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-foreground active:translate-y-0 active:scale-[0.99] sm:p-5"
             >
-              <span className="flex size-10 items-center justify-center rounded-control bg-muted text-foreground">
+              <span className="flex size-9 items-center justify-center rounded-control bg-muted text-foreground sm:size-10">
                 <card.icon aria-hidden className="size-5" />
               </span>
-              <span className="mt-4 text-[1.0625rem] leading-snug font-bold text-foreground">{card.title}</span>
-              <span className="mt-1 pr-6 text-sm leading-relaxed text-muted-foreground">{card.text}</span>
+              <span className="mt-3 text-[0.9375rem] leading-snug font-bold text-foreground sm:mt-4 sm:text-[1.0625rem]">{card.title}</span>
+              <span className="mt-1 pr-5 text-[0.8125rem] leading-snug text-muted-foreground sm:pr-6 sm:text-sm sm:leading-relaxed">{card.text}</span>
               <ArrowRight
                 aria-hidden
-                className="absolute right-5 bottom-5 size-5 text-foreground transition-transform duration-200 ease-out group-hover:translate-x-1"
+                className="absolute right-3.5 bottom-3.5 size-4 sm:right-5 sm:bottom-5 sm:size-5 text-foreground transition-transform duration-200 ease-out group-hover:translate-x-1"
               />
             </Link>
           </Reveal>

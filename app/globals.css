@@ -564,28 +564,16 @@ html[data-theme-switching] .site-header {
     opacity 200ms linear 160ms;
 }
 
-/* Menú del móvil: baja 10 px y funde; los enlaces entran de 30 en 30 ms */
-@keyframes menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
+/* Barra de apartados del móvil: se desliza de lado, sin barra de scroll a la
+   vista y con los bordes difuminados para que se note que sigue. */
+.nav-bar {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(to right, transparent 0, #000 1rem, #000 calc(100% - 1.75rem), transparent 100%);
 }
 
-.menu-in {
-  animation: menu-in 220ms var(--ease-out) both;
-  animation-delay: var(--menu-delay, 0ms);
-}
-
-@keyframes menu-out {
-  to {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-}
-
-.menu-out {
-  animation: menu-out 160ms var(--ease-out) both;
+.nav-bar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Quien tiene reducido el movimiento lo ve todo sin animación */

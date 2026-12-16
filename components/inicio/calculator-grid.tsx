@@ -33,7 +33,7 @@ export function CalculatorGrid({ category, withHeading = false }: CalculatorGrid
           </Link>
         </Reveal>
       ) : null}
-      <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
         {entries.map((entry, index) => (
           <Reveal as="li" key={entry.slug} delay={Math.min(index, 4) * 60} className="grid">
             <CalculatorCard entry={entry} />
