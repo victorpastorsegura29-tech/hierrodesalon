@@ -98,7 +98,9 @@ export default function CondicionesPage() {
         </p>
         <p>
           <Strong>Si compras como autónomo o empresa</Strong> para tu actividad, la ley no te da derecho de desistimiento,
-          pero te damos 7 días naturales desde la compra, con las mismas condiciones de arriba.
+          pero te damos 7 días naturales desde la compra siempre que no hayas usado lo que compraste: con la suscripción, no
+          haber descargado ningún documento ni abierto ningún plano con el plan; con un pack, se devuelven solo los documentos
+          sin usar.
         </p>
         <p>
           Fuera de esos plazos no se devuelve lo ya pagado, salvo que un fallo nuestro te haya impedido usar lo que
