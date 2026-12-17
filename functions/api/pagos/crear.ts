@@ -60,7 +60,10 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
     return json(200, { ok: true, url: session.url });
   } catch (error) {
     console.error("crear pago", error);
-    return json(502, { ok: false, error: "stripe" });
+    // En modo de prueba (vista previa) se enseña el motivo para poder arreglarlo;
+    // con la clave real, nunca.
+    const detail = env.STRIPE_SECRET_KEY.startsWith("sk_test_") && error instanceof Error ? error.message : undefined;
+    return json(502, { ok: false, error: "stripe", ...(detail ? { detail } : {}) });
   }
 }
 
