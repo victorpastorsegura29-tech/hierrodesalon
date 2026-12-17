@@ -1,11 +1,13 @@
 import { Check, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { featureGroups, plans, type FeatureValue } from "@/config/planes";
 import { cn } from "@/lib/utils";
 
 /**
  * Comparativa completa: una fila por opción y una columna por plan, con ✓,
- * ✕ o el límite. En el móvil se desplaza en horizontal dentro de su marco y
- * la primera columna se queda fija para no perder qué fila es cuál.
+ * ✕ o el límite. Las filas aún sin construir llevan «Próximamente». En el
+ * móvil se desplaza en horizontal dentro de su marco y la primera columna se
+ * queda fija para no perder qué fila es cuál.
  */
 export function PricingComparison({ className }: { className?: string }) {
   return (
@@ -54,6 +56,8 @@ export function PricingComparison({ className }: { className?: string }) {
                   className="sticky left-0 z-10 max-w-[11rem] bg-card px-4 py-3 font-medium text-foreground sm:max-w-none sm:px-5"
                 >
                   {row.label}
+                  {/* Lo que aún no está hecho no se da por incluido */}
+                  {row.upcoming ? <Badge className="mt-1.5 flex w-fit sm:mt-0 sm:ml-2 sm:inline-flex sm:align-middle">Próximamente</Badge> : null}
                 </th>
                 {plans.map((plan) => (
                   <td key={plan.id} className={cn("px-3 py-3 text-center", plan.highlighted && "bg-muted/60")}>

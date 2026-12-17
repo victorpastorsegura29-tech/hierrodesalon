@@ -3,6 +3,8 @@
 // Decidido por el titular el 16-dic-2026: gratis, documentos sueltos (1, 3 o 5), Pro
 // y Pro con planos, con precio de lanzamiento para los primeros suscriptores.
 
+import { features } from "@/config/sitio";
+
 export type PlanId = "free" | "packs" | "pro" | "proPlanos";
 
 export interface PlanPrice {
@@ -138,6 +140,11 @@ export type FeatureValue = boolean | string;
 export interface FeatureRow {
   label: string;
   values: Record<PlanId, FeatureValue>;
+  /**
+   * Aún no está construido: la tabla lo marca «Próximamente» para no darlo por
+   * incluido. Se quita al terminarlo.
+   */
+  upcoming?: boolean;
 }
 
 export interface FeatureGroup {
@@ -161,6 +168,7 @@ export const featureGroups: FeatureGroup[] = [
       {
         label: "Informe PDF del cálculo",
         values: { free: "Con marca", packs: "Con tu logo", pro: "Con tu logo", proPlanos: "Con tu logo" },
+        upcoming: !features.reports,
       },
     ],
   },
@@ -215,8 +223,14 @@ export const featureGroups: FeatureGroup[] = [
         values: { free: false, packs: false, pro: false, proPlanos: true },
       },
       {
-        label: "Corregir el plano y guardarlo",
+        label: "Corregir a mano puntos, estancias y circuitos",
         values: { free: false, packs: false, pro: false, proPlanos: true },
+      },
+      {
+        // Hoy lo corregido se pierde al abrir otro plano o cambiar de dispositivo.
+        label: "Guardar el plano corregido en tu cuenta",
+        values: { free: false, packs: false, pro: false, proPlanos: true },
+        upcoming: true,
       },
       {
         label: "Pasar lo medido a la memoria y al presupuesto",
