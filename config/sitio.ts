@@ -40,10 +40,11 @@ export const features = {
   /** Informes PDF de las calculadoras, con código de verificación (lib/informes). */
   reports: true,
   /**
-   * Pagos con Stripe. Apagado en la web publicada hasta que el titular active los
-   * cobros reales; en la rama de la vista previa está en true (modo de prueba).
+   * Pagos con Stripe. Encendido el 17-dic-2026 con el visto bueno del titular
+   * (cobros reales). Con false se ocultan los botones, no se aplican los límites
+   * del plan y /api/pagos/crear no cobra.
    */
-  payments: false,
+  payments: true,
 } as const;
 
 /** Texto fijo de responsabilidad que acompaña a cada resultado y a cada PDF. */
