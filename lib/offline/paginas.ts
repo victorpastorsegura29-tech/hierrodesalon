@@ -14,6 +14,7 @@ import { MTD_ANDALUCIA_FILES, MTD_ANDALUCIA_SOURCE } from "@/lib/documentos/mode
 import { MTD_ARAGON_FILES, MTD_ARAGON_SOURCE } from "@/lib/documentos/modelos/aragon/origen";
 import { MTD_GALICIA_FILES, MTD_GALICIA_SOURCE } from "@/lib/documentos/modelos/galicia/origen";
 import { MTD_CANARIAS_FILES, MTD_CANARIAS_SOURCE } from "@/lib/documentos/modelos/canarias/origen";
+import { MTD_EUSKADI_FILES, MTD_EUSKADI_SOURCE } from "@/lib/documentos/modelos/euskadi/origen";
 import { MTD_BALEARES_FILES, MTD_BALEARES_SOURCE } from "@/lib/documentos/modelos/baleares/origen";
 import { ELEC2_FILES, ELEC3_FILES, MTD_CATALUNA_SOURCE } from "@/lib/documentos/modelos/cataluna/origen";
 
@@ -54,8 +55,8 @@ export function offlinePages(): string[] {
 /** Archivos fijos que no salen en el HTML y hacen falta sin cobertura. */
 export function offlineAssets(): string[] {
   // Impresos oficiales de las comunidades: el PDF de fondo y una imagen por página
-  const forms = [MTD_VALENCIA_FILES, MTD_ANDALUCIA_FILES, MTD_MADRID_FILES, MTD_BALEARES_FILES, MTD_ARAGON_FILES, MTD_GALICIA_FILES, MTD_CANARIAS_FILES, ELEC3_FILES, ELEC2_FILES];
-  const formPages = [MTD_VALENCIA_SOURCE.pages, MTD_ANDALUCIA_SOURCE.pages, MTD_MADRID_SOURCE.pages, MTD_BALEARES_SOURCE.pages, MTD_ARAGON_SOURCE.pages, MTD_GALICIA_SOURCE.pages, MTD_CANARIAS_SOURCE.pages, MTD_CATALUNA_SOURCE.elec3.pages, MTD_CATALUNA_SOURCE.elec2.pages];
+  const forms = [MTD_VALENCIA_FILES, MTD_ANDALUCIA_FILES, MTD_MADRID_FILES, MTD_BALEARES_FILES, MTD_ARAGON_FILES, MTD_GALICIA_FILES, MTD_CANARIAS_FILES, MTD_EUSKADI_FILES, ELEC3_FILES, ELEC2_FILES];
+  const formPages = [MTD_VALENCIA_SOURCE.pages, MTD_ANDALUCIA_SOURCE.pages, MTD_MADRID_SOURCE.pages, MTD_BALEARES_SOURCE.pages, MTD_ARAGON_SOURCE.pages, MTD_GALICIA_SOURCE.pages, MTD_CANARIAS_SOURCE.pages, MTD_EUSKADI_SOURCE.pages, MTD_CATALUNA_SOURCE.elec3.pages, MTD_CATALUNA_SOURCE.elec2.pages];
   const pages = forms.flatMap((files, form) => [files.pdf, ...Array.from({ length: formPages[form] }, (_, index) => files.image(index + 1))]);
   // Iconos de la app (los del manifest): el navegador solo los pide al
   // instalarla, así que se guardan de antemano.

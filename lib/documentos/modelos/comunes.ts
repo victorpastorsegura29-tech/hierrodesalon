@@ -4,8 +4,8 @@
 import { protectiveConductorSection } from "@/lib/calc/seccion-cable";
 import { formatCompact } from "@/lib/formato";
 import type { LineType } from "@/lib/normativa/rebt";
-import { powerFromCurrent, type LineResult } from "../calculo";
-import type { Line, LinkLine, OtherInstallationType, SpecialPremisesType } from "../tipos";
+import { powerFromCurrent, type CircuitResult, type DossierResult, type LineResult } from "../calculo";
+import type { Circuit, Line, LinkLine, OtherInstallationType, SpecialPremisesType } from "../tipos";
 
 export function num(value: number | null | undefined, maxDecimals = 2): string {
   return value === null || value === undefined ? "" : formatCompact(value, maxDecimals);
@@ -121,4 +121,24 @@ export function splitAddress(address: string): { street: string; number: string;
     return { street: parts[0], number: parts[1], floor: floorDoor ? floorDoor[1] : rest, door: floorDoor ? floorDoor[2] : "" };
   }
   return { street: address.trim(), number: "", floor: "", door: "" };
+}
+
+/** Nombre del circuito en las tablas de receptores: «C1 Alumbrado (8 puntos)». */
+export function circuitWithPoints(circuit: Pick<Circuit, "code" | "name" | "points" | "use">): string {
+  const points =
+    circuit.points !== null ? ` (${circuit.points} ${circuit.use === "lighting" ? (circuit.points === 1 ? "punto" : "puntos") : circuit.points === 1 ? "toma" : "tomas"})` : "";
+  return `${[circuit.code.trim(), circuit.name.trim()].filter(Boolean).join(" ")}${points}`;
+}
+
+/**
+ * Los `count` circuitos más significativos por su carga y su caída de tensión
+ * (lo que piden los cuadros resumen que solo tienen sitio para «los circuitos
+ * principales»): primero los de mayor caída de alumbrado y de fuerza y,
+ * después, los de más potencia. Se devuelven en el orden del cuadro eléctrico.
+ */
+export function mostSignificant(entries: CircuitResult[], count: number, result: Pick<DossierResult, "worstLightingId" | "worstPowerId">): { shown: CircuitResult[]; rest: CircuitResult[] } {
+  const worst = (entry: CircuitResult) => (entry.circuit.id === result.worstLightingId || entry.circuit.id === result.worstPowerId ? 1 : 0);
+  const ranked = [...entries].sort((a, b) => worst(b) - worst(a) || (b.circuit.powerW ?? 0) - (a.circuit.powerW ?? 0));
+  const chosen = new Set(ranked.slice(0, Math.max(0, count)));
+  return { shown: entries.filter((entry) => chosen.has(entry)), rest: entries.filter((entry) => !chosen.has(entry)) };
 }

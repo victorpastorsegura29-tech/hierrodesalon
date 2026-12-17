@@ -18,7 +18,7 @@ import { fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOption
 import type { Circuit, Dossier, InstallationKind, Line } from "../../tipos";
 import { compactUnifilarFits, drawBlockDiagram, drawUnifilar } from "../../unifilar";
 import { conduitColumn } from "../cataluna/mtd";
-import { cableRatedKv, conductorsText, material, num, splitAddress } from "../comunes";
+import { cableRatedKv, circuitWithPoints, conductorsText, material, mostSignificant, num, splitAddress } from "../comunes";
 import { descriptiveText } from "../descripcion";
 import { KIND_NAMES } from "../hojas";
 import { CALC, CALC_ROWS, FOOTERS, P1, P11, P2, P3, P4, P5, P7, P8, P9 } from "./casillas";
@@ -46,13 +46,6 @@ export interface MtdCanariasResult {
   annexCodes: string[];
   /** Circuitos que no caben en las tablas de receptores y van juntos en «Resto». */
   loadsGrouped: number;
-}
-
-/** Nombre del circuito en las tablas: «C1 Alumbrado (8 puntos)». */
-function circuitName(circuit: Circuit): string {
-  const points =
-    circuit.points !== null ? ` (${circuit.points} ${circuit.use === "lighting" ? (circuit.points === 1 ? "punto" : "puntos") : circuit.points === 1 ? "toma" : "tomas"})` : "";
-  return `${[circuit.code.trim(), circuit.name.trim()].filter(Boolean).join(" ")}${points}`;
 }
 
 /** Tensión asignada en palabras cortas para el cuadro de cálculo. */
@@ -239,7 +232,7 @@ export function buildMtdCanarias(dossier: Dossier, result: DossierResult): MtdCa
     const fits = entries.length <= rows.length;
     const shown = fits ? entries : entries.slice(0, rows.length - 1);
     shown.forEach((entry, index) => {
-      put(rows[index].name, label, circuitName(entry.circuit));
+      put(rows[index].name, label, circuitWithPoints(entry.circuit));
       put(rows[index].powerW, `${label}: potencia`, entry.circuit.powerW !== null ? Math.round(entry.circuit.powerW) : null, right);
     });
     if (fits) return 0;
@@ -337,19 +330,13 @@ export function buildMtdCanarias(dossier: Dossier, result: DossierResult): MtdCa
   if (link.lga.present) calcRow(CALC_ROWS[CALC.lga], "LGA", "LGA", link.lga, link.lga.powerW, result.lga, { fuseA: link.lga.protectionA }, result.lga?.dropPercent ?? null);
   const diDrop = result.di.dropPercent !== null ? result.di.dropPercent + (link.lga.present ? (result.lga?.dropPercent ?? 0) : 0) : null;
   calcRow(CALC_ROWS[CALC.di], "Derivación individual", "DI", link.di, result.diPowerW, result.di, { fuseA: link.di.protectionA }, diDrop);
-  // El cuadro pide los circuitos más significativos por su carga y su caída (nota 2): si no caben todos,
-  // van los de mayor caída de alumbrado y de fuerza y, después, los de más potencia, en el orden del cuadro
+  // El cuadro pide los circuitos más significativos por su carga y su caída (nota 2): si no caben todos, van esos
   const placeCircuits = (rows: readonly number[], entries: CircuitResult[]): CircuitResult[] => {
-    const ranked = [...entries].sort((a, b) => {
-      const worst = (entry: CircuitResult) => (entry.circuit.id === result.worstLightingId || entry.circuit.id === result.worstPowerId ? 1 : 0);
-      return worst(b) - worst(a) || (b.circuit.powerW ?? 0) - (a.circuit.powerW ?? 0);
-    });
-    const chosen = new Set(ranked.slice(0, rows.length));
-    const shown = entries.filter((entry) => chosen.has(entry));
+    const { shown, rest } = mostSignificant(entries, rows.length, result);
     shown.forEach((entry, index) =>
       calcRow(CALC_ROWS[rows[index]], [entry.circuit.code.trim(), entry.circuit.name.trim()].filter(Boolean).join(" "), entry.circuit.code.trim() || entry.circuit.name.trim(), entry.circuit, entry.circuit.powerW, entry.line, { breakerA: entry.circuit.protectionA }, entry.totalDropPercent),
     );
-    return entries.filter((entry) => !chosen.has(entry));
+    return rest;
   };
   const leftOver =
     sheet === "dwelling" ? placeCircuits(CALC.dwellingCircuits, circuits) : [...placeCircuits(CALC.lighting, lighting), ...placeCircuits(CALC.power, power)];

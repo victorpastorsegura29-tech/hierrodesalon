@@ -9,6 +9,7 @@ import { buildMtdAragon } from "./modelos/aragon/mtd";
 import { buildMtdBaleares } from "./modelos/baleares/mtd";
 import { buildMtdCanarias } from "./modelos/canarias/mtd";
 import { buildMtdGalicia } from "./modelos/galicia/mtd";
+import { buildMtdEuskadi } from "./modelos/euskadi/mtd";
 import { buildMtdCataluna, CATALUNA_MAX_CIRCUITS } from "./modelos/cataluna/mtd";
 import { buildMtdMadrid } from "./modelos/madrid/mtd";
 import { buildMtdValencia } from "./modelos/valencia/mtd";
@@ -59,6 +60,12 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     name: "Galicia",
     mtd: "Impreso oficial de la Xunta (memoria técnica de deseño del procedimiento IN614C, 5 hojas), relleno casilla a casilla.",
     certificate: "Borrador con los datos del certificado: el oficial es el anexo «Certificado de instalación» del IN614C y se presenta, con la memoria, en la sede electrónica de la Xunta.",
+  },
+  {
+    code: "euskadi",
+    name: "País Vasco",
+    mtd: "Modelo oficial del Gobierno Vasco (memoria técnica de diseño, 4 hojas), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo del Gobierno Vasco y se presenta, con la memoria, junto a la declaración responsable de puesta en servicio.",
   },
   {
     code: "baleares",
@@ -278,6 +285,26 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     notes.push({
       code: "canarias-blanks",
       message: "Quedan en blanco, para que los completes: el n.º de instalación y de expediente, la isla y el n.º de plantas, la acometida (la da la distribuidora), la clase de aislamiento y el «tipo» del modo de instalación (notas 1 y 2 del impreso), la intensidad de cortocircuito, el suministro de emergencia, el presupuesto, el n.º de documentos de la memoria y los dibujos de los croquis (hojas 7 y 9), donde solo van tus notas. La hoja 10 (página complementaria) va en blanco por si la necesitas. La hoja 11 trae impreso «En Las Palmas a»: si firmas en otro sitio, corrígelo a mano.",
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "euskadi") {
+    const built = buildMtdEuskadi(dossier, result);
+    mtd = built.file;
+    officialForm = true;
+    if (built.annexCodes.length > 0) {
+      notes.push({
+        code: "circuits-in-annex",
+        message: `El cuadro resumen de cálculo de la hoja 3 pide los circuitos principales y tiene filas contadas: van los de mayor caída y más potencia, y ${built.annexCodes.join(", ")} ${built.annexCodes.length === 1 ? "va" : "van"} solo en la hoja de cálculos adjunta.`,
+      });
+    }
+    if (built.loadsGrouped > 0) {
+      notes.push({ code: "receivers-grouped", message: "La previsión de cargas tiene 9 filas de alumbrado y 9 de fuerza: los circuitos que no caben van juntos en la fila «Resto», con su potencia sumada." });
+    }
+    notes.push({
+      code: "euskadi-blanks",
+      message: `El impreso no tiene recuadro para el esquema unifilar: pide presentarlo completo aparte, y va en las hojas adjuntas. Quedan en blanco, para que los completes: los apellidos separados (el nombre va entero), la acometida (la da la distribuidora), el módulo de medida, el n.º de carné del instalador, el presupuesto y las filas de servicios comunes de un edificio.${built.useCode === null ? " El «Tipo de instalación (2)» va sin código: búscalo en la tabla de usos del Gobierno Vasco (depende, por ejemplo, de la clase de local de pública concurrencia o del riesgo de incendio)." : ""}`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });

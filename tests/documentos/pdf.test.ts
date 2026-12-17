@@ -101,6 +101,14 @@ describe("PDF de los documentos", () => {
     expect(pdf.getPage(10).getSize().height).toBeCloseTo(841.92, 1);
   });
 
+  it.each(["dwelling", "premises"] as const)("genera el PDF del ejemplo %s sobre el impreso vasco", async (name) => {
+    const { bytes, pages } = await examplePdf(name, "euskadi");
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBe(pages);
+    expect(pdf.getPage(0).getSize().width).toBeCloseTo(596, 0);
+    expect(pdf.getPage(3).getSize().height).toBeCloseTo(842, 0);
+  });
+
   it("genera el PDF del modelo general, sin impreso de fondo", async () => {
     const { bytes } = await examplePdf("dwelling", "general");
     expect(new TextDecoder("latin1").decode(bytes.slice(0, 5))).toBe("%PDF-");

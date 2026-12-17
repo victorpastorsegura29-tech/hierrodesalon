@@ -418,6 +418,9 @@ export function certificateNotice(region: RegionCode): string {
   if (region === "galicia") {
     return "Borrador para preparar el certificado. No es el documento oficial: en Galicia el certificado de instalación es el anexo «Certificado de instalación» del procedimiento IN614C de la Xunta, lo firma la persona instaladora con el sello de la empresa y se presenta, con la memoria técnica de diseño, en la sede electrónica.";
   }
+  if (region === "euskadi") {
+    return "Borrador para preparar el certificado. No es el documento oficial: en el País Vasco el certificado de instalación eléctrica de baja tensión es el modelo del Gobierno Vasco, lo firma la empresa instaladora y, con la memoria técnica de diseño, queda a disposición de la Administración al comunicar la puesta en servicio (trámite BT-A).";
+  }
   if (region === "canarias") {
     return "Borrador para preparar el certificado. No es el documento oficial: en Canarias el certificado de instalación es el modelo CI BT del Gobierno de Canarias, lo firma la empresa instaladora y se presenta, con la memoria técnica de diseño, por la tramitación telemática del trámite 3158.";
   }
