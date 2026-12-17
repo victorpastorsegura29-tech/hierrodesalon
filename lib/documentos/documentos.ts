@@ -12,6 +12,7 @@ import { buildMtdCanarias } from "./modelos/canarias/mtd";
 import { buildMtdCantabria } from "./modelos/cantabria/mtd";
 import { buildMtdCastillaLaMancha } from "./modelos/castilla-la-mancha/mtd";
 import { buildMtdGalicia } from "./modelos/galicia/mtd";
+import { buildCertificateEuskadi } from "./modelos/euskadi/certificado";
 import { buildMtdEuskadi } from "./modelos/euskadi/mtd";
 import { buildMtdCataluna, CATALUNA_MAX_CIRCUITS } from "./modelos/cataluna/mtd";
 import { buildMtdMadrid } from "./modelos/madrid/mtd";
@@ -99,7 +100,7 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     code: "euskadi",
     name: "País Vasco",
     mtd: "Modelo oficial del Gobierno Vasco (memoria técnica de diseño, 4 hojas), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo del Gobierno Vasco y, con la memoria, queda a disposición de la Administración al comunicar la puesta en servicio.",
+    certificate: "Modelo oficial del Gobierno Vasco (certificado de instalación, 1 hoja), relleno casilla a casilla: con la memoria, queda a disposición de la Administración al comunicar la puesta en servicio.",
   },
   {
     code: "general",
@@ -125,7 +126,11 @@ export interface DocumentSet {
   unifilar: DocFile;
   calculations: DocFile;
   certificate: DocFile;
+  /** `true` si el certificado va sobre el impreso oficial de la comunidad (si no, es un borrador). */
+  officialCertificate: boolean;
   notes: DocumentNote[];
+  /** Avisos del certificado (lo que queda en blanco, lo que no cabe...). */
+  certificateNotes: DocumentNote[];
 }
 
 /**
@@ -430,6 +435,25 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     mtd = buildGeneralMtd(dossier, result, documentation, options);
   }
 
+  let certificate: DocFile;
+  let officialCertificate = false;
+  const certificateNotes: DocumentNote[] = [];
+  if (dossier.region === "euskadi") {
+    const built = buildCertificateEuskadi(dossier, result);
+    certificate = built.file;
+    officialCertificate = true;
+    certificateNotes.push({
+      code: "euskadi-certificate-blanks",
+      message:
+        "Quedan en blanco, para que los completes: el n.º de carné del instalador, el suministro complementario, las instalaciones agrupadas (solo en edificios completos), los puntos de recarga de vehículo eléctrico, la declaración de desclasificación del garaje y la casilla «Ver documento adjunto». La resistencia de aislamiento medida va en «Observaciones». El sello de la empresa y la firma del instalador van a mano.",
+    });
+    for (const item of built.overflow) {
+      certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else {
+    certificate = buildCertificateDraft(dossier, result, documentation, options);
+  }
+
   if (documentation.document === "project") {
     notes.push({ code: "project-needed", message: "Esta instalación precisa proyecto: la memoria técnica de diseño no basta para legalizarla." });
   }
@@ -441,7 +465,9 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     officialForm,
     unifilar: buildUnifilarSheets(dossier, result, options),
     calculations: buildCalculationSheet(dossier, result, documentation, options),
-    certificate: buildCertificateDraft(dossier, result, documentation, options),
+    certificate,
+    officialCertificate,
     notes,
+    certificateNotes,
   };
 }

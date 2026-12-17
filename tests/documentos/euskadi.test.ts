@@ -142,10 +142,10 @@ describe("impreso del País Vasco (memoria técnica de diseño)", () => {
     expect(euskadiUseCode({ ...euskadi("premises"), fireRisk: true })).toBeNull();
   });
 
-  it("se elige en el expediente y el certificado explica el trámite vasco", () => {
+  it("se elige en el expediente y el certificado también va sobre el modelo vasco", () => {
     const set = buildDocuments(euskadi("dwelling"));
     expect(set.officialForm).toBe(true);
     expect(set.notes.map((note) => note.code)).toContain("euskadi-blanks");
-    expect(set.certificate.pages.flatMap((page) => page.items.flatMap((item) => (item.kind === "text" ? [item.text] : []))).join(" ")).toContain("Gobierno Vasco");
+    expect(set.officialCertificate).toBe(true);
   });
 });

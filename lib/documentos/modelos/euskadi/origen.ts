@@ -33,3 +33,28 @@ export const MTD_EUSKADI_FILES = {
   pdf: "/impresos/euskadi/mtd-base.pdf",
   image: (page: number) => `/impresos/euskadi/mtd-${page}.png`,
 } as const;
+
+/**
+ * Certificado de instalación eléctrica en baja tensión del mismo
+ * procedimiento: una hoja con casillas (edición 2024/10). El titular lo tiene
+ * a disposición de la Administración con la memoria; no se presenta.
+ */
+export const CERT_EUSKADI_SOURCE = {
+  procedure: "[BT] Tramitación de instalaciones eléctricas de baja tensión",
+  procedureUrl: "https://www.euskadi.eus/contenidos/procedimiento_iniciado_administracion/energia_behe_tentsioa/es_def/index.shtml",
+  form: "Certificado de instalación eléctrica en baja tensión (edición 2024/10)",
+  downloadUrl: "https://www.euskadi.eus/contenidos/serv_proc_procedimiento_iniciado_administracion/energia_behe_tentsioa_a/es_def/adjuntos/boletin-v5.pdf",
+  downloadedAt: "2026-12-17",
+  sha256: "d28fc8db663b45682ce7e1f588fa5ca3816747055d5d2a93effeb0cd9b4da34c",
+  pages: 1,
+  pageSize: { width: 595.32, height: 841.92 },
+} as const;
+
+// Se rehace igual que la memoria (pasos 1 a 4), con boletin-v5.pdf,
+// certificado-base.pdf, certificado-1.png y cert-campos.ts (CERT_EUSKADI_FIELDS).
+
+/** Archivos del impreso del certificado dentro de /public. */
+export const CERT_EUSKADI_FILES = {
+  pdf: "/impresos/euskadi/certificado-base.pdf",
+  image: (page: number) => `/impresos/euskadi/certificado-${page}.png`,
+} as const;

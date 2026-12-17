@@ -201,7 +201,19 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             Este es el modelo general, con el contenido mínimo de la ITC-BT-04. No es el impreso oficial de tu comunidad.
           </Notice>
         ) : null}
-        {active.id === "certificado" ? (
+        {active.id === "certificado" && set.officialCertificate ? (
+          <Notice tone="info" className="mb-3">
+            Es el modelo oficial de tu comunidad, relleno con los datos del expediente. Revísalo antes de firmarlo: lo que certificas lo firmas tú.
+          </Notice>
+        ) : null}
+        {active.id === "certificado"
+          ? set.certificateNotes.map((note) => (
+              <Notice key={note.code} tone={note.code.startsWith("overflow") ? "warn" : "info"} className="mb-3">
+                {note.message}
+              </Notice>
+            ))
+          : null}
+        {active.id === "certificado" && !set.officialCertificate ? (
           <Notice tone="warn" className="mb-3">
             Es un borrador para preparar el certificado, no el documento oficial.
             {dossier.region === "valencia" ? " En la Comunitat Valenciana el certificado lo genera el trámite telemático de la Generalitat." : ""}
@@ -212,7 +224,6 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             {dossier.region === "galicia" ? " En Galicia el certificado es el anexo del procedimiento IN614C y se presenta en la sede electrónica de la Xunta." : ""}
             {dossier.region === "asturias" ? " En Asturias el certificado se hace en la Plataforma CIE del Principado, con la memoria adjunta." : ""}
             {dossier.region === "castilla-la-mancha" ? " En Castilla-La Mancha el certificado es el modelo de la Junta y se presenta con la declaración responsable en su sede electrónica." : ""}
-            {dossier.region === "euskadi" ? " En el País Vasco el certificado es el modelo del Gobierno Vasco y queda a disposición de la Administración al comunicar la puesta en servicio." : ""}
             {dossier.region === "cantabria" ? " En Cantabria el certificado es el modelo CI-BT (anexo IV) y se presenta, con la memoria, en el registro de instalaciones de baja tensión." : ""}
             {dossier.region === "navarra" ? " En Navarra el certificado es el modelo Fc7.09.009.BT y se presenta, con la memoria, en el registro de instalaciones de baja tensión." : ""}
             {dossier.region === "canarias" ? " En Canarias el certificado es el modelo CI BT y se presenta por la tramitación telemática del Gobierno de Canarias." : ""}
