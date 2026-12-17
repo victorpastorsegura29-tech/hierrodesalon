@@ -1,6 +1,13 @@
--- Devoluciones de documentos sueltos, 17-dic-2026.
+-- Devoluciones de documentos sueltos y permiso del servidor de pagos, 17-dic-2026.
 -- Se ejecuta una vez en Supabase → SQL Editor, después de 0009_planos.sql.
--- No borra datos: añade una columna a pack_purchases y una función nueva.
+-- No borra datos: da un permiso, añade una columna a pack_purchases y una función nueva.
+--
+-- PERMISO: el servidor de pagos (clave secreta, rol service_role) lee el perfil
+-- antes de abrir el pago de Stripe y le pone el plan cuando llega el aviso.
+-- Este proyecto de Supabase no da permisos automáticos en las tablas nuevas,
+-- y 0001 no se lo dio: sin esto, «Pagar» falla con «permission denied for
+-- table profiles» (visto en la vista previa el 17-dic-2026).
+grant select, update on public.profiles to service_role;
 --
 -- Cuando se devuelve (entera o en parte) la compra de un pack desde Stripe,
 -- el aviso charge.refunded llama a revoke_pack_credits con el total de
