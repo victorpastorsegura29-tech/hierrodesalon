@@ -102,7 +102,7 @@ describe("impreso del País Vasco (certificado de instalación)", () => {
     expect(set.officialCertificate).toBe(true);
     expect(set.certificate.pages[0].template?.pdf).toBe(CERT_EUSKADI_FILES.pdf);
     expect(set.certificateNotes.map((note) => note.code)).toContain("euskadi-certificate-blanks");
-    const other = buildDocuments({ ...exampleDossier("dwelling", DATE), region: "navarra" });
+    const other = buildDocuments({ ...exampleDossier("dwelling", DATE), region: "murcia" });
     expect(other.officialCertificate).toBe(false);
     expect(other.certificate.pages[0].template).toBeUndefined();
   });

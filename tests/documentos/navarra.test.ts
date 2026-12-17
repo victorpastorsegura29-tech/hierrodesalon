@@ -126,10 +126,11 @@ describe("impreso de Navarra (memoria técnica de diseño)", () => {
     expect(splitPersonName("Ana")).toEqual({ firstName: "Ana", surnames: "" });
   });
 
-  it("se elige en el expediente y el certificado explica el trámite navarro", () => {
+  it("se elige en el expediente y el certificado también va sobre el modelo navarro", () => {
     const set = buildDocuments(navarra("dwelling"));
     expect(set.officialForm).toBe(true);
     expect(set.notes.map((note) => note.code)).toContain("navarra-blanks");
-    expect(set.certificate.pages.flatMap((page) => page.items.flatMap((item) => (item.kind === "text" ? [item.text] : []))).join(" ")).toContain("Fc7.09.009.BT");
+    expect(set.officialCertificate).toBe(true);
+    expect(set.certificateNotes.map((note) => note.code)).toContain("navarra-certificate-blanks");
   });
 });

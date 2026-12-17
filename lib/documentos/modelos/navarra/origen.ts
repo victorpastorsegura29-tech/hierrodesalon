@@ -32,3 +32,31 @@ export const MTD_NAVARRA_FILES = {
   pdf: "/impresos/navarra/mtd-base.pdf",
   image: (page: number) => `/impresos/navarra/mtd-${page}.png`,
 } as const;
+
+/** Certificado de instalación del mismo trámite: Fc7.09.009.BT rev. 27, hoja de Excel con macros (2 hojas al imprimir). */
+export const CERT_NAVARRA_SOURCE = {
+  procedure: "Registro de instalaciones eléctricas de baja tensión",
+  procedureUrl: "https://www.navarra.es/es/tramites/on/-/line/Registro-de-instalaciones-electricas-de-baja-tension",
+  form: "Certificado de instalación Fc7.09.009.BT rev. 27 (Fc709009BTrev27.xlsm)",
+  downloadedAt: "2026-12-17",
+  sha256: "46d0df18339dee1e23d4caeee6ad233d4a5795cb312735b8348d773d097b522e",
+  pages: 2,
+  /** A4 tal como sale de LibreOffice. */
+  pageSize: { width: 595.3, height: 841.89 },
+} as const;
+
+// Cómo se rehace (ver scripts/documentos/):
+//   1. Descargar el .xlsm del trámite en una carpeta vacía fuera del repositorio. No abrirlo con las macros activadas.
+//   2. python3 -I scripts/documentos/certificado-navarra.py Fc709009BTrev27.xlsm certificado-navarra.xlsx
+//      (copia sin macros y sin los botones «Insertar/Eliminar punto de carga»)
+//   3. soffice --headless --convert-to pdf certificado-navarra.xlsx   (LibreOffice 24.2; 2 hojas, el área de impresión)
+//   4. preparar-impreso.py y pdftoppm como la memoria, a certificado-base.pdf y certificado-N.png.
+//   Las casillas están medidas en certificado.ts (CERT_NAVARRA_CELLS). Las
+//   listas de valores de los desplegables (hoja oculta «Datos») están en
+//   certificado.ts con las que se usan.
+
+/** Archivos del impreso del certificado dentro de /public. */
+export const CERT_NAVARRA_FILES = {
+  pdf: "/impresos/navarra/certificado-base.pdf",
+  image: (page: number) => `/impresos/navarra/certificado-${page}.png`,
+} as const;

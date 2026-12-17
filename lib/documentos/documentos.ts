@@ -15,6 +15,7 @@ import { buildMtdGalicia } from "./modelos/galicia/mtd";
 import { buildCertificateCantabria } from "./modelos/cantabria/certificado";
 import { buildCertificateClm } from "./modelos/castilla-la-mancha/certificado";
 import { buildCertificateEuskadi } from "./modelos/euskadi/certificado";
+import { buildCertificateNavarra } from "./modelos/navarra/certificado";
 import { buildMtdEuskadi } from "./modelos/euskadi/mtd";
 import { buildMtdCataluna, CATALUNA_MAX_CIRCUITS } from "./modelos/cataluna/mtd";
 import { buildMtdMadrid } from "./modelos/madrid/mtd";
@@ -97,7 +98,7 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     code: "navarra",
     name: "Navarra",
     mtd: "Modelo oficial del Gobierno de Navarra (memoria técnica Fc7.09.008.BT, 5 hojas), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo Fc7.09.009.BT del Gobierno de Navarra y se presenta, con la memoria, en el trámite de registro de instalaciones de baja tensión.",
+    certificate: "Modelo oficial Fc7.09.009.BT del Gobierno de Navarra, relleno casilla a casilla: se presenta, con la memoria, en el trámite de registro de instalaciones de baja tensión.",
   },
   {
     code: "murcia",
@@ -501,6 +502,17 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
       code: "cantabria-certificate-blanks",
       message:
         "Quedan en blanco, para que los completes: el n.º «BT-», la instalación sin CUPS (festejos, red de distribución...), el punto de conexión de la acometida (lo da la distribuidora), la razón social del organismo de control y la fecha de su certificado, y el n.º de carné del instalador. Una ampliación o una modificación van marcadas en «Otras»: si es un aumento de potencia o una modificación de importancia, márcalo en su casilla. La resistencia de tierra es la medida en la verificación.",
+    });
+    for (const item of built.overflow) {
+      certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "navarra") {
+    const built = buildCertificateNavarra(dossier, result, documentation);
+    certificate = built.file;
+    officialCertificate = true;
+    certificateNotes.push({
+      code: "navarra-certificate-blanks",
+      message: `El modelo es una hoja de Excel: si lo presentas en ese formato, copia los datos a la hoja del Gobierno de Navarra. Quedan en blanco, para que los completes: el n.º de certificado, el id del establecimiento, las referencias identificadoras, el polígono, la parcela, la subárea, la unidad urbana y las coordenadas UTM, la provisionalidad, el tipo IND, la clase de emplazamiento (solo con riesgo de incendio o explosión), el suministro complementario, la línea de distribución o acometida (la da la distribuidora), la potencia máxima de la CGP y el n.º de derivaciones, la potencia ininterrumpible, el reglamento REA, el organismo de control y la fecha de inspección, y las instalaciones generadoras, de autoconsumo y de recarga de la hoja 2. Van puestos el enganche «${dossier.kind === "temporaryWorks" ? "Obras" : "Normal"}», el suministro «Normal» y el esquema TT: revísalos.${built.group === null ? " El grupo de la tabla I va en blanco: elige el subgrupo en el desplegable." : " El grupo de la tabla I va con la letra del apartado 3.1 de la ITC-BT-04 en la que entra la instalación: revísalo."} La resistencia de aislamiento y la de tierra medidas van en «Observaciones».`,
     });
     for (const item of built.overflow) {
       certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
