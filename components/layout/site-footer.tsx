@@ -85,9 +85,16 @@ export function SiteFooter() {
         <div className="mx-auto grid max-w-6xl gap-3 px-4 py-6 text-xs leading-relaxed text-muted-foreground sm:px-6 md:grid-cols-[1fr_auto] md:items-end md:gap-8">
           <p className="max-w-2xl">{DISCLAIMER}</p>
           <p className="font-mono">
-            {NORMATIVE_REVIEWED_AT
-              ? `Datos normativos revisados el ${formatReviewDate(NORMATIVE_REVIEWED_AT)}`
-              : "Datos normativos pendientes de revisión"}
+            {NORMATIVE_REVIEWED_AT ? (
+              `Datos normativos revisados el ${formatReviewDate(NORMATIVE_REVIEWED_AT)}`
+            ) : (
+              <>
+                Datos del REBT y la ICT contrastados con el BOE ·{" "}
+                <Link href="/preguntas-frecuentes#norma" className="underline underline-offset-4 hover:text-foreground">
+                  qué falta por comprobar
+                </Link>
+              </>
+            )}
           </p>
         </div>
       </div>

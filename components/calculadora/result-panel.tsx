@@ -263,6 +263,7 @@ export function ResultPanel({
       <section
         ref={sectionRef}
         aria-label="Resultado"
+        data-result-bar=""
         className={cn(
           "fixed inset-x-0 bottom-0 z-30 transition-transform duration-[320ms] ease-out lg:sticky lg:top-24 lg:z-auto lg:transform-none",
           !expanded && "max-lg:translate-y-[calc(100%-5.25rem-env(safe-area-inset-bottom))]",

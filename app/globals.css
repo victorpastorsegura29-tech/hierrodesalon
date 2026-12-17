@@ -880,6 +880,14 @@ html[data-theme-switching] .site-header {
   color: var(--foreground);
 }
 
+/* En el móvil, la barra del resultado de las calculadoras va fija abajo:
+   el pie deja ese hueco para que su última línea no quede tapada. */
+@media (width < 64rem) {
+  body:has([data-result-bar]) footer {
+    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Impresión de las etiquetas del cuadro                               */
 /* ------------------------------------------------------------------ */

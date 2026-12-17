@@ -6,6 +6,8 @@ import { features, siteConfig } from "@/config/sitio";
 export interface Faq {
   question: string;
   answer: string;
+  /** Ancla para enlazar a la pregunta (se abre sola al llegar). */
+  id?: string;
 }
 
 const paymentAnswer = features.payments
@@ -28,6 +30,12 @@ export const faqs: Faq[] = [
       "En electricidad, el Reglamento Electrotécnico para Baja Tensión (RD 842/2002) y sus instrucciones técnicas (ITC-BT). En telecomunicaciones, el reglamento de ICT (RD 346/2011) y la Orden ITC/1644/2011. Cada calculadora muestra a la vista la norma y el artículo en que se basa.",
   },
   {
+    id: "norma",
+    question: "¿Están comprobados los datos de la norma?",
+    answer:
+      "Los valores del REBT, de sus instrucciones técnicas y de la ICT que usan las calculadoras se han contrastado con el texto publicado en el BOE. Quedan por comprobar tres series que no salen del REBT, sino de normas UNE de pago: las secciones normalizadas de cable (UNE-EN 60228), los calibres normalizados de los magnetotérmicos (UNE-EN 60898) y el tiempo y la corriente de disparo de los diferenciales que usa el acta de pruebas (UNE-EN 61008-1 y 61009-1). Usamos los valores comerciales habituales y, en el acta, esas comprobaciones lo indican al lado. Cuando estén revisadas, el pie de la web lo dirá con la fecha.",
+  },
+  {
     question: "¿Cuánto cuesta?",
     answer: `Las calculadoras son gratis y no hace falta registrarse. Lo que se paga es ahorrar tiempo: boletines y memorias sin límite, tu logo, tus presupuestos, actas y partes guardados en tu cuenta y, en Pro con planos, leer planos DXF y PDF con los metros de cable. Tienes los precios en la página de precios de ${siteConfig.name}.`,
   },
@@ -42,6 +50,6 @@ export const faqs: Faq[] = [
   {
     question: "¿Qué pasa con mis datos?",
     answer:
-      "Para usar las calculadoras no tienes que dar ningún dato: el cálculo se hace en tu propio navegador. No hay publicidad ni se venden datos a nadie. Para saber cuántas visitas tiene cada página usamos Cloudflare Web Analytics, que no usa cookies ni sigue a nadie de una web a otra.",
+      "Para usar las calculadoras no tienes que dar ningún dato: el cálculo se hace en tu propio navegador. Solo si descargas el informe PDF de un cálculo se guarda un resumen técnico (sin el cliente ni la dirección de la obra) para que se pueda comprobar con su código. No hay publicidad ni se venden datos a nadie. Para saber cuántas visitas tiene cada página usamos Cloudflare Web Analytics, que no usa cookies ni sigue a nadie de una web a otra.",
   },
 ];

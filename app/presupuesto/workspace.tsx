@@ -11,6 +11,7 @@ import Link from "next/link";
 import { FileDown, FileSpreadsheet, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
+import { LocalSaveNotice } from "@/components/nube/local-save-notice";
 import { OtherAccountNotice, SyncNote, type SyncWords } from "@/components/nube/sync-note";
 import { useListSync } from "@/components/nube/use-list-sync";
 import { useTariff } from "@/components/presupuesto/use-tariff";
@@ -22,6 +23,7 @@ import { NumberInput, TextInput } from "@/app/documentos/campos";
 import { SaveError, saveFile } from "@/app/documentos/descargar";
 import { csvNumber, toCsvText } from "@/app/planos/descargar";
 import { todayIso } from "@/lib/agenda/fechas";
+import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { formatNumber } from "@/lib/formato";
 import { hasLetterhead } from "@/lib/marca/pdf";
@@ -95,6 +97,8 @@ function loadList(): SavedBudget[] {
 interface Start {
   list: SavedBudget[];
   budget: SavedBudget;
+  /** El presupuesto a medias de la versión antigua (de antes de la lista), si se acaba de pasar a la lista. */
+  legacy: SavedBudget | null;
   /** Sale de un plano recién medido: aún no se ha tocado. */
   fromNewPlan: boolean;
   /** Fecha del resumen del plano que hay en el dispositivo, para apuntarlo como ya usado. */
@@ -107,9 +111,10 @@ function loadStart(prices: Prices): Start {
   const now = new Date().toISOString();
   const extract = parsePlanExtract(readStorage(PLAN_EXTRACT_STORAGE_KEY));
   let list = loadList();
+  let legacy: SavedBudget | null = null;
   if (readStorage(SAVED_BUDGETS_KEY) === null) {
     // Primera vez con la lista: se conserva el presupuesto que hubiera a medias
-    const legacy = budgetFromLegacy(readStorage(BUDGET_STORAGE_KEY), extract, today, now);
+    legacy = budgetFromLegacy(readStorage(BUDGET_STORAGE_KEY), extract, today, now);
     if (legacy) list = [legacy];
   }
   const params = new URLSearchParams(window.location.search);
@@ -132,7 +137,7 @@ function loadStart(prices: Prices): Start {
     const summary = projectsSnapshot().list?.find((item) => item.id === projectId);
     if (summary) budget = { ...budget, settings: { ...budget.settings, client: summary.client, site: summary.address } };
   }
-  return { list, budget, fromNewPlan: initial.fromNewPlan, extractAt: extract?.createdAt ?? null };
+  return { list, budget, legacy, fromNewPlan: initial.fromNewPlan, extractAt: extract?.createdAt ?? null };
 }
 
 function Editor() {
@@ -148,7 +153,7 @@ function Editor() {
   const tariff = useTariff(onTariff);
   const [issuer] = useState(() => parseDossier(readStorage(DOCUMENTS_DRAFT_KEY) ?? "")?.installer.company.trim() || undefined);
   const [error, setError] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState(false);
+  const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
   const [saving, setSaving] = useState(false);
   const listId = useId();
   const sync = useListSync(savedBudgetsAdapter);
@@ -157,6 +162,14 @@ function Editor() {
   const { settings, extract } = budget;
   const manual = extract === null;
   const totals = useMemo(() => buildBudget(extract, settings), [extract, settings]);
+
+  useEffect(() => {
+    // El presupuesto de la versión antigua se guarda ya en la lista, aunque se abra otro:
+    // si no, al guardar el otro se perdería
+    if (start.legacy && readStorage(SAVED_BUDGETS_KEY) === null && saveLocal(SAVED_BUDGETS_KEY, JSON.stringify(start.list)) === null) {
+      syncChanged(start.legacy);
+    }
+  }, [start, syncChanged]);
 
   useEffect(() => {
     pristine.current = start.fromNewPlan;
@@ -170,12 +183,12 @@ function Editor() {
       // Uno nuevo a mano y sin tocar no se guarda: no hay nada en él
       if (!isTouched(budget)) return;
       const next = upsertBudget(loadList(), withTotal(budget));
-      if (writeStorage(SAVED_BUDGETS_KEY, JSON.stringify(next))) {
-        writeStorage(OPEN_BUDGET_KEY, budget.id);
-        setList(next);
-        setSaveError(false);
-        syncChanged(budget);
-      } else setSaveError(true);
+      const problem = saveLocal(SAVED_BUDGETS_KEY, JSON.stringify(next));
+      setSaveError(problem);
+      if (problem !== null) return;
+      writeStorage(OPEN_BUDGET_KEY, budget.id);
+      setList(next);
+      syncChanged(budget);
     }, 400);
     return () => window.clearTimeout(timer);
   }, [budget, syncChanged]);
@@ -311,7 +324,7 @@ function Editor() {
 
   return (
     <div className="space-y-5">
-      {saveError ? <Notice tone="warn">Este navegador no deja guardar (¿modo privado?). Descarga el PDF antes de cerrar.</Notice> : null}
+      <LocalSaveNotice problem={saveError} />
       <OtherAccountNotice sync={otherAccount} words={WORDS} />
 
       {/* Presupuestos guardados */}
@@ -524,7 +537,7 @@ function Editor() {
             Descargar PDF
           </Button>
         </div>
-        {isTouched(budget) ? (
+        {isTouched(budget) && saveError === null ? (
           <SyncNote sync={sync} item={budget} words={WORDS} unsaved={list.find((item) => item.id === budget.id)?.updatedAt !== budget.updatedAt} className="mt-4 justify-end" />
         ) : null}
         {error ? (

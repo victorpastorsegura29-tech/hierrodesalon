@@ -6,7 +6,7 @@ import { ClipboardCheck, FileDown, Plus, Trash2 } from "lucide-react";
 import { TextAreaField, TextField } from "@/components/agenda/campos";
 import { MeasureField } from "@/components/calculadora/measure-field";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
-import { Notice } from "@/components/calculadora/notice";
+import { LocalSaveNotice } from "@/components/nube/local-save-notice";
 import { OtherAccountNotice, SyncNote, type SyncWords } from "@/components/nube/sync-note";
 import { useListSync } from "@/components/nube/use-list-sync";
 import { ProjectSelect } from "@/components/proyectos/project-select";
@@ -31,6 +31,7 @@ import {
 } from "@/lib/acta/acta";
 import { reportsAdapter } from "@/lib/acta/nube";
 import { formatCompact } from "@/lib/formato";
+import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
 import { BT19_INSULATION_RESISTANCE } from "@/lib/normativa/itc-bt-19";
@@ -100,7 +101,7 @@ function ActaEditor() {
   const [reports, setReports] = useState<TestReport[]>(loadReports);
   const [report, setReport] = useState<TestReport>(() => initialReport(reports));
   const [sites] = useState<AgendaSite[]>(() => agendaSites(browserStorage()));
-  const [saveError, setSaveError] = useState(false);
+  const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
   const [downloading, setDownloading] = useState(false);
   // Sube cuando llega de la cuenta una versión más nueva del acta abierta: los campos vuelven a leer sus valores
   const [revision, setRevision] = useState(0);
@@ -114,14 +115,11 @@ function ActaEditor() {
       // Un acta nueva sin tocar no se guarda: no hay nada en ella
       if (isoAt(report.updatedAt) <= NEVER) return;
       const next = upsertReport(loadReports(), report);
-      try {
-        window.localStorage.setItem(REPORTS_STORAGE_KEY, JSON.stringify(next));
-        setReports(next);
-        setSaveError(false);
-        syncChanged(report);
-      } catch {
-        setSaveError(true);
-      }
+      const problem = saveLocal(REPORTS_STORAGE_KEY, JSON.stringify(next));
+      setSaveError(problem);
+      if (problem !== null) return;
+      setReports(next);
+      syncChanged(report);
     }, 400);
     return () => window.clearTimeout(timer);
   }, [report, syncChanged]);
@@ -226,10 +224,9 @@ function ActaEditor() {
   };
 
   const sendToDossier = () => {
-    try {
-      window.localStorage.setItem(REPORT_TO_DOSSIER_KEY, JSON.stringify(report));
-    } catch {
-      setSaveError(true);
+    const problem = saveLocal(REPORT_TO_DOSSIER_KEY, JSON.stringify(report));
+    if (problem !== null) {
+      setSaveError(problem);
       return;
     }
     router.push("/documentos");
@@ -241,9 +238,7 @@ function ActaEditor() {
   return (
     <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-8">
       <div className="grid min-w-0 gap-6">
-        {saveError ? (
-          <Notice tone="warn">Este navegador no deja guardar (¿modo privado?). Descarga el PDF antes de cerrar.</Notice>
-        ) : null}
+        <LocalSaveNotice problem={saveError} />
         <OtherAccountNotice sync={sync} words={WORDS} />
 
         {/* Actas guardadas */}
@@ -533,7 +528,7 @@ function ActaEditor() {
               Borrar esta acta
             </Button>
             {/* Un acta nueva sin tocar aún no está guardada en ningún sitio: no se dice nada */}
-            {isoAt(report.updatedAt) > NEVER ? (
+            {isoAt(report.updatedAt) > NEVER && saveError === null ? (
               <SyncNote sync={sync} item={report} words={WORDS} unsaved={reports.find((item) => item.id === report.id)?.updatedAt !== report.updatedAt} />
             ) : null}
             <p className="text-xs leading-snug text-muted-foreground">

@@ -7,6 +7,7 @@ import { MeasureField } from "@/components/calculadora/measure-field";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { Notice } from "@/components/calculadora/notice";
 import { ToggleField } from "@/components/calculadora/toggle-field";
+import { LocalSaveNotice } from "@/components/nube/local-save-notice";
 import { OtherAccountNotice, SyncNote, type SyncWords } from "@/components/nube/sync-note";
 import { useListSync } from "@/components/nube/use-list-sync";
 import { ProjectSelect } from "@/components/proyectos/project-select";
@@ -16,6 +17,7 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { todayIso } from "@/lib/agenda/fechas";
 import { formatCompact } from "@/lib/formato";
+import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
 import { agendaSites, browserStorage, type AgendaSite } from "@/lib/obras/agenda-obras";
@@ -24,9 +26,11 @@ import {
   addBudgetMaterials,
   budgetMaterialOptions,
   emptyWorkOrder,
+  freeNumber,
   missingForSignature,
   newId,
   parseWorkOrders,
+  sameNumber,
   upsertWorkOrder,
   WORK_ORDERS_STORAGE_KEY,
   workedHours,
@@ -118,7 +122,7 @@ function PartesEditor() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [pendingSignature, setPendingSignature] = useState<string | null>(null);
   const [signer, setSigner] = useState("");
-  const [saveError, setSaveError] = useState(false);
+  const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
   const [downloading, setDownloading] = useState(false);
   // Sube cuando llega de la cuenta una versión más nueva del parte abierto: los campos vuelven a leer sus valores
   const [revision, setRevision] = useState(0);
@@ -132,14 +136,11 @@ function PartesEditor() {
       // Un parte nuevo sin tocar no se guarda: no hay nada en él
       if (isoAt(order.updatedAt) <= NEVER) return;
       const next = upsertWorkOrder(loadOrders(), order);
-      try {
-        window.localStorage.setItem(WORK_ORDERS_STORAGE_KEY, JSON.stringify(next));
-        setOrders(next);
-        setSaveError(false);
-        syncChanged(order);
-      } catch {
-        setSaveError(true);
-      }
+      const problem = saveLocal(WORK_ORDERS_STORAGE_KEY, JSON.stringify(next));
+      setSaveError(problem);
+      if (problem !== null) return;
+      setOrders(next);
+      syncChanged(order);
     }, 400);
     return () => window.clearTimeout(timer);
   }, [order, syncChanged]);
@@ -268,6 +269,8 @@ function PartesEditor() {
   };
 
   const signed = order.signature !== null;
+  // Dos dispositivos sin conexión pueden dar el mismo número: se avisa y se ofrece uno libre
+  const twins = sameNumber(orders, order);
   const missing = missingForSignature(order);
   const hours = workedHours(order);
   const presentLines = new Set(order.materials.map((item) => item.budgetLineId).filter(Boolean));
@@ -277,9 +280,7 @@ function PartesEditor() {
   return (
     <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-8">
       <div className="grid min-w-0 gap-6">
-        {saveError ? (
-          <Notice tone="warn">Este navegador no deja guardar (¿modo privado?). Descarga el PDF antes de cerrar.</Notice>
-        ) : null}
+        <LocalSaveNotice problem={saveError} />
         <OtherAccountNotice sync={sync} words={WORDS} />
 
         {/* Partes guardados */}
@@ -319,6 +320,32 @@ function PartesEditor() {
             onChange={pickProject}
             hint="Para tenerlo junto al expediente en «Mis proyectos»."
           />
+        ) : null}
+
+        {twins.length > 0 ? (
+          <Notice tone="warn" title={`Hay otro parte con el número ${order.number}`}>
+            <p>
+              Se hicieron a la vez en dos dispositivos sin conexión
+              {twins.length === 1 ? ` (el otro es del ${twins[0].date.split("-").reverse().join("/")}, ${twins[0].client || "sin cliente"})` : ""}.{" "}
+              {signed
+                ? "Este está firmado: si hay que distinguirlos, cambia el número del otro."
+                : "Si el otro ya lo has entregado, dale a este un número nuevo."}
+            </p>
+            {signed ? null : (
+              <Button
+                variant="outline"
+                size="compact"
+                className="mt-3"
+                onClick={() =>
+                  change((draft) => {
+                    draft.number = freeNumber(orders, draft);
+                  })
+                }
+              >
+                Cambiar a {freeNumber(orders, order)}
+              </Button>
+            )}
+          </Notice>
         ) : null}
 
         {signed ? (
@@ -590,7 +617,7 @@ function PartesEditor() {
               Borrar este parte
             </Button>
             {/* Un parte nuevo sin tocar aún no está guardado en ningún sitio: no se dice nada */}
-            {isoAt(order.updatedAt) > NEVER ? (
+            {isoAt(order.updatedAt) > NEVER && saveError === null ? (
               <SyncNote sync={sync} item={order} words={WORDS} unsaved={orders.find((item) => item.id === order.id)?.updatedAt !== order.updatedAt} />
             ) : null}
             <p className="text-xs leading-snug text-muted-foreground">

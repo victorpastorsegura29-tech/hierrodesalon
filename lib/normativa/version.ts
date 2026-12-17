@@ -20,7 +20,9 @@ export const NORMATIVE_VERSION = "0.6.3-revision-parcial";
 
 /**
  * Fecha (AAAA-MM-DD) de la última revisión de los valores contra el texto
- * oficial. Mientras sea `null`, el pie de la web avisa de que los datos
- * están pendientes de revisión.
+ * oficial. Mientras sea `null`, el pie de la web enlaza a la pregunta
+ * frecuente «¿Están comprobados los datos de la norma?» (content/preguntas.ts,
+ * id "norma"), que dice qué falta: si cambia lo que queda por comprobar,
+ * cambiar también ese texto.
  */
 export const NORMATIVE_REVIEWED_AT: string | null = null; // VERIFICAR: poner la fecha cuando se revisen todos los valores

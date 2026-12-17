@@ -68,6 +68,20 @@ export function nextNumber(list: ReadonlyArray<Pick<WorkOrder, "number">>, year:
   return `${prefix}${String(next).padStart(3, "0")}`;
 }
 
+/**
+ * Otros partes con el mismo número. Pasa si dos dispositivos crean un parte a
+ * la vez sin conexión: cada uno da el siguiente al último que conoce.
+ */
+export function sameNumber<T extends Pick<WorkOrder, "id" | "number">>(list: ReadonlyArray<T>, order: Pick<WorkOrder, "id" | "number">): T[] {
+  return list.filter((item) => item.id !== order.id && item.number === order.number);
+}
+
+/** Número libre para un parte repetido: el siguiente de su año (el del número o, si no lo lleva, el de su fecha). */
+export function freeNumber(list: ReadonlyArray<Pick<WorkOrder, "number">>, order: Pick<WorkOrder, "number" | "date">): string {
+  const year = /^P-(\d{4})-/.exec(order.number)?.[1] ?? order.date.slice(0, 4);
+  return nextNumber(list, Number(year));
+}
+
 export function emptyWorkOrder(list: ReadonlyArray<WorkOrder>, today: string): WorkOrder {
   return {
     id: newId("parte"),

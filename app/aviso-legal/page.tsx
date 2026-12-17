@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ContactLink, LegalPage, LegalSection, OwnerField, Strong, TextLink } from "@/components/legal/legal";
-import { DISCLAIMER, owner, siteConfig } from "@/config/sitio";
+import { owner, siteConfig } from "@/config/sitio";
 
 export const metadata: Metadata = {
   title: "Aviso legal",
@@ -60,7 +60,8 @@ export default function AvisoLegalPage() {
           copiar su contenido o su código de forma automática para ofrecer un servicio parecido.
         </p>
         <p>
-          <Strong>Los resultados son una ayuda, no sustituyen tu criterio.</Strong> {DISCLAIMER} Las calculadoras citan el
+          <Strong>Los resultados son una ayuda, no sustituyen tu criterio:</Strong> la responsabilidad del diseño es del
+          instalador autorizado o del técnico competente. Las calculadoras citan el
           artículo de la norma en el que se basan para que lo puedas comprobar. Si encuentras un error, escríbenos a{" "}
           <ContactLink /> y lo corregimos.
         </p>
