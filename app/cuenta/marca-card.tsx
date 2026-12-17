@@ -167,15 +167,16 @@ export function BrandCard({ account }: { account: AccountInfo | null }) {
           </p>
 
           <FieldGrid className="mt-5">
-            <TextInput label="Empresa instaladora" value={shown.company} onChange={(value) => change((next) => void (next.company = value))} className="col-span-2 sm:col-span-3" autoComplete="organization" />
-            <TextInput label="NIF de la empresa" value={shown.companyId} onChange={(value) => change((next) => void (next.companyId = value))} className="col-span-2 sm:col-span-1" />
+            {/* Los nombres largos ocupan la fila entera; los cortos van de dos en dos para que ningún rótulo se parta */}
+            <TextInput label="Empresa instaladora" value={shown.company} onChange={(value) => change((next) => void (next.company = value))} className="col-span-2 sm:col-span-4" autoComplete="organization" />
+            <TextInput label="NIF de la empresa" value={shown.companyId} onChange={(value) => change((next) => void (next.companyId = value))} className="col-span-2" />
             <TextInput label="N.º de empresa instaladora" value={shown.registration} onChange={(value) => change((next) => void (next.registration = value))} className="col-span-2" hint="El de tu habilitación en la comunidad." />
+            <TextInput label="Instalador que firma" value={shown.installerName} onChange={(value) => change((next) => void (next.installerName = value))} className="col-span-2 sm:col-span-4" autoComplete="name" />
+            <TextInput label="NIF del instalador" value={shown.installerId} onChange={(value) => change((next) => void (next.installerId = value))} className="col-span-2" />
             <TextInput label="Teléfono" type="tel" inputMode="tel" autoComplete="tel" value={shown.phone} onChange={(value) => change((next) => void (next.phone = value))} className="col-span-2" />
-            <TextInput label="Instalador que firma" value={shown.installerName} onChange={(value) => change((next) => void (next.installerName = value))} className="col-span-2 sm:col-span-3" autoComplete="name" />
-            <TextInput label="NIF del instalador" value={shown.installerId} onChange={(value) => change((next) => void (next.installerId = value))} className="col-span-2 sm:col-span-1" />
-            <TextInput label="Domicilio de la empresa" value={shown.address} onChange={(value) => change((next) => void (next.address = value))} className="col-span-2" autoComplete="street-address" />
-            <TextInput label="Localidad" value={shown.town} onChange={(value) => change((next) => void (next.town = value))} className="col-span-2 sm:col-span-1" />
-            <TextInput label="Correo electrónico" type="email" inputMode="email" autoComplete="email" value={shown.email} onChange={(value) => change((next) => void (next.email = value))} className="col-span-2 sm:col-span-1" />
+            <TextInput label="Domicilio de la empresa" value={shown.address} onChange={(value) => change((next) => void (next.address = value))} className="col-span-2 sm:col-span-4" autoComplete="street-address" />
+            <TextInput label="Localidad" value={shown.town} onChange={(value) => change((next) => void (next.town = value))} className="col-span-2" />
+            <TextInput label="Correo electrónico" type="email" inputMode="email" autoComplete="email" value={shown.email} onChange={(value) => change((next) => void (next.email = value))} className="col-span-2" />
             <ChoiceInput
               label="Categoría (ITC-BT-03)"
               value={shown.category}
