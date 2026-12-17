@@ -209,6 +209,8 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             {dossier.region === "madrid" ? " En la Comunidad de Madrid el certificado es el modelo oficial de 2022 y se presenta ante una EICI." : ""}
             {dossier.region === "cataluna" ? " En Cataluña el certificado es el modelo ELEC-1 y se adjunta a la declaración responsable en Canal Empresa." : ""}
             {dossier.region === "baleares" ? " En las Illes Balears el certificado es el modelo normalizado 02.030 y se presenta en la tramitación telemática de la UDIT." : ""}
+            {dossier.region === "galicia" ? " En Galicia el certificado es el anexo del procedimiento IN614C y se presenta en la sede electrónica de la Xunta." : ""}
+            {dossier.region === "aragon" ? " En Aragón el certificado es el modelo C0004 y se presenta con la comunicación de puesta en servicio." : ""}
           </Notice>
         ) : null}
         {active.id === "mtd"

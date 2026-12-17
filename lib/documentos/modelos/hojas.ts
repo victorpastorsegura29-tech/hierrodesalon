@@ -21,7 +21,7 @@ export interface SheetOptions {
   logo?: BrandLogo | null;
 }
 
-const MARGIN = 36;
+export const MARGIN = 36;
 const RED: Rgb = [0.72, 0.11, 0.11];
 const AMBER: Rgb = [0.7, 0.33, 0.04];
 const GREEN: Rgb = [0.08, 0.5, 0.24];
@@ -72,7 +72,7 @@ function siteLine(dossier: Dossier): string {
 }
 
 /** Cabecera y pie comunes de las hojas verticales. Devuelve la «y» donde empieza el contenido. */
-function decorate(title: string, subtitle: string, dossier: Dossier, options: SheetOptions = {}): (page: DocPage, pageNumber: number) => number {
+export function decorate(title: string, subtitle: string, dossier: Dossier, options: SheetOptions = {}): (page: DocPage, pageNumber: number) => number {
   return (page, pageNumber) => {
     const right = page.width - MARGIN;
     const usable = page.width - 2 * MARGIN;
@@ -411,6 +411,12 @@ export function certificateNotice(region: RegionCode): string {
   }
   if (region === "baleares") {
     return "Borrador para preparar el certificado. No es el documento oficial: en las Illes Balears el certificado de instalación es el modelo normalizado 02.030, lo firma la empresa instaladora y se presenta, con la memoria técnica de diseño (02.035), en la tramitación telemática de la UDIT.";
+  }
+  if (region === "aragon") {
+    return "Borrador para preparar el certificado. No es el documento oficial: en Aragón el certificado de instalación es el modelo C0004 del Gobierno de Aragón, lo firma la empresa instaladora y se presenta, con la memoria técnica de diseño (C0001), en la comunicación de puesta en servicio.";
+  }
+  if (region === "galicia") {
+    return "Borrador para preparar el certificado. No es el documento oficial: en Galicia el certificado de instalación es el anexo «Certificado de instalación» del procedimiento IN614C de la Xunta, lo firma la persona instaladora con el sello de la empresa y se presenta, con la memoria técnica de diseño, en la sede electrónica.";
   }
   return "Borrador con el contenido mínimo que exige la ITC-BT-04, apdo. 5.4. No es el impreso oficial: cada comunidad autónoma tiene su modelo de certificado y su forma de presentarlo.";
 }

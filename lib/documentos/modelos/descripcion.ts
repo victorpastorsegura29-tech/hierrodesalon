@@ -1,13 +1,15 @@
 // Memoria descriptiva en frases, a partir de los datos del expediente. La usan
 // los impresos que tienen un recuadro de texto libre para describir la
-// instalación (Madrid, página 6; Baleares, «Observaciones»).
+// instalación (Madrid, página 6; Baleares, «Observaciones»). Si el recuadro
+// se queda corto, `descriptionSheet` la pone entera en una hoja adicional.
 
 import { protectiveConductorSection } from "@/lib/calc/seccion-cable";
 import { formatCompact } from "@/lib/formato";
 import type { LineType } from "@/lib/normativa/rebt";
 import { isDwelling, type DossierResult } from "../calculo";
+import { A4, Flow, type DocPage } from "../pagina";
 import type { Dossier, Line } from "../tipos";
-import { KIND_NAMES, METER_NAMES, OTHER_INSTALLATION_NAMES, SPECIAL_PREMISES_NAMES } from "./hojas";
+import { decorate, KIND_NAMES, MARGIN, METER_NAMES, OTHER_INSTALLATION_NAMES, SPECIAL_PREMISES_NAMES } from "./hojas";
 
 function num(value: number | null | undefined, maxDecimals = 2): string {
   return value === null || value === undefined ? "" : formatCompact(value, maxDecimals);
@@ -102,3 +104,21 @@ export function descriptiveText(dossier: Dossier, result: DossierResult): string
   return sentences;
 }
 
+/**
+ * Hoja adicional con la memoria descriptiva entera, para los impresos que
+ * traen un recuadro pequeño y la casilla «se adjuntan hojas adicionales de
+ * memoria descriptiva» (Aragón). Va sin logo, como el impreso al que acompaña.
+ */
+export function descriptionSheet(dossier: Dossier, result: DossierResult, subtitle: string): DocPage[] {
+  const flow = new Flow({
+    width: A4.width,
+    height: A4.height,
+    margin: MARGIN,
+    footer: MARGIN + 14,
+    label: "Memoria descriptiva, hoja adicional",
+    decorate: decorate("Memoria descriptiva", subtitle, dossier),
+  });
+  flow.heading("Memoria descriptiva de la instalación");
+  for (const sentence of descriptiveText(dossier, result)) flow.paragraph(sentence, 9, { gap: 4 });
+  return flow.pages;
+}

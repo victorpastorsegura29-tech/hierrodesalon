@@ -205,6 +205,9 @@ function check(name, ok, detail = "") {
     { code: "madrid", name: "Madrid", folder: "madrid", pages: 6 },
     { code: "cataluna", name: "Cataluña", folder: "cataluna", pages: 3 },
     { code: "baleares", name: "Baleares", folder: "baleares", pages: 1 },
+    // En Aragón la memoria descriptiva del ejemplo no cabe en sus dos renglones y va en una hoja adicional
+    { code: "aragon", name: "Aragón", folder: "aragon", pages: 2, extra: 1 },
+    { code: "galicia", name: "Galicia", folder: "galicia", pages: 5 },
   ];
   for (const region of regions) {
     await page.locator("#tipo").getByLabel("Comunidad autónoma").selectOption(region.code);
@@ -215,7 +218,12 @@ function check(name, ok, detail = "") {
     const hrefs = await page.locator("#panel-documento svg[role=img] image").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href") ?? ""));
     const own = hrefs.filter((href) => href.includes(`/impresos/${region.folder}/`));
     const loaded = own.length > 0 && (await page.evaluate(async (list) => (await Promise.all(list.map((href) => fetch(href)))).every((response) => response.ok), own));
-    check(`${region.name}: ${region.pages} ${region.pages === 1 ? "hoja" : "hojas"} con su impreso de fondo`, sheets === region.pages && own.length === region.pages && loaded, `${sheets} hojas, ${own.length} fondos`);
+    const extra = region.extra ?? 0;
+    check(
+      `${region.name}: ${region.pages} ${region.pages === 1 ? "hoja" : "hojas"} con su impreso de fondo${extra ? ` y ${extra} adicional` : ""}`,
+      sheets === region.pages + extra && own.length === region.pages && loaded,
+      `${sheets} hojas, ${own.length} fondos`,
+    );
     if (!MOBILE) {
       const [file] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.getByRole("button", { name: "Memoria completa (PDF)" }).click()]);
       const target = path.join(outputDir, `memoria-${region.code}.pdf`);

@@ -5,7 +5,9 @@
 import { calculateDossier, type DossierResult } from "./calculo";
 import { buildCalculationSheet, buildCertificateDraft, buildGeneralMtd, buildUnifilarSheets, type SheetOptions } from "./modelos/hojas";
 import { buildMtdAndalucia } from "./modelos/andalucia/mtd";
+import { buildMtdAragon } from "./modelos/aragon/mtd";
 import { buildMtdBaleares } from "./modelos/baleares/mtd";
+import { buildMtdGalicia } from "./modelos/galicia/mtd";
 import { buildMtdCataluna, CATALUNA_MAX_CIRCUITS } from "./modelos/cataluna/mtd";
 import { buildMtdMadrid } from "./modelos/madrid/mtd";
 import { buildMtdValencia } from "./modelos/valencia/mtd";
@@ -28,22 +30,34 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     certificate: "Borrador con los datos del certificado: el oficial es el modelo de la Junta de 2015 y se presenta por la tramitación telemática.",
   },
   {
-    code: "madrid",
-    name: "Comunidad de Madrid",
-    mtd: "Impreso oficial de la Comunidad de Madrid (modelo de memoria técnica de diseño de 6 páginas), relleno casilla a casilla.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo de la Comunidad de Madrid de 2022 y se presenta ante una EICI.",
-  },
-  {
-    code: "baleares",
-    name: "Illes Balears",
-    mtd: "Impreso oficial de la Dirección General de Industria (memoria técnica de diseño 02.035, en castellano), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo normalizado 02.030 y se presenta, con la memoria, en la tramitación telemática de la UDIT.",
+    code: "aragon",
+    name: "Aragón",
+    mtd: "Modelo oficial del Gobierno de Aragón C0001 (memoria técnica de diseño, versión 2), relleno casilla a casilla.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo C0004 y se presenta, con la memoria, en la comunicación de puesta en servicio.",
   },
   {
     code: "cataluna",
     name: "Cataluña",
     mtd: "Modelos oficiales de la Generalitat ELEC-3 (memoria técnica) y ELEC-2 (esquema unifilar), rellenos casilla a casilla.",
     certificate: "Borrador con los datos del certificado: el oficial es el modelo ELEC-1 y se adjunta, con la memoria, a la declaración responsable en Canal Empresa.",
+  },
+  {
+    code: "madrid",
+    name: "Comunidad de Madrid",
+    mtd: "Impreso oficial de la Comunidad de Madrid (modelo de memoria técnica de diseño de 6 páginas), relleno casilla a casilla.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo de la Comunidad de Madrid de 2022 y se presenta ante una EICI.",
+  },
+  {
+    code: "galicia",
+    name: "Galicia",
+    mtd: "Impreso oficial de la Xunta (memoria técnica de deseño del procedimiento IN614C, 5 hojas), relleno casilla a casilla.",
+    certificate: "Borrador con los datos del certificado: el oficial es el anexo «Certificado de instalación» del IN614C y se presenta, con la memoria, en la sede electrónica de la Xunta.",
+  },
+  {
+    code: "baleares",
+    name: "Illes Balears",
+    mtd: "Impreso oficial de la Dirección General de Industria (memoria técnica de diseño 02.035, en castellano), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo normalizado 02.030 y se presenta, con la memoria, en la tramitación telemática de la UDIT.",
   },
   {
     code: "general",
@@ -179,6 +193,58 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     notes.push({
       code: "cataluna-blanks",
       message: "Quedan en blanco, para que los completes a mano: el número de expediente, la «càrrega simultània» y la resistencia de aislamiento de cada tramo (se mide al terminar), y la sección de la conexión de servicio del ELEC-2 (la da la distribuidora). La letra de cada tramo (C — D, E — F...) es la misma en el ELEC-3 y en el ELEC-2, y al lado va el nombre del circuito.",
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "aragon") {
+    const built = buildMtdAragon(dossier, result);
+    mtd = built.file;
+    officialForm = true;
+    if (built.blockDiagram) {
+      notes.push({
+        code: "block-diagram",
+        message: "El esquema unifilar no cabe en su recuadro del C0001: se pone un diagrama de bloques, se marca «Se adjuntan hojas adicionales de esquema unifilar» y el unifilar completo va en la hoja adjunta.",
+      });
+    }
+    if (built.annexCodes.length > 0) {
+      notes.push({
+        code: "circuits-in-annex",
+        message: `La tabla de justificación del C0001 tiene 13 filas: ${built.annexCodes.join(", ")} ${built.annexCodes.length === 1 ? "no cabe y va" : "no caben y van"} en la hoja de cálculos adjunta, y se marca «Se adjuntan hojas adicionales de justificación».`,
+      });
+    }
+    if (built.loadsGrouped > 0) {
+      notes.push({ code: "receivers-grouped", message: "La previsión de cargas tiene 6 filas de alumbrado y 6 de fuerza: los circuitos que no caben van juntos en la fila «Resto», con su potencia sumada." });
+    }
+    if (built.descriptionSheet) {
+      notes.push({ code: "description-sheet", message: "La memoria descriptiva no cabe en los dos renglones del C0001: va entera en una hoja adicional detrás del impreso y se marca su casilla." });
+    }
+    notes.push({
+      code: "aragon-blanks",
+      message: `Quedan en blanco, para que los completes a mano: el n.º de expediente, la acometida (la da la distribuidora), la sección de la línea de enlace o de la línea principal de tierra que no se haya descrito, el aislamiento (se mide al terminar), el presupuesto${dossier.work === "extension" ? ", la potencia ampliada" : ""} y la potencia máxima admisible (solo para instalaciones anteriores al REBT de 2002). Si la obra es una «Modificación de importancia», márcala tú: el expediente no la distingue.${built.useCode === null ? " El uso va sin código de la tabla 1 de la Orden de 5 de octubre de 2017: ponlo tú (para una vivienda en un edificio depende de cómo se tramite el edificio)." : ""}`,
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "galicia") {
+    const built = buildMtdGalicia(dossier, result);
+    mtd = built.file;
+    officialForm = true;
+    if (built.blockDiagram) {
+      notes.push({
+        code: "block-diagram",
+        message: "El esquema unifilar no cabe en el recuadro de la hoja 4: se pone un diagrama de bloques y el unifilar completo va en la hoja adjunta (lo dice en «Observacións»).",
+      });
+    }
+    if (built.annexCodes.length > 0) {
+      notes.push({
+        code: "circuits-in-annex",
+        message: `La tabla de circuitos de la hoja 1 tiene 10 filas: ${built.annexCodes.join(", ")} ${built.annexCodes.length === 1 ? "no cabe y va" : "no caben y van"} en la hoja de cálculos adjunta.`,
+      });
+    }
+    notes.push({
+      code: "galicia-blanks",
+      message: "El impreso está solo en gallego; los datos van en castellano, que también vale. Quedan en blanco, para que los completes: el n.º de expediente, la fila de la acometida (la da la distribuidora) y las de líneas secundarias (no hay subcuadros), y los dibujos del plano de emplazamiento (hoja 2) y del croquis del trazado (hoja 5), donde solo van tus notas.",
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
