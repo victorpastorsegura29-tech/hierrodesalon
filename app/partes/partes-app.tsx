@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FileDown, PackagePlus, PenLine, Plus, Trash2, Unlock } from "lucide-react";
 import { TextAreaField, TextField } from "@/components/agenda/campos";
 import { MeasureField } from "@/components/calculadora/measure-field";
@@ -35,7 +35,8 @@ import {
   type WorkOrder,
 } from "@/lib/partes/partes";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY } from "@/lib/planos/extracto";
-import { BUDGET_STORAGE_KEY, buildBudget, parseBudgetSettings } from "@/lib/presupuesto/presupuesto";
+import { budgetFromLegacy, OPEN_BUDGET_KEY, parseSavedBudgets, SAVED_BUDGETS_KEY } from "@/lib/presupuesto/guardados";
+import { BUDGET_STORAGE_KEY, buildBudget } from "@/lib/presupuesto/presupuesto";
 import { projectsSnapshot } from "@/lib/proyectos/almacen";
 import { isProjectId, type ProjectSummary } from "@/lib/proyectos/proyectos";
 
@@ -58,7 +59,7 @@ function loadOrders(): WorkOrder[] {
   return parseWorkOrders(browserStorage()?.getItem(WORK_ORDERS_STORAGE_KEY) ?? null);
 }
 
-/** Lo que hay en /presupuesto: datos de cabecera y partidas de material. */
+/** Del presupuesto que toca: datos de cabecera y partidas de material. */
 interface BudgetData {
   client: string;
   site: string;
@@ -66,17 +67,26 @@ interface BudgetData {
   options: BudgetMaterialOption[];
 }
 
-function loadBudget(): BudgetData | null {
+/**
+ * Presupuesto del que se pueden traer las partidas: el más reciente del mismo
+ * proyecto; si el parte no tiene proyecto (o ese proyecto no tiene
+ * presupuesto), el último que se abrió.
+ */
+function loadBudget(projectId: string | null): BudgetData | null {
   const storage = browserStorage();
   if (!storage) return null;
-  const rawSettings = storage.getItem(BUDGET_STORAGE_KEY);
-  const extract = parsePlanExtract(storage.getItem(PLAN_EXTRACT_STORAGE_KEY));
-  if (!rawSettings && !extract) return null;
-  const settings = parseBudgetSettings(rawSettings);
-  // Sin plano solo hay las partidas añadidas a mano
-  const lines = extract
-    ? buildBudget(extract, settings).lines
-    : settings.extras.map((extra) => ({ ...extra, chapter: "other" }));
+  let list = parseSavedBudgets(storage.getItem(SAVED_BUDGETS_KEY));
+  if (storage.getItem(SAVED_BUDGETS_KEY) === null) {
+    // Aún no se ha abierto la lista de presupuestos: vale el que hubiera a medias
+    const now = new Date();
+    const legacy = budgetFromLegacy(storage.getItem(BUDGET_STORAGE_KEY), parsePlanExtract(storage.getItem(PLAN_EXTRACT_STORAGE_KEY)), todayIso(now), now.toISOString());
+    if (legacy) list = [legacy];
+  }
+  const lastOpen = storage.getItem(OPEN_BUDGET_KEY);
+  const chosen = (projectId ? list.find((item) => item.projectId === projectId) : undefined) ?? list.find((item) => item.id === lastOpen) ?? list[0];
+  if (!chosen) return null;
+  const { settings } = chosen;
+  const { lines } = buildBudget(chosen.extract, settings);
   return { client: settings.client, site: settings.site, reference: settings.reference, options: budgetMaterialOptions(lines) };
 }
 
@@ -103,7 +113,7 @@ function PartesEditor() {
   const [orders, setOrders] = useState<WorkOrder[]>(loadOrders);
   const [order, setOrder] = useState<WorkOrder>(() => initialOrder(orders));
   const [sites] = useState<AgendaSite[]>(() => agendaSites(browserStorage()));
-  const [budget] = useState<BudgetData | null>(loadBudget);
+  const budget = useMemo(() => loadBudget(order.projectId), [order.projectId]);
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [pendingSignature, setPendingSignature] = useState<string | null>(null);

@@ -6,7 +6,7 @@ import { sanitizeText } from "@/lib/documentos/texto";
 import { formatNumber } from "@/lib/formato";
 import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
 import type { PlanExtract } from "@/lib/planos/extracto";
-import { BUDGET_CHAPTER_NAMES, type Budget, type BudgetSettings } from "./presupuesto";
+import { budgetChapterName, type Budget, type BudgetSettings } from "./presupuesto";
 
 const A4 = { width: 595.28, height: 841.89 };
 const MARGIN = 48;
@@ -23,7 +23,8 @@ const euros = (value: number) => `${formatNumber(value, 2)} €`;
 export interface BudgetPdfInput {
   budget: Budget;
   settings: BudgetSettings;
-  extract: PlanExtract;
+  /** Resumen del plano del que sale; null si está hecho a mano. */
+  extract: PlanExtract | null;
   /** Fecha del presupuesto. */
   date: Date;
   /** Nombre de la empresa o del instalador, si se conoce y no hay membrete. */
@@ -34,7 +35,7 @@ export interface BudgetPdfInput {
 
 export async function budgetPdf({ budget, settings, extract, date, issuer, branding }: BudgetPdfInput): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`Presupuesto ${settings.reference || extract.unitName}`);
+  pdf.setTitle(`Presupuesto ${settings.reference || settings.site || extract?.unitName || settings.client}`.trim());
   setPdfCreator(pdf, branding);
   pdf.setCreationDate(date);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
@@ -81,9 +82,9 @@ export async function budgetPdf({ budget, settings, extract, date, issuer, brand
   const header: Array<[string, string]> = [
     ["Empresa", hasLetterhead(branding) ? "" : (issuer ?? "")],
     ["Cliente", settings.client],
-    ["Obra", settings.site || extract.unitName],
-    ["Instalación", `${extract.unitName}, ${formatNumber(extract.areaM2, 2)} m²${extract.dwelling ? `, electrificación ${extract.dwelling.gradeName.toLowerCase()}` : ""}`],
-    ["Plano", extract.files.join(", ")],
+    ["Obra", settings.site || (extract?.unitName ?? "")],
+    ["Instalación", extract ? `${extract.unitName}, ${formatNumber(extract.areaM2, 2)} m²${extract.dwelling ? `, electrificación ${extract.dwelling.gradeName.toLowerCase()}` : ""}` : ""],
+    ["Plano", extract ? extract.files.join(", ") : ""],
   ];
   for (const [label, value] of header) {
     if (!value) continue;
@@ -108,7 +109,7 @@ export async function budgetPdf({ budget, settings, extract, date, issuer, brand
   tableHead();
   for (const { chapter, amount } of budget.chapters) {
     ensure(40);
-    text(BUDGET_CHAPTER_NAMES[chapter], COLUMNS.description, 10, bold);
+    text(budgetChapterName(chapter, extract === null), COLUMNS.description, 10, bold);
     text(euros(amount), COLUMNS.amount, 10, bold, INK, "right");
     y -= 15;
     for (const line of budget.lines.filter((item) => item.chapter === chapter)) {
@@ -144,8 +145,9 @@ export async function budgetPdf({ budget, settings, extract, date, issuer, brand
   // ----- Pie -----
   y -= 10;
   ensure(40);
+  const measured = extract ? `Cantidades medidas sobre el plano con un margen del ${formatNumber(extract.marginPercent, 0)} % para puntas y conexiones. ` : "";
   for (const piece of wrap(
-    `Cantidades medidas sobre el plano con un margen del ${formatNumber(extract.marginPercent, 0)} % para puntas y conexiones. Oferta válida durante ${settings.validityDays} días. No incluye ayudas de albañilería ni lo que no figure en este presupuesto.`,
+    `${measured}Oferta válida durante ${settings.validityDays} días. No incluye ayudas de albañilería ni lo que no figure en este presupuesto.`,
     A4.width - 2 * MARGIN,
     8,
   )) {

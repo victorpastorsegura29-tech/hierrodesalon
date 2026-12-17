@@ -1,7 +1,8 @@
 "use client";
 
 // «Mis proyectos»: la lista de obras guardadas en la cuenta. Desde aquí se
-// abren en /documentos, se les cambia el nombre y se borran.
+// abren en /documentos, se les cambia el nombre y se borran, y se ve lo que
+// cuelga de cada una: sus presupuestos, actas de pruebas y partes de trabajo.
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,13 +11,20 @@ import { CloudOff, FolderOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { LimitNotice } from "@/components/cuentas/limites";
 import { useAccount } from "@/components/cuentas/use-account";
+import { useDeviceList } from "@/components/nube/use-device-list";
+import { useListSync } from "@/components/nube/use-list-sync";
 import { useProjects } from "@/components/proyectos/use-projects";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { reportsAdapter } from "@/lib/acta/nube";
 import { projectsLeft } from "@/lib/cuentas/cuenta";
 import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { isExampleDossier } from "@/lib/documentos/huella";
+import { formatNumber } from "@/lib/formato";
 import { CloudError } from "@/lib/nube/api";
+import { workOrdersAdapter } from "@/lib/partes/nube";
+import { budgetTitle } from "@/lib/presupuesto/guardados";
+import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
 import { deleteProject, fetchProject, placeInDocuments, pushProject, readLink, renameProject, type ProjectFailure } from "@/lib/proyectos/almacen";
 import { isBlankDossier, type ProjectSummary } from "@/lib/proyectos/proyectos";
 import { cn } from "@/lib/utils";
@@ -58,10 +66,52 @@ export function ProyectosApp() {
 
 type Pending = { id: string; action: "open" | "rename" | "delete" };
 
+const shortDay = (iso: string) => iso.split("-").reverse().join("/");
+
+/** Una cosa que cuelga de un proyecto, lista para pintarla como enlace. */
+interface Hanging {
+  id: string;
+  label: string;
+}
+
+/** Cuántos enlaces se enseñan de cada tipo antes de resumir el resto. */
+const SHOWN = 4;
+
+function HangingRow({ title, items, tool, projectId, newLabel }: { title: string; items: Hanging[]; tool: string; projectId: string; newLabel: string }) {
+  const chip = "inline-flex min-h-8 items-center rounded-full border border-border px-3 text-xs font-medium text-foreground hover:bg-muted";
+  return (
+    <div className="grid gap-1.5 sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:items-baseline">
+      <dt className="text-xs font-semibold text-muted-foreground">
+        {title}
+        {items.length > 0 ? ` (${items.length})` : ""}
+      </dt>
+      <dd className="flex min-w-0 flex-wrap gap-1.5">
+        {items.slice(0, SHOWN).map((item) => (
+          <Link key={item.id} href={`${tool}?abrir=${encodeURIComponent(item.id)}`} className={cn(chip, "max-w-full")}>
+            <span className="truncate">{item.label}</span>
+          </Link>
+        ))}
+        {items.length > SHOWN ? <span className="inline-flex min-h-8 items-center px-1 text-xs text-muted-foreground">y {items.length - SHOWN} más</span> : null}
+        <Link href={`${tool}?proyecto=${encodeURIComponent(projectId)}`} className={cn(chip, "border-dashed text-muted-foreground")}>
+          <Plus aria-hidden className="mr-1 size-3.5" />
+          {newLabel}
+        </Link>
+      </dd>
+    </div>
+  );
+}
+
 function ProjectList() {
   const router = useRouter();
   const { user, account } = useAccount();
   const { list, status } = useProjects();
+  // Lo que cuelga de los proyectos vive en las listas de cada herramienta: se ponen al día con la cuenta al entrar aquí
+  useListSync(savedBudgetsAdapter);
+  useListSync(reportsAdapter);
+  useListSync(workOrdersAdapter);
+  const budgets = useDeviceList(savedBudgetsAdapter);
+  const reports = useDeviceList(reportsAdapter);
+  const orders = useDeviceList(workOrdersAdapter);
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -241,6 +291,30 @@ function ProjectList() {
                   </div>
                 </div>
 
+                <dl className="mt-4 grid gap-2.5 border-t border-border pt-3.5">
+                  <HangingRow
+                    title="Presupuestos"
+                    tool="/presupuesto"
+                    projectId={project.id}
+                    newLabel="Nuevo"
+                    items={budgets.filter((item) => item.projectId === project.id).map((item) => ({ id: item.id, label: `${shortDay(item.date)} · ${budgetTitle(item)} · ${formatNumber(item.total, 2)} €` }))}
+                  />
+                  <HangingRow
+                    title="Actas de pruebas"
+                    tool="/acta-pruebas"
+                    projectId={project.id}
+                    newLabel="Nueva"
+                    items={reports.filter((item) => item.projectId === project.id).map((item) => ({ id: item.id, label: `${shortDay(item.date)} · ${item.title || "Sin nombre"}` }))}
+                  />
+                  <HangingRow
+                    title="Partes de trabajo"
+                    tool="/partes"
+                    projectId={project.id}
+                    newLabel="Nuevo"
+                    items={orders.filter((item) => item.projectId === project.id).map((item) => ({ id: item.id, label: `${item.number} · ${shortDay(item.date)}${item.signature ? " · firmado" : ""}` }))}
+                  />
+                </dl>
+
                 {current === "open" ? (
                   <div role="alert" className="mt-4 rounded-control bg-warn-soft p-3 text-sm leading-snug text-warn-text">
                     <p>{openWarning}</p>
@@ -289,7 +363,8 @@ function ProjectList() {
                 {current === "delete" ? (
                   <div role="alert" className="mt-4 rounded-control bg-bad-soft p-3 text-sm leading-snug text-bad-text">
                     <p>
-                      Se borra de tu cuenta y de todos tus dispositivos, con su expediente. No se puede deshacer.
+                      Se borra de tu cuenta y de todos tus dispositivos, con su expediente. No se puede deshacer. Sus presupuestos, actas y partes no se borran:
+                      siguen en sus herramientas, ya sin proyecto.
                       {openId === project.id ? " El expediente que tienes abierto en Memorias se queda en este dispositivo, ya sin proyecto." : ""}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">

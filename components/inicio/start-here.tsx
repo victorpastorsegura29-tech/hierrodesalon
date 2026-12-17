@@ -62,7 +62,7 @@ const smallCards: Array<{ href: string; icon: typeof Calculator; title: string; 
     href: "/presupuesto",
     icon: Receipt,
     title: "Presupuesto",
-    text: "Con lo medido en el plano y tus precios, en PDF.",
+    text: "A mano o con lo medido en el plano, con tus precios y en PDF.",
   },
   {
     href: "/en-la-obra",

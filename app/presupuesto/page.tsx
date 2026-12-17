@@ -4,10 +4,10 @@ import { BudgetWorkspace } from "./workspace";
 
 const path = "/presupuesto";
 
-const description = "Presupuesto de la instalación eléctrica con los metros, mecanismos y cuadro medidos sobre el plano, con tus precios y listo en PDF.";
+const description = "Presupuesto de la instalación eléctrica con tus precios y listo en PDF: escribe las partidas a mano o saca los metros, mecanismos y cuadro del plano medido.";
 
 export const metadata: Metadata = {
-  title: "Presupuesto de instalación desde el plano",
+  title: "Presupuesto de instalación eléctrica, a mano o desde el plano",
   description,
   alternates: { canonical: path },
 };
@@ -15,11 +15,11 @@ export const metadata: Metadata = {
 export default function BudgetPage() {
   return (
     <CalculatorPage
-      title="Presupuesto desde el plano"
+      title="Presupuesto"
       description={description}
-      norm="Medición sobre plano · ITC-BT-15 y 25"
+      norm="A mano o desde el plano · ITC-BT-15 y 25"
       path={path}
-      breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/planos", label: "Medición sobre plano" }, { label: "Presupuesto" }]}
+      breadcrumbs={[{ href: "/", label: "Inicio" }, { label: "Presupuesto" }]}
     >
       <BudgetWorkspace />
     </CalculatorPage>

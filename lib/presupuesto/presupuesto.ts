@@ -1,5 +1,6 @@
 // Presupuesto de una instalación a partir de lo medido en /planos: metros de
-// conductor y de tubo, mecanismos, cuadro y mano de obra.
+// conductor y de tubo, mecanismos, cuadro y mano de obra. También se puede
+// hacer a mano, sin plano: entonces solo tiene las partidas que se escriban.
 //
 // Las cantidades salen del plano. Los precios NO son datos normativos ni de
 // ningún catálogo: son precios de partida de la herramienta para que el
@@ -23,12 +24,21 @@ export const BUDGET_CHAPTER_NAMES: Record<BudgetChapter, string> = {
 
 export const BUDGET_CHAPTER_ORDER: BudgetChapter[] = ["wiring", "link", "mechanisms", "board", "labour", "other"];
 
+/** Nombre del capítulo. En un presupuesto hecho a mano solo hay partidas escritas: se llaman «Partidas», no «Otros». */
+export function budgetChapterName(chapter: BudgetChapter, manual: boolean): string {
+  return manual && chapter === "other" ? "Partidas" : BUDGET_CHAPTER_NAMES[chapter];
+}
+
+/** Unidades de una partida: metros, unidades u horas (estas, solo en las escritas a mano). */
+export type BudgetUnit = "m" | "ud" | "h";
+export const BUDGET_UNITS: BudgetUnit[] = ["ud", "m", "h"];
+
 export interface BudgetLine {
   /** Clave estable de la partida: con ella se guarda el precio de cada usuario. */
   id: string;
   chapter: BudgetChapter;
   description: string;
-  unit: "m" | "ud";
+  unit: BudgetUnit;
   quantity: number;
   /** Precio por unidad, sin IVA, en €. */
   price: number;
@@ -42,7 +52,7 @@ export interface BudgetLine {
 export interface ExtraLine {
   id: string;
   description: string;
-  unit: "m" | "ud";
+  unit: BudgetUnit;
   quantity: number;
   price: number;
 }
@@ -243,10 +253,13 @@ export function budgetQuantities(extract: PlanExtract): Quantity[] {
 
 const cents = (value: number) => Math.round(value * 100) / 100;
 
-/** Presupuesto completo con los precios del usuario (o los de partida). */
-export function buildBudget(extract: PlanExtract, settings: BudgetSettings): Budget {
-  const lines: BudgetLine[] = budgetQuantities(extract).map((line) => {
-    const quantity = (settings.quantitiesFor === extract.createdAt ? settings.quantities[line.id] : undefined) ?? line.quantity;
+/**
+ * Presupuesto completo con los precios del usuario (o los de partida). Sin
+ * plano (`extract` null) solo lleva las partidas escritas a mano.
+ */
+export function buildBudget(extract: PlanExtract | null, settings: BudgetSettings): Budget {
+  const lines: BudgetLine[] = (extract ? budgetQuantities(extract) : []).map((line) => {
+    const quantity = (settings.quantitiesFor === extract?.createdAt ? settings.quantities[line.id] : undefined) ?? line.quantity;
     const price = settings.prices[line.id] ?? defaultPrice(line.id);
     return { ...line, quantity, price, amount: cents(quantity * price) };
   });
@@ -283,7 +296,13 @@ export function parseBudgetSettings(raw: string | null): BudgetSettings {
       extras: Array.isArray(value.extras)
         ? value.extras.filter(
             (item): item is ExtraLine =>
-              typeof item?.id === "string" && typeof item.description === "string" && (item.unit === "m" || item.unit === "ud") && Number.isFinite(item.quantity) && Number.isFinite(item.price),
+              typeof item?.id === "string" &&
+              typeof item.description === "string" &&
+              BUDGET_UNITS.includes(item.unit) &&
+              Number.isFinite(item.quantity) &&
+              item.quantity >= 0 &&
+              Number.isFinite(item.price) &&
+              item.price >= 0,
           )
         : [],
       vatPercent: typeof value.vatPercent === "number" && value.vatPercent >= 0 && value.vatPercent <= 100 ? value.vatPercent : DEFAULT_BUDGET_SETTINGS.vatPercent,
