@@ -46,3 +46,27 @@ export const MTD_MURCIA_FILES = {
   pdf: "/impresos/murcia/mtd-base.pdf",
   image: (page: number) => `/impresos/murcia/mtd-${page}.png`,
 } as const;
+
+/** Certificado de instalación del mismo procedimiento: «Certificado de instalación eléctrica de baja tensión septiembre-2020». */
+export const CERT_MURCIA_SOURCE = {
+  procedure: "Procedimiento 0019 de la sede electrónica de la CARM (instalaciones eléctricas de baja tensión)",
+  procedureUrl: "https://sede.carm.es/web/pagina?IDCONTENIDO=19&IDTIPO=240",
+  formUrl: "https://sede.carm.es/documentos/19/Certificado%20de%20instalaci%C3%B3n%20el%C3%A9ctrica%20de%20baja%20tensi%C3%B3n%20septiembre-2020.doc",
+  form: "Certificado de instalación eléctrica de baja tensión septiembre-2020.doc, 2 hojas (la 2.ª, la relación de viviendas y locales y los equipos de generación)",
+  downloadedAt: "2026-12-17",
+  sha256: "d531ec79adead25bfeb0ee0a786d6d33f2644f879f0fdfb2a706213a5f69eb82",
+  pages: 2,
+  /** A4 tal como sale de LibreOffice. */
+  pageSize: { width: 595.3, height: 841.89 },
+} as const;
+
+// Cómo se rehace: soffice --headless --convert-to pdf con el .doc (LibreOffice
+// 24.2 lo saca en 2 hojas, como el modelo), y después preparar-impreso.py y
+// pdftoppm como la memoria, a certificado-base.pdf y certificado-N.png. Las
+// casillas están medidas en certificado.ts (CERT_MURCIA_CELLS).
+
+/** Archivos del impreso del certificado dentro de /public. */
+export const CERT_MURCIA_FILES = {
+  pdf: "/impresos/murcia/certificado-base.pdf",
+  image: (page: number) => `/impresos/murcia/certificado-${page}.png`,
+} as const;

@@ -168,7 +168,7 @@ describe("impreso de la Región de Murcia (memoria técnica de diseño)", () => 
     const set = buildDocuments(murcia("dwelling"));
     expect(set.officialForm).toBe(true);
     expect(set.notes.map((note) => note.code)).toContain("murcia-blanks");
-    expect(set.officialCertificate).toBe(false);
-    expect(set.certificate.pages.length).toBeGreaterThan(0);
+    expect(set.officialCertificate).toBe(true);
+    expect(set.certificateNotes.map((note) => note.code)).toContain("murcia-certificate-blanks");
   });
 });

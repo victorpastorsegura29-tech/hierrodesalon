@@ -418,9 +418,6 @@ export function certificateNotice(region: RegionCode): string {
   if (region === "galicia") {
     return "Borrador para preparar el certificado. No es el documento oficial: en Galicia el certificado de instalación es el anexo «Certificado de instalación» del procedimiento IN614C de la Xunta, lo firma la persona instaladora con el sello de la empresa y se presenta, con la memoria técnica de diseño, en la sede electrónica.";
   }
-  if (region === "murcia") {
-    return "Borrador para preparar el certificado. No es el documento oficial: en la Región de Murcia el certificado de instalación es el modelo de la CARM de septiembre de 2020, lo firma el instalador habilitado de la empresa instaladora y se presenta, con la memoria técnica de diseño (IEBT, junio de 2021), en el procedimiento 0019 de la sede electrónica.";
-  }
   if (region === "asturias") {
     return "Borrador para preparar el certificado. No es el documento oficial: en Asturias el certificado de instalación lo hace la empresa instaladora en la Plataforma CIE del Principado (tramitación telemática), donde se adjunta la memoria técnica de diseño.";
   }

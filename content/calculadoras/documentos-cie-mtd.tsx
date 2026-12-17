@@ -14,7 +14,7 @@ export const documentFaqs: Faq[] = [
   {
     question: "¿Y el certificado de instalación o boletín?",
     answer:
-      "En Cantabria, Castilla-La Mancha, Navarra y el País Vasco sale el modelo oficial del certificado, relleno casilla a casilla y listo para firmar. En las demás comunidades sale un borrador con todos los datos en el orden del certificado. No es el documento oficial: el certificado lo firma la empresa instaladora en el modelo o el trámite de su comunidad (en la Comunitat Valenciana, por ejemplo, lo genera el propio trámite telemático de la Generalitat). El borrador sirve para tener los datos y los cálculos preparados antes de entrar en el trámite, y explica cómo es en tu comunidad.",
+      "En Cantabria, Castilla-La Mancha, Navarra, el País Vasco y la Región de Murcia sale el modelo oficial del certificado, relleno casilla a casilla y listo para firmar. En las demás comunidades sale un borrador con todos los datos en el orden del certificado. No es el documento oficial: el certificado lo firma la empresa instaladora en el modelo o el trámite de su comunidad (en la Comunitat Valenciana, por ejemplo, lo genera el propio trámite telemático de la Generalitat). El borrador sirve para tener los datos y los cálculos preparados antes de entrar en el trámite, y explica cómo es en tu comunidad.",
   },
   {
     question: "¿Me dice si necesito proyecto?",
@@ -43,7 +43,7 @@ export function DocumentContent() {
       <h2>Qué hace</h2>
       <p>
         Rellenas los datos del titular, del emplazamiento y de la instalación, y la herramienta calcula las líneas, comprueba lo que exige el Reglamento electrotécnico para baja tensión
-        y prepara los documentos: la memoria técnica de diseño, el esquema unifilar, los cálculos justificativos y el certificado de instalación (sobre su modelo oficial en Cantabria, Castilla-La Mancha, Navarra y el País Vasco; en las demás comunidades, un borrador).
+        y prepara los documentos: la memoria técnica de diseño, el esquema unifilar, los cálculos justificativos y el certificado de instalación (sobre su modelo oficial en Cantabria, Castilla-La Mancha, Navarra, el País Vasco y la Región de Murcia; en las demás comunidades, un borrador).
       </p>
       <p>
         A la derecha ves cada documento tal como saldrá en el PDF, y cambia mientras escribes. Las comprobaciones que no se cumplen aparecen arriba: al pulsar una, se abre el apartado
@@ -65,7 +65,7 @@ export function DocumentContent() {
           artículo de cada una.
         </li>
         <li>
-          <strong>Certificado de instalación.</strong> En Cantabria, Castilla-La Mancha, Navarra y el País Vasco, sobre el modelo oficial. En las demás, un borrador con los datos en el orden del certificado, para copiarlos al trámite de tu comunidad.
+          <strong>Certificado de instalación.</strong> En Cantabria, Castilla-La Mancha, Navarra, el País Vasco y la Región de Murcia, sobre el modelo oficial. En las demás, un borrador con los datos en el orden del certificado, para copiarlos al trámite de tu comunidad.
         </li>
       </ul>
 

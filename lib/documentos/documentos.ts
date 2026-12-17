@@ -15,6 +15,7 @@ import { buildMtdGalicia } from "./modelos/galicia/mtd";
 import { buildCertificateCantabria } from "./modelos/cantabria/certificado";
 import { buildCertificateClm } from "./modelos/castilla-la-mancha/certificado";
 import { buildCertificateEuskadi } from "./modelos/euskadi/certificado";
+import { buildCertificateMurcia } from "./modelos/murcia/certificado";
 import { buildCertificateNavarra } from "./modelos/navarra/certificado";
 import { buildMtdEuskadi } from "./modelos/euskadi/mtd";
 import { buildMtdCataluna, CATALUNA_MAX_CIRCUITS } from "./modelos/cataluna/mtd";
@@ -104,7 +105,7 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     code: "murcia",
     name: "Región de Murcia",
     mtd: "Modelo oficial de la CARM (memoria técnica de diseño IEBT de junio de 2021, 8 hojas y 1 más de alumbrado exterior), relleno casilla a casilla, con el esquema unifilar (anexo III) y los cálculos (anexo IV) en sus hojas.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo de la CARM de septiembre de 2020 y se presenta, con la memoria, en el procedimiento 0019 de la sede electrónica.",
+    certificate: "Modelo oficial de la CARM (certificado de instalación de septiembre de 2020, 2 hojas), relleno casilla a casilla: se presenta, con la memoria, en el procedimiento 0019 de la sede electrónica.",
   },
   {
     code: "euskadi",
@@ -502,6 +503,18 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
       code: "cantabria-certificate-blanks",
       message:
         "Quedan en blanco, para que los completes: el n.º «BT-», la instalación sin CUPS (festejos, red de distribución...), el punto de conexión de la acometida (lo da la distribuidora), la razón social del organismo de control y la fecha de su certificado, y el n.º de carné del instalador. Una ampliación o una modificación van marcadas en «Otras»: si es un aumento de potencia o una modificación de importancia, márcalo en su casilla. La resistencia de tierra es la medida en la verificación.",
+    });
+    for (const item of built.overflow) {
+      certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "murcia") {
+    const built = buildCertificateMurcia(dossier, result, documentation);
+    certificate = built.file;
+    officialCertificate = true;
+    certificateNotes.push({
+      code: "murcia-certificate-blanks",
+      message:
+        "Quedan en blanco, para que los completes: el tipo y el n.º de carné del instalador, la comunidad autónoma de su inscripción y de la de la empresa, el tipo de la empresa, el promotor (si no es el titular), el organismo de control (si hubo inspección), la tensión «Otra», la potencia que se amplía y la de antes (solo en ampliaciones y modificaciones), la potencia con instalación térmica y los equipos de generación y de almacenamiento de la hoja 2. La fecha de la memoria es la de la firma. La resistencia de aislamiento va en megaohmios (MΩ). El sello de la empresa y la firma van a mano.",
     });
     for (const item of built.overflow) {
       certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });

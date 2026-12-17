@@ -224,7 +224,6 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             {dossier.region === "galicia" ? " En Galicia el certificado es el anexo del procedimiento IN614C y se presenta en la sede electrónica de la Xunta." : ""}
             {dossier.region === "asturias" ? " En Asturias el certificado se hace en la Plataforma CIE del Principado, con la memoria adjunta." : ""}
             {dossier.region === "canarias" ? " En Canarias el certificado es el modelo CI BT y se presenta por la tramitación telemática del Gobierno de Canarias." : ""}
-            {dossier.region === "murcia" ? " En la Región de Murcia el certificado es el modelo de la CARM de septiembre de 2020 y se presenta, con la memoria, en el procedimiento 0019 de la sede electrónica." : ""}
             {dossier.region === "aragon" ? " En Aragón el certificado es el modelo C0004 y se presenta con la comunicación de puesta en servicio." : ""}
           </Notice>
         ) : null}
