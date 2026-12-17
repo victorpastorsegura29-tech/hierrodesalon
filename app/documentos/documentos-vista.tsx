@@ -210,6 +210,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             {dossier.region === "cataluna" ? " En Cataluña el certificado es el modelo ELEC-1 y se adjunta a la declaración responsable en Canal Empresa." : ""}
             {dossier.region === "baleares" ? " En las Illes Balears el certificado es el modelo normalizado 02.030 y se presenta en la tramitación telemática de la UDIT." : ""}
             {dossier.region === "galicia" ? " En Galicia el certificado es el anexo del procedimiento IN614C y se presenta en la sede electrónica de la Xunta." : ""}
+            {dossier.region === "asturias" ? " En Asturias el certificado se hace en la Plataforma CIE del Principado, con la memoria adjunta." : ""}
             {dossier.region === "castilla-la-mancha" ? " En Castilla-La Mancha el certificado es el modelo de la Junta y se presenta con la declaración responsable en su sede electrónica." : ""}
             {dossier.region === "euskadi" ? " En el País Vasco el certificado es el modelo del Gobierno Vasco y queda a disposición de la Administración al comunicar la puesta en servicio." : ""}
             {dossier.region === "canarias" ? " En Canarias el certificado es el modelo CI BT y se presenta por la tramitación telemática del Gobierno de Canarias." : ""}

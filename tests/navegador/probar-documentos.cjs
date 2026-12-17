@@ -208,6 +208,10 @@ function check(name, ok, detail = "") {
     // En Aragón la memoria descriptiva del ejemplo no cabe en sus dos renglones y va en una hoja adicional
     { code: "aragon", name: "Aragón", folder: "aragon", pages: 2, extra: 1 },
     { code: "galicia", name: "Galicia", folder: "galicia", pages: 5 },
+    { code: "canarias", name: "Canarias", folder: "canarias", pages: 11 },
+    { code: "euskadi", name: "País Vasco", folder: "euskadi", pages: 4 },
+    { code: "castilla-la-mancha", name: "Castilla-La Mancha", folder: "castilla-la-mancha", pages: 5 },
+    { code: "asturias", name: "Asturias", folder: "asturias", pages: 7 },
   ];
   for (const region of regions) {
     await page.locator("#tipo").getByLabel("Comunidad autónoma").selectOption(region.code);

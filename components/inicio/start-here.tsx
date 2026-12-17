@@ -105,7 +105,7 @@ export function StartHere() {
             href="/documentos"
             eyebrow="Memorias y documentos"
             title="La memoria técnica y el boletín, listos en PDF"
-            text="Memoria técnica de diseño con esquema unifilar y cálculos, y el borrador del certificado. En Valencia, Andalucía, Aragón, Madrid, Cataluña, Galicia y Baleares, en su impreso oficial."
+            text="Memoria técnica de diseño con esquema unifilar y cálculos, y el borrador del certificado. En once comunidades, en su impreso oficial."
             action="Hacer una memoria"
             image={homeImages.singleLine}
             alt="Esquema unifilar de una vivienda hecho con la web"

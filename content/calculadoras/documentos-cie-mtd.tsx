@@ -9,7 +9,7 @@ import { BT19_AMBIENT_TEMPERATURE_C } from "@/lib/normativa/itc-bt-19";
 export const documentFaqs: Faq[] = [
   {
     question: "¿La memoria que sale es la oficial?",
-    answer: `En la Comunitat Valenciana, Andalucía, Aragón, la Comunidad de Madrid, Cataluña, Galicia y las Illes Balears, sí: los datos se escriben sobre el impreso oficial de la memoria técnica de diseño de cada comunidad (en Valencia, la edición ${MTD_VALENCIA_SOURCE.edition}; en Cataluña, los modelos ELEC-3 y ELEC-2; en Aragón, el modelo C0001), casilla a casilla, y el PDF queda listo para firmar. En el resto sale un modelo general con el contenido mínimo que pide la ITC-BT-04, que sirve de base pero no es el impreso de tu comunidad. Los modelos de las demás comunidades se irán añadiendo.`,
+    answer: `En la Comunitat Valenciana, Andalucía, Aragón, Asturias, Canarias, Castilla-La Mancha, Cataluña, la Comunidad de Madrid, Galicia, las Illes Balears y el País Vasco, sí: los datos se escriben sobre el impreso oficial de la memoria técnica de diseño de cada comunidad (en Valencia, la edición ${MTD_VALENCIA_SOURCE.edition}; en Cataluña, los modelos ELEC-3 y ELEC-2; en Aragón, el modelo C0001), casilla a casilla, y el PDF queda listo para firmar. En el resto sale un modelo general con el contenido mínimo que pide la ITC-BT-04, que sirve de base pero no es el impreso de tu comunidad. Los modelos de las demás comunidades se irán añadiendo.`,
   },
   {
     question: "¿Y el certificado de instalación o boletín?",
@@ -53,7 +53,7 @@ export function DocumentContent() {
       <h2>Qué documentos salen</h2>
       <ul>
         <li>
-          <strong>Memoria técnica de diseño.</strong> En la Comunitat Valenciana, Andalucía, Aragón, la Comunidad de Madrid, Cataluña, Galicia y las Illes Balears, sobre el impreso oficial de
+          <strong>Memoria técnica de diseño.</strong> En la Comunitat Valenciana, Andalucía, Aragón, Asturias, Canarias, Castilla-La Mancha, Cataluña, la Comunidad de Madrid, Galicia, las Illes Balears y el País Vasco, sobre el impreso oficial de
           cada comunidad. En las demás, un modelo general con el contenido de la ITC-BT-04.
         </li>
         <li>
