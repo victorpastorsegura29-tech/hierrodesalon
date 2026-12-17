@@ -328,7 +328,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     }
     notes.push({
       code: "canarias-blanks",
-      message: "Quedan en blanco, para que los completes: el n.º de instalación y de expediente, la isla y el n.º de plantas, la acometida (la da la distribuidora), la clase de aislamiento y el «tipo» del modo de instalación (notas 1 y 2 del impreso), la intensidad de cortocircuito, el suministro de emergencia, el presupuesto, el n.º de documentos de la memoria y los dibujos de los croquis (hojas 7 y 9), donde solo van tus notas. La hoja 10 (página complementaria) va en blanco por si la necesitas. La hoja 11 trae impreso «En Las Palmas a»: si firmas en otro sitio, corrígelo a mano.",
+      message: "Quedan en blanco, para que los completes: el n.º de instalación y de expediente, la isla y el n.º de plantas, la acometida (la da la distribuidora), la clase de aislamiento y el «tipo» del modo de instalación (notas 1 y 2 del impreso), el suministro de emergencia, el presupuesto, el n.º de documentos de la memoria y los dibujos de los croquis (hojas 7 y 9), donde solo van tus notas. La hoja 10 (página complementaria) va en blanco por si la necesitas. La hoja 11 trae impreso «En Las Palmas a»: si firmas en otro sitio, corrígelo a mano. La intensidad de cortocircuito sale por el método simplificado de la Guía-BT, Anexo 3: en los circuitos, la del cuadro; en la derivación individual, solo si hay LGA (en la CGP la da la distribuidora).",
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });

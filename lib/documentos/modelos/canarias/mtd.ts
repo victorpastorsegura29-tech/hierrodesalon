@@ -305,7 +305,7 @@ export function buildMtdCanarias(dossier: Dossier, result: DossierResult): MtdCa
 
   // ===== Hoja 6 · Cuadro resumen de cálculo =====
   type CalcRow = (typeof CALC_ROWS)[number];
-  const calcRow = (row: CalcRow, label: string, shortName: string, line: Pick<Line, "lengthM" | "sectionMm2" | "material" | "cable" | "correctionFactor" | "lineType">, powerValue: number | null, calc: LineResult | null, protection: { fuseA?: number | null; breakerA?: number | null }, totalDrop: number | null) => {
+  const calcRow = (row: CalcRow, label: string, shortName: string, line: Pick<Line, "lengthM" | "sectionMm2" | "material" | "cable" | "correctionFactor" | "lineType">, powerValue: number | null, calc: LineResult | null, protection: { fuseA?: number | null; breakerA?: number | null }, totalDrop: number | null, shortCircuitA: number | null = null) => {
     if ("name" in row) {
       // La columna del nombre es estrecha: el nombre del circuito si cabe y, si no, su código
       const fits = !fieldText(row.name, label, { size: 6.5 }).truncated;
@@ -326,15 +326,17 @@ export function buildMtdCanarias(dossier: Dossier, result: DossierResult): MtdCa
     put(row.breakerA, `${label}: PIA`, protection.breakerA ?? null, centre);
     put(row.lengthM, `${label}: longitud`, line.lengthM, centre);
     put(row.totalDropPercent, `${label}: caída acumulada`, totalDrop !== null ? formatNumber(totalDrop, 2) : "", centre);
+    // Icc máxima donde está la protección de la línea (Guía-BT, Anexo 3), en A
+    put(row.shortCircuitA, `${label}: intensidad de cortocircuito`, shortCircuitA !== null ? Math.round(shortCircuitA) : null, centre);
   };
   if (link.lga.present) calcRow(CALC_ROWS[CALC.lga], "LGA", "LGA", link.lga, link.lga.powerW, result.lga, { fuseA: link.lga.protectionA }, result.lga?.dropPercent ?? null);
   const diDrop = result.di.dropPercent !== null ? result.di.dropPercent + (link.lga.present ? (result.lga?.dropPercent ?? 0) : 0) : null;
-  calcRow(CALC_ROWS[CALC.di], "Derivación individual", "DI", link.di, result.diPowerW, result.di, { fuseA: link.di.protectionA }, diDrop);
+  calcRow(CALC_ROWS[CALC.di], "Derivación individual", "DI", link.di, result.diPowerW, result.di, { fuseA: link.di.protectionA }, diDrop, result.shortCircuit.diOriginA);
   // El cuadro pide los circuitos más significativos por su carga y su caída (nota 2): si no caben todos, van esos
   const placeCircuits = (rows: readonly number[], entries: CircuitResult[]): CircuitResult[] => {
     const { shown, rest } = mostSignificant(entries, rows.length, result);
     shown.forEach((entry, index) =>
-      calcRow(CALC_ROWS[rows[index]], [entry.circuit.code.trim(), entry.circuit.name.trim()].filter(Boolean).join(" "), entry.circuit.code.trim() || entry.circuit.name.trim(), entry.circuit, entry.circuit.powerW, entry.line, { breakerA: entry.circuit.protectionA }, entry.totalDropPercent),
+      calcRow(CALC_ROWS[rows[index]], [entry.circuit.code.trim(), entry.circuit.name.trim()].filter(Boolean).join(" "), entry.circuit.code.trim() || entry.circuit.name.trim(), entry.circuit, entry.circuit.powerW, entry.line, { breakerA: entry.circuit.protectionA }, entry.totalDropPercent, result.shortCircuit.boardA),
     );
     return rest;
   };

@@ -335,6 +335,30 @@ export const DWELLING_MAIN_BREAKER_MIN_A = 25;
 export const MAIN_BREAKER_MIN_BREAKING_CAPACITY_A = 4500;
 
 /**
+ * Cálculo simplificado de la intensidad de cortocircuito máxima: Icc = 0,8 · U / R.
+ * Guía Técnica de Aplicación del REBT, Anexo 3 (Guía-BT-Anexo 3, ed. sep 03,
+ * rev. 1; comprobado el 17/12/2026 en industria.gob.es):
+ * - la tensión al principio de la instalación del usuario se toma como 0,8 veces
+ *   la de suministro, porque no se conoce la impedancia de la red;
+ * - U es la tensión fase-neutro (230 V);
+ * - R es la resistencia de los conductores desde la CGP hasta el punto
+ *   considerado, a 20 °C para obtener el valor máximo. En el ejemplo de la Guía
+ *   cada tramo cuenta ida y vuelta (ρ · 2L / S);
+ * - ρ a 20 °C ≈ 0,018 Ω·mm²/m el cobre y ≈ 0,029 Ω·mm²/m el aluminio.
+ * Solo vale si el centro de transformación está fuera del edificio; si no, hay
+ * que contar todas las impedancias.
+ */
+export const SHORT_CIRCUIT_SIMPLIFIED = {
+  voltageFactor: 0.8,
+  phaseNeutralV: 230,
+  resistivity20: {
+    copper: 0.018,
+    aluminium: 0.029,
+  },
+  reference: "Guía Técnica de Aplicación del REBT, Anexo 3",
+} as const;
+
+/**
  * Tensión de contacto límite convencional, en V. ITC-BT-24, apdo. 4.1 (50 V
  * en condiciones normales) e ITC-BT-18, apdo. 9 (24 V en local o
  * emplazamiento conductor y 50 V en los demás casos). Comprobado.

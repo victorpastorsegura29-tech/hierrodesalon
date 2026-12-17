@@ -267,6 +267,11 @@ export function buildCalculationSheet(dossier: Dossier, result: DossierResult, d
             .join(" · ") || "",
         span: 2,
       },
+      {
+        label: "Cortocircuito máximo en el cuadro",
+        value: result.shortCircuit.boardA !== null ? `${formatNumber(result.shortCircuit.boardA / 1000, 2)} kA (Guía-BT, Anexo 3: 0,8 · 230 V / R desde la CGP, a 20 °C)` : "",
+        span: 2,
+      },
       { label: "Sobretensiones", value: board.surge.trim() || "No se instala", span: 2 },
       {
         label: "Toma de tierra",

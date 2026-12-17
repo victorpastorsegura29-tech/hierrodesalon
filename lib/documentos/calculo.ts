@@ -32,6 +32,7 @@ import {
   INSULATION_MAX_TEMPERATURE,
   MAIN_BREAKER_MIN_BREAKING_CAPACITY_A,
   NOMINAL_VOLTAGE,
+  SHORT_CIRCUIT_SIMPLIFIED,
   STANDARD_SECTIONS_MM2,
   TOUCH_VOLTAGE_LIMIT_V,
   VOLTAGE_DROP_LIMITS,
@@ -134,6 +135,16 @@ export interface DossierResult {
     worstSensitivityMa: number | null;
     /** Resistencia de tierra máxima para que se cumpla RA · IΔn ≤ U, en Ω. */
     maxResistanceOhm: number | null;
+  };
+  /**
+   * Intensidades de cortocircuito máximas por el método simplificado de la
+   * Guía-BT, Anexo 3, en A. null si falta la longitud o la sección de algún tramo.
+   */
+  shortCircuit: {
+    /** En el cuadro general (donde están el interruptor general, los PIA y los diferenciales). */
+    boardA: number | null;
+    /** Al principio de la derivación individual: solo si hay LGA (en la CGP la da la distribuidora). */
+    diOriginA: number | null;
   };
   /** Todas las comprobaciones, en el orden del formulario. */
   checks: Check[];
@@ -394,6 +405,26 @@ function linkStretches(dossier: Dossier): { di: InstallationStretch; lga: Instal
 // Cálculo del expediente
 // ---------------------------------------------------------------------------
 
+/**
+ * Resistencia de un tramo a 20 °C contando ida y vuelta (ρ · 2L / S), en Ω,
+ * como en el ejemplo de la Guía-BT, Anexo 3. null si falta la longitud o la sección.
+ */
+export function loopResistance20Ohm(line: Pick<Line, "lengthM" | "sectionMm2" | "material">): number | null {
+  if (line.lengthM === null || line.sectionMm2 === null || line.lengthM < 0 || line.sectionMm2 <= 0) return null;
+  return (SHORT_CIRCUIT_SIMPLIFIED.resistivity20[line.material] * 2 * line.lengthM) / line.sectionMm2;
+}
+
+/** Icc máxima = 0,8 · U / R (Guía-BT, Anexo 3), en A. null si R no se conoce o es cero. */
+export function simplifiedShortCircuitA(resistanceOhm: number | null): number | null {
+  if (resistanceOhm === null || !(resistanceOhm > 0)) return null;
+  return (SHORT_CIRCUIT_SIMPLIFIED.voltageFactor * SHORT_CIRCUIT_SIMPLIFIED.phaseNeutralV) / resistanceOhm;
+}
+
+/** Kiloamperios con dos decimales para los textos. */
+function kiloamps(currentA: number): string {
+  return `${formatNumber(currentA / 1000, 2)} kA`;
+}
+
 /** Calcula todas las líneas del expediente y reúne sus comprobaciones. */
 export function calculateDossier(dossier: Dossier): DossierResult {
   const dwelling = isDwelling(dossier.kind);
@@ -466,20 +497,42 @@ export function calculateDossier(dossier: Dossier): DossierResult {
   closeLine(di, { subject: diSubject, section: "enlace" });
   checks.push(...di.checks);
 
+  // ----- Cortocircuito (Guía-BT, Anexo 3) -----
+  // Desde la CGP: la LGA, si la hay, y la derivación individual.
+  const lgaResistance = link.lga.present ? loopResistance20Ohm(link.lga) : 0;
+  const diResistance = loopResistance20Ohm(link.di);
+  const boardShortCircuitA = lgaResistance !== null && diResistance !== null ? simplifiedShortCircuitA(lgaResistance + diResistance) : null;
+  const diOriginShortCircuitA = link.lga.present ? simplifiedShortCircuitA(lgaResistance) : null;
+
   // ----- Cuadro general -----
   const boardSubject = "Cuadro general";
   const addBoard = (code: string, status: ComplianceStatus, message: string, reference: string) =>
     checks.push({ code, status, subject: boardSubject, message, reference, section: "cuadro" });
 
+  if (boardShortCircuitA !== null) {
+    addBoard(
+      "short-circuit",
+      "informativo",
+      `Intensidad de cortocircuito máxima en el cuadro: ${kiloamps(boardShortCircuitA)} (0,8 · 230 V / R, con R de ida y vuelta a 20 °C desde la CGP). El interruptor general, los PIA y los diferenciales deben aguantarla. El método vale si el centro de transformación está fuera del edificio.`,
+      `${SHORT_CIRCUIT_SIMPLIFIED.reference}; ITC-BT-17, apdo. 1.3`,
+    );
+  }
   if (board.mainBreakingKa !== null) {
     const breakingA = board.mainBreakingKa * 1000;
-    const ok = breakingA >= MAIN_BREAKER_MIN_BREAKING_CAPACITY_A;
+    const minimumOk = breakingA >= MAIN_BREAKER_MIN_BREAKING_CAPACITY_A;
+    const shortCircuitOk = boardShortCircuitA === null || breakingA >= boardShortCircuitA;
+    const ok = minimumOk && shortCircuitOk;
+    const breaking = `${formatCompact(board.mainBreakingKa)} kA`;
     addBoard(
       "main-breaking",
       ok ? "cumple" : "no-cumple",
-      ok
-        ? `Poder de corte del interruptor general ${formatCompact(board.mainBreakingKa)} kA ≥ 4,5 kA.`
-        : `El poder de corte del interruptor general (${formatCompact(board.mainBreakingKa)} kA) es menor que los 4.500 A mínimos.`,
+      !minimumOk
+        ? `El poder de corte del interruptor general (${breaking}) es menor que los 4.500 A mínimos.`
+        : !shortCircuitOk && boardShortCircuitA !== null
+          ? `El poder de corte del interruptor general (${breaking}) es menor que la intensidad de cortocircuito máxima en el cuadro (${kiloamps(boardShortCircuitA)}).`
+          : boardShortCircuitA !== null
+            ? `Poder de corte del interruptor general ${breaking} ≥ 4,5 kA y ≥ ${kiloamps(boardShortCircuitA)} de cortocircuito en el cuadro.`
+            : `Poder de corte del interruptor general ${breaking} ≥ 4,5 kA.`,
       "ITC-BT-17, apdo. 1.3",
     );
   }
@@ -673,6 +726,7 @@ export function calculateDossier(dossier: Dossier): DossierResult {
     worstLightingId: worstOf("lighting"),
     worstPowerId: worstOf("power"),
     earth: { limitV, worstSensitivityMa, maxResistanceOhm },
+    shortCircuit: { boardA: boardShortCircuitA, diOriginA: diOriginShortCircuitA },
     checks,
     status: worstStatus(checks.map((check) => check.status)),
   };
