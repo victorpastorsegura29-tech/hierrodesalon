@@ -2,7 +2,7 @@
 // Se calculan a partir del catálogo: al publicar una calculadora nueva
 // (available: true) entra sola en la lista, no hay que tocar nada aquí.
 // Las herramientas que no son calculadoras del catálogo (/planos, /documentos,
-// /presupuesto, /agenda) van a mano en EXTRA_OFFLINE_PAGES. Las piezas que
+// /proyectos, /presupuesto, /agenda) van a mano en EXTRA_OFFLINE_PAGES. Las piezas que
 // cargan al usarlas (lector de PDF, visor 3D) las encuentra solo el service
 // worker; los archivos de /public que no salen en el HTML van en offlineAssets.
 
@@ -28,6 +28,7 @@ const EXTRA_OFFLINE_PAGES = [
   "/planos",
   "/planos/bloques",
   "/documentos",
+  "/proyectos",
   "/presupuesto",
   "/agenda",
   "/guardados",

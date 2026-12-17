@@ -459,6 +459,18 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
               <dd className="font-medium text-foreground">{profile.document_credits}</dd>
             </div>
           ) : null}
+          {account ? (
+            <div>
+              <dt className={LABEL}>Proyectos guardados</dt>
+              <dd className="font-medium text-foreground">
+                {account.projectLimit === null ? `${account.projects} (sin límite)` : `${account.projects} de ${account.projectLimit}`}
+                {" · "}
+                <Link href="/proyectos" className="underline underline-offset-4">
+                  Ver mis proyectos
+                </Link>
+              </dd>
+            </div>
+          ) : null}
           {profile ? (
             <div>
               <dt className={LABEL}>Cuenta creada</dt>

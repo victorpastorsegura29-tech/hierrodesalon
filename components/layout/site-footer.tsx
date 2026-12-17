@@ -17,6 +17,7 @@ const footerLinks = [
     links: [
       { href: "/planos", label: "Planos y metros de cable" },
       { href: "/documentos", label: "Memoria y boletín" },
+      { href: "/proyectos", label: "Mis proyectos" },
       { href: "/presupuesto", label: "Presupuesto" },
       { href: "/acta-pruebas", label: "Acta de pruebas" },
       { href: "/partes", label: "Partes de trabajo" },

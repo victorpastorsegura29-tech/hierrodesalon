@@ -61,6 +61,9 @@ const EMPTY_POOL_VOLUMES = [
   { mechanisms: "", devices: "" },
 ];
 
+/** Clave del borrador de /documentos en el almacenamiento del navegador. */
+export const DOSSIER_DRAFT_KEY = "instalacalc:documentos:borrador:v1";
+
 /** Fecha de hoy en formato AAAA-MM-DD (hora local). */
 export function todayIso(now: Date = new Date()): string {
   const month = String(now.getMonth() + 1).padStart(2, "0");

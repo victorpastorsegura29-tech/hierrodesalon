@@ -79,13 +79,16 @@ function persist(stored: Stored): boolean {
 }
 
 /** Carga la copia de este aparato para quien ha entrado ahora (si ha cambiado, o si se fuerza). */
-function load(force = false): void {
+function load(force = false, silent = false): void {
   const userId = storedUser()?.id ?? null;
   if (!force && loadedFor === userId) return;
   loadedFor = userId;
   const stored = userId ? read() : null;
   cache = stored && stored.owner === userId ? stored : null;
-  emit({ brand: cache?.brand ?? null, status: "idle", checked: false });
+  const next: BrandSnapshot = { brand: cache?.brand ?? null, status: "idle", checked: false };
+  // En la primera lectura (mientras se pinta) no se avisa a nadie: solo se deja puesto
+  if (silent) snapshot = next;
+  else emit(next);
 }
 
 const REFUSAL_STATUS: Record<PutRefusal, BrandSyncStatus> = {
@@ -190,6 +193,8 @@ export function subscribeBrand(listener: () => void): () => void {
 }
 
 export function brandSnapshot(): BrandSnapshot {
+  // La copia de este aparato sale desde el primer pintado, sin esperar a la cuenta
+  if (loadedFor === undefined && typeof window !== "undefined") load(false, true);
   return snapshot;
 }
 

@@ -21,22 +21,25 @@ import { dossierFromPlan } from "@/lib/documentos/desde-plano";
 import { buildDocuments } from "@/lib/documentos/documentos";
 import { hasOwnBranding } from "@/lib/cuentas/cuenta";
 import { sha256Hex } from "@/lib/cuentas/limites";
-import { emptyDossier, exampleDossier, parseDossier, type ExampleName } from "@/lib/documentos/expediente";
+import { DOSSIER_DRAFT_KEY, emptyDossier, exampleDossier, parseDossier, type ExampleName } from "@/lib/documentos/expediente";
 import { dossierIdentity } from "@/lib/documentos/huella";
 import { KIND_NAMES } from "@/lib/documentos/modelos/hojas";
 import type { Dossier } from "@/lib/documentos/tipos";
 import { parseReport, REPORT_TO_DOSSIER_KEY, reportToVerification, type TestReport } from "@/lib/acta/acta";
+import { currentBrand } from "@/lib/marca/almacen";
+import { fillInstaller } from "@/lib/marca/marca";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY, type PlanExtract } from "@/lib/planos/extracto";
 import { cn } from "@/lib/utils";
 import { FormSection, StatusDot } from "./campos";
 import { CircuitsSection } from "./circuitos";
 import { SaveError, saveFile } from "./descargar";
 import { DocumentsView } from "./documentos-vista";
+import { ProjectBar, useProjectLink } from "./proyecto";
 import { BoardSection, HolderSection, InstallerSection, KindSection, LinkSection, SignatureSection, SiteSection, SpecialSection, VerificationSection } from "./formulario";
 import type { UpdateDossier } from "./tipos";
 
 /** Clave del borrador en el almacenamiento del navegador. */
-const STORAGE_KEY = "instalacalc:documentos:borrador:v1";
+const STORAGE_KEY = DOSSIER_DRAFT_KEY;
 
 /** Nombre del titular de los expedientes de ejemplo: mientras siga puesto, se avisa de que los datos son inventados. */
 const EXAMPLE_HOLDER = exampleDossier("dwelling", "2000-01-01").holder.name;
@@ -61,6 +64,14 @@ function loadDraft(): Dossier | null {
   } catch {
     return null;
   }
+}
+
+/** Expediente en blanco, con la empresa instaladora ya rellena si está guardada en la cuenta. */
+function blankDossier(region?: Dossier["region"]): Dossier {
+  const dossier = emptyDossier();
+  if (region) dossier.region = region;
+  dossier.installer = fillInstaller(dossier.installer, currentBrand()).installer;
+  return dossier;
 }
 
 /** Lo ya escrito en cada apartado, para verlo con el apartado cerrado. */
@@ -183,7 +194,7 @@ export function DocumentWorkspace({ assetBase = "" }: DocumentWorkspaceProps) {
 function Editor({ assetBase }: { assetBase: string }) {
   // Al llegar desde /planos, el plano se aplica sobre el borrador que hubiera (titular e instalador se conservan)
   const [initial] = useState(() => {
-    const draft = loadDraft() ?? emptyDossier();
+    const draft = loadDraft() ?? blankDossier();
     // Desde el acta de pruebas: sus mediciones pasan a las verificaciones
     const report = takePendingReport();
     if (report) {
@@ -326,6 +337,20 @@ function Editor({ assetBase }: { assetBase: string }) {
     setPlanImport(null);
   };
 
+  // El expediente como proyecto de la cuenta (se guarda allí con cada cambio)
+  const loadFromAccount = useCallback((next: Dossier) => {
+    setDossier(next);
+    setOpenCircuits(new Set());
+    setPlanImport(null);
+  }, []);
+  const project = useProjectLink(dossier, loadFromAccount, initial.planImport !== null);
+
+  /** Empieza otro expediente (ejemplo, copia o en blanco): el proyecto abierto se queda como estaba. */
+  const startOther = (next: Dossier, open?: SectionId[]) => {
+    project.detach();
+    replaceDossier(next, open);
+  };
+
   /** Trae al expediente lo medido en el último plano. */
   const importPlan = () => {
     if (!planExtract) return;
@@ -334,7 +359,7 @@ function Editor({ assetBase }: { assetBase: string }) {
     setPlanImport({ title: `Datos traídos del plano: ${planExtract.unitName}`, filled: imported.filled, review: imported.review, previous: dossier });
   };
 
-  const loadExample = (name: ExampleName) => replaceDossier({ ...exampleDossier(name), region: dossier.region }, ["tipo", "circuitos"]);
+  const loadExample = (name: ExampleName) => startOther({ ...exampleDossier(name), region: dossier.region }, ["tipo", "circuitos"]);
 
   const saveCopy = async () => {
     setFileError(null);
@@ -349,7 +374,7 @@ function Editor({ assetBase }: { assetBase: string }) {
   const openCopy = async (file: File | undefined) => {
     if (!file) return;
     const parsed = parseDossier(await file.text());
-    if (parsed) replaceDossier(parsed);
+    if (parsed) startOther(parsed);
     else setFileError("Ese archivo no es una copia de un expediente de InstalaCalc.");
   };
 
@@ -391,6 +416,7 @@ function Editor({ assetBase }: { assetBase: string }) {
 
   return (
     <div>
+      <ProjectBar project={project} dossier={dossier} isExample={isExample} />
       {/* Barra del expediente: ejemplos, copia y borrado */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Button variant="outline" size="compact" onClick={() => loadExample("dwelling")}>
@@ -426,7 +452,7 @@ function Editor({ assetBase }: { assetBase: string }) {
             event.target.value = "";
           }}
         />
-        <Button variant={confirmReset ? "accent" : "ghost"} size="compact" onClick={() => (confirmReset ? replaceDossier({ ...emptyDossier(), region: dossier.region }) : setConfirmReset(true))}>
+        <Button variant={confirmReset ? "accent" : "ghost"} size="compact" onClick={() => (confirmReset ? startOther(blankDossier(dossier.region)) : setConfirmReset(true))}>
           <RotateCcw aria-hidden />
           {confirmReset ? "Sí, borrar todo" : "Empezar de cero"}
         </Button>
@@ -492,7 +518,12 @@ function Editor({ assetBase }: { assetBase: string }) {
               {openSections.has(section.id) ? sectionBody(section.id) : null}
             </FormSection>
           ))}
-          <p className="px-1 text-xs leading-snug text-muted-foreground">El expediente se guarda solo en este dispositivo y no se envía a ningún sitio. {DISCLAIMER}</p>
+          <p className="px-1 text-xs leading-snug text-muted-foreground">
+            {project.link
+              ? "El expediente se guarda en este dispositivo y, como proyecto, en tu cuenta."
+              : "El expediente se guarda solo en este dispositivo y no se envía a ningún sitio."}{" "}
+            {DISCLAIMER}
+          </p>
         </div>
 
         {/* Resultado y documentos */}

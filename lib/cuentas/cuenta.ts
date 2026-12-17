@@ -126,7 +126,22 @@ export function subscribeAccount(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+let primed = false;
+
+/**
+ * Primera lectura en el navegador: quién ha entrado y lo último que se supo de
+ * su plan salen de este aparato al momento, sin esperar a la cuenta (así no se
+ * ve un instante como «invitado» a quien ya ha entrado).
+ */
+function prime(): void {
+  if (primed || typeof window === "undefined") return;
+  primed = true;
+  const user = storedUser();
+  if (user && snapshot === GUEST) snapshot = { user, account: readCache(user.id), loading: false };
+}
+
 export function accountSnapshot(): AccountSnapshot {
+  prime();
   return snapshot;
 }
 
@@ -146,6 +161,7 @@ export function resetAccountStore(): void {
   snapshot = GUEST;
   loadedAt = 0;
   pending = null;
+  primed = false;
 }
 
 // ---------------------------------------------------------------------------

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Lock, UserRound } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
-import { FREE_MONTHLY_DOCUMENTS } from "@/config/planes";
+import { FREE_MONTHLY_DOCUMENTS, FREE_PROJECT_LIMIT, PACK_PROJECT_LIMIT } from "@/config/planes";
 import { limitsActive, loadEntitlement, OPEN_ENTITLEMENT, type Entitlement, type LimitResult } from "@/lib/cuentas/limites";
 import { SESSION_CHANGE_EVENT } from "@/lib/cuentas/sesion-local";
 import { cn } from "@/lib/utils";
@@ -35,7 +35,21 @@ export function useEntitlement(): Entitlement | null {
 
 type Blocked = Extract<LimitResult, { ok: false }>["reason"];
 
-const COPY: Record<"document" | "plan", Record<Blocked, { title: string; text: string }>> = {
+type LimitKind = "document" | "plan" | "project";
+
+const COPY: Record<LimitKind, Record<Blocked, { title: string; text: string }>> = {
+  project: {
+    guest: {
+      title: "Crea tu cuenta para guardar proyectos",
+      text: `Estás como invitado. Con una cuenta gratis guardas ${FREE_PROJECT_LIMIT} proyectos en tu cuenta y los abres desde cualquier aparato. Mientras, tu expediente sigue guardado en este.`,
+    },
+    limit: {
+      title: "Ya tienes todos los proyectos de tu plan",
+      text: `El plan Gratis guarda ${FREE_PROJECT_LIMIT} proyectos (${PACK_PROJECT_LIMIT} si has comprado documentos sueltos) y Pro los guarda sin límite. Borra uno que ya no necesites en «Mis proyectos» o mira los planes.`,
+    },
+    "fair-use": { title: "Límite alcanzado", text: "Escríbenos a dudas@instalacalc.es." },
+    error: { title: "No se ha podido guardar el proyecto", text: "Comprueba la conexión y vuelve a intentarlo." },
+  },
   document: {
     guest: {
       title: "Crea tu cuenta para descargar",
@@ -66,7 +80,7 @@ const COPY: Record<"document" | "plan", Record<Blocked, { title: string; text: s
 };
 
 /** Aviso cuando el plan no deja hacer algo, con el siguiente paso. */
-export function LimitNotice({ reason, kind, className }: { reason: Blocked; kind: "document" | "plan"; className?: string }) {
+export function LimitNotice({ reason, kind, className }: { reason: Blocked; kind: LimitKind; className?: string }) {
   const copy = COPY[kind][reason];
   return (
     <div role="alert" className={cn("rounded-control border border-border bg-muted p-3 text-sm leading-snug text-foreground", className)}>
@@ -85,9 +99,16 @@ export function LimitNotice({ reason, kind, className }: { reason: Blocked; kind
           </Link>
         </div>
       ) : reason === "limit" ? (
-        <Link href="/precios" className={cn(buttonVariants({ variant: "primary", size: "compact" }), "mt-3")}>
-          Ver planes
-        </Link>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Link href="/precios" className={cn(buttonVariants({ variant: "primary", size: "compact" }))}>
+            Ver planes
+          </Link>
+          {kind === "project" ? (
+            <Link href="/proyectos" className={cn(buttonVariants({ variant: "outline", size: "compact" }))}>
+              Mis proyectos
+            </Link>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

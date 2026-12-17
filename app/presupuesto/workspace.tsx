@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { NumberInput, TextInput } from "@/app/documentos/campos";
 import { SaveError, saveFile } from "@/app/documentos/descargar";
 import { csvNumber, toCsvText } from "@/app/planos/descargar";
-import { parseDossier } from "@/lib/documentos/expediente";
+import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { formatNumber } from "@/lib/formato";
 import { hasLetterhead } from "@/lib/marca/pdf";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, type PlanExtract } from "@/lib/planos/extracto";
@@ -30,7 +30,7 @@ import {
 } from "@/lib/presupuesto/presupuesto";
 
 /** Borrador de /documentos: de ahí se toma el nombre de la empresa instaladora. */
-const DOCUMENTS_DRAFT_KEY = "instalacalc:documentos:borrador:v1";
+const DOCUMENTS_DRAFT_KEY = DOSSIER_DRAFT_KEY;
 
 const euros = (value: number) => `${formatNumber(value, 2)} €`;
 
