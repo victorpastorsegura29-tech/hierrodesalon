@@ -10,6 +10,8 @@ interface ToggleFieldProps {
   detail?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  /** No se puede cambiar (por ejemplo, porque el plan no lo incluye). */
+  disabled?: boolean;
   className?: string;
 }
 
@@ -17,14 +19,15 @@ interface ToggleFieldProps {
  * Casilla de "sí / no" en forma de fila grande (48 px o más), cómoda con una
  * mano. Por dentro es una casilla de verificación normal.
  */
-export function ToggleField({ label, detail, checked, onChange, className }: ToggleFieldProps) {
+export function ToggleField({ label, detail, checked, onChange, disabled = false, className }: ToggleFieldProps) {
   const id = useId();
   return (
     <label
       htmlFor={id}
       className={cn(
-        "flex min-h-12 cursor-pointer items-center gap-3 rounded-control border-[1.5px] px-3.5 py-2.5 transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
-        checked ? "border-primary bg-primary-soft" : "border-input bg-card hover:border-muted-foreground/50",
+        "flex min-h-12 items-center gap-3 rounded-control border-[1.5px] px-3.5 py-2.5 transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
+        disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+        checked ? "border-primary bg-primary-soft" : cn("border-input bg-card", !disabled && "hover:border-muted-foreground/50"),
         className,
       )}
     >
@@ -32,6 +35,7 @@ export function ToggleField({ label, detail, checked, onChange, className }: Tog
         id={id}
         type="checkbox"
         checked={checked}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
         className="sr-only"
       />

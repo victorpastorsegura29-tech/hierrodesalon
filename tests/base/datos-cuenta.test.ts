@@ -247,6 +247,22 @@ describe("varios aparatos a la vez", () => {
     expect(await put(uid, "proyecto", "nunca", { name: "x" }, at(10), { p_expected: at(8) })).toEqual({ ok: false, reason: "conflict", at: null, deleted: true });
   });
 
+  it("esperando que no haya nada: el primer guardado no pisa el de otro aparato", async () => {
+    const uid = await user("pro");
+    const none = "1970-01-01T00:00:00.000Z";
+    // El móvil guarda la agenda por primera vez
+    expect(await put(uid, "agenda", "agenda", { version: 1, clients: ["móvil"] }, at(3), { p_expected: none })).toEqual({ ok: true, at: at(3) });
+    // El ordenador, que tampoco había visto nada, llega después: no la pisa
+    expect(await put(uid, "agenda", "agenda", { version: 1, clients: ["ordenador"] }, at(4), { p_expected: none })).toEqual({ ok: false, reason: "conflict", at: at(3), deleted: false });
+    const [row] = await base.rpc<Array<{ data: { clients: string[] } }>>(uid, "docs_get", { p_kind: "agenda", p_ids: ["agenda"] });
+    expect(row.data.clients).toEqual(["móvil"]);
+    // Sobre algo borrado sí se puede crear de nuevo, salvo que el borrado sea posterior
+    await put(uid, "acta", "a1", { title: "una" }, at(0));
+    await base.rpc(uid, "doc_delete", { p_kind: "acta", p_id: "a1", p_at: at(6) });
+    expect(await put(uid, "acta", "a1", { title: "antes del borrado" }, at(5), { p_expected: none })).toEqual({ ok: false, reason: "stale", at: at(6), deleted: true });
+    expect(await put(uid, "acta", "a1", { title: "otra vez" }, at(7), { p_expected: none })).toEqual({ ok: true, at: at(7) });
+  });
+
   it("lo borrado queda apuntado, sin datos, para que los demás aparatos lo quiten", async () => {
     const uid = await user("pro");
     await put(uid, "parte", "t1", { client: "Marta", signature: "x".repeat(1000) }, at(0), { p_project_id: "p1" });

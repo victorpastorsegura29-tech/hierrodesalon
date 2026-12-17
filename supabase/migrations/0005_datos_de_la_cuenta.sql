@@ -221,7 +221,8 @@ grant execute on function public.docs_get(text, text[]) to authenticated;
 --  · 'limit': ya tiene todos los proyectos que permite su plan (va con `limit`).
 --  · 'stale': en la cuenta hay una versión más nueva (va con su fecha, `at`).
 --  · 'conflict': con `p_expected`, la versión de la cuenta no es la que se esperaba
---    (otro aparato la cambió o la borró); va con `at` y `deleted`.
+--    (otro aparato la cambió o la borró); va con `at` y `deleted`. Con
+--    `p_expected` = 1970-01-01 se espera que en la cuenta no haya nada todavía.
 --  · 'size' (pesa demasiado), 'full' (demasiados elementos) o 'clock' (la fecha
 --    del aparato va muy adelantada).
 create or replace function public.doc_put(
@@ -300,7 +301,16 @@ begin
   v_exists := found;
   v_alive := v_exists and not v_row.deleted;
 
-  if p_expected is not null then
+  if p_expected = 'epoch'::timestamptz then
+    -- Se esperaba que en la cuenta no hubiera nada (el primer guardado de un aparato).
+    if v_alive then
+      return jsonb_build_object('ok', false, 'reason', 'conflict',
+        'at', public.iso_ms(v_row.client_updated_at), 'deleted', false);
+    elsif v_exists and v_row.client_updated_at > p_at then
+      return jsonb_build_object('ok', false, 'reason', 'stale',
+        'at', public.iso_ms(v_row.client_updated_at), 'deleted', true);
+    end if;
+  elsif p_expected is not null then
     if not v_alive or v_row.client_updated_at <> p_expected then
       return jsonb_build_object('ok', false, 'reason', 'conflict',
         'at', case when v_exists then public.iso_ms(v_row.client_updated_at) end,

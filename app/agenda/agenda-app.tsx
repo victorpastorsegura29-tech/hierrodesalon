@@ -8,14 +8,17 @@ import { ToastProvider, useToast } from "@/components/calculadora/toast";
 import { CalendarView } from "@/components/agenda/calendario";
 import { ClientDetail, ClientsView } from "@/components/agenda/clientes";
 import { AppointmentForm, ClientForm, InspectionForm, InstallationForm, type AppointmentDraft } from "@/components/agenda/formularios";
+import { AgendaStorageNote, EmailNoticesField } from "@/components/agenda/guardado";
 import { AlertCard, type AlertActions } from "@/components/agenda/tarjeta-aviso";
+import { useAgendaSync } from "@/components/agenda/use-agenda-sync";
 import { Button } from "@/components/ui/button";
 import * as actions from "@/lib/agenda/acciones";
 import { buildAlerts, datesWithItems, type AlertItem } from "@/lib/agenda/avisos";
-import { loadAgenda, parseAgenda, saveAgenda, serializeAgenda } from "@/lib/agenda/almacen";
+import { loadAgenda, parseAgenda, saveAgenda, serializeAgenda, STORAGE_KEY } from "@/lib/agenda/almacen";
 import { exampleAgenda } from "@/lib/agenda/ejemplo";
 import { todayIso, yearMonth } from "@/lib/agenda/fechas";
 import { buildIcs } from "@/lib/agenda/ics";
+import { AGENDA_SYNC_EVENT } from "@/lib/agenda/nube";
 import { emptyAgenda, type AgendaData } from "@/lib/agenda/tipos";
 import { cn } from "@/lib/utils";
 
@@ -40,39 +43,63 @@ function download(filename: string, content: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Estado de la agenda guardado en el navegador. */
-function useAgendaStore() {
+/**
+ * Estado de la agenda guardado en el navegador. `onChange` se llama con cada
+ * cambio hecho aquí (para mandarlo a la cuenta).
+ */
+function useAgendaStore(onChange: () => void) {
   const [data, setData] = useState<AgendaData>(emptyAgenda);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   // "Hoy" se lee en el navegador, no al generar la página en el servidor.
   const [today, setToday] = useState("2000-01-01");
+  // Lo último guardado, sin esperar a que se pinte: cada cambio parte siempre de aquí
+  const latest = useRef<AgendaData | null>(null);
+  const notify = useRef(onChange);
+  useEffect(() => {
+    notify.current = onChange;
+  }, [onChange]);
 
   useEffect(() => {
-    const storage = typeof window !== "undefined" ? window.localStorage : null;
-    const result = loadAgenda(storage);
+    const read = () => {
+      const result = loadAgenda(window.localStorage);
+      latest.current = result.data;
+      setData(result.data);
+      setLoadError(result.error);
+    };
     // Se lee después de montar para que el HTML del servidor coincida.
+    read();
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setData(result.data);
     setToday(todayIso());
-    setLoadError(result.error);
     setReady(true);
+    // Ha llegado algo de la cuenta, o se ha cambiado en otra pestaña: se vuelve a leer
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY || event.key === null) read();
+    };
+    window.addEventListener(AGENDA_SYNC_EVENT, read);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(AGENDA_SYNC_EVENT, read);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   const update = useCallback((change: (current: AgendaData) => AgendaData) => {
-    setData((current) => {
-      const next = change(current);
-      setSaveFailed(!saveAgenda(window.localStorage, next));
-      return next;
-    });
+    const next = change(latest.current ?? emptyAgenda());
+    latest.current = next;
+    setData(next);
+    // Se guarda en el momento, antes de pintar: la sincronización lee siempre lo último
+    setSaveFailed(!saveAgenda(window.localStorage, next));
+    notify.current();
   }, []);
 
   return { data, ready, today, loadError, saveFailed, update };
 }
 
 function AgendaInner() {
-  const { data, ready, today, loadError, saveFailed, update } = useAgendaStore();
+  const sync = useAgendaSync();
+  const { data, ready, today, loadError, saveFailed, update } = useAgendaStore(sync.changed);
   const toast = useToast();
   const [tab, setTab] = useState<Tab>("proximo");
   const [overlays, setOverlays] = useState<Overlay[]>([]);
@@ -287,16 +314,22 @@ function AgendaInner() {
           <h2 id="ajustes-agenda" className="text-lg font-bold text-foreground">
             Ajustes y copia de seguridad
           </h2>
-          <p className="mt-1 text-[0.9375rem] text-muted-foreground">
-            La agenda se guarda solo en este navegador. Si borras los datos del navegador o cambias de móvil, se pierde: descarga una copia de vez
-            en cuando.
-          </p>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <AgendaStorageNote sync={sync} />
+          <div className="mt-4 grid items-start gap-4 sm:grid-cols-2">
             <SelectField
               label="Avisar de las inspecciones con"
               value={String(data.settings.noticeMonths)}
               onChange={(value) => update((current) => ({ ...current, settings: { ...current.settings, noticeMonths: Number(value) } }))}
               options={["1", "2", "3", "6", "12"].map((value) => ({ value, label: value === "1" ? "1 mes de antelación" : `${value} meses de antelación` }))}
+            />
+            <EmailNoticesField
+              sync={sync}
+              checked={data.settings.emailNotices}
+              noticeMonths={data.settings.noticeMonths}
+              onChange={(checked) => {
+                update((current) => ({ ...current, settings: { ...current.settings, emailNotices: checked } }));
+                toast.show(checked ? "Avisos por correo activados" : "Avisos por correo desactivados");
+              }}
             />
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
@@ -333,7 +366,8 @@ function AgendaInner() {
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
             «Pasar al calendario» descarga un archivo .ics con las citas pendientes y las fechas de inspección; ábrelo en el móvil para añadirlas a
-            Google Calendar o al calendario del iPhone. Cargar una copia sustituye lo que hay ahora.
+            Google Calendar o al calendario del iPhone. Cargar una copia sustituye lo que hay ahora
+            {sync.included && sync.state !== "guest" ? " (también en tu cuenta y en tus otros dispositivos)" : ""}.
           </p>
         </section>
       ) : null}

@@ -3,12 +3,12 @@
 // Nombres y direcciones inventados.
 
 import { addDays, addMonths, addYears } from "./fechas";
-import { AGENDA_VERSION, type AgendaData } from "./tipos";
+import { AGENDA_VERSION, DEFAULT_AGENDA_SETTINGS, type AgendaData } from "./tipos";
 
 export function exampleAgenda(today: string): AgendaData {
   return {
     version: AGENDA_VERSION,
-    settings: { noticeMonths: 3 },
+    settings: { ...DEFAULT_AGENDA_SETTINGS },
     clients: [
       { id: "ej-c1", name: "Bar La Esquina", phone: "600 000 001", email: "", notes: "Abre a las 8. Preguntar por el encargado.", createdAt: today },
       { id: "ej-c2", name: "Comunidad Calle del Sol 12", phone: "600 000 002", email: "", notes: "Administrador de fincas.", createdAt: today },

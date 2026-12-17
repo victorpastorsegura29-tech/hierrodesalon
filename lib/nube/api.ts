@@ -94,9 +94,15 @@ export interface PutOptions {
   projectId?: string | null;
   /** Huella del expediente (proyectos). */
   docKey?: string | null;
-  /** Versión que se espera encontrar en la cuenta: si es otra, responde `conflict` y no guarda. */
+  /**
+   * Versión que se espera encontrar en la cuenta: si es otra, responde
+   * `conflict` y no guarda. Con `EXPECT_NONE` se espera que no haya nada.
+   */
   expected?: string | null;
 }
+
+/** Para `expected`: en la cuenta no debería haber nada todavía (primer guardado). */
+export const EXPECT_NONE = "1970-01-01T00:00:00.000Z";
 
 const REFUSALS: ReadonlySet<string> = new Set(["plan", "limit", "stale", "conflict", "size", "full", "clock"]);
 
@@ -145,6 +151,19 @@ function parseDoc(value: unknown): CloudDoc | null {
   return { id: raw.id, at: raw.at, deleted: raw.deleted === true, projectId: strOrNull(raw.project_id), docKey: strOrNull(raw.doc_key), data: raw.data ?? null };
 }
 
+/** Un aviso por correo: qué día mandarlo y qué decir (función `reminders_sync`). */
+export interface ReminderItem {
+  /** Clave estable (`[A-Za-z0-9_.:-]`, hasta 120): el mismo aviso no se manda dos veces. */
+  key: string;
+  /** Día en que hay que mandarlo (AAAA-MM-DD). */
+  send_on: string;
+  kind: "inspeccion" | "subsanar" | "cita";
+  title: string;
+  detail: string;
+}
+
+export type RemindersResult = { ok: true; count: number } | { ok: false; reason: "plan" };
+
 /** Las funciones de la cuenta sobre una conexión concreta. */
 export interface CloudApi {
   account(): Promise<AccountInfo>;
@@ -153,6 +172,12 @@ export interface CloudApi {
   get(kind: DocKind, ids: ReadonlyArray<string>): Promise<CloudDoc[]>;
   put(kind: DocKind, id: string, data: unknown, at: string, options?: PutOptions): Promise<PutResult>;
   remove(kind: DocKind, id: string, at: string): Promise<DeleteResult>;
+  /**
+   * Deja en la cuenta la lista completa de avisos por correo pendientes: los que
+   * ya no están se quitan y los ya enviados no se repiten. Una lista vacía los
+   * desactiva.
+   */
+  reminders(items: ReadonlyArray<ReminderItem>): Promise<RemindersResult>;
 }
 
 export function createCloudApi(rpc: Rpc): CloudApi {
@@ -212,6 +237,13 @@ export function createCloudApi(rpc: Rpc): CloudApi {
       const reason = str(raw.reason);
       if (reason !== "stale" && reason !== "clock") throw new CloudError("server", "Respuesta no válida al borrar");
       return { ok: false, reason, at: strOrNull(raw.at) ?? undefined };
+    },
+
+    async reminders(items) {
+      const raw = record(await rpc("reminders_sync", { p_items: items }));
+      if (raw.ok === true) return { ok: true, count: typeof raw.count === "number" ? raw.count : items.length };
+      if (raw.reason !== "plan") throw new CloudError("server", "Respuesta no válida al guardar los avisos");
+      return { ok: false, reason: "plan" };
     },
   };
 }

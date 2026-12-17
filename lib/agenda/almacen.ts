@@ -1,5 +1,6 @@
-// Guardado de la agenda. Mientras no haya cuentas (fase 5), todo se queda en
-// el navegador del dispositivo, con copia de seguridad en un archivo.
+// Guardado de la agenda en el navegador del dispositivo, con copia de seguridad
+// en un archivo. Con Pro se guarda además en la cuenta (lib/agenda/nube.ts),
+// pero la de este dispositivo sigue siendo la que usa la página.
 
 import { agendaSchema, emptyAgenda, type AgendaData } from "./tipos";
 
@@ -15,6 +16,11 @@ export function parseAgenda(text: string): ParseResult {
   } catch {
     return { ok: false, error: "El archivo no es una copia de la agenda (no se puede leer)." };
   }
+  return parseAgendaValue(raw);
+}
+
+/** Valida una agenda ya leída (de un archivo o de la cuenta). */
+export function parseAgendaValue(raw: unknown): ParseResult {
   const parsed = agendaSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, error: "El archivo no es una copia válida de la agenda de InstalaCalc." };

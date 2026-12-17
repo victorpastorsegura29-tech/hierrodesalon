@@ -95,8 +95,12 @@ export type Appointment = z.infer<typeof appointmentSchema>;
 export const settingsSchema = z.object({
   /** Con cuántos meses de antelación se avisa de una inspección. */
   noticeMonths: z.number().int().min(0).max(24).default(3),
+  /** Recibir los avisos también por correo (solo con Pro; hay que activarlo). */
+  emailNotices: z.boolean().default(false),
 });
 export type AgendaSettings = z.infer<typeof settingsSchema>;
+
+export const DEFAULT_AGENDA_SETTINGS: AgendaSettings = { noticeMonths: 3, emailNotices: false };
 
 export const AGENDA_VERSION = 1;
 
@@ -105,10 +109,10 @@ export const agendaSchema = z.object({
   clients: z.array(clientSchema).default([]),
   installations: z.array(installationSchema).default([]),
   appointments: z.array(appointmentSchema).default([]),
-  settings: settingsSchema.default({ noticeMonths: 3 }),
+  settings: settingsSchema.default(DEFAULT_AGENDA_SETTINGS),
 });
 export type AgendaData = z.infer<typeof agendaSchema>;
 
 export function emptyAgenda(): AgendaData {
-  return { version: AGENDA_VERSION, clients: [], installations: [], appointments: [], settings: { noticeMonths: 3 } };
+  return { version: AGENDA_VERSION, clients: [], installations: [], appointments: [], settings: { ...DEFAULT_AGENDA_SETTINGS } };
 }
