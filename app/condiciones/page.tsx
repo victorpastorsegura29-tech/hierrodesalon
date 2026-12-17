@@ -19,7 +19,7 @@ export default function CondicionesPage() {
       label="Condiciones de compra"
       title="Cómo funcionan los pagos"
       intro="Sin permanencia y sin letra pequeña: lo que pagas, qué recibes, cómo cancelar y cuándo te devolvemos el dinero."
-      updated="16 de diciembre de 2026"
+      updated="17 de diciembre de 2026"
     >
       <LegalSection title="Quién te vende">
         <p>
@@ -78,6 +78,12 @@ export default function CondicionesPage() {
         <p>
           Si un cobro de renovación falla, Stripe lo reintenta unos días. Si no se consigue, la cuenta vuelve al plan Gratis;
           lo que hayas hecho no se borra.
+        </p>
+        <p>
+          <Strong>Lo que guardaste al dejar Pro:</Strong> sigue en tu cuenta y lo puedes ver y descargar en tus dispositivos.
+          Lo nuevo que hagas en presupuestos, actas, partes y agenda se queda solo en el dispositivo donde lo hagas (salvo lo
+          de proyectos con el expediente pagado), dejan de mandarse los avisos por correo y, si tienes más proyectos de los
+          que permite tu plan, conservas los que hay pero no puedes crear otros.
         </p>
       </LegalSection>
 

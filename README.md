@@ -94,3 +94,23 @@ grep -rn "VERIFICAR" lib config app components content
 - Secretos en Cloudflare (Settings → Variables and secrets, tipo Secret): `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SUPABASE_SECRET_KEY`. Nunca en el código.
 - Base de datos: ejecutar `supabase/migrations/0002_pagos.sql` después de `0001_perfiles.sql`.
 - `features.payments` en `config/sitio.ts` enseña los botones de pago. No activarlo en producción hasta cobrar de verdad.
+
+### Lo que se guarda en la cuenta
+
+- Todo pasa por funciones de la base (`supabase/migrations/0005_datos_de_la_cuenta.sql`): el navegador nunca lee ni escribe tablas. La base aplica los límites de cada plan aunque la web se equivoque.
+- Qué guarda cada plan: logo y empresa, cualquiera; proyectos, 3 (Gratis), 5 (con documentos sueltos) o sin límite (Pro); presupuestos, actas y partes, con Pro o dentro de un proyecto con el expediente pagado; agenda y precios propios, con Pro. Con el plan Gratis lo demás se queda en el dispositivo.
+- Lo guardado en el dispositivo sigue siendo lo que usa cada herramienta, así que todo funciona sin cobertura. `lib/nube/` lo pone de acuerdo con la cuenta: las listas, elemento a elemento (gana el cambio más nuevo); la agenda, juntando los cambios de cada dispositivo (`lib/agenda/fusion.ts`).
+- Lo que hay en un dispositivo lleva apuntada la cuenta con la que se guardó: al entrar con otra no se mezcla hasta que la persona lo pide.
+- Orden de las migraciones: `0001` a `0006`, una vez cada una, en Supabase → SQL Editor.
+
+### Avisos de la agenda por correo
+
+- La web calcula qué avisar y qué día (`lib/agenda/recordatorios.ts`) y lo deja en la tabla `reminders` (`0006_avisos_por_correo.sql`).
+- Cada mañana (05:15 UTC) la base llama a `functions/api/avisos/enviar.ts` con un vale de un solo uso; la función manda un correo por persona con Resend y marca los avisos como enviados. Si algo falla, se reintenta los tres días siguientes.
+- Secretos en Cloudflare, además de `SUPABASE_SECRET_KEY`: `RESEND_API_KEY` (una clave de Resend con permiso solo de envío). Sin ella la función responde 503 y no se manda nada.
+- La dirección a la que llama la base está en la tabla `app_config` (`avisos_url`). Para probar en una vista previa: `update public.app_config set value = 'https://<vista-previa>/api/avisos/enviar' where key = 'avisos_url';` y después `select public.send_due_reminders();`.
+
+### Pruebas
+
+- `npx vitest run`: cálculos, documentos y también la base de datos de verdad (las migraciones se ejecutan en un Postgres en memoria, `tests/base/base.ts`) con dos dispositivos imitados (`tests/nube/entorno.ts`).
+- Antes de `npx tsc --noEmit` hay que lanzar `npx next typegen`.

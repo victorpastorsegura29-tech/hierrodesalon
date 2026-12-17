@@ -79,7 +79,7 @@ export const plans: Plan[] = [
       `${FREE_MONTHLY_DOCUMENTS} boletines o memorias al mes`,
       "Ver tu plano en 3D (1 plano)",
     ],
-    excludes: ["Tu logo en los documentos", "Presupuestos guardados"],
+    excludes: ["Tu logo en los documentos", "Guardar presupuestos, actas y partes en tu cuenta"],
     paid: false,
   },
   {
@@ -178,7 +178,7 @@ export const featureGroups: FeatureGroup[] = [
       },
       {
         label: "Presupuestos, actas de pruebas y partes",
-        values: { free: "Probar sin guardar", packs: "Los de esas obras", pro: true, proPlanos: true },
+        values: { free: "En este dispositivo", packs: "En tu cuenta, los de esas obras", pro: "En tu cuenta", proPlanos: "En tu cuenta" },
       },
       {
         label: "Sin marca de InstalaCalc",

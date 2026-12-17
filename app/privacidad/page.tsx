@@ -10,7 +10,8 @@ export const metadata: Metadata = {
 };
 
 // BORRADOR: lo tiene que revisar un profesional antes de cobrar. Describe solo
-// lo que la web hace HOY; al añadir cuentas o pagos hay que ampliarlo.
+// lo que la web hace HOY; al añadir algo que guarde o mande datos hay que
+// ampliarlo (lo que se guarda en la cuenta sale de supabase/migrations/).
 
 /** Dato del titular o un aviso bien visible si aún falta. */
 function OwnerField({ value, missing }: { value: string | null; missing: string }) {
@@ -44,8 +45,9 @@ export default function PrivacidadPage() {
           Tus datos, en pocas palabras
         </h1>
         <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
-          Las calculadoras funcionan sin registro. Lo que calculas y guardas se queda en tu móvil u ordenador: no nos llega.
-          Solo guardamos datos tuyos si te creas una cuenta o te apuntas a la lista de aviso, y solo los necesarios.
+          Las calculadoras funcionan sin registro. Sin cuenta, lo que calculas y guardas se queda en tu dispositivo: no nos
+          llega. Solo guardamos datos tuyos si te creas una cuenta (y entonces, lo que tú guardes en ella) o te apuntas a la
+          lista de aviso, y solo los necesarios.
         </p>
       </header>
 
@@ -62,9 +64,10 @@ export default function PrivacidadPage() {
 
         <Section title="Lo que haces en la web">
           <p>
-            Los cálculos, planos, documentos, presupuestos, agenda y partes se procesan en tu navegador. Lo que guardas se
-            queda en el almacenamiento de tu propio dispositivo y no se envía a ningún servidor. Si borras los datos del navegador,
-            se borra también.
+            Los cálculos, planos, documentos, presupuestos, agenda y partes se hacen en tu navegador. Si no has entrado en
+            una cuenta, lo que guardas se queda en el almacenamiento de tu propio dispositivo y no se envía a ningún servidor;
+            si borras los datos del navegador, se borra también. Con cuenta, además se guarda en ella lo que explicamos más
+            abajo.
           </p>
           <p>
             No usamos cookies de publicidad ni de seguimiento. La web solo recuerda en tu dispositivo cosas como el tema claro u
@@ -75,12 +78,21 @@ export default function PrivacidadPage() {
         <Section id="cuentas" title="Si te creas una cuenta">
           <p>
             <strong className="font-semibold text-foreground">Qué guardamos:</strong> tu correo, tu contraseña (cifrada: ni
-            nosotros podemos leerla), tu plan y la fecha en que creaste la cuenta.
+            nosotros podemos leerla), tu plan y la fecha en que creaste la cuenta. También cuántos boletines, memorias y planos
+            haces, para aplicar los límites de tu plan, con un código de cada expediente que no permite leer sus datos (sirve
+            para no cobrarte dos veces la misma obra).
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Lo que tú guardes en ella:</strong> tu logo y los datos de tu
+            empresa, y tus proyectos (los datos del expediente con los que se hace la memoria o el boletín). Con Pro, o en los
+            proyectos con el expediente pagado, también tus presupuestos, actas de pruebas y partes de trabajo, con la firma
+            del cliente si el parte la lleva. Y con Pro, tu agenda (clientes, instalaciones, inspecciones y citas) y tus
+            precios. Con el plan Gratis, los presupuestos, las actas, los partes y la agenda no salen de tu dispositivo.
           </p>
           <p>
             <strong className="font-semibold text-foreground">Para qué:</strong> para que puedas entrar, guardar tu plan y tus
             datos y usarlos en varios dispositivos. Te escribiremos solo lo necesario para la cuenta (confirmar el correo o
-            cambiar la contraseña).
+            cambiar la contraseña) y, si los activas, los avisos de tu agenda.
           </p>
           <p>
             <strong className="font-semibold text-foreground">Por qué podemos:</strong> porque hace falta para darte el servicio
@@ -96,7 +108,41 @@ export default function PrivacidadPage() {
           </p>
           <p>
             <strong className="font-semibold text-foreground">Dónde:</strong> en Supabase, con los datos alojados en la Unión
-            Europea (París). Supabase actúa como encargado del tratamiento.
+            Europea (París). Supabase actúa como encargado del tratamiento. Los correos los envía Resend (Resend, Inc., de
+            Estados Unidos), también como encargado y con las cláusulas contractuales tipo de la Comisión Europea.
+          </p>
+        </Section>
+
+        <Section id="clientes" title="Los datos de tus clientes">
+          <p>
+            En tus documentos, proyectos, partes y agenda apuntas datos de tus clientes: nombre, dirección, teléfono y, a
+            veces, su NIF o su firma. De esos datos el responsable eres tú, como profesional. Nosotros solo los guardamos por
+            encargo tuyo, para que tengas tu trabajo en todos tus dispositivos (somos «encargado del tratamiento», artículo 28
+            del Reglamento General de Protección de Datos).
+          </p>
+          <p>
+            No los usamos para nada más, no se los damos a nadie y nunca escribimos a tus clientes. Se borran cuando tú los
+            borras o cuando borras tu cuenta. Si necesitas un contrato de encargo de tratamiento firmado, pídelo a {contact}.
+          </p>
+        </Section>
+
+        <Section id="avisos" title="Si activas los avisos de la agenda por correo">
+          <p>
+            <strong className="font-semibold text-foreground">Qué guardamos:</strong> la lista de avisos pendientes: de qué
+            instalación y cliente es cada uno y qué día toca mandarlo. Sale de tu agenda y se rehace cuando la cambias.
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Qué mandamos y a quién:</strong> un correo al de tu cuenta, y solo
+            a ese, cuando se acerca una inspección o va a acabar un plazo para corregir defectos. Lleva el nombre del cliente,
+            la dirección de la instalación y su teléfono, tal como los tienes en la agenda.
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Cómo dejar de recibirlos:</strong> desactívalos en la{" "}
+            <Link href="/agenda" className="text-foreground underline underline-offset-4">
+              agenda
+            </Link>
+            , en «Ajustes y copia de seguridad»: los avisos pendientes se borran al momento. Los ya enviados se borran solos
+            a los 400 días.
           </p>
         </Section>
 
