@@ -8,3 +8,12 @@
 # Los archivos de Next llevan su huella en el nombre: se pueden guardar un año.
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Seguridad en todas las páginas: nadie puede meter la web dentro de otra
+# (así no se puede engañar a nadie para que pulse «Borrar mi cuenta» o
+# «Pagar» sin verlo) y la página solo pide la ubicación (orientar la
+# parabólica); cámara, micrófono y demás quedan cerrados.
+/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  Permissions-Policy: camera=(), microphone=(), geolocation=(self), payment=(), usb=()

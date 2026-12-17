@@ -206,6 +206,10 @@ export default function PrivacidadPage() {
             Como cualquier web, el servidor recibe datos técnicos de cada visita (dirección IP, navegador, página pedida) para
             entregarla y protegerla de ataques. Los trata Cloudflare como encargado y no los usamos para identificarte.
           </p>
+          <p>
+            Para saber cuántas visitas tiene cada página usamos Cloudflare Web Analytics: cuenta las visitas sin cookies, sin
+            guardar nada en tu dispositivo y sin seguirte de una web a otra.
+          </p>
         </Section>
 
         <Section title="Tus derechos">

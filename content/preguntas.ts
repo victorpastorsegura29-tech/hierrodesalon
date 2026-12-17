@@ -13,8 +13,8 @@ const paymentAnswer = features.payments
   : "Los planes de pago se activarán próximamente. El pago se hará en la página segura de Stripe, con tarjeta, y nosotros no veremos ni guardaremos los datos de tu tarjeta. Los precios llevarán el IVA incluido.";
 
 const cancelAnswer = features.payments
-  ? "No hay permanencia. Cancelas cuando quieras desde tu cuenta, en «Suscripción», y mantienes el plan Pro hasta el final del periodo ya pagado. Los informes que hayas comprado en un pack no caducan."
-  : "No habrá permanencia: podrás cancelar cuando quieras desde tu cuenta y mantener el plan Pro hasta el final del periodo ya pagado. Los informes comprados en un pack no caducarán.";
+  ? "No hay permanencia. Cancelas cuando quieras desde tu cuenta, en «Gestionar mi plan y recibos», y mantienes el plan Pro hasta el final del periodo ya pagado. Los documentos sueltos que hayas comprado no caducan."
+  : "No habrá permanencia: podrás cancelar cuando quieras desde tu cuenta y mantener el plan Pro hasta el final del periodo ya pagado. Los documentos sueltos que compres no caducarán.";
 
 export const faqs: Faq[] = [
   {
@@ -29,7 +29,7 @@ export const faqs: Faq[] = [
   },
   {
     question: "¿Cuánto cuesta?",
-    answer: `Las calculadoras son gratis y no hace falta registrarse. Lo que se paga es ahorrar tiempo: boletines y memorias sin límite, tu logo, presupuestos y, en Pro con planos, leer planos DXF y PDF con los metros de cable. Tienes los precios en la página de precios de ${siteConfig.name}.`,
+    answer: `Las calculadoras son gratis y no hace falta registrarse. Lo que se paga es ahorrar tiempo: boletines y memorias sin límite, tu logo, tus presupuestos, actas y partes guardados en tu cuenta y, en Pro con planos, leer planos DXF y PDF con los metros de cable. Tienes los precios en la página de precios de ${siteConfig.name}.`,
   },
   {
     question: "¿Cómo se paga?",
