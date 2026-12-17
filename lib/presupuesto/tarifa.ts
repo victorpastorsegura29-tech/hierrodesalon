@@ -171,6 +171,9 @@ export async function syncTariff(options: TariffSyncOptions): Promise<TariffSync
       const needsUpload = now.dirty && !samePrices(prices, incoming);
       next = { ...now, prices, base: remoteAt, dirty: needsUpload, updatedAt: needsUpload ? stamp(remoteAt > now.updatedAt ? remoteAt : now.updatedAt) : remoteAt };
       write(next);
+      // La página se entera YA, antes de subir nada: un precio cambiado
+      // mientras se sube parte de los precios ya juntados y no de los viejos.
+      if (changed && typeof window !== "undefined") window.dispatchEvent(new CustomEvent(TARIFF_EVENT));
     }
 
     let status: TariffSyncStatus = "synced";
@@ -195,7 +198,6 @@ export async function syncTariff(options: TariffSyncOptions): Promise<TariffSync
       write({ ...next, dirty: false });
     }
 
-    if (changed && typeof window !== "undefined") window.dispatchEvent(new CustomEvent(TARIFF_EVENT));
     return { status, changed };
   } catch (error) {
     if (error instanceof CloudError && error.code === "guest") return { status: "guest", changed: false };

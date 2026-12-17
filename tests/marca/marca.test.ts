@@ -49,8 +49,15 @@ describe("marca: validación", () => {
   it("rechaza lo que no es una marca", () => {
     expect(parseBrand(null)).toBeNull();
     expect(parseBrand("texto")).toBeNull();
-    expect(parseBrand({ ...BRAND, company: "x".repeat(201) })).toBeNull();
     expect(parseBrand({ ...BRAND, specialities: [0] })).toBeNull();
+  });
+
+  it("un dato demasiado largo se recorta: no se pierde la marca entera ni el logo", () => {
+    const parsed = parseBrand({ ...BRAND, company: "x".repeat(250), registration: "9".repeat(70) });
+    expect(parsed?.company).toBe("x".repeat(200));
+    expect(parsed?.registration).toBe("9".repeat(60));
+    expect(parsed?.logo).toEqual(BRAND.logo);
+    expect(parsed?.email).toBe(BRAND.email);
   });
 });
 

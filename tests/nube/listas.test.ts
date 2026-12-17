@@ -251,6 +251,38 @@ describe("actas guardadas en la cuenta y en varios aparatos", () => {
     expect(titles(phone)).toEqual(["Piso"]);
   });
 
+  it("lo que se borra mientras se habla con la cuenta no vuelve y el borrado llega a la cuenta", async () => {
+    save(phone, report("acta-1", "Bar", T1), report("acta-2", "Piso", T2));
+    await sync(phone);
+    await sync(laptop);
+    // En el portátil se cambia el acta 1: el móvil la tendrá que bajar
+    save(laptop, report("acta-1", "Bar (portátil)", T3));
+    await sync(laptop);
+
+    // Justo mientras el móvil pregunta a la cuenta, se borran las dos actas en el móvil
+    phone.use();
+    const slow = {
+      ...cloud.api,
+      manifest: async (kind: Parameters<typeof cloud.api.manifest>[0]) => {
+        const answer = await cloud.api.manifest(kind);
+        remove(phone, "acta-1");
+        remove(phone, "acta-2");
+        return answer;
+      },
+    };
+    await syncList(adapter, { api: slow, ...always });
+    // No vuelve a aparecer lo que se acaba de borrar
+    expect(titles(phone)).toEqual([]);
+    // Y en la siguiente vuelta el borrado llega a la cuenta y al portátil
+    await sync(phone);
+    expect((await rows()).map((row) => [row.id, row.deleted])).toEqual([
+      ["acta-1", true],
+      ["acta-2", true],
+    ]);
+    await sync(laptop);
+    expect(titles(laptop)).toEqual([]);
+  });
+
   it("si se cambió en otro aparato después de borrarla aquí, vuelve", async () => {
     save(phone, report("acta-1", "Bar", T1));
     await sync(phone);

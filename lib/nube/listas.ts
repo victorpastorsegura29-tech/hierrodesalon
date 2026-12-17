@@ -84,6 +84,30 @@ export function noteDeletion(kind: ListKind, id: string, lastAt?: string | null)
   writeState(kind, state);
 }
 
+/**
+ * Borrados pendientes tal como están AHORA en el aparato (mientras se hablaba
+ * con la cuenta se ha podido borrar algo más con `noteDeletion`).
+ */
+function pendingDeletions(kind: ListKind, state: SyncState): Record<string, string> {
+  const latest = readState(kind);
+  return latest.owner === state.owner ? { ...state.deleted, ...latest.deleted } : state.deleted;
+}
+
+/**
+ * Guarda cómo queda la sincronización sin perder lo apuntado durante la
+ * vuelta: se parte de lo que hay ahora en el aparato y solo se olvidan los
+ * borrados ya resueltos (`forget`) que siguen siendo los mismos que al
+ * empezar (si se volvió a borrar después, ese borrado nuevo se conserva).
+ */
+function saveState(kind: ListKind, state: SyncState, forget: ReadonlyArray<string>): void {
+  const latest = readState(kind);
+  const deleted = latest.owner === state.owner ? { ...state.deleted, ...latest.deleted } : { ...state.deleted };
+  for (const id of forget) {
+    if (deleted[id] === state.deleted[id]) delete deleted[id];
+  }
+  writeState(kind, { owner: state.owner, deleted });
+}
+
 export type ListSyncStatus =
   /** Todo al día. */
   | "synced"
@@ -188,8 +212,11 @@ export async function syncList<T>(adapter: ListAdapter<T>, options: ListSyncOpti
     const updated: string[] = [];
     const removed: string[] = [];
 
+    // Lo borrado aquí MIENTRAS se hablaba con la cuenta no se vuelve a traer
+    const deletedNow = pendingDeletions(kind, state);
     for (const doc of docs) {
       if (doc.deleted) continue;
+      if (deletedNow[doc.id] !== undefined && !current.has(doc.id) && deletedNow[doc.id] >= isoAt(doc.at)) continue;
       const parsed = adapter.parseItem(doc.data);
       if (!parsed || adapter.id(parsed) !== doc.id) continue;
       const at = isoAt(doc.at);
@@ -218,8 +245,7 @@ export async function syncList<T>(adapter: ListAdapter<T>, options: ListSyncOpti
       }
     }
 
-    for (const id of plan.forget) delete state.deleted[id];
-    writeState(kind, state);
+    saveState(kind, state, plan.forget);
     if (changed && typeof window !== "undefined") {
       const detail: ListSyncDetail = { kind, updated, removed };
       window.dispatchEvent(new CustomEvent(LIST_SYNC_EVENT, { detail }));
@@ -227,7 +253,7 @@ export async function syncList<T>(adapter: ListAdapter<T>, options: ListSyncOpti
     return { status: "synced", changed, uploaded, downloaded: changed ? updated.length : 0, localOnly, refused };
   } catch (error) {
     // Lo que se haya llegado a subir queda subido; la cuenta asociada se recuerda para la próxima
-    writeState(kind, state);
+    saveState(kind, state, []);
     if (error instanceof CloudError && error.code === "guest") return outcome("guest");
     return outcome(error instanceof CloudError && error.code === "offline" ? "offline" : "error");
   }

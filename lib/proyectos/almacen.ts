@@ -40,6 +40,8 @@ const EMPTY: ProjectsSnapshot = { list: null, status: "idle" };
 let snapshot: ProjectsSnapshot = EMPTY;
 let loadedFor: string | null | undefined;
 let pending: Promise<void> | null = null;
+/** De qué cuenta es la lista que se está pidiendo. */
+let pendingFor: string | null = null;
 let started = false;
 const listeners = new Set<() => void>();
 
@@ -103,9 +105,11 @@ export function refreshProjects(api: CloudApi = cloud()): Promise<void> {
   load();
   const user = storedUser();
   if (!user) return Promise.resolve();
-  if (pending) return pending;
+  // Una petición en marcha sirve solo si es de esta misma cuenta
+  if (pending && pendingFor === user.id) return pending;
   emit({ ...snapshot, status: "loading" });
-  pending = api
+  pendingFor = user.id;
+  const request: Promise<void> = api
     .manifest("proyecto")
     .then((entries) => {
       setList(
@@ -118,9 +122,13 @@ export function refreshProjects(api: CloudApi = cloud()): Promise<void> {
       emit({ ...snapshot, status: error instanceof CloudError && error.code === "offline" ? "offline" : "error" });
     })
     .finally(() => {
-      pending = null;
+      if (pending === request) {
+        pending = null;
+        pendingFor = null;
+      }
     });
-  return pending;
+  pending = request;
+  return request;
 }
 
 /** Para `useSyncExternalStore`: al suscribirse por primera vez se pide la lista. */

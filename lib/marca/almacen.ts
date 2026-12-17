@@ -4,7 +4,7 @@
 
 import { SESSION_CHANGE_EVENT, SESSION_STORAGE_KEY, storedUser } from "@/lib/cuentas/sesion-local";
 import { CloudError, cloud, stamp, type CloudApi, type PutRefusal } from "@/lib/nube/api";
-import { parseBrand, type Brand } from "./marca";
+import { clampBrand, parseBrand, type Brand } from "./marca";
 
 export const BRAND_STORAGE_KEY = "instalacalc:marca:v1";
 
@@ -159,7 +159,7 @@ export function saveBrand(brand: Brand, api: CloudApi = cloud()): boolean {
   const user = storedUser();
   if (!user) return false;
   load();
-  const next: Brand = { ...brand, updatedAt: stamp(snapshot.brand?.updatedAt) };
+  const next: Brand = { ...clampBrand(brand), updatedAt: stamp(snapshot.brand?.updatedAt) };
   const stored = persist({ brand: next, owner: user.id, dirty: true });
   emit({ brand: next, status: "saving", checked: snapshot.checked });
   void syncBrand(api);

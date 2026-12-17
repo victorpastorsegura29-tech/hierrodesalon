@@ -25,22 +25,37 @@ export const logoSchema = z.object({
 });
 export type BrandLogo = z.infer<typeof logoSchema>;
 
+/** Largo máximo de cada dato de la empresa (lo que no quepa se recorta al guardar). */
+export const BRAND_TEXT_LIMITS = {
+  /** Nombre o razón social de la empresa instaladora. */
+  company: 200,
+  /** NIF de la empresa. */
+  companyId: 40,
+  /** Número con el que figura habilitada en su comunidad. */
+  registration: 60,
+  installerName: 200,
+  installerId: 40,
+  address: 300,
+  town: 120,
+  phone: 60,
+  email: 200,
+} as const;
+
+type BrandTextField = keyof typeof BRAND_TEXT_LIMITS;
+
 export const brandSchema = z.object({
   logo: logoSchema.nullable().default(null),
-  /** Nombre o razón social de la empresa instaladora. */
-  company: text(200),
-  /** NIF de la empresa. */
-  companyId: text(40),
-  /** Número con el que figura habilitada en su comunidad. */
-  registration: text(60),
-  installerName: text(200),
-  installerId: text(40),
+  company: text(BRAND_TEXT_LIMITS.company),
+  companyId: text(BRAND_TEXT_LIMITS.companyId),
+  registration: text(BRAND_TEXT_LIMITS.registration),
+  installerName: text(BRAND_TEXT_LIMITS.installerName),
+  installerId: text(BRAND_TEXT_LIMITS.installerId),
   category: z.enum(["IBTB", "IBTE"]).default("IBTB"),
   specialities: z.array(z.number().int().min(1).max(9)).max(9).default([]),
-  address: text(300),
-  town: text(120),
-  phone: text(60),
-  email: text(200),
+  address: text(BRAND_TEXT_LIMITS.address),
+  town: text(BRAND_TEXT_LIMITS.town),
+  phone: text(BRAND_TEXT_LIMITS.phone),
+  email: text(BRAND_TEXT_LIMITS.email),
   /** Fecha ISO del último cambio. */
   updatedAt: z.string().max(40),
 });
@@ -64,9 +79,25 @@ export function emptyBrand(): Brand {
   };
 }
 
+/**
+ * La misma marca con cada dato recortado a su largo máximo. Así un texto
+ * demasiado largo (pegado de otro sitio) nunca hace que se pierda la marca
+ * entera, logo incluido, al volver a leerla.
+ */
+export function clampBrand<T extends Partial<Record<BrandTextField, unknown>>>(brand: T): T {
+  const next = { ...brand };
+  for (const field of Object.keys(BRAND_TEXT_LIMITS) as BrandTextField[]) {
+    const value = next[field];
+    if (typeof value === "string" && value.length > BRAND_TEXT_LIMITS[field]) {
+      (next as Record<BrandTextField, unknown>)[field] = value.slice(0, BRAND_TEXT_LIMITS[field]);
+    }
+  }
+  return next;
+}
+
 /** Lee una marca guardada (de este aparato o de la cuenta); null si no vale. */
 export function parseBrand(value: unknown): Brand | null {
-  const parsed = brandSchema.safeParse(value);
+  const parsed = brandSchema.safeParse(value !== null && typeof value === "object" ? clampBrand(value as Record<string, unknown>) : value);
   return parsed.success ? parsed.data : null;
 }
 

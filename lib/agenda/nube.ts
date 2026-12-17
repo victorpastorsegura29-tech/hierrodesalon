@@ -120,8 +120,14 @@ export async function syncAgenda(options: AgendaSyncOptions): Promise<AgendaSync
   const api = options.api ?? cloud();
 
   let changed = false;
+  // Hay un cambio en el dispositivo del que la página aún no se ha enterado
+  let unannounced = false;
+  const announce = () => {
+    unannounced = false;
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(AGENDA_SYNC_EVENT));
+  };
   const finish = (status: AgendaSyncStatus): AgendaSyncOutcome => {
-    if (changed && typeof window !== "undefined") window.dispatchEvent(new CustomEvent(AGENDA_SYNC_EVENT));
+    if (unannounced) announce();
     return { status, changed };
   };
 
@@ -162,6 +168,7 @@ export async function syncAgenda(options: AgendaSyncOptions): Promise<AgendaSync
         // La de este dispositivo está dañada: si la cuenta tiene una, se recupera de ahí
         if (incoming === null || incomingAt === null || !saveAgenda(localStorage, incoming)) return finish("error");
         changed = true;
+        unannounced = true;
         writeMeta({ owner: user.id, base: incoming, baseAt: incomingAt });
         return finish("synced");
       }
@@ -175,6 +182,10 @@ export async function syncAgenda(options: AgendaSyncOptions): Promise<AgendaSync
         if (!sameValue(next, local)) {
           if (!saveAgenda(localStorage, next)) return finish("error");
           changed = true;
+          // La página se entera YA, antes de subir nada: si se apunta algo
+          // mientras se sube, parte de la agenda ya juntada y no de la vieja
+          // (si no, lo que llegó de otro dispositivo se perdería al guardar).
+          announce();
         }
         base = incoming;
         baseAt = incomingAt;

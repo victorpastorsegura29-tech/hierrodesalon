@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { projectsLeft } from "@/lib/cuentas/cuenta";
 import type { Dossier } from "@/lib/documentos/tipos";
 import { CloudError } from "@/lib/nube/api";
-import { createProject, fetchProject, pushProject, readLink, writeLink, type ProjectFailure, type ProjectLink } from "@/lib/proyectos/almacen";
+import { createProject, fetchProject, pushProject, readLink, refreshProjects, writeLink, type ProjectFailure, type ProjectLink } from "@/lib/proyectos/almacen";
 import { suggestProjectName } from "@/lib/proyectos/proyectos";
 import { cn } from "@/lib/utils";
 
@@ -206,13 +206,19 @@ export function useProjectLink(dossier: Dossier, load: (dossier: Dossier) => voi
 
   const create = useCallback(
     async (name: string) => {
-      const result = await createProject(dossierRef.current, name);
+      const sent = dossierRef.current;
+      const result = await createProject(sent, name);
       if (!result.ok) return result;
-      setLink(result.link);
-      mark("saved");
+      // Lo escrito mientras se creaba el proyecto no iba en él: queda pendiente y se sube
+      const changedSince = dossierRef.current !== sent;
+      setLink({ ...result.link, dirty: changedSince });
+      if (changedSince) void push();
+      else mark("saved");
+      // La lista de proyectos (y si su expediente está pagado) se pide otra vez a la cuenta
+      void refreshProjects();
       return { ok: true as const };
     },
-    [mark, setLink],
+    [mark, push, setLink],
   );
 
   const detach = useCallback(

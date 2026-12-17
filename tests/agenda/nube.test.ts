@@ -184,6 +184,40 @@ describe("la agenda en el dispositivo y en la cuenta", () => {
     expect((await stored())?.data.clients.map((item) => item.name).sort()).toEqual(["Bar", "Marta"]);
   });
 
+  it("lo apuntado en la página mientras se sube no borra lo que acaba de llegar de otro dispositivo", async () => {
+    change(phone, (data) => actions.saveClient(data, client("c1", "Bar")));
+    await sync(phone);
+    await sync(laptop);
+    change(laptop, (data) => actions.saveClient(data, client("c3", "Comunidad")));
+    await sync(laptop);
+
+    // La página de la agenda abierta en el móvil: guarda siempre a partir de lo que tiene en memoria
+    phone.use();
+    let page = loadAgenda(localStorage).data;
+    window.addEventListener(AGENDA_SYNC_EVENT, () => (page = loadAgenda(localStorage).data));
+    const typeInPage = (edit: (data: AgendaData) => AgendaData) => {
+      page = edit(page);
+      saveAgenda(localStorage, page);
+    };
+    typeInPage((data) => actions.saveClient(data, client("c2", "Marta")));
+
+    let typed = false;
+    const slow: CloudApi = {
+      ...cloud.api,
+      async put(...args) {
+        if (!typed) {
+          typed = true;
+          // Se apunta otro cliente justo mientras se sube lo juntado
+          typeInPage((data) => actions.saveClient(data, client("c4", "Taller")));
+        }
+        return cloud.api.put(...args);
+      },
+    };
+    expect((await sync(phone, { api: slow })).status).toBe("synced");
+    expect(names(phone)).toEqual(["Bar", "Comunidad", "Marta", "Taller"]);
+    expect((await stored())?.data.clients.map((item) => item.name).sort()).toEqual(["Bar", "Comunidad", "Marta", "Taller"]);
+  });
+
   it("sin conexión se queda en el dispositivo y se guarda al volver", async () => {
     change(phone, (data) => actions.saveClient(data, client("c1", "Bar")));
     cloud.setOnline(false);

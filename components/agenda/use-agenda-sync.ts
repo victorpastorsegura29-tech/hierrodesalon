@@ -65,9 +65,11 @@ export function useAgendaSync(): AgendaSync {
 
   // La vuelta en marcha usa siempre el último plan conocido, aunque llegue a mitad
   const includedNow = useRef(included);
+  const planKnownNow = useRef(planKnown);
   useEffect(() => {
     includedNow.current = included;
-  }, [included]);
+    planKnownNow.current = planKnown;
+  }, [included, planKnown]);
 
   const alive = useRef(true);
   const busy = useRef(false);
@@ -98,9 +100,12 @@ export function useAgendaSync(): AgendaSync {
         lastRun.current = Date.now();
         const owner = storedUser()?.id ?? null;
         const outcome = await syncAgenda({ canStore: includedNow.current, adopt });
-        // Los avisos salen de la agenda ya puesta de acuerdo con la cuenta
+        // Los avisos salen de la agenda ya puesta de acuerdo con la cuenta (o de
+        // la de aquí, si pesa demasiado para la cuenta: sigue valiendo). Sin
+        // saber aún el plan no se mandan: una lista vacía borraría en la cuenta
+        // los avisos pendientes que dejó otro dispositivo.
         let notices: RemindersSyncStatus | null = null;
-        if (outcome.status === "synced" || outcome.status === "local") {
+        if (planKnownNow.current && (outcome.status === "synced" || outcome.status === "local" || outcome.status === "size")) {
           const local = loadAgenda(window.localStorage);
           if (local.error === null) notices = await syncReminders({ data: local.data, today: todayIso(), canSend: includedNow.current });
         }

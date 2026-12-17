@@ -28,6 +28,8 @@ let snapshot: AccountSnapshot = GUEST;
 let started = false;
 let loadedAt = 0;
 let pending: Promise<void> | null = null;
+/** De qué cuenta es la pregunta en marcha. */
+let pendingFor: string | null = null;
 const listeners = new Set<() => void>();
 
 function emit(next: AccountSnapshot): void {
@@ -81,10 +83,13 @@ function sync(force: boolean, api: CloudApi = cloud()): Promise<void> {
     emit({ user, account: readCache(user.id), loading: false });
   }
   if (!force && sameUser && snapshot.account && Date.now() - loadedAt < MAX_AGE_MS) return Promise.resolve();
-  if (pending) return pending;
+  // Una pregunta en marcha sirve solo si es de esta misma cuenta (si se ha
+  // cambiado de cuenta a mitad, su respuesta se tira y hay que preguntar otra vez)
+  if (pending && pendingFor === user.id) return pending;
 
   emit({ ...snapshot, loading: true });
-  pending = api
+  pendingFor = user.id;
+  const request: Promise<void> = api
     .account()
     .then((account) => {
       // Mientras se preguntaba puede haber salido o entrado otra persona
@@ -102,9 +107,13 @@ function sync(force: boolean, api: CloudApi = cloud()): Promise<void> {
       if (snapshot.user?.id === user.id) emit({ ...snapshot, loading: false });
     })
     .finally(() => {
-      pending = null;
+      if (pending === request) {
+        pending = null;
+        pendingFor = null;
+      }
     });
-  return pending;
+  pending = request;
+  return request;
 }
 
 function start(): void {

@@ -113,6 +113,7 @@ function AgendaInner() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const alerts = useMemo(() => buildAlerts(data, today), [data, today]);
+  const exampleAllowed = sync.state === "guest" || (sync.planKnown && !sync.included);
   const byDate = useMemo(() => datesWithItems(alerts), [alerts]);
   const groups = useMemo(
     () => ({
@@ -239,15 +240,20 @@ function AgendaInner() {
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <Button onClick={() => open({ kind: "client-form", clientId: null })}>Añadir el primer cliente</Button>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  update(() => exampleAgenda(today));
-                  toast.show("Ejemplo cargado");
-                }}
-              >
-                Ver un ejemplo
-              </Button>
+              {/* Con la agenda en la cuenta (Pro), el ejemplo se subiría a ella y
+                  llegaría a todos los dispositivos, con avisos por correo de
+                  clientes inventados: solo se ofrece si la agenda se queda aquí. */}
+              {exampleAllowed ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    update(() => exampleAgenda(today));
+                    toast.show("Ejemplo cargado");
+                  }}
+                >
+                  Ver un ejemplo
+                </Button>
+              ) : null}
             </div>
           </div>
         ) : tab === "proximo" ? (
