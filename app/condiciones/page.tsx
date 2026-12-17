@@ -54,8 +54,9 @@ export default function CondicionesPage() {
         </p>
         <p>
           El contrato queda hecho cuando se completa el pago: la página de pago te lo confirma y el plan o los documentos
-          aparecen en <TextLink href="/cuenta">Tu cuenta</TextLink> en unos segundos. Si necesitas factura, pídela a{" "}
-          <ContactLink /> con los datos fiscales que deban salir.
+          aparecen en <TextLink href="/cuenta">Tu cuenta</TextLink> en unos segundos. Recibes la factura por correo, con el
+          IVA desglosado. Si la necesitas a nombre de tu empresa, escribe tu NIF en la página de pago; si se te olvidó o
+          hay que cambiar algo, escríbenos a <ContactLink />.
         </p>
         {launchOffer.active ? (
           <p>

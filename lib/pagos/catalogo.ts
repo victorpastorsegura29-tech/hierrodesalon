@@ -87,7 +87,16 @@ export function checkoutItem(request: PurchaseRequest, userId: string, launchSea
 /** Parámetros de Stripe Checkout en el formato de formulario que pide su API. */
 export function checkoutParams(
   item: CheckoutItem,
-  options: { origin: string; customerId: string | null; email: string; userId: string },
+  options: {
+    origin: string;
+    customerId: string | null;
+    email: string;
+    userId: string;
+    /** Tipo de IVA del 21 % en Stripe (txr_...), para que la factura lo desglose. */
+    taxRateId?: string | null;
+    /** Pie de la factura con los datos del vendedor (nombre, NIF, domicilio). */
+    invoiceFooter?: string | null;
+  },
 ): Record<string, string> {
   const params: Record<string, string> = {
     mode: item.mode,
@@ -102,6 +111,21 @@ export function checkoutParams(
     "line_items[0][price_data][product_data][name]": item.name,
   };
   if (item.interval) params["line_items[0][price_data][recurring][interval]"] = item.interval;
+  // IVA incluido en el precio: con el tipo del 21 % la factura separa base e IVA
+  // sin cambiar lo que paga el cliente.
+  if (options.taxRateId) params["line_items[0][tax_rates][0]"] = options.taxRateId;
+
+  // Factura: dirección de facturación siempre y NIF opcional (lo pone quien
+  // la quiera para su contabilidad; un particular puede dejarlo vacío).
+  params.billing_address_collection = "required";
+  params["tax_id_collection[enabled]"] = "true";
+  // Las suscripciones ya generan su factura en Stripe; los pagos únicos, solo si se pide.
+  if (item.mode === "payment") {
+    params["invoice_creation[enabled]"] = "true";
+    params["invoice_creation[invoice_data][description]"] = item.name;
+    if (options.invoiceFooter) params["invoice_creation[invoice_data][footer]"] = options.invoiceFooter;
+    params["invoice_creation[invoice_data][metadata][user_id]"] = options.userId;
+  }
   // Junto al botón de pagar: condiciones y renuncia informada al desistimiento
   // de lo que se use (artículos 103.m y 108.3 del TRLGDCU).
   params["custom_text[submit][message]"] =
@@ -110,6 +134,10 @@ export function checkoutParams(
       : `Al pagar aceptas las condiciones de compra (${options.origin}/condiciones). Los documentos están disponibles al momento: puedes desistir de los que no hayas usado en 14 días (7 si compras como profesional).`;
   if (options.customerId) {
     params.customer = options.customerId;
+    // Con un cliente ya creado, Stripe exige permiso para guardarle el nombre
+    // y la dirección que escriba (salen en la factura).
+    params["customer_update[name]"] = "auto";
+    params["customer_update[address]"] = "auto";
   } else {
     params.customer_email = options.email;
     if (item.mode === "payment") params.customer_creation = "always";
@@ -120,4 +148,17 @@ export function checkoutParams(
     if (item.mode === "subscription") params[`subscription_data[metadata][${key}]`] = value;
   }
   return params;
+}
+
+/** Pie de las facturas: quién vende (lo exige el Reglamento de facturación). */
+export function invoiceFooter(owner: { name: string | null; nif: string | null; address: string | null }): string | null {
+  const parts = [owner.name, owner.nif ? `NIF ${owner.nif}` : null, owner.address].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/** Cuántos documentos de un pack se quitan según lo devuelto (proporcional al importe). */
+export function documentsToRemove(documents: number, amountCents: number, refundedCents: number): number {
+  if (documents <= 0 || amountCents <= 0 || refundedCents <= 0) return 0;
+  if (refundedCents >= amountCents) return documents;
+  return Math.min(documents, Math.round((documents * refundedCents) / amountCents));
 }

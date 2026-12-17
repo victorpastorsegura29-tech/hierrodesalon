@@ -49,6 +49,55 @@ export async function stripeRequest<T>(
   return data;
 }
 
+/** Marca con la que se reconoce en Stripe el tipo de IVA que usa la web. */
+const VAT_RATE_TAG = "iva21";
+
+let cachedVatRateId: string | null = null;
+
+/**
+ * Tipo de IVA del 21 % (incluido en el precio) en Stripe, para que las
+ * facturas separen base imponible e IVA. Si no existe, se crea una vez.
+ * Si Stripe falla, devuelve null y el pago sigue igual (sin desglose).
+ */
+export async function vatRateId(secretKey: string, fetchImpl: typeof fetch = fetch): Promise<string | null> {
+  if (cachedVatRateId) return cachedVatRateId;
+  try {
+    const list = await stripeRequest<{ data?: { id: string; metadata?: Record<string, string> }[] }>(
+      secretKey,
+      "GET",
+      "tax_rates?active=true&inclusive=true&limit=100",
+      undefined,
+      fetchImpl,
+    );
+    const found = list.data?.find((rate) => rate.metadata?.instalacalc === VAT_RATE_TAG);
+    if (found) {
+      cachedVatRateId = found.id;
+      return found.id;
+    }
+    const created = await stripeRequest<{ id: string }>(
+      secretKey,
+      "POST",
+      "tax_rates",
+      {
+        display_name: "IVA",
+        percentage: "21",
+        inclusive: "true",
+        country: "ES",
+        jurisdiction: "España",
+        tax_type: "vat",
+        description: "IVA general (incluido en el precio)",
+        [`metadata[instalacalc]`]: VAT_RATE_TAG,
+      },
+      fetchImpl,
+    );
+    cachedVatRateId = created.id;
+    return created.id;
+  } catch (error) {
+    console.error("tipo de IVA en Stripe", error);
+    return null;
+  }
+}
+
 function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {
   if (!/^[0-9a-f]+$/i.test(hex) || hex.length % 2 !== 0) return null;
   const bytes = new Uint8Array(new ArrayBuffer(hex.length / 2));

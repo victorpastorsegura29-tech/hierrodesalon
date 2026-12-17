@@ -2,8 +2,8 @@
 // dirección de la página de pago de Stripe. Responde en /api/pagos/crear.
 // El navegador manda qué quiere; el precio lo pone el servidor (lib/pagos/catalogo.ts).
 
-import { features } from "../../../config/sitio";
-import { checkoutItem, checkoutParams, parsePurchaseRequest } from "../../../lib/pagos/catalogo";
+import { features, owner } from "../../../config/sitio";
+import { checkoutItem, checkoutParams, invoiceFooter, parsePurchaseRequest } from "../../../lib/pagos/catalogo";
 import {
   getBillingProfile,
   json,
@@ -11,6 +11,7 @@ import {
   sameOrigin,
   stripeRequest,
   userFromRequest,
+  vatRateId,
   type PaymentsEnv,
 } from "../../../lib/pagos/servidor";
 
@@ -52,6 +53,8 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
       customerId: profile.stripe_customer_id,
       email: user.email,
       userId: user.id,
+      taxRateId: await vatRateId(env.STRIPE_SECRET_KEY),
+      invoiceFooter: invoiceFooter(owner),
     });
     const session = await stripeRequest<{ url: string }>(env.STRIPE_SECRET_KEY, "POST", "checkout/sessions", params);
     return json(200, { ok: true, url: session.url });

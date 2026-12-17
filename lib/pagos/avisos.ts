@@ -89,6 +89,7 @@ export function currentSubscription(updated: StripeSubscription, others: Readonl
 export type WebhookAction =
   | { type: "syncSubscription"; subscriptionId: string }
   | { type: "grantPack"; sessionId: string; userId: string; documents: number; customerId: string | null }
+  | { type: "refundPack"; paymentIntentId: string; amountCents: number; refundedCents: number }
   | { type: "ignore" };
 
 /** Decide qué hacer con un aviso. */
@@ -112,6 +113,18 @@ export function actionForEvent(event: StripeEvent): WebhookAction {
         return { type: "ignore" };
       }
       return { type: "grantPack", sessionId: session.id, userId, documents, customerId: session.customer };
+    }
+    case "charge.refunded": {
+      // Devolución (total o parcial). Si el cobro era de un pack, se quitan los
+      // documentos que correspondan al importe devuelto. Las suscripciones no:
+      // el plan se quita al cancelarla (customer.subscription.deleted).
+      const paymentIntent = object.payment_intent;
+      const amount = object.amount;
+      const refunded = object.amount_refunded;
+      if (typeof paymentIntent !== "string" || typeof amount !== "number" || typeof refunded !== "number") {
+        return { type: "ignore" };
+      }
+      return { type: "refundPack", paymentIntentId: paymentIntent, amountCents: amount, refundedCents: refunded };
     }
     default:
       return { type: "ignore" };

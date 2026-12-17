@@ -2,7 +2,8 @@
 // actualiza el plan o los documentos del usuario. Responde en /api/pagos/stripe.
 // Es lo ÚNICO que cambia el plan: el navegador nunca puede hacerlo.
 
-import { actionForEvent, currentSubscription, isActiveStatus, profileFromSubscription, type StripeEvent, type StripeSubscription } from "../../../lib/pagos/avisos";
+import { actionForEvent, currentSubscription, isActiveStatus, profileFromSubscription, type StripeCheckoutSession, type StripeEvent, type StripeSubscription } from "../../../lib/pagos/avisos";
+import { documentsToRemove } from "../../../lib/pagos/catalogo";
 import { json, stripeRequest, supabaseAdmin, verifyStripeSignature, type PaymentsEnv } from "../../../lib/pagos/servidor";
 
 interface Context {
@@ -68,6 +69,25 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
           p_customer_id: action.customerId,
         },
       });
+    } else if (action.type === "refundPack") {
+      const sessions = await stripeRequest<{ data?: StripeCheckoutSession[] }>(
+        env.STRIPE_SECRET_KEY,
+        "GET",
+        `checkout/sessions?payment_intent=${encodeURIComponent(action.paymentIntentId)}&limit=1`,
+      );
+      const session = sessions.data?.[0];
+      const documents = Number(session?.metadata?.documents);
+      if (session && session.metadata?.kind === "pack" && Number.isInteger(documents) && documents > 0) {
+        // La base guarda cuántos se han quitado ya: con avisos repetidos o
+        // varias devoluciones parciales no se quita de más.
+        await supabaseAdmin(env.SUPABASE_SECRET_KEY, "rpc/revoke_pack_credits", {
+          method: "POST",
+          body: {
+            p_session_id: session.id,
+            p_removed_total: documentsToRemove(documents, action.amountCents, action.refundedCents),
+          },
+        });
+      }
     }
   } catch (error) {
     // Con un 500, Stripe vuelve a mandar el aviso más tarde.

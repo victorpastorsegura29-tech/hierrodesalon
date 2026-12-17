@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { checkoutItem, checkoutParams, parsePurchaseRequest } from "@/lib/pagos/catalogo";
+import { checkoutItem, checkoutParams, documentsToRemove, invoiceFooter, parsePurchaseRequest } from "@/lib/pagos/catalogo";
 import { actionForEvent, currentSubscription, profileFromSubscription } from "@/lib/pagos/avisos";
 import { verifyStripeSignature } from "@/lib/pagos/servidor";
 
@@ -68,6 +68,55 @@ describe("precio que pone el servidor", () => {
     expect(params.customer_email).toBeUndefined();
     expect(params["line_items[0][price_data][recurring][interval]"]).toBeUndefined();
     expect(params["subscription_data[metadata][user_id]"]).toBeUndefined();
+    expect(params["customer_update[name]"]).toBe("auto");
+    expect(params["customer_update[address]"]).toBe("auto");
+  });
+  it("factura: dirección, NIF opcional, IVA desglosado y pie del vendedor", () => {
+    const pack = checkoutParams(checkoutItem({ kind: "pack", documents: 3 }, USER, 0), {
+      origin: "https://instalacalc.es",
+      customerId: null,
+      email: "a@b.es",
+      userId: USER,
+      taxRateId: "txr_1",
+      invoiceFooter: "Ana · NIF 1 · Calle 1",
+    });
+    expect(pack.billing_address_collection).toBe("required");
+    expect(pack["tax_id_collection[enabled]"]).toBe("true");
+    expect(pack["line_items[0][tax_rates][0]"]).toBe("txr_1");
+    expect(pack["invoice_creation[enabled]"]).toBe("true");
+    expect(pack["invoice_creation[invoice_data][footer]"]).toBe("Ana · NIF 1 · Calle 1");
+    expect(pack["customer_update[name]"]).toBeUndefined();
+    // Las suscripciones ya tienen factura: Stripe no admite invoice_creation en ellas
+    const sub = checkoutParams(checkoutItem({ kind: "subscription", plan: "pro", interval: "month" }, USER, 0), {
+      origin: "https://instalacalc.es",
+      customerId: null,
+      email: "a@b.es",
+      userId: USER,
+      taxRateId: "txr_1",
+    });
+    expect(sub["invoice_creation[enabled]"]).toBeUndefined();
+    expect(sub["tax_id_collection[enabled]"]).toBe("true");
+    expect(sub["line_items[0][tax_rates][0]"]).toBe("txr_1");
+    // Sin tipo de IVA (Stripe falló) el pago sigue, sin desglose
+    const plain = checkoutParams(checkoutItem({ kind: "pack", documents: 1 }, USER, 0), {
+      origin: "https://x.es",
+      customerId: null,
+      email: "a@b.es",
+      userId: USER,
+    });
+    expect(plain["line_items[0][tax_rates][0]"]).toBeUndefined();
+    expect(plain["invoice_creation[invoice_data][footer]"]).toBeUndefined();
+  });
+  it("pie de factura con nombre, NIF y domicilio", () => {
+    expect(invoiceFooter({ name: "Ana", nif: "123", address: "Calle 1" })).toBe("Ana · NIF 123 · Calle 1");
+    expect(invoiceFooter({ name: null, nif: null, address: null })).toBeNull();
+  });
+  it("documentos que se quitan al devolver un pack", () => {
+    expect(documentsToRemove(1, 390, 390)).toBe(1);
+    expect(documentsToRemove(3, 690, 460)).toBe(2); // devuelve 2 sin usar de 3
+    expect(documentsToRemove(5, 990, 198)).toBe(1); // 1 de 5
+    expect(documentsToRemove(5, 990, 0)).toBe(0);
+    expect(documentsToRemove(5, 990, 5000)).toBe(5);
   });
 });
 
@@ -162,5 +211,11 @@ describe("avisos de Stripe", () => {
     expect(actionForEvent(ev("checkout.session.completed", { ...pack, payment_status: "unpaid" }))).toEqual({ type: "ignore" });
     expect(actionForEvent(ev("checkout.session.async_payment_succeeded", pack)).type).toBe("grantPack");
     expect(actionForEvent(ev("invoice.paid", { id: "in_1" }))).toEqual({ type: "ignore" });
+    expect(
+      actionForEvent(ev("charge.refunded", { id: "ch_1", payment_intent: "pi_1", amount: 690, amount_refunded: 460 })),
+    ).toEqual({ type: "refundPack", paymentIntentId: "pi_1", amountCents: 690, refundedCents: 460 });
+    expect(actionForEvent(ev("charge.refunded", { id: "ch_2", payment_intent: null, amount: 690 }))).toEqual({
+      type: "ignore",
+    });
   });
 });
