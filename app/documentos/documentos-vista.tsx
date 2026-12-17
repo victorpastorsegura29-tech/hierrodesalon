@@ -213,6 +213,8 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             {dossier.region === "asturias" ? " En Asturias el certificado se hace en la Plataforma CIE del Principado, con la memoria adjunta." : ""}
             {dossier.region === "castilla-la-mancha" ? " En Castilla-La Mancha el certificado es el modelo de la Junta y se presenta con la declaración responsable en su sede electrónica." : ""}
             {dossier.region === "euskadi" ? " En el País Vasco el certificado es el modelo del Gobierno Vasco y queda a disposición de la Administración al comunicar la puesta en servicio." : ""}
+            {dossier.region === "cantabria" ? " En Cantabria el certificado es el modelo CI-BT (anexo IV) y se presenta, con la memoria, en el registro de instalaciones de baja tensión." : ""}
+            {dossier.region === "navarra" ? " En Navarra el certificado es el modelo Fc7.09.009.BT y se presenta, con la memoria, en el registro de instalaciones de baja tensión." : ""}
             {dossier.region === "canarias" ? " En Canarias el certificado es el modelo CI BT y se presenta por la tramitación telemática del Gobierno de Canarias." : ""}
             {dossier.region === "aragon" ? " En Aragón el certificado es el modelo C0004 y se presenta con la comunicación de puesta en servicio." : ""}
           </Notice>

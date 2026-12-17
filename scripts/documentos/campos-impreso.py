@@ -91,6 +91,17 @@ for row in rows:
     if counts[row["name"]] > 1:
         row["name"] = f'{row["name"]}#{row["state"]}' if row["state"] else f'{row["name"]}@{row["page"]}'
 
+# Si aun así se repite (un mismo campo dibujado dos veces en la misma
+# página), se numera por orden de lectura: nombre@página.1, nombre@página.2.
+counts = {}
+for row in rows:
+    counts[row["name"]] = counts.get(row["name"], 0) + 1
+seen = {}
+for row in sorted(rows, key=lambda r: (r["page"], r["y"], r["x"])):
+    if counts[row["name"]] > 1:
+        seen[row["name"]] = seen.get(row["name"], 0) + 1
+        row["name"] = f'{row["name"]}.{seen[row["name"]]}'
+
 names = [row["name"] for row in rows]
 assert len(names) == len(set(names)), "hay casillas con el mismo nombre"
 

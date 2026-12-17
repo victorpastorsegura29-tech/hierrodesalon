@@ -212,6 +212,8 @@ function check(name, ok, detail = "") {
     { code: "euskadi", name: "País Vasco", folder: "euskadi", pages: 4 },
     { code: "castilla-la-mancha", name: "Castilla-La Mancha", folder: "castilla-la-mancha", pages: 5 },
     { code: "asturias", name: "Asturias", folder: "asturias", pages: 7 },
+    { code: "cantabria", name: "Cantabria", folder: "cantabria", pages: 3 },
+    { code: "navarra", name: "Navarra", folder: "navarra", pages: 5 },
   ];
   for (const region of regions) {
     await page.locator("#tipo").getByLabel("Comunidad autónoma").selectOption(region.code);

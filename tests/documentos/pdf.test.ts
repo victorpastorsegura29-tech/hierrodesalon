@@ -127,6 +127,22 @@ describe("PDF de los documentos", () => {
     expect(pdf.getPage(4).getSize().width).toBeCloseTo(841.89, 0);
   });
 
+  it.each(["dwelling", "premises"] as const)("genera el PDF del ejemplo %s sobre el impreso navarro", async (name) => {
+    const { bytes, pages } = await examplePdf(name, "navarra");
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBe(pages);
+    expect(pdf.getPage(0).getSize().width).toBeCloseTo(595.22, 0);
+    expect(pdf.getPage(4).getSize().height).toBeCloseTo(842, 0);
+  });
+
+  it.each(["dwelling", "premises"] as const)("genera el PDF del ejemplo %s sobre el impreso cántabro", async (name) => {
+    const { bytes, pages } = await examplePdf(name, "cantabria");
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBe(pages);
+    expect(pdf.getPage(0).getSize().width).toBeCloseTo(595.3, 0);
+    expect(pdf.getPage(2).getSize().height).toBeCloseTo(841.89, 0);
+  });
+
   it("genera el PDF del modelo general, sin impreso de fondo", async () => {
     const { bytes } = await examplePdf("dwelling", "general");
     expect(new TextDecoder("latin1").decode(bytes.slice(0, 5))).toBe("%PDF-");

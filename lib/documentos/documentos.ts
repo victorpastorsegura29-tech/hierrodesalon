@@ -9,11 +9,13 @@ import { buildMtdAragon } from "./modelos/aragon/mtd";
 import { buildMtdAsturias } from "./modelos/asturias/mtd";
 import { buildMtdBaleares } from "./modelos/baleares/mtd";
 import { buildMtdCanarias } from "./modelos/canarias/mtd";
+import { buildMtdCantabria } from "./modelos/cantabria/mtd";
 import { buildMtdCastillaLaMancha } from "./modelos/castilla-la-mancha/mtd";
 import { buildMtdGalicia } from "./modelos/galicia/mtd";
 import { buildMtdEuskadi } from "./modelos/euskadi/mtd";
 import { buildMtdCataluna, CATALUNA_MAX_CIRCUITS } from "./modelos/cataluna/mtd";
 import { buildMtdMadrid } from "./modelos/madrid/mtd";
+import { buildMtdNavarra } from "./modelos/navarra/mtd";
 import { buildMtdValencia } from "./modelos/valencia/mtd";
 import type { DocFile } from "./pagina";
 import { documentationFor, type DocumentationResult } from "./requisitos";
@@ -52,6 +54,12 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     certificate: "Borrador con los datos del certificado: el oficial es el modelo CI BT del Gobierno de Canarias y se presenta, con la memoria, por la tramitación telemática.",
   },
   {
+    code: "cantabria",
+    name: "Cantabria",
+    mtd: "Modelo oficial del Gobierno de Cantabria (memoria técnica de diseño MTD-BT, anexo II, 3 hojas), relleno casilla a casilla, con el esquema unifilar (anexo 1) y los cálculos adjuntos.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo CI-BT (anexo IV) del Gobierno de Cantabria y se presenta, con la memoria, en la inscripción en el registro de instalaciones de baja tensión.",
+  },
+  {
     code: "castilla-la-mancha",
     name: "Castilla-La Mancha",
     mtd: "Modelo oficial de la Junta (memoria técnica de diseño de la sede electrónica, 5 hojas, y 2 más de alumbrado exterior), relleno casilla a casilla, con el esquema unifilar en su hoja.",
@@ -80,6 +88,12 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     name: "Illes Balears",
     mtd: "Impreso oficial de la Dirección General de Industria (memoria técnica de diseño 02.035, en castellano), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
     certificate: "Borrador con los datos del certificado: el oficial es el modelo normalizado 02.030 y se presenta, con la memoria, en la tramitación telemática de la UDIT.",
+  },
+  {
+    code: "navarra",
+    name: "Navarra",
+    mtd: "Modelo oficial del Gobierno de Navarra (memoria técnica Fc7.09.008.BT, 5 hojas), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo Fc7.09.009.BT del Gobierno de Navarra y se presenta, con la memoria, en el trámite de registro de instalaciones de baja tensión.",
   },
   {
     code: "euskadi",
@@ -368,6 +382,46 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     notes.push({
       code: "euskadi-blanks",
       message: `El impreso no tiene recuadro para el esquema unifilar: pide presentarlo completo aparte, y va en las hojas adjuntas. Quedan en blanco, para que los completes: los apellidos separados (el nombre va entero), la acometida (la da la distribuidora), el módulo de medida, el n.º de carné del instalador, el presupuesto y las filas de servicios comunes de un edificio.${built.useCode === null ? " El «Tipo de instalación (2)» va sin código: búscalo en la tabla de usos del Gobierno Vasco (depende, por ejemplo, de la clase de local de pública concurrencia o del riesgo de incendio)." : ""}`,
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "cantabria") {
+    const built = buildMtdCantabria(dossier, result);
+    mtd = built.file;
+    officialForm = true;
+    if (built.annexCodes.length > 0) {
+      notes.push({
+        code: "circuits-in-annex",
+        message: `El cuadro resumen de cálculos tiene 7 filas: van la derivación individual y los circuitos de mayor caída y más potencia, y ${built.annexCodes.join(", ")} ${built.annexCodes.length === 1 ? "va" : "van"} solo en la hoja de cálculos adjunta (se dice en «Observaciones»).`,
+      });
+    }
+    notes.push({
+      code: "cantabria-blanks",
+      message: "El esquema unifilar es el anexo 1 y va en las hojas adjuntas (va marcado); los anexos 2 (tierra) y 3 (croquis) márcalos si los añades. Quedan en blanco, para que los completes: el n.º «BT-», el fax, la potencia anterior (solo en ampliaciones), la acometida si la caja general no dice cómo llega, la titulación del técnico y el n.º de carné del instalador. El tipo de vía se separa del nombre de la calle si empieza por «Calle», «Avenida», «Plaza»...: revísalo.",
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "navarra") {
+    const built = buildMtdNavarra(dossier, result);
+    mtd = built.file;
+    officialForm = true;
+    if (built.annexCodes.length > 0) {
+      notes.push({
+        code: "circuits-in-annex",
+        message: `La tabla resumen de cálculo tiene 18 filas: van la derivación individual y los circuitos de mayor caída y más potencia, y ${built.annexCodes.join(", ")} ${built.annexCodes.length === 1 ? "va" : "van"} solo en la hoja de cálculos adjunta (se dice en «Otros cálculos»).`,
+      });
+    }
+    if (built.loadsGrouped > 0) {
+      notes.push({ code: "receivers-grouped", message: "La previsión de cargas de la hoja 4 tiene 14 filas: los circuitos que no caben van juntos en la última, «Resto», con su potencia sumada." });
+    }
+    if (built.descriptionSheet) {
+      notes.push({ code: "description-sheet", message: "La memoria descriptiva no cabe en la hoja 2: va entera en una hoja adicional detrás del impreso." });
+    }
+    notes.push({
+      code: "navarra-blanks",
+      message: "El croquis y el esquema unifilar son modelos A3 aparte en Navarra: el unifilar va en las hojas adjuntas. Quedan en blanco, para que los completes: el n.º de expediente, las coordenadas UTM, el polígono, la parcela, la subárea y la unidad urbana, el tipo IND, el grupo y la clase de instalación (tablas del Gobierno de Navarra), la placa del cuadro general, el ICP, la acometida (la da la distribuidora), la potencia ininterrumpible, la categoría de sobretensiones, el grado de protección de los contadores, las unidades funcionales de mando y de telecomunicaciones, las dimensiones de los electrodos, el conductor equipotencial y el presupuesto. Van puestos acometida en BT y esquema TT (suministro de la red de la distribuidora, ITC-BT-08): revísalos. El nombre del instalador se parte en nombre y apellidos (los dos últimos apellidos): corrígelo si no es así.",
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });

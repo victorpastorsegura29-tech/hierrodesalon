@@ -421,6 +421,12 @@ export function certificateNotice(region: RegionCode): string {
   if (region === "euskadi") {
     return "Borrador para preparar el certificado. No es el documento oficial: en el País Vasco el certificado de instalación eléctrica de baja tensión es el modelo del Gobierno Vasco, lo firma la empresa instaladora y, con la memoria técnica de diseño, queda a disposición de la Administración al comunicar la puesta en servicio (trámite BT-A).";
   }
+  if (region === "cantabria") {
+    return "Borrador para preparar el certificado. No es el documento oficial: en Cantabria el certificado de instalación es el modelo CI-BT (anexo IV) del Gobierno de Cantabria, lo firma la empresa instaladora habilitada y se presenta, con la memoria técnica de diseño (MTD-BT, anexo II), en la inscripción en el registro de instalaciones eléctricas de baja tensión no industriales.";
+  }
+  if (region === "navarra") {
+    return "Borrador para preparar el certificado. No es el documento oficial: en Navarra el certificado de instalación es el modelo Fc7.09.009.BT del Gobierno de Navarra, lo firma el instalador habilitado de la empresa instaladora y se presenta, con la memoria técnica de diseño (Fc7.09.008.BT), en el trámite de registro de instalaciones eléctricas de baja tensión.";
+  }
   if (region === "castilla-la-mancha") {
     return "Borrador para preparar el certificado. No es el documento oficial: en Castilla-La Mancha el certificado de instalación es el modelo «Certificado de Instalación Eléctrica» de la Junta, lo firma la empresa instaladora y se presenta, con la memoria técnica de diseño, junto a la declaración responsable del trámite 1002270 de la sede electrónica.";
   }
