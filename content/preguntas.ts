@@ -11,7 +11,9 @@ export interface Faq {
 }
 
 const paymentAnswer = features.payments
-  ? "Con tarjeta, Apple Pay o Google Pay, en la página de pago segura de Stripe. Nosotros no vemos ni guardamos los datos de tu tarjeta. Los precios llevan el IVA incluido."
+  ? // Métodos activos en el Stripe real (mirado el 17-dic-2026): tarjeta y Apple Pay sí; Google Pay, no.
+    // Si se activa Google Pay en Stripe → Configuración → Métodos de pago, se puede añadir aquí.
+    "Con tarjeta (o Apple Pay en un iPhone o un Mac), en la página de pago segura de Stripe. Nosotros no vemos ni guardamos los datos de tu tarjeta. Los precios llevan el IVA incluido."
   : "Los planes de pago se activarán próximamente. El pago se hará en la página segura de Stripe, con tarjeta, y nosotros no veremos ni guardaremos los datos de tu tarjeta. Los precios llevarán el IVA incluido.";
 
 const cancelAnswer = features.payments
