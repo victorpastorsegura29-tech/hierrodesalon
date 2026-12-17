@@ -4,6 +4,10 @@
 
 import { calculateDossier, type DossierResult } from "./calculo";
 import { buildCalculationSheet, buildCertificateDraft, buildGeneralMtd, buildUnifilarSheets, type SheetOptions } from "./modelos/hojas";
+import { buildMtdAndalucia } from "./modelos/andalucia/mtd";
+import { buildMtdBaleares } from "./modelos/baleares/mtd";
+import { buildMtdCataluna, CATALUNA_MAX_CIRCUITS } from "./modelos/cataluna/mtd";
+import { buildMtdMadrid } from "./modelos/madrid/mtd";
 import { buildMtdValencia } from "./modelos/valencia/mtd";
 import type { DocFile } from "./pagina";
 import { documentationFor, type DocumentationResult } from "./requisitos";
@@ -16,6 +20,30 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     name: "Comunitat Valenciana",
     mtd: "Impreso oficial de la Generalitat (MTD, edición 09/03/26), relleno casilla a casilla.",
     certificate: "Borrador con los datos en el orden del certificado: el oficial se genera en el trámite telemático (CERTINS).",
+  },
+  {
+    code: "andalucia",
+    name: "Andalucía",
+    mtd: "Modelo oficial de la Junta (Resolución de 17 de junio de 2015, BOJA n.º 121), relleno casilla a casilla.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo de la Junta de 2015 y se presenta por la tramitación telemática.",
+  },
+  {
+    code: "madrid",
+    name: "Comunidad de Madrid",
+    mtd: "Impreso oficial de la Comunidad de Madrid (modelo de memoria técnica de diseño de 6 páginas), relleno casilla a casilla.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo de la Comunidad de Madrid de 2022 y se presenta ante una EICI.",
+  },
+  {
+    code: "baleares",
+    name: "Illes Balears",
+    mtd: "Impreso oficial de la Dirección General de Industria (memoria técnica de diseño 02.035, en castellano), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo normalizado 02.030 y se presenta, con la memoria, en la tramitación telemática de la UDIT.",
+  },
+  {
+    code: "cataluna",
+    name: "Cataluña",
+    mtd: "Modelos oficiales de la Generalitat ELEC-3 (memoria técnica) y ELEC-2 (esquema unifilar), rellenos casilla a casilla.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo ELEC-1 y se adjunta, con la memoria, a la declaración responsable en Canal Empresa.",
   },
   {
     code: "general",
@@ -72,6 +100,86 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
         message: `La tabla E.2 del impreso tiene 9 filas: se ponen los circuitos con mayor caída de tensión y los otros ${built.circuitsOnlyInAnnex} van en la hoja de cálculos adjunta.`,
       });
     }
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "madrid") {
+    const built = buildMtdMadrid(dossier, result);
+    mtd = built.file;
+    officialForm = true;
+    if (built.industrialRows.length > 0) {
+      notes.push({
+        code: "industrial-rows",
+        message: `En la tabla de circuitos (página 5), las filas «Circuito 1» a «Circuito ${built.industrialRows.length}» son, por orden: ${built.industrialRows.join(", ")}.`,
+      });
+    }
+    if (built.circuitsOnlyInAnnex > 0) {
+      notes.push({
+        code: "circuits-in-annex",
+        message: `La tabla de circuitos del impreso (página 5) tiene filas fijas: ${built.annexCodes.join(", ")} ${built.circuitsOnlyInAnnex === 1 ? "no tiene fila y va" : "no tienen fila y van"} solo en la hoja de cálculos adjunta.`,
+      });
+    }
+    if (built.descriptionCut) {
+      notes.push({ code: "description-cut", message: "La memoria descriptiva no cabe entera en los renglones de la página 6: lo que falta está en las hojas adjuntas." });
+    }
+    notes.push({
+      code: "madrid-blanks",
+      message: "Quedan en blanco, para que los completes a mano: los apellidos del titular (el impreso los separa del nombre), la acometida y su punto de conexión (los da la distribuidora), el presupuesto de la página 2 y la columna «Tipo de instalación» de los circuitos (página 5).",
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "andalucia") {
+    const built = buildMtdAndalucia(dossier, result, documentation);
+    mtd = built.file;
+    officialForm = true;
+    if (built.blockDiagram) {
+      notes.push({
+        code: "block-diagram",
+        message: "El esquema unifilar no cabe en el recuadro H del modelo: se pone un diagrama de bloques y el unifilar va en la hoja adjunta, como indica el propio modelo.",
+      });
+    }
+    if (built.receiversGrouped > 0) {
+      notes.push({ code: "receivers-grouped", message: `La relación de receptores (F) tiene 10 filas: los últimos ${built.receiversGrouped} circuitos van juntos en la fila «Resto» y detallados en la hoja de cálculos.` });
+    }
+    notes.push({
+      code: "andalucia-blanks",
+      message: "En la tabla G.2 el modelo solo pide el circuito de alumbrado y el de tomas con mayor caída de tensión: los demás están en la hoja de cálculos. Quedan en blanco el n.º de expediente y de registro, y el bloque, portal y escalera del emplazamiento.",
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "baleares") {
+    const built = buildMtdBaleares(dossier, result);
+    mtd = built.file;
+    officialForm = true;
+    notes.push({
+      code: "baleares-attachments",
+      message: "El impreso 02.035 es una sola hoja: la memoria descriptiva va en el recuadro de observaciones y la guía de la UDIT pide adjuntar los planos y esquemas. El esquema unifilar y los cálculos van en las hojas adjuntas; los planos de planta los pones tú.",
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "cataluna") {
+    const built = buildMtdCataluna(dossier, result);
+    mtd = built.file;
+    officialForm = true;
+    if (built.annexCodes.length > 0) {
+      notes.push({
+        code: "circuits-in-annex",
+        message: `Los modelos ELEC-3 y ELEC-2 tienen ${CATALUNA_MAX_CIRCUITS} derivaciones: ${built.annexCodes.join(", ")} ${built.annexCodes.length === 1 ? "no cabe y va" : "no caben y van"} solo en la hoja de cálculos adjunta.`,
+      });
+    }
+    if (built.rcdGroupsLeftOut > 0) {
+      notes.push({ code: "rcds-left-out", message: "La tabla de diferenciales del ELEC-3 tiene 3 filas y no caben todos: los que faltan están en el esquema unifilar y en la hoja de cálculos." });
+    }
+    if (built.descriptionCut) {
+      notes.push({ code: "description-cut", message: "La memoria descriptiva no cabe entera en las observaciones del ELEC-3: lo que falta está en las hojas adjuntas." });
+    }
+    notes.push({
+      code: "cataluna-blanks",
+      message: "Quedan en blanco, para que los completes a mano: el número de expediente, la «càrrega simultània» y la resistencia de aislamiento de cada tramo (se mide al terminar), y la sección de la conexión de servicio del ELEC-2 (la da la distribuidora). La letra de cada tramo (C — D, E — F...) es la misma en el ELEC-3 y en el ELEC-2, y al lado va el nombre del circuito.",
+    });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
     }

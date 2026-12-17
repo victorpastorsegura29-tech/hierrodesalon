@@ -13,8 +13,9 @@ import { BT19_METHODS } from "@/lib/normativa/itc-bt-19";
 import type { LineType } from "@/lib/normativa/rebt";
 import { isDwelling, type DossierResult, type LineResult } from "../../calculo";
 import { A4, BLACK, fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
-import type { Dossier, EvScheme, Line, OtherInstallationType, SpecialPremisesType } from "../../tipos";
+import type { Dossier, EvScheme, Line, SpecialPremisesType } from "../../tipos";
 import { compactUnifilarFits, drawBlockDiagram, drawUnifilar } from "../../unifilar";
+import { OTHER_ORDER, SPECIAL_NAMES } from "../comunes";
 import { MTD_VALENCIA_FIELDS } from "./mtd-campos";
 import { MTD_VALENCIA_FILES, MTD_VALENCIA_SOURCE } from "./origen";
 
@@ -62,34 +63,6 @@ const SPECIAL_TEXT: Record<SpecialPremisesType, FieldName> = {
   batteries: "C11_CT4",
   electricService: "C11_CT4",
 };
-
-const SPECIAL_NAMES: Record<SpecialPremisesType, string> = {
-  humid: "Húmedo",
-  wet: "Mojado",
-  highTemperature: "Temperatura elevada",
-  lowTemperature: "Muy baja temperatura",
-  corrosion: "Riesgo de corrosión",
-  dusty: "Polvoriento",
-  batteries: "Baterías de acumuladores",
-  electricService: "Afecto a un servicio eléctrico",
-};
-
-/** Orden de las «otras instalaciones» en el apartado C.13 (del 1 al 13). */
-const OTHER_ORDER: OtherInstallationType[] = [
-  "outdoorLighting",
-  "extraLowVoltage",
-  "luminousSigns",
-  "fairs",
-  "agricultural",
-  "generating",
-  "caravans",
-  "marinas",
-  "heatingCables",
-  "waterPumps",
-  "saunas",
-  "homeAutomation",
-  "evCharging",
-];
 
 const EV_CHECK: Record<EvScheme, FieldName> = {
   "1a": "G_CV1",
@@ -373,7 +346,7 @@ export function buildMtdValencia(dossier: Dossier, result: DossierResult): MtdVa
   const shownReceivers = receiversFit ? circuits : circuits.slice(0, receiverRows.length - 1);
   shownReceivers.forEach((entry, index) => {
     const { circuit } = entry;
-    const points = circuit.points !== null ? ` (${circuit.points} ${circuit.use === "lighting" ? "puntos" : "tomas"})` : "";
+    const points = circuit.points !== null ? ` (${circuit.points} ${circuit.use === "lighting" ? (circuit.points === 1 ? "punto" : "puntos") : circuit.points === 1 ? "toma" : "tomas"})` : "";
     cell(`${receiverRows[index]}_C1`, circuit.code, centre);
     cell(`${receiverRows[index]}_C2`, `${circuit.name.trim()}${points}`);
     cell(`${receiverRows[index]}_C3`, kw(circuit.powerW), centre);

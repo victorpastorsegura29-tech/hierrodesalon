@@ -9,6 +9,10 @@
 import { calculatorPath, calculators, categories } from "@/lib/calculadoras";
 import { homeImagePaths } from "@/components/inicio/home-images";
 import { MTD_VALENCIA_FILES, MTD_VALENCIA_SOURCE } from "@/lib/documentos/modelos/valencia/origen";
+import { MTD_MADRID_FILES, MTD_MADRID_SOURCE } from "@/lib/documentos/modelos/madrid/origen";
+import { MTD_ANDALUCIA_FILES, MTD_ANDALUCIA_SOURCE } from "@/lib/documentos/modelos/andalucia/origen";
+import { MTD_BALEARES_FILES, MTD_BALEARES_SOURCE } from "@/lib/documentos/modelos/baleares/origen";
+import { ELEC2_FILES, ELEC3_FILES, MTD_CATALUNA_SOURCE } from "@/lib/documentos/modelos/cataluna/origen";
 
 /** Página que se enseña si se abre sin cobertura algo que no está guardado. */
 export const OFFLINE_FALLBACK_PATH = "/sin-conexion";
@@ -46,10 +50,13 @@ export function offlinePages(): string[] {
 
 /** Archivos fijos que no salen en el HTML y hacen falta sin cobertura. */
 export function offlineAssets(): string[] {
-  const pages = Array.from({ length: MTD_VALENCIA_SOURCE.pages }, (_, index) => MTD_VALENCIA_FILES.image(index + 1));
+  // Impresos oficiales de las comunidades: el PDF de fondo y una imagen por página
+  const forms = [MTD_VALENCIA_FILES, MTD_ANDALUCIA_FILES, MTD_MADRID_FILES, MTD_BALEARES_FILES, ELEC3_FILES, ELEC2_FILES];
+  const formPages = [MTD_VALENCIA_SOURCE.pages, MTD_ANDALUCIA_SOURCE.pages, MTD_MADRID_SOURCE.pages, MTD_BALEARES_SOURCE.pages, MTD_CATALUNA_SOURCE.elec3.pages, MTD_CATALUNA_SOURCE.elec2.pages];
+  const pages = forms.flatMap((files, form) => [files.pdf, ...Array.from({ length: formPages[form] }, (_, index) => files.image(index + 1))]);
   // Iconos de la app (los del manifest): el navegador solo los pide al
   // instalarla, así que se guardan de antemano.
   const icons = ["/iconos/icon-192.png", "/iconos/icon-512.png", "/iconos/icon-maskable-512.png"];
   // Capturas de la portada: van en <img>, que el service worker no busca en el HTML.
-  return [MTD_VALENCIA_FILES.pdf, ...pages, ...icons, ...homeImagePaths];
+  return [...pages, ...icons, ...homeImagePaths];
 }

@@ -396,7 +396,7 @@ const volumeSchema = z.object({ mechanisms: z.string(), devices: z.string() });
 /** Forma de un expediente guardado. Tiene que coincidir con el tipo `Dossier`. */
 export const dossierSchema = z.object({
   version: z.literal(1),
-  region: z.enum(["valencia", "general"]),
+  region: z.enum(["valencia", "andalucia", "madrid", "cataluna", "baleares", "general"]),
   kind: z.enum([
     "dwelling",
     "detachedDwelling",

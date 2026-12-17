@@ -9,12 +9,12 @@ import { BT19_AMBIENT_TEMPERATURE_C } from "@/lib/normativa/itc-bt-19";
 export const documentFaqs: Faq[] = [
   {
     question: "¿La memoria que sale es la oficial?",
-    answer: `En la Comunitat Valenciana, sí: los datos se escriben sobre el impreso de la memoria técnica de diseño que publica la Generalitat (edición ${MTD_VALENCIA_SOURCE.edition}), casilla a casilla, y el PDF queda listo para firmar. En el resto de comunidades sale un modelo general con el contenido mínimo que pide la ITC-BT-04, que sirve de base pero no es el impreso de tu comunidad. Los modelos de las demás comunidades se irán añadiendo.`,
+    answer: `En la Comunitat Valenciana, Andalucía, la Comunidad de Madrid, Cataluña y las Illes Balears, sí: los datos se escriben sobre el impreso oficial de la memoria técnica de diseño de cada comunidad (en Valencia, la edición ${MTD_VALENCIA_SOURCE.edition}; en Cataluña, los modelos ELEC-3 y ELEC-2), casilla a casilla, y el PDF queda listo para firmar. En el resto sale un modelo general con el contenido mínimo que pide la ITC-BT-04, que sirve de base pero no es el impreso de tu comunidad. Los modelos de las demás comunidades se irán añadiendo.`,
   },
   {
     question: "¿Y el certificado de instalación o boletín?",
     answer:
-      "Sale un borrador con todos los datos en el orden del certificado. No es el documento oficial: en la Comunitat Valenciana el certificado lo genera el propio trámite telemático de la Generalitat, con sus formularios, y lo firma la empresa instaladora. El borrador sirve para tener los datos y los cálculos preparados antes de entrar en el trámite.",
+      "Sale un borrador con todos los datos en el orden del certificado. No es el documento oficial: el certificado lo firma la empresa instaladora en el modelo o el trámite de su comunidad (en la Comunitat Valenciana, por ejemplo, lo genera el propio trámite telemático de la Generalitat). El borrador sirve para tener los datos y los cálculos preparados antes de entrar en el trámite, y explica cómo es en tu comunidad.",
   },
   {
     question: "¿Me dice si necesito proyecto?",
@@ -53,8 +53,8 @@ export function DocumentContent() {
       <h2>Qué documentos salen</h2>
       <ul>
         <li>
-          <strong>Memoria técnica de diseño.</strong> En la Comunitat Valenciana, sobre el impreso oficial de la Generalitat. En las demás, un modelo general con el contenido de la
-          ITC-BT-04.
+          <strong>Memoria técnica de diseño.</strong> En la Comunitat Valenciana, Andalucía, la Comunidad de Madrid, Cataluña y las Illes Balears, sobre el impreso oficial de
+          cada comunidad. En las demás, un modelo general con el contenido de la ITC-BT-04.
         </li>
         <li>
           <strong>Esquema unifilar.</strong> Del contador al último circuito, con las protecciones, las secciones y los tubos. Si cabe, va también dentro de su recuadro del impreso; si

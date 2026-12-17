@@ -198,6 +198,32 @@ function check(name, ok, detail = "") {
   await settle();
   check("En otra comunidad avisa de que es el modelo general", await page.locator("#panel-documento").getByText("Este es el modelo general").isVisible());
   check("El modelo general no lleva impreso de fondo", (await page.locator("#panel-documento svg[role=img] image").count()) === 0);
+
+  // ----- Impresos oficiales de las demás comunidades -----
+  const regions = [
+    { code: "andalucia", name: "Andalucía", folder: "andalucia", pages: 4 },
+    { code: "madrid", name: "Madrid", folder: "madrid", pages: 6 },
+    { code: "cataluna", name: "Cataluña", folder: "cataluna", pages: 3 },
+    { code: "baleares", name: "Baleares", folder: "baleares", pages: 1 },
+  ];
+  for (const region of regions) {
+    await page.locator("#tipo").getByLabel("Comunidad autónoma").selectOption(region.code);
+    await settle();
+    await page.getByRole("tab", { name: "Memoria" }).click();
+    await settle();
+    const sheets = await page.locator("#panel-documento svg[role=img]").count();
+    const hrefs = await page.locator("#panel-documento svg[role=img] image").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href") ?? ""));
+    const own = hrefs.filter((href) => href.includes(`/impresos/${region.folder}/`));
+    const loaded = own.length > 0 && (await page.evaluate(async (list) => (await Promise.all(list.map((href) => fetch(href)))).every((response) => response.ok), own));
+    check(`${region.name}: ${region.pages} ${region.pages === 1 ? "hoja" : "hojas"} con su impreso de fondo`, sheets === region.pages && own.length === region.pages && loaded, `${sheets} hojas, ${own.length} fondos`);
+    if (!MOBILE) {
+      const [file] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.getByRole("button", { name: "Memoria completa (PDF)" }).click()]);
+      const target = path.join(outputDir, `memoria-${region.code}.pdf`);
+      await file.saveAs(target);
+      const bytes = fs.readFileSync(target);
+      check(`${region.name}: se descarga el PDF con el impreso`, bytes.subarray(0, 5).toString("latin1") === "%PDF-" && bytes.length > 60000, `${Math.round(bytes.length / 1024)} kB`);
+    }
+  }
   await page.locator("#tipo").getByLabel("Comunidad autónoma").selectOption("valencia");
 
   // ----- Local grande: aviso de pública concurrencia -----

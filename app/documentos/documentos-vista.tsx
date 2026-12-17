@@ -205,6 +205,10 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
           <Notice tone="warn" className="mb-3">
             Es un borrador para preparar el certificado, no el documento oficial.
             {dossier.region === "valencia" ? " En la Comunitat Valenciana el certificado lo genera el trámite telemático de la Generalitat." : ""}
+            {dossier.region === "andalucia" ? " En Andalucía el certificado es el modelo de la Junta de 2015 y se presenta por la tramitación telemática." : ""}
+            {dossier.region === "madrid" ? " En la Comunidad de Madrid el certificado es el modelo oficial de 2022 y se presenta ante una EICI." : ""}
+            {dossier.region === "cataluna" ? " En Cataluña el certificado es el modelo ELEC-1 y se adjunta a la declaración responsable en Canal Empresa." : ""}
+            {dossier.region === "baleares" ? " En las Illes Balears el certificado es el modelo normalizado 02.030 y se presenta en la tramitación telemática de la UDIT." : ""}
           </Notice>
         ) : null}
         {active.id === "mtd"

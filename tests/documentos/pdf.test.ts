@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { buildDocuments } from "@/lib/documentos/documentos";
 import { exampleDossier, type ExampleName } from "@/lib/documentos/expediente";
 import { renderPdf, type TemplateLoader } from "@/lib/documentos/pdf";
+import type { Dossier } from "@/lib/documentos/tipos";
 
 // El PDF se genera de verdad, con el impreso oficial de fondo. Para verlo a ojo:
 //   DOCUMENTOS_SALIDA=/tmp/salida npx vitest run tests/documentos/pdf.test.ts
@@ -17,7 +18,7 @@ const loadTemplate: TemplateLoader = async (url) => new Uint8Array(readFileSync(
 const FIXED_DATE = "2026-12-14";
 const output = process.env.DOCUMENTOS_SALIDA;
 
-async function examplePdf(name: ExampleName, region: "valencia" | "general" = "valencia"): Promise<{ bytes: Uint8Array; pages: number }> {
+async function examplePdf(name: ExampleName, region: Dossier["region"] = "valencia"): Promise<{ bytes: Uint8Array; pages: number }> {
   const dossier = { ...exampleDossier(name, FIXED_DATE), region };
   const set = buildDocuments(dossier);
   const files = [set.mtd, set.unifilar, set.calculations, set.certificate];
@@ -42,6 +43,38 @@ describe("PDF de los documentos", () => {
     expect(first.width).toBeCloseTo(595.28, 1);
     expect(first.height).toBeCloseTo(841.89, 1);
     expect(pdf.getAuthor()).toBe("Instalaciones Eléctricas Ejemplo, S.L.");
+  });
+
+  it.each(["dwelling", "premises"] as const)("genera el PDF del ejemplo %s sobre el impreso de Madrid, con la página 4 apaisada", async (name) => {
+    const { bytes, pages } = await examplePdf(name, "madrid");
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBe(pages);
+    expect(pdf.getPage(0).getSize()).toEqual({ width: 595, height: 822 });
+    expect(pdf.getPage(3).getSize()).toEqual({ width: 822, height: 595 });
+    expect(pdf.getPage(3).getRotation().angle).toBe(0);
+  });
+
+  it.each(["dwelling", "premises"] as const)("genera el PDF del ejemplo %s sobre el impreso balear", async (name) => {
+    const { bytes, pages } = await examplePdf(name, "baleares");
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBe(pages);
+    expect(pdf.getPage(0).getSize().width).toBeCloseTo(595.28, 0);
+  });
+
+  it.each(["dwelling", "premises"] as const)("genera el PDF del ejemplo %s sobre los modelos catalanes ELEC-3 y ELEC-2", async (name) => {
+    const { bytes, pages } = await examplePdf(name, "cataluna");
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBe(pages);
+    expect(pdf.getPage(0).getSize().width).toBeCloseTo(841.89, 0);
+    expect(pdf.getPage(1).getSize().height).toBeCloseTo(595.3, 0);
+    expect(pdf.getPage(2).getSize()).toEqual({ width: 586, height: 836 });
+  });
+
+  it.each(["dwelling", "premises"] as const)("genera el PDF del ejemplo %s sobre el modelo andaluz", async (name) => {
+    const { bytes, pages } = await examplePdf(name, "andalucia");
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBe(pages);
+    expect(pdf.getPage(0).getSize()).toEqual({ width: 595, height: 842 });
   });
 
   it("genera el PDF del modelo general, sin impreso de fondo", async () => {

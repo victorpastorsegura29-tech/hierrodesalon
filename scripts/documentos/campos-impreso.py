@@ -15,7 +15,14 @@ source, target, constant = sys.argv[1], sys.argv[2], sys.argv[3]
 reader = PdfReader(source)
 rows = []
 for page_index, page in enumerate(reader.pages):
+    width = float(page.mediabox.width)
     height = float(page.mediabox.height)
+    rotate = int(page.get("/Rotate", 0)) % 360
+    if rotate not in (0, 90):
+        raise SystemExit(f"página {page_index + 1}: giro de {rotate}° sin preparar")
+    # Con /Rotate 90 la página se ve apaisada: (x, y) pasa a (y, ancho - x).
+    # preparar-impreso.py deja el fondo igual de girado.
+    shown_height = width if rotate == 90 else height
     for ref in page.get("/Annots") or []:
         annot = ref.get_object()
         if annot.get("/Subtype") != "/Widget":
@@ -39,7 +46,14 @@ for page_index, page in enumerate(reader.pages):
                 align = int(node["/Q"])
             node = node["/Parent"].get_object() if "/Parent" in node else None
         name = re.sub(r"\[\d+\]$", "", name or "")
+        # Los botones de acción del impreso (borrar, imprimir) no son casillas
+        if field_type == "/Btn" and (flags or 0) & 65536:
+            continue
         x0, y0, x1, y1 = (float(v) for v in annot["/Rect"])
+        x0, x1 = min(x0, x1), max(x0, x1)
+        y0, y1 = min(y0, y1), max(y0, y1)
+        if rotate == 90:
+            x0, y0, x1, y1 = y0, width - x1, y1, width - x0
         kind = {"/Tx": "text", "/Btn": "check", "/Sig": "signature"}.get(field_type, "text")
         size = 0.0
         match = re.search(r"([\d.]+)\s+Tf", appearance or "")
@@ -56,7 +70,7 @@ for page_index, page in enumerate(reader.pages):
                 name=name,
                 page=page_index + 1,
                 x=round(x0, 2),
-                y=round(height - y1, 2),
+                y=round(shown_height - y1, 2),
                 w=round(x1 - x0, 2),
                 h=round(y1 - y0, 2),
                 kind=kind,
