@@ -111,13 +111,14 @@ function ActaEditor() {
   // Se guarda solo, un momento después de cada cambio
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      // Un acta nueva sin tocar no se guarda: no hay nada en ella
+      if (isoAt(report.updatedAt) <= NEVER) return;
       const next = upsertReport(loadReports(), report);
       try {
         window.localStorage.setItem(REPORTS_STORAGE_KEY, JSON.stringify(next));
         setReports(next);
         setSaveError(false);
-        // Un acta nueva sin tocar no se manda a la cuenta
-        if (isoAt(report.updatedAt) > NEVER) syncChanged(report);
+        syncChanged(report);
       } catch {
         setSaveError(true);
       }
@@ -531,7 +532,10 @@ function ActaEditor() {
               <Trash2 aria-hidden />
               Borrar esta acta
             </Button>
-            <SyncNote sync={sync} item={report} words={WORDS} />
+            {/* Un acta nueva sin tocar aún no está guardada en ningún sitio: no se dice nada */}
+            {isoAt(report.updatedAt) > NEVER ? (
+              <SyncNote sync={sync} item={report} words={WORDS} unsaved={reports.find((item) => item.id === report.id)?.updatedAt !== report.updatedAt} />
+            ) : null}
             <p className="text-xs leading-snug text-muted-foreground">
               «Pasar al certificado» rellena las verificaciones del expediente de documentos con el aislamiento más bajo, la
               tierra, los diferenciales y la continuidad.

@@ -70,6 +70,16 @@ function readLocal(): AgendaData | null {
   return result.ok ? result.data : null;
 }
 
+/**
+ * Olvida la última versión común con la cuenta. Se llama cuando la agenda de
+ * este dispositivo no se ha podido leer: lo que se apunte a partir de ahí se
+ * SUMA a la de la cuenta, en vez de contar como que se borró todo lo demás.
+ */
+export function forgetAgendaBase(): void {
+  const meta = readMeta();
+  if (meta.base !== null || meta.baseAt !== null) writeMeta({ owner: meta.owner, base: null, baseAt: null });
+}
+
 /** Cuenta con la que se guarda la agenda de este dispositivo (null si con ninguna todavía). */
 export function agendaOwner(): string | null {
   return readMeta().owner;
@@ -116,11 +126,13 @@ export async function syncAgenda(options: AgendaSyncOptions): Promise<AgendaSync
   };
 
   const start = readLocal();
-  if (!start) return finish("error");
+  // Dañada: no se sabe qué había, así que nada de lo que falte cuenta como borrado
+  if (!start) forgetAgendaBase();
   const before = readMeta();
   if (before.owner !== user.id) {
+    if (before.owner !== null && !start) return finish("error");
     // Una agenda con datos que se guardó con otra cuenta no se mezcla si la persona no lo pide
-    if (before.owner !== null && !isBlankAgenda(start) && !options.adopt) return finish("other-account");
+    if (before.owner !== null && start && !isBlankAgenda(start) && !options.adopt) return finish("other-account");
     writeMeta({ owner: user.id, base: null, baseAt: null });
   }
 
@@ -144,9 +156,15 @@ export async function syncAgenda(options: AgendaSyncOptions): Promise<AgendaSync
 
       // Se decide sobre lo que haya AHORA en el dispositivo: mientras tanto se puede haber apuntado algo
       const local = readLocal();
-      if (!local) return finish("error");
       const meta = readMeta();
       if (meta.owner !== user.id) return finish("other-account");
+      if (!local) {
+        // La de este dispositivo está dañada: si la cuenta tiene una, se recupera de ahí
+        if (incoming === null || incomingAt === null || !saveAgenda(localStorage, incoming)) return finish("error");
+        changed = true;
+        writeMeta({ owner: user.id, base: incoming, baseAt: incomingAt });
+        return finish("synced");
+      }
 
       let next = local;
       let base = meta.base;

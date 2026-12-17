@@ -28,7 +28,7 @@ export const documentFaqs: Faq[] = [
   {
     question: "¿Dónde se guardan los datos del titular?",
     answer:
-      "En tu dispositivo. El expediente se guarda como borrador en el propio navegador y el PDF se crea ahí mismo: nada se envía a un servidor. Puedes guardar una copia en un archivo y abrirla después, en este equipo o en otro.",
+      "En tu dispositivo. El expediente se guarda como borrador en el propio navegador y el PDF se crea ahí mismo. Solo va a tu cuenta si tú lo guardas como proyecto, para tenerlo en todos tus dispositivos. También puedes guardar una copia en un archivo y abrirla después, en este equipo o en otro.",
   },
   {
     question: "¿Puedo hacer la memoria de un edificio entero?",

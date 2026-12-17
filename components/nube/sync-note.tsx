@@ -26,7 +26,20 @@ export interface SyncWords {
  * Una línea que dice dónde está guardado lo que se tiene abierto: solo en este
  * aparato o también en la cuenta. Quien no ha entrado ve lo de siempre.
  */
-export function SyncNote<T>({ sync, item, words, className }: { sync: ListSync<T>; item: T; words: SyncWords; className?: string }) {
+export function SyncNote<T>({
+  sync,
+  item,
+  words,
+  unsaved = false,
+  className,
+}: {
+  sync: ListSync<T>;
+  item: T;
+  words: SyncWords;
+  /** Lo que hay en pantalla tiene un cambio que aún no se ha guardado (se guarda solo en un momento). */
+  unsaved?: boolean;
+  className?: string;
+}) {
   const { state } = sync;
   const base = "flex items-start gap-2 text-xs leading-snug text-muted-foreground";
   const line = (icon: React.ReactNode, text: React.ReactNode) => (
@@ -70,7 +83,8 @@ export function SyncNote<T>({ sync, item, words, className }: { sync: ListSync<T
       </>,
     );
   }
-  if (state === "syncing") return line(<Cloud aria-hidden className="size-3.5" />, <>Guardando en tu cuenta…</>);
+  // Mientras no esté de verdad en la cuenta no se dice que lo está
+  if (state === "syncing" || unsaved) return line(<Cloud aria-hidden className="size-3.5" />, <>Guardando en tu cuenta…</>);
   return line(
     <Cloud aria-hidden className="size-3.5" />,
     <>

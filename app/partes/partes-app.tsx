@@ -129,13 +129,14 @@ function PartesEditor() {
   // Se guarda solo, un momento después de cada cambio
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      // Un parte nuevo sin tocar no se guarda: no hay nada en él
+      if (isoAt(order.updatedAt) <= NEVER) return;
       const next = upsertWorkOrder(loadOrders(), order);
       try {
         window.localStorage.setItem(WORK_ORDERS_STORAGE_KEY, JSON.stringify(next));
         setOrders(next);
         setSaveError(false);
-        // Un parte nuevo sin tocar no se manda a la cuenta
-        if (isoAt(order.updatedAt) > NEVER) syncChanged(order);
+        syncChanged(order);
       } catch {
         setSaveError(true);
       }
@@ -588,7 +589,10 @@ function PartesEditor() {
               <Trash2 aria-hidden />
               Borrar este parte
             </Button>
-            <SyncNote sync={sync} item={order} words={WORDS} />
+            {/* Un parte nuevo sin tocar aún no está guardado en ningún sitio: no se dice nada */}
+            {isoAt(order.updatedAt) > NEVER ? (
+              <SyncNote sync={sync} item={order} words={WORDS} unsaved={orders.find((item) => item.id === order.id)?.updatedAt !== order.updatedAt} />
+            ) : null}
             <p className="text-xs leading-snug text-muted-foreground">
               Cuando el cliente firma, el PDF lleva su firma y ya no se puede cambiar el parte.
             </p>

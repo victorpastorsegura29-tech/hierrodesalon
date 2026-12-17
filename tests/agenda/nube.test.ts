@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as actions from "@/lib/agenda/acciones";
 import { loadAgenda, saveAgenda, STORAGE_KEY } from "@/lib/agenda/almacen";
-import { AGENDA_SYNC_EVENT, AGENDA_SYNC_KEY, agendaOwner, syncAgenda } from "@/lib/agenda/nube";
+import { AGENDA_SYNC_EVENT, AGENDA_SYNC_KEY, agendaOwner, forgetAgendaBase, syncAgenda } from "@/lib/agenda/nube";
 import { emptyAgenda, type AgendaData, type Appointment, type Client } from "@/lib/agenda/tipos";
 import { storedUser } from "@/lib/cuentas/sesion-local";
 import type { CloudApi } from "@/lib/nube/api";
@@ -260,12 +260,34 @@ describe("la agenda en el dispositivo y en la cuenta", () => {
     expect(names(phone)).toEqual(["De la otra cuenta"]);
   });
 
-  it("una agenda dañada en el dispositivo no borra la de la cuenta", async () => {
+  it("una agenda dañada en el dispositivo no borra la de la cuenta: se recupera de ella", async () => {
     change(phone, (data) => actions.saveClient(data, client("c1", "Bar")));
     await sync(phone);
     phone.storage.setItem(STORAGE_KEY, "{esto no es una agenda");
-    expect(await sync(phone)).toEqual({ status: "error", changed: false });
+    expect(await sync(phone)).toEqual({ status: "synced", changed: true });
     expect((await stored())?.data.clients).toHaveLength(1);
+    expect(names(phone)).toEqual(["Bar"]);
+  });
+
+  it("dañada y sin nada en la cuenta: no se toca", async () => {
+    phone.storage.setItem(STORAGE_KEY, "{esto no es una agenda");
+    expect(await sync(phone)).toEqual({ status: "error", changed: false });
+    expect(phone.storage.getItem(STORAGE_KEY)).toBe("{esto no es una agenda");
+    expect(await stored()).toBeNull();
+  });
+
+  it("si se sigue apuntando encima de una agenda dañada, lo nuevo se suma a la cuenta y no borra lo que había", async () => {
+    change(phone, (data) => actions.saveClient(actions.saveClient(data, client("c1", "Bar")), client("c2", "Marta")));
+    await sync(phone);
+    // Se daña, la página lo detecta al abrir y la persona apunta un cliente encima (sin conexión)
+    phone.storage.setItem(STORAGE_KEY, "{esto no es una agenda");
+    phone.use();
+    forgetAgendaBase();
+    phone.storage.removeItem(STORAGE_KEY);
+    change(phone, (data) => actions.saveClient(data, client("c3", "Apuntado después")));
+    expect((await sync(phone)).status).toBe("synced");
+    expect(names(phone)).toEqual(["Apuntado después", "Bar", "Marta"]);
+    expect((await stored())?.data.clients).toHaveLength(3);
   });
 
   it("si la cuenta tiene algo que esta versión no sabe leer, no se toca nada", async () => {

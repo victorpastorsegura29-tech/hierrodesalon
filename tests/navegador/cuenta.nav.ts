@@ -1,0 +1,350 @@
+// La cuenta en un navegador de verdad: lo que se guarda en ella y cómo llega
+// de un dispositivo a otro. Uso (con la web en marcha):
+//   NAV_URL=http://localhost:3111 npx vitest run --config vitest.navegador.config.mts
+// Con NAV_CAPTURAS=/carpeta guarda capturas de las pantallas.
+
+import { mkdirSync } from "node:fs";
+import type { Browser } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { addDays, addYears, todayIso } from "@/lib/agenda/fechas";
+import type { AgendaData } from "@/lib/agenda/tipos";
+import { createTestDatabase, type TestDatabase } from "../base/base";
+import { fakeSupabase, launchBrowser, NAV_URL, openDevice, type Device, type FakeSupabase, type TestUser } from "./entorno";
+
+const SHOTS = process.env.NAV_CAPTURAS ?? "";
+/** Margen para que la web hable con la cuenta (espera 2,5 s tras el último cambio). */
+const SOON = { timeout: 20_000 };
+
+describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
+  let database: TestDatabase;
+  let browser: Browser;
+  let supabase: FakeSupabase;
+  const users: TestUser[] = [];
+  const open: Device[] = [];
+  let count = 0;
+
+  const newUser = async (plan: "free" | "pro"): Promise<TestUser> => {
+    count += 1;
+    const email = `navegador${count}@ejemplo.es`;
+    const id = await database.createUser(email);
+    if (plan === "pro") await database.admin("update public.profiles set plan = 'pro' where id = $1", [id]);
+    const user = { id, email };
+    users.push(user);
+    return user;
+  };
+  const device = async (user: TestUser | null, size: { width?: number; height?: number; mobile?: boolean } = {}): Promise<Device> => {
+    const opened = await openDevice(browser, supabase, { user, ...size });
+    open.push(opened);
+    return opened;
+  };
+  const docs = <T = unknown>(user: TestUser, kind: string) =>
+    database.admin<{ id: string; data: T; project_id: string | null }>("select id, data, project_id from public.user_docs where user_id = $1 and kind = $2 and not deleted order by id", [user.id, kind]);
+  const shot = async (target: Device, name: string) => {
+    if (!SHOTS) return;
+    mkdirSync(SHOTS, { recursive: true });
+    await target.page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+  };
+
+  beforeAll(async () => {
+    database = await createTestDatabase();
+    browser = await launchBrowser();
+    supabase = fakeSupabase(database, () => users);
+  });
+
+  afterEach(async () => {
+    supabase.setOnline(true);
+    for (const opened of open.splice(0)) await opened.close();
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  it("invitado: la agenda se queda en el dispositivo y no se habla con ninguna cuenta", async () => {
+    const guest = await device(null);
+    supabase.calls.length = 0;
+    await guest.open("/agenda");
+    await expect.poll(() => guest.page.getByText("La agenda se guarda solo en este dispositivo.").isVisible(), SOON).toBe(true);
+    await expect.poll(() => guest.page.getByLabel("Recibir también los avisos por correo").isDisabled()).toBe(true);
+    expect(await guest.page.getByText("Entra en tu cuenta con Pro para activarlos.").isVisible()).toBe(true);
+    await guest.page.getByRole("button", { name: "Ver un ejemplo" }).click();
+    await guest.page.waitForTimeout(3500);
+    expect(supabase.calls).toEqual([]);
+    expect(guest.errors).toEqual([]);
+  });
+
+  it("Pro: la agenda es la misma en dos dispositivos y los avisos por correo se apuntan en la cuenta", async () => {
+    const user = await newUser("pro");
+    const laptop = await device(user);
+    const phone = await device(user, { width: 390, height: 844, mobile: true });
+    const today = todayIso();
+
+    // En el ordenador: cliente con una instalación cuya inspección vence en 20 días
+    await laptop.open("/agenda");
+    await laptop.page.getByRole("button", { name: "Añadir el primer cliente" }).click();
+    await laptop.page.getByLabel("Nombre o empresa").fill("Bar La Esquina");
+    await laptop.page.getByLabel("Teléfono").fill("600000001");
+    await laptop.page.getByRole("button", { name: "Guardar" }).click();
+    const detail = laptop.page.getByRole("dialog", { name: "Bar La Esquina" });
+    await detail.getByRole("button", { name: "Añadir" }).click();
+    const form = laptop.page.getByRole("dialog", { name: "Nueva instalación" });
+    await form.getByLabel("Dirección o nombre").fill("Calle Mayor, 4");
+    await form.getByLabel("Tipo de instalación").selectOption("publica-concurrencia");
+    await form.getByLabel("Potencia instalada (kW)").fill("20");
+    await form.getByLabel("Fecha del certificado").fill(addYears(addDays(today, 20), -5));
+    await form.getByRole("button", { name: "Guardar" }).click();
+    await laptop.page.keyboard.press("Escape");
+    await expect.poll(() => laptop.page.getByText("La agenda está guardada en tu cuenta").isVisible(), SOON).toBe(true);
+    const [saved] = await docs<AgendaData>(user, "agenda");
+    expect(saved.data.clients.map((client) => client.name)).toEqual(["Bar La Esquina"]);
+    expect(saved.data.installations.map((installation) => installation.address)).toEqual(["Calle Mayor, 4"]);
+    await shot(laptop, "agenda-ordenador-guardada");
+
+    // En el móvil aparece sola, y allí se apunta una cita
+    await phone.open("/agenda");
+    await expect.poll(() => phone.page.getByText("Vence la inspección periódica").first().isVisible(), SOON).toBe(true);
+    await phone.page.getByRole("button", { name: "Nueva cita" }).click();
+    const appointment = phone.page.getByRole("dialog", { name: "Nueva cita" });
+    await appointment.getByLabel("Qué hay que hacer").fill("Revisar el cuadro del bar");
+    await appointment.getByRole("button", { name: "Guardar" }).click();
+    await expect.poll(async () => (await docs<AgendaData>(user, "agenda"))[0].data.appointments.length, SOON).toBe(1);
+    expect(await phone.overflow()).toBeLessThanOrEqual(0);
+    await shot(phone, "agenda-movil");
+
+    // De vuelta en el ordenador, la cita del móvil está sin recargar
+    await laptop.resync();
+    await expect.poll(() => laptop.page.getByText("Revisar el cuadro del bar").first().isVisible(), SOON).toBe(true);
+
+    // Avisos por correo: se activan en el ordenador y quedan apuntados con su fecha
+    const toggle = laptop.page.getByLabel("Recibir también los avisos por correo");
+    expect(await toggle.isDisabled()).toBe(false);
+    await toggle.check({ force: true });
+    await expect.poll(() => laptop.page.getByText(`Te escribimos a ${user.email}`).isVisible()).toBe(true);
+    const reminders = () => database.admin<{ key: string; send_on: string; title: string }>("select key, send_on::text, title from public.reminders where user_id = $1 and sent_at is null order by send_on", [user.id]);
+    await expect.poll(async () => (await reminders()).length, SOON).toBe(2);
+    const due = addDays(today, 20);
+    expect(await reminders()).toEqual([
+      { key: expect.stringMatching(new RegExp(`^insp:.+:${due}:1$`)), send_on: today, title: "Inspección periódica: Bar La Esquina" },
+      { key: expect.stringMatching(new RegExp(`^insp:.+:${due}:2$`)), send_on: addDays(due, -15), title: "Inspección periódica: Bar La Esquina" },
+    ]);
+    await shot(laptop, "agenda-avisos-activados");
+
+    // En el móvil la casilla aparece marcada; al quitarla allí, se borran de la cuenta
+    await phone.resync();
+    const phoneToggle = phone.page.getByLabel("Recibir también los avisos por correo");
+    await expect.poll(() => phoneToggle.isChecked(), SOON).toBe(true);
+    await phoneToggle.uncheck({ force: true });
+    await expect.poll(async () => (await reminders()).length, SOON).toBe(0);
+
+    expect(laptop.errors).toEqual([]);
+    expect(phone.errors).toEqual([]);
+  });
+
+  it("Pro sin cobertura: se apunta igual y sube al volver la conexión", async () => {
+    const user = await newUser("pro");
+    const phone = await device(user, { width: 390, height: 844, mobile: true });
+    await phone.open("/agenda");
+    await expect.poll(() => phone.page.getByText("Tu agenda está vacía").isVisible(), SOON).toBe(true);
+    supabase.setOnline(false);
+    await phone.page.getByRole("button", { name: "Añadir el primer cliente" }).click();
+    await phone.page.getByLabel("Nombre o empresa").fill("Apuntado sin cobertura");
+    await phone.page.getByRole("button", { name: "Guardar" }).click();
+    await phone.page.keyboard.press("Escape");
+    await expect.poll(() => phone.page.getByText(/Sin conexión: los cambios quedan guardados en este dispositivo/).isVisible(), SOON).toBe(true);
+    expect(await docs(user, "agenda")).toEqual([]);
+    supabase.setOnline(true);
+    await phone.resync();
+    await expect.poll(async () => (await docs<AgendaData>(user, "agenda"))[0]?.data.clients[0]?.name, SOON).toBe("Apuntado sin cobertura");
+    await expect.poll(() => phone.page.getByText("La agenda está guardada en tu cuenta").isVisible(), SOON).toBe(true);
+    expect(phone.errors).toEqual([]);
+  });
+
+  it("Gratis: la agenda, las actas, los partes y los presupuestos se quedan en el dispositivo", async () => {
+    const user = await newUser("free");
+    const phone = await device(user, { width: 390, height: 844, mobile: true });
+
+    await phone.open("/agenda");
+    await expect.poll(() => phone.page.getByText("Con tu plan, la agenda se guarda solo en este dispositivo.").isVisible(), SOON).toBe(true);
+    expect(await phone.page.getByLabel("Recibir también los avisos por correo").isDisabled()).toBe(true);
+    await phone.page.getByRole("button", { name: "Añadir el primer cliente" }).click();
+    await phone.page.getByLabel("Nombre o empresa").fill("Cliente del plan Gratis");
+    await phone.page.getByRole("button", { name: "Guardar" }).click();
+    await phone.page.keyboard.press("Escape");
+    await shot(phone, "agenda-gratis");
+
+    await phone.open("/acta-pruebas");
+    await phone.page.getByLabel("Obra o titular").fill("Acta del plan Gratis");
+    await expect.poll(() => phone.page.getByText(/Esta acta está guardada en este dispositivo\. Con Pro/).isVisible(), SOON).toBe(true);
+    expect(await phone.overflow()).toBeLessThanOrEqual(0);
+
+    await phone.open("/partes");
+    await phone.page.getByLabel("Cliente", { exact: true }).fill("Parte del plan Gratis");
+    await expect.poll(() => phone.page.getByText(/Este parte está guardado en este dispositivo\. Con Pro/).isVisible(), SOON).toBe(true);
+    expect(await phone.overflow()).toBeLessThanOrEqual(0);
+
+    await phone.open("/presupuesto");
+    await phone.page.getByRole("button", { name: "Añadir partida" }).click();
+    await phone.page.getByLabel("Descripción").fill("Punto de luz");
+    await expect.poll(() => phone.page.getByText(/Este presupuesto está guardado en este dispositivo\. Con Pro/).isVisible(), SOON).toBe(true);
+    expect(await phone.overflow()).toBeLessThanOrEqual(0);
+    await shot(phone, "presupuesto-gratis");
+
+    await phone.page.waitForTimeout(4000);
+    for (const kind of ["agenda", "acta", "parte", "presupuesto", "tarifa"]) expect(await docs(user, kind), kind).toEqual([]);
+    // Y siguen ahí al recargar
+    await phone.open("/agenda");
+    await phone.page.getByRole("tab", { name: /Clientes/ }).click();
+    expect(await phone.page.getByRole("button", { name: /Cliente del plan Gratis/ }).isVisible()).toBe(true);
+    expect(phone.errors).toEqual([]);
+  });
+
+  it("Pro: actas, partes y presupuestos hechos en un dispositivo aparecen en el otro", async () => {
+    const user = await newUser("pro");
+    const laptop = await device(user);
+    const phone = await device(user, { width: 390, height: 844, mobile: true });
+
+    await laptop.open("/acta-pruebas");
+    await laptop.page.getByLabel("Obra o titular").fill("Local de Ana");
+    await expect.poll(() => laptop.page.getByText("Esta acta está guardada en tu cuenta").isVisible(), SOON).toBe(true);
+    expect((await docs<{ title: string }>(user, "acta")).map((row) => row.data.title)).toEqual(["Local de Ana"]);
+
+    await laptop.open("/partes");
+    await laptop.page.getByLabel("Cliente", { exact: true }).fill("Marta Ruiz");
+    await expect.poll(() => laptop.page.getByText("Este parte está guardado en tu cuenta").isVisible(), SOON).toBe(true);
+    expect((await docs<{ client: string }>(user, "parte")).map((row) => row.data.client)).toEqual(["Marta Ruiz"]);
+
+    await laptop.open("/presupuesto");
+    await laptop.page.getByRole("button", { name: "Añadir partida" }).click();
+    await laptop.page.getByLabel("Descripción").fill("Punto de luz");
+    await laptop.page.getByLabel("Cantidad (ud)").fill("4");
+    await laptop.page.getByLabel("Cantidad (ud)").blur();
+    await laptop.page.getByLabel("Precio").fill("35");
+    await laptop.page.getByLabel("Precio").blur();
+    await laptop.page.getByLabel("Cliente", { exact: true }).fill("Comunidad Calle del Sol");
+    await expect.poll(() => laptop.page.getByText("Este presupuesto está guardado en tu cuenta").isVisible(), SOON).toBe(true);
+    await expect.poll(async () => (await docs<{ total: number }>(user, "presupuesto")).map((row) => row.data.total), SOON).toEqual([169.4]);
+    await shot(laptop, "presupuesto-pro");
+
+    // En el móvil están los tres
+    const listed = (label: string, text: string) => async () => (await phone.page.getByLabel(label).locator("option").allInnerTexts()).some((option) => option.includes(text));
+    await phone.open("/acta-pruebas");
+    await expect.poll(listed("Actas guardadas", "Local de Ana"), SOON).toBe(true);
+    // Al elegirla se abre con sus datos
+    await phone.page.getByLabel("Actas guardadas").selectOption({ label: (await phone.page.getByLabel("Actas guardadas").locator("option").allInnerTexts()).find((option) => option.includes("Local de Ana")) ?? "" });
+    expect(await phone.page.getByLabel("Obra o titular").inputValue()).toBe("Local de Ana");
+    await expect.poll(() => phone.page.getByText("Esta acta está guardada en tu cuenta").isVisible(), SOON).toBe(true);
+    expect(await phone.overflow()).toBeLessThanOrEqual(0);
+    await shot(phone, "acta-movil");
+    await phone.open("/partes");
+    await expect.poll(listed("Partes guardados", "Marta Ruiz"), SOON).toBe(true);
+    expect(await phone.overflow()).toBeLessThanOrEqual(0);
+    await phone.open("/presupuesto");
+    await expect.poll(listed("Presupuestos guardados", "Comunidad Calle del Sol"), SOON).toBe(true);
+    expect(await phone.overflow()).toBeLessThanOrEqual(0);
+    await shot(phone, "presupuesto-movil");
+
+    expect(laptop.errors).toEqual([]);
+    expect(phone.errors).toEqual([]);
+  });
+
+  it("los datos de la empresa se guardan una vez y salen en el otro dispositivo", async () => {
+    const user = await newUser("free");
+    const laptop = await device(user);
+    const phone = await device(user, { width: 390, height: 844, mobile: true });
+    await laptop.open("/cuenta");
+    await laptop.page.getByLabel("Empresa instaladora", { exact: true }).fill("Instalaciones Pastor");
+    await expect.poll(() => laptop.page.getByText("Guardado en tu cuenta.").isVisible(), SOON).toBe(true);
+    expect((await docs<{ company: string }>(user, "marca")).map((row) => row.data.company)).toEqual(["Instalaciones Pastor"]);
+    await shot(laptop, "cuenta-empresa");
+
+    await phone.open("/cuenta");
+    await expect.poll(() => phone.page.getByLabel("Empresa instaladora", { exact: true }).inputValue(), SOON).toBe("Instalaciones Pastor");
+    expect(await phone.overflow()).toBeLessThanOrEqual(0);
+    await shot(phone, "cuenta-movil");
+    expect(laptop.errors).toEqual([]);
+    expect(phone.errors).toEqual([]);
+  });
+
+  it("proyectos: se guarda desde Memorias, aparece en «Mis proyectos» del otro dispositivo y el plan Gratis para en 3", async () => {
+    const user = await newUser("free");
+    const laptop = await device(user);
+    const phone = await device(user, { width: 390, height: 844, mobile: true });
+
+    await laptop.open("/documentos");
+    await laptop.page.getByRole("button", { name: "Guardar como proyecto" }).click();
+    await laptop.page.getByLabel("Nombre del proyecto").fill("Reforma del bar");
+    await laptop.page.getByRole("button", { name: "Guardar en mi cuenta" }).click();
+    await expect.poll(async () => (await docs<{ name: string }>(user, "proyecto")).map((row) => row.data.name), SOON).toEqual(["Reforma del bar"]);
+    await shot(laptop, "documentos-proyecto");
+
+    await phone.open("/proyectos");
+    await expect.poll(() => phone.page.getByRole("heading", { name: "Reforma del bar" }).isVisible(), SOON).toBe(true);
+    expect(await phone.overflow()).toBeLessThanOrEqual(0);
+    await shot(phone, "proyectos-movil");
+
+    // Con tres proyectos, el cuarto no entra y la web lo explica
+    const [first] = await docs<Record<string, unknown>>(user, "proyecto");
+    for (const id of ["p-dos", "p-tres"]) {
+      await database.rpc(user.id, "doc_put", { p_kind: "proyecto", p_id: id, p_data: { ...first.data, id, name: `Proyecto ${id}` }, p_at: new Date().toISOString() });
+    }
+    const other = await device(user);
+    await other.open("/documentos");
+    await other.page.getByRole("button", { name: "Guardar como proyecto" }).click();
+    await other.page.getByLabel("Nombre del proyecto").fill("El cuarto");
+    await other.page.getByRole("button", { name: "Guardar en mi cuenta" }).click();
+    await expect.poll(() => other.page.getByText(/3 proyectos/).first().isVisible(), SOON).toBe(true);
+    expect(await docs(user, "proyecto")).toHaveLength(3);
+    await shot(other, "documentos-limite");
+
+    expect(laptop.errors).toEqual([]);
+    expect(phone.errors).toEqual([]);
+    expect(other.errors).toEqual([]);
+  });
+
+  it("al entrar con otra cuenta en el mismo dispositivo, la agenda no se mezcla hasta pedirlo", async () => {
+    const ana = await newUser("pro");
+    const luis = await newUser("pro");
+    const shared = await device(ana);
+    await shared.open("/agenda");
+    await shared.page.getByRole("button", { name: "Añadir el primer cliente" }).click();
+    await shared.page.getByLabel("Nombre o empresa").fill("Cliente de Ana");
+    await shared.page.getByRole("button", { name: "Guardar" }).click();
+    await shared.page.keyboard.press("Escape");
+    await expect.poll(async () => (await docs(ana, "agenda")).length, SOON).toBe(1);
+
+    // Sale Ana y entra Luis en el mismo navegador
+    await shared.page.evaluate(
+      ([key, value]) => window.localStorage.setItem(key, value),
+      [await shared.page.evaluate(() => Object.keys(window.localStorage).find((key) => key.startsWith("sb-") && key.endsWith("-auth-token")) ?? ""), JSON.stringify(await sessionOf(luis))] as const,
+    );
+    await shared.open("/agenda");
+    await expect.poll(() => shared.page.getByText("La agenda de este dispositivo es de otra cuenta").isVisible(), SOON).toBe(true);
+    await shared.page.waitForTimeout(3500);
+    expect(await docs(luis, "agenda")).toEqual([]);
+    await shot(shared, "agenda-otra-cuenta");
+    await shared.page.getByRole("button", { name: "Pasarla a mi cuenta" }).click();
+    await expect.poll(async () => (await docs<AgendaData>(luis, "agenda"))[0]?.data.clients[0]?.name, SOON).toBe("Cliente de Ana");
+    expect(shared.errors).toEqual([]);
+  });
+
+  it("las páginas de textos caben en un móvil estrecho", async () => {
+    const phone = await device(null, { width: 360, height: 740, mobile: true });
+    for (const path of ["/precios", "/privacidad", "/condiciones", "/agenda", "/proyectos", "/presupuesto"]) {
+      await phone.open(path);
+      expect(await phone.overflow(), path).toBeLessThanOrEqual(0);
+      await shot(phone, `estrecho${path.replace(/\//g, "-")}`);
+    }
+    expect(await phone.page.getByText("En este dispositivo").count()).toBe(0);
+    await phone.open("/precios");
+    expect(await phone.page.getByText("Probar sin guardar").count()).toBe(0);
+    expect(phone.errors).toEqual([]);
+  });
+
+  /** La sesión de otra persona, con la misma forma que deja el entorno. */
+  async function sessionOf(user: TestUser): Promise<unknown> {
+    const probe = await device(user);
+    await probe.open("/sin-conexion");
+    const key = await probe.page.evaluate(() => Object.keys(window.localStorage).find((name) => name.startsWith("sb-") && name.endsWith("-auth-token")) ?? "");
+    return JSON.parse((await probe.storage(key)) ?? "null");
+  }
+});

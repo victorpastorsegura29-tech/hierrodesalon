@@ -79,7 +79,7 @@ export function Content() {
       <p>
         La <Link href="/agenda">agenda de clientes e inspecciones</Link> calcula la fecha de la próxima inspección de cada
         instalación con estos plazos, avisa con antelación y te deja mandar la oferta al cliente por WhatsApp. Se guarda en
-        tu propio navegador, sin cuenta.
+        tu propio dispositivo, sin cuenta; con Pro, también en tu cuenta, y te avisa por correo.
       </p>
     </>
   );

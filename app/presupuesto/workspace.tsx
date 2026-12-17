@@ -524,7 +524,9 @@ function Editor() {
             Descargar PDF
           </Button>
         </div>
-        {isTouched(budget) ? <SyncNote sync={sync} item={budget} words={WORDS} className="mt-4 justify-end" /> : null}
+        {isTouched(budget) ? (
+          <SyncNote sync={sync} item={budget} words={WORDS} unsaved={list.find((item) => item.id === budget.id)?.updatedAt !== budget.updatedAt} className="mt-4 justify-end" />
+        ) : null}
         {error ? (
           <Notice tone="warn" className="mt-4">
             {error}

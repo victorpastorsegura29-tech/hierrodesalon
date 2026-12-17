@@ -114,3 +114,4 @@ grep -rn "VERIFICAR" lib config app components content
 
 - `npx vitest run`: cálculos, documentos y también la base de datos de verdad (las migraciones se ejecutan en un Postgres en memoria, `tests/base/base.ts`) con dos dispositivos imitados (`tests/nube/entorno.ts`).
 - Antes de `npx tsc --noEmit` hay que lanzar `npx next typegen`.
+- Con cuenta y en un navegador de verdad (dos dispositivos, cuenta de mentira sobre la misma base de datos en memoria): con la web en marcha (`npx next dev -p 3111`), `NAV_URL=http://localhost:3111 npx vitest run --config vitest.navegador.config.mts`. Los recorridos están en `tests/navegador/cuenta.nav.ts`.

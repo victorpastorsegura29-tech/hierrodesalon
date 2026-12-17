@@ -18,7 +18,7 @@ import { loadAgenda, parseAgenda, saveAgenda, serializeAgenda, STORAGE_KEY } fro
 import { exampleAgenda } from "@/lib/agenda/ejemplo";
 import { todayIso, yearMonth } from "@/lib/agenda/fechas";
 import { buildIcs } from "@/lib/agenda/ics";
-import { AGENDA_SYNC_EVENT } from "@/lib/agenda/nube";
+import { AGENDA_SYNC_EVENT, forgetAgendaBase } from "@/lib/agenda/nube";
 import { emptyAgenda, type AgendaData } from "@/lib/agenda/tipos";
 import { cn } from "@/lib/utils";
 
@@ -64,6 +64,8 @@ function useAgendaStore(onChange: () => void) {
   useEffect(() => {
     const read = () => {
       const result = loadAgenda(window.localStorage);
+      // Si no se ha podido leer, lo que se apunte ahora se sumará a lo de la cuenta en vez de borrarlo
+      if (result.error) forgetAgendaBase();
       latest.current = result.data;
       setData(result.data);
       setLoadError(result.error);
@@ -367,7 +369,7 @@ function AgendaInner() {
           <p className="mt-2 text-sm text-muted-foreground">
             «Pasar al calendario» descarga un archivo .ics con las citas pendientes y las fechas de inspección; ábrelo en el móvil para añadirlas a
             Google Calendar o al calendario del iPhone. Cargar una copia sustituye lo que hay ahora
-            {sync.included && sync.state !== "guest" ? " (también en tu cuenta y en tus otros dispositivos)" : ""}.
+            {sync.included && ["synced", "syncing", "offline", "error"].includes(sync.state) ? " (también en tu cuenta y en tus otros dispositivos)" : ""}.
           </p>
         </section>
       ) : null}
