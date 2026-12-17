@@ -14,7 +14,7 @@ import { isDwelling, type CircuitResult, type DossierResult, type LineResult } f
 import { fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
 import type { Dossier, InstallationKind, Line, LinkLine } from "../../tipos";
 import { conduitColumn } from "../cataluna/mtd";
-import { cableRatedKv, circuitWithPoints, conductorsText, material, mostSignificant, num } from "../comunes";
+import { cableRatedKv, circuitWithPoints, conductorsText, electrodeKind, linkLineKind, material, mostSignificant, num } from "../comunes";
 import { descriptiveText } from "../descripcion";
 import { KIND_NAMES } from "../hojas";
 import { P1, P2, P3, P4 } from "./casillas";
@@ -55,23 +55,6 @@ export interface MtdEuskadiResult {
   annexCodes: string[];
   /** Circuitos que no caben en la previsión de cargas (9 filas de alumbrado y 9 de fuerza) y van juntos en «Resto». */
   loadsGrouped: number;
-}
-
-/** Tipo de la línea según la nota (4): aérea, subterránea o interior. */
-function lineKind(system: string): string {
-  const value = system.toLowerCase();
-  if (/enterrad|subterr/.test(value)) return "Subterránea";
-  if (/a[ée]re|posad|tensad|fachada/.test(value)) return "Aérea";
-  return "Interior";
-}
-
-/** Tipo de toma de tierra de la nota (7): picas, placas o mallas, si el electrodo lo dice. */
-function earthKind(electrode: string): { type: string; count: string } {
-  const value = electrode.toLowerCase();
-  const words: Record<string, string> = { una: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6" };
-  const count = /(\d+|una|dos|tres|cuatro|cinco|seis)\s+(picas?|placas?)/.exec(value);
-  const type = /pica/.test(value) ? "Picas" : /placa/.test(value) ? "Placas" : /malla/.test(value) ? "Mallas" : "";
-  return { type, count: count ? (words[count[1]] ?? count[1]) : "" };
 }
 
 /** Rellena el modelo vasco de la memoria técnica de diseño. */
@@ -134,7 +117,7 @@ export function buildMtdEuskadi(dossier: Dossier, result: DossierResult): MtdEus
 
   // Línea general de alimentación o, si no hay, derivación individual
   const feeder: LinkLine = link.lga.present ? link.lga : link.di;
-  put(P1.lineType, "Tipo de línea", lineKind(feeder.system), centre);
+  put(P1.lineType, "Tipo de línea", linkLineKind(feeder.system), centre);
   put(P1.lineSection, "Sección de la línea", feeder.sectionMm2 !== null ? formatCompact(feeder.sectionMm2) : "", right);
   put(P1.lineMaterial, "Material de la línea", feeder.sectionMm2 !== null ? material(feeder) : "", centre);
 
@@ -149,7 +132,7 @@ export function buildMtdEuskadi(dossier: Dossier, result: DossierResult): MtdEus
   put(P1.rcdMa, "Sensibilidad", distinct(rcds.map((rcd) => rcd.sensitivityMa)), right);
 
   // Puesta a tierra: tipo y número de electrodos si el texto lo dice; la sección en la casilla de la línea que se describe
-  const earth = earthKind(link.earth.electrode);
+  const earth = electrodeKind(link.earth.electrode);
   put(P1.earthType, "Tipo de toma de tierra", earth.type, centre);
   put(P1.electrodes, "Electrodos", earth.count, centre);
   const bondSection = /(\d+(?:[.,]\d+)?)\s*mm/i.exec(link.earth.bondConductor);

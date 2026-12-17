@@ -10,7 +10,7 @@ import type { Bt19Method } from "@/lib/normativa/itc-bt-19";
 import type { ConductorMaterial, DwellingCircuitCode, ElectrificationGrade, Insulation, LineType } from "@/lib/normativa/rebt";
 
 /** Comunidad autónoma del modelo de impreso. "general" = sin impreso oficial propio todavía. */
-export type RegionCode = "valencia" | "andalucia" | "madrid" | "cataluna" | "baleares" | "aragon" | "galicia" | "canarias" | "euskadi" | "general";
+export type RegionCode = "valencia" | "andalucia" | "madrid" | "cataluna" | "baleares" | "aragon" | "galicia" | "canarias" | "castilla-la-mancha" | "euskadi" | "general";
 
 /** Clase de instalación. De ella dependen los límites de caída de tensión y si hace falta proyecto. */
 export type InstallationKind =

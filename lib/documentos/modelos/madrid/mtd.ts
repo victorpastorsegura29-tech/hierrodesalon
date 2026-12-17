@@ -18,8 +18,8 @@ import type { LineType } from "@/lib/normativa/rebt";
 import { isDwelling, type CircuitResult, type DossierResult, type LineResult } from "../../calculo";
 import { INK, fieldCross, fieldText, text, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
 import { sanitizeText, wrapText } from "../../texto";
-import type { Circuit, Dossier, LinkLine } from "../../tipos";
-import { admissiblePowerW, bt20Code, cableRatedKv, conductorsText, insulationText, kw, kw2, material, num, phases } from "../comunes";
+import type { Dossier, LinkLine } from "../../tipos";
+import { admissiblePowerW, bt20Code, cableRatedKv, circuitsByNumber, conductorsText, insulationText, kw, kw2, material, num, phases, SERVICE_ROW_PATTERNS } from "../comunes";
 import { descriptiveText } from "../descripcion";
 
 export { bt20Code, cableRatedKv };
@@ -196,18 +196,6 @@ export const P5_LAYOUT = {
   },
 } as const;
 
-/** Filas de servicios generales de la página 5, en su orden, con las palabras que las reconocen. */
-const SERVICE_ROWS: ReadonlyArray<RegExp> = [
-  /ascensor/i,
-  /elevador|montacarga|plataforma/i,
-  /calor|fr[ií]o|clima|calefac|aerotermia/i,
-  /presi[oó]n|bombeo|grupo de agua/i,
-  /portal/i,
-  /escalera/i,
-  /com[uú]n|zonas? comunes|garaje|trastero/i,
-  /piscina/i,
-  /telecomunicaci|riti|rits|\bict\b/i,
-];
 
 // ---------------------------------------------------------------------------
 // Textos
@@ -547,18 +535,7 @@ export function buildMtdMadrid(dossier: Dossier, result: DossierResult): MtdMadr
     // de la ITC-BT-25 al que equivale
     const block = supply.grade === "basic" ? P5_LAYOUT.block.basic : P5_LAYOUT.block.high;
     put(supply.grade === "basic" ? P5_DWELLING_TYPE.basic : P5_DWELLING_TYPE.high, "A", centre);
-    const taken = new Map<number, CircuitResult>();
-    const number = (code: string | null) => {
-      const match = code ? /^C\s*(\d+)$/i.exec(code.trim()) : null;
-      return match ? Number(match[1]) : null;
-    };
-    for (const pick of [(circuit: Circuit) => number(circuit.code), (circuit: Circuit) => number(circuit.dwellingCode)]) {
-      for (const entry of circuits) {
-        if ([...taken.values()].includes(entry)) continue;
-        const n = pick(entry.circuit);
-        if (n !== null && n >= 1 && n <= block.size && !taken.has(n)) taken.set(n, entry);
-      }
-    }
+    const taken = circuitsByNumber(circuits, block.size);
     for (const [n, entry] of taken) {
       circuitRow(p5[block.first + n - 1], entry);
       placedIds.add(entry.circuit.id);
@@ -569,7 +546,7 @@ export function buildMtdMadrid(dossier: Dossier, result: DossierResult): MtdMadr
     const used = new Set<number>();
     const rest: CircuitResult[] = [];
     for (const entry of circuits) {
-      const index = SERVICE_ROWS.findIndex((pattern, position) => !used.has(position) && pattern.test(entry.circuit.name));
+      const index = SERVICE_ROW_PATTERNS.findIndex((pattern, position) => !used.has(position) && pattern.test(entry.circuit.name));
       if (index >= 0) {
         used.add(index);
         circuitRow(p5[block.first + index], entry);

@@ -142,3 +142,58 @@ export function mostSignificant(entries: CircuitResult[], count: number, result:
   const chosen = new Set(ranked.slice(0, Math.max(0, count)));
   return { shown: entries.filter((entry) => chosen.has(entry)), rest: entries.filter((entry) => !chosen.has(entry)) };
 }
+
+/** Tipo de línea de enlace como lo piden las notas de los impresos: aérea, subterránea o interior. */
+export function linkLineKind(system: string): string {
+  const value = system.toLowerCase();
+  if (/enterrad|subterr/.test(value)) return "Subterránea";
+  if (/a[ée]re|posad|tensad|fachada/.test(value)) return "Aérea";
+  return "Interior";
+}
+
+/** Tipo de toma de tierra (picas, placas o mallas) y número de electrodos, si el texto del electrodo lo dice. */
+export function electrodeKind(electrode: string): { type: string; count: string } {
+  const value = electrode.toLowerCase();
+  const words: Record<string, string> = { una: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6" };
+  const count = /(\d+|una|dos|tres|cuatro|cinco|seis)\s+(picas?|placas?)/.exec(value);
+  const type = /pica/.test(value) ? "Picas" : /placa/.test(value) ? "Placas" : /malla/.test(value) ? "Mallas" : "";
+  return { type, count: count ? (words[count[1]] ?? count[1]) : "" };
+}
+
+/**
+ * Filas de servicios generales de un edificio que traen los impresos de Madrid
+ * y Castilla-La Mancha, en su orden, con las palabras que las reconocen en el
+ * nombre del circuito (la última fila, «Otros», no lleva).
+ */
+export const SERVICE_ROW_PATTERNS: ReadonlyArray<RegExp> = [
+  /ascensor/i,
+  /elevador|montacarga|plataforma/i,
+  /calor|fr[ií]o|clima|calefac|aerotermia/i,
+  /presi[oó]n|bombeo|grupo de agua/i,
+  /portal/i,
+  /escalera/i,
+  /com[uú]n|zonas? comunes|garaje|trastero/i,
+  /piscina/i,
+  /telecomunicaci|riti|rits|\bict\b/i,
+];
+
+/**
+ * Circuitos de una vivienda colocados en la fila de su número (C1...C5 en
+ * básica, C1...C12 en elevada): primero por su nombre en el esquema y, si no,
+ * por el circuito de la ITC-BT-25 al que equivale. Devuelve número → circuito.
+ */
+export function circuitsByNumber(circuits: CircuitResult[], size: number): Map<number, CircuitResult> {
+  const taken = new Map<number, CircuitResult>();
+  const number = (code: string | null) => {
+    const match = code ? /^C\s*(\d+)$/i.exec(code.trim()) : null;
+    return match ? Number(match[1]) : null;
+  };
+  for (const pick of [(circuit: Circuit) => number(circuit.code), (circuit: Circuit) => number(circuit.dwellingCode)]) {
+    for (const entry of circuits) {
+      if ([...taken.values()].includes(entry)) continue;
+      const n = pick(entry.circuit);
+      if (n !== null && n >= 1 && n <= size && !taken.has(n)) taken.set(n, entry);
+    }
+  }
+  return taken;
+}

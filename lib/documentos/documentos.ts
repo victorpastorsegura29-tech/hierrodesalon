@@ -8,6 +8,7 @@ import { buildMtdAndalucia } from "./modelos/andalucia/mtd";
 import { buildMtdAragon } from "./modelos/aragon/mtd";
 import { buildMtdBaleares } from "./modelos/baleares/mtd";
 import { buildMtdCanarias } from "./modelos/canarias/mtd";
+import { buildMtdCastillaLaMancha } from "./modelos/castilla-la-mancha/mtd";
 import { buildMtdGalicia } from "./modelos/galicia/mtd";
 import { buildMtdEuskadi } from "./modelos/euskadi/mtd";
 import { buildMtdCataluna, CATALUNA_MAX_CIRCUITS } from "./modelos/cataluna/mtd";
@@ -44,6 +45,12 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     certificate: "Borrador con los datos del certificado: el oficial es el modelo CI BT del Gobierno de Canarias y se presenta, con la memoria, por la tramitación telemática.",
   },
   {
+    code: "castilla-la-mancha",
+    name: "Castilla-La Mancha",
+    mtd: "Modelo oficial de la Junta (memoria técnica de diseño de la sede electrónica, 5 hojas, y 2 más de alumbrado exterior), relleno casilla a casilla, con el esquema unifilar en su hoja.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo «Certificado de Instalación Eléctrica» de la Junta y se presenta, con la memoria, junto a la declaración responsable del trámite 1002270.",
+  },
+  {
     code: "cataluna",
     name: "Cataluña",
     mtd: "Modelos oficiales de la Generalitat ELEC-3 (memoria técnica) y ELEC-2 (esquema unifilar), rellenos casilla a casilla.",
@@ -62,16 +69,16 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     certificate: "Borrador con los datos del certificado: el oficial es el anexo «Certificado de instalación» del IN614C y se presenta, con la memoria, en la sede electrónica de la Xunta.",
   },
   {
-    code: "euskadi",
-    name: "País Vasco",
-    mtd: "Modelo oficial del Gobierno Vasco (memoria técnica de diseño, 4 hojas), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo del Gobierno Vasco y se presenta, con la memoria, junto a la declaración responsable de puesta en servicio.",
-  },
-  {
     code: "baleares",
     name: "Illes Balears",
     mtd: "Impreso oficial de la Dirección General de Industria (memoria técnica de diseño 02.035, en castellano), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
     certificate: "Borrador con los datos del certificado: el oficial es el modelo normalizado 02.030 y se presenta, con la memoria, en la tramitación telemática de la UDIT.",
+  },
+  {
+    code: "euskadi",
+    name: "País Vasco",
+    mtd: "Modelo oficial del Gobierno Vasco (memoria técnica de diseño, 4 hojas), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo del Gobierno Vasco y, con la memoria, queda a disposición de la Administración al comunicar la puesta en servicio.",
   },
   {
     code: "general",
@@ -285,6 +292,32 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     notes.push({
       code: "canarias-blanks",
       message: "Quedan en blanco, para que los completes: el n.º de instalación y de expediente, la isla y el n.º de plantas, la acometida (la da la distribuidora), la clase de aislamiento y el «tipo» del modo de instalación (notas 1 y 2 del impreso), la intensidad de cortocircuito, el suministro de emergencia, el presupuesto, el n.º de documentos de la memoria y los dibujos de los croquis (hojas 7 y 9), donde solo van tus notas. La hoja 10 (página complementaria) va en blanco por si la necesitas. La hoja 11 trae impreso «En Las Palmas a»: si firmas en otro sitio, corrígelo a mano.",
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "castilla-la-mancha") {
+    const built = buildMtdCastillaLaMancha(dossier, result);
+    mtd = built.file;
+    officialForm = true;
+    if (built.blockDiagram) {
+      notes.push({
+        code: "block-diagram",
+        message: "El esquema unifilar no cabe en su hoja del impreso: se pone un diagrama de bloques y el unifilar completo va en la hoja adjunta.",
+      });
+    }
+    if (built.annexCodes.length > 0) {
+      notes.push({
+        code: "circuits-in-annex",
+        message: `El resumen de circuitos interiores tiene una fila por circuito de la ITC-BT-25 (o cinco «Circuito» en locales e industrias): ${built.annexCodes.join(", ")} ${built.annexCodes.length === 1 ? "no tiene fila y va" : "no tienen fila y van"} solo en la hoja de cálculos adjunta.`,
+      });
+    }
+    if (built.descriptionSheet) {
+      notes.push({ code: "description-sheet", message: "La memoria descriptiva no cabe en su recuadro de la hoja 2: va entera en una hoja adicional detrás del impreso." });
+    }
+    notes.push({
+      code: "clm-blanks",
+      message: `Quedan en blanco, para que los completes: el n.º de expediente, la acometida (la da la distribuidora), el tipo de CGP y de módulo de medida si no entran en esta memoria y la línea de tierra que no se haya descrito. En «Magnetotérmico o ICPM» va el interruptor general.${built.outdoorPages ? " En las hojas de alumbrado exterior van el uso y las luminarias por circuito: el tipo de alumbrado y los datos de eficiencia energética (apartado 2) los pones tú." : ""}${dossier.link.di.material === "aluminium" || (dossier.link.lga.present && dossier.link.lga.material === "aluminium") ? " La línea es de aluminio y el impreso trae «Cu» impreso junto a la sección: indícalo en la memoria descriptiva." : ""}`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
