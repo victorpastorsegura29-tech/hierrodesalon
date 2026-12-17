@@ -19,6 +19,7 @@ import { CERT_CANTABRIA_FILES, CERT_CANTABRIA_SOURCE, MTD_CANTABRIA_FILES, MTD_C
 import { CERT_CLM_FILES, CERT_CLM_SOURCE, MTD_CLM_FILES, MTD_CLM_SOURCE } from "@/lib/documentos/modelos/castilla-la-mancha/origen";
 import { CERT_EUSKADI_FILES, CERT_EUSKADI_SOURCE, MTD_EUSKADI_FILES, MTD_EUSKADI_SOURCE } from "@/lib/documentos/modelos/euskadi/origen";
 import { CERT_MURCIA_FILES, CERT_MURCIA_SOURCE, MTD_MURCIA_FILES, MTD_MURCIA_SOURCE } from "@/lib/documentos/modelos/murcia/origen";
+import { CERT_LA_RIOJA_FILES, CERT_LA_RIOJA_SOURCE, MTD_LA_RIOJA_FILES, MTD_LA_RIOJA_SOURCE } from "@/lib/documentos/modelos/la-rioja/origen";
 import { CERT_NAVARRA_FILES, CERT_NAVARRA_SOURCE, MTD_NAVARRA_FILES, MTD_NAVARRA_SOURCE } from "@/lib/documentos/modelos/navarra/origen";
 import { MTD_BALEARES_FILES, MTD_BALEARES_SOURCE } from "@/lib/documentos/modelos/baleares/origen";
 import { ELEC2_FILES, ELEC3_FILES, MTD_CATALUNA_SOURCE } from "@/lib/documentos/modelos/cataluna/origen";
@@ -60,8 +61,8 @@ export function offlinePages(): string[] {
 /** Archivos fijos que no salen en el HTML y hacen falta sin cobertura. */
 export function offlineAssets(): string[] {
   // Impresos oficiales de las comunidades: el PDF de fondo y una imagen por página
-  const forms = [MTD_VALENCIA_FILES, MTD_ANDALUCIA_FILES, MTD_MADRID_FILES, MTD_BALEARES_FILES, MTD_ARAGON_FILES, MTD_GALICIA_FILES, MTD_CANARIAS_FILES, MTD_EUSKADI_FILES, MTD_CLM_FILES, MTD_ASTURIAS_FILES, MTD_NAVARRA_FILES, MTD_CANTABRIA_FILES, MTD_MURCIA_FILES, ELEC3_FILES, ELEC2_FILES, CERT_EUSKADI_FILES, CERT_CLM_FILES, CERT_CANTABRIA_FILES, CERT_NAVARRA_FILES, CERT_MURCIA_FILES];
-  const formPages = [MTD_VALENCIA_SOURCE.pages, MTD_ANDALUCIA_SOURCE.pages, MTD_MADRID_SOURCE.pages, MTD_BALEARES_SOURCE.pages, MTD_ARAGON_SOURCE.pages, MTD_GALICIA_SOURCE.pages, MTD_CANARIAS_SOURCE.pages, MTD_EUSKADI_SOURCE.pages, MTD_CLM_SOURCE.pages, MTD_ASTURIAS_SOURCE.pages, MTD_NAVARRA_SOURCE.pages, MTD_CANTABRIA_SOURCE.pages, MTD_MURCIA_SOURCE.pages, MTD_CATALUNA_SOURCE.elec3.pages, MTD_CATALUNA_SOURCE.elec2.pages, CERT_EUSKADI_SOURCE.pages, CERT_CLM_SOURCE.pages, CERT_CANTABRIA_SOURCE.pages, CERT_NAVARRA_SOURCE.pages, CERT_MURCIA_SOURCE.pages];
+  const forms = [MTD_VALENCIA_FILES, MTD_ANDALUCIA_FILES, MTD_MADRID_FILES, MTD_BALEARES_FILES, MTD_ARAGON_FILES, MTD_GALICIA_FILES, MTD_CANARIAS_FILES, MTD_EUSKADI_FILES, MTD_CLM_FILES, MTD_ASTURIAS_FILES, MTD_NAVARRA_FILES, MTD_CANTABRIA_FILES, MTD_MURCIA_FILES, MTD_LA_RIOJA_FILES, ELEC3_FILES, ELEC2_FILES, CERT_EUSKADI_FILES, CERT_CLM_FILES, CERT_CANTABRIA_FILES, CERT_NAVARRA_FILES, CERT_MURCIA_FILES, CERT_LA_RIOJA_FILES];
+  const formPages = [MTD_VALENCIA_SOURCE.pages, MTD_ANDALUCIA_SOURCE.pages, MTD_MADRID_SOURCE.pages, MTD_BALEARES_SOURCE.pages, MTD_ARAGON_SOURCE.pages, MTD_GALICIA_SOURCE.pages, MTD_CANARIAS_SOURCE.pages, MTD_EUSKADI_SOURCE.pages, MTD_CLM_SOURCE.pages, MTD_ASTURIAS_SOURCE.pages, MTD_NAVARRA_SOURCE.pages, MTD_CANTABRIA_SOURCE.pages, MTD_MURCIA_SOURCE.pages, MTD_LA_RIOJA_SOURCE.pages, MTD_CATALUNA_SOURCE.elec3.pages, MTD_CATALUNA_SOURCE.elec2.pages, CERT_EUSKADI_SOURCE.pages, CERT_CLM_SOURCE.pages, CERT_CANTABRIA_SOURCE.pages, CERT_NAVARRA_SOURCE.pages, CERT_MURCIA_SOURCE.pages, CERT_LA_RIOJA_SOURCE.pages];
   const pages = forms.flatMap((files, form) => [files.pdf, ...Array.from({ length: formPages[form] }, (_, index) => files.image(index + 1))]);
   // Iconos de la app (los del manifest): el navegador solo los pide al
   // instalarla, así que se guardan de antemano.

@@ -216,6 +216,7 @@ function check(name, ok, detail = "") {
     { code: "navarra", name: "Navarra", folder: "navarra", pages: 5 },
     // En Murcia la hoja 3 (alumbrado exterior) solo va en esas instalaciones
     { code: "murcia", name: "Región de Murcia", folder: "murcia", pages: 8 },
+    { code: "la-rioja", name: "La Rioja", folder: "la-rioja", pages: 4 },
   ];
   for (const region of regions) {
     await page.locator("#tipo").getByLabel("Comunidad autónoma").selectOption(region.code);

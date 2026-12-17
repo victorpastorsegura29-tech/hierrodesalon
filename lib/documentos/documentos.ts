@@ -2,7 +2,7 @@
 // todos sus documentos (memoria, esquema unifilar, cálculos y borrador del
 // certificado), listos para la vista previa y para el PDF.
 
-import { calculateDossier, type DossierResult } from "./calculo";
+import { calculateDossier, isDwelling, type DossierResult } from "./calculo";
 import { buildCalculationSheet, buildCertificateDraft, buildGeneralMtd, buildUnifilarSheets, type SheetOptions } from "./modelos/hojas";
 import { buildMtdAndalucia } from "./modelos/andalucia/mtd";
 import { buildMtdAragon } from "./modelos/aragon/mtd";
@@ -12,6 +12,8 @@ import { buildMtdCanarias } from "./modelos/canarias/mtd";
 import { buildMtdCantabria } from "./modelos/cantabria/mtd";
 import { buildMtdCastillaLaMancha } from "./modelos/castilla-la-mancha/mtd";
 import { buildMtdGalicia } from "./modelos/galicia/mtd";
+import { buildMtdLaRioja } from "./modelos/la-rioja/mtd";
+import { buildCertificateLaRioja } from "./modelos/la-rioja/certificado";
 import { buildCertificateCantabria } from "./modelos/cantabria/certificado";
 import { buildCertificateClm } from "./modelos/castilla-la-mancha/certificado";
 import { buildCertificateEuskadi } from "./modelos/euskadi/certificado";
@@ -94,6 +96,12 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     name: "Illes Balears",
     mtd: "Impreso oficial de la Dirección General de Industria (memoria técnica de diseño 02.035, en castellano), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
     certificate: "Borrador con los datos del certificado: el oficial es el modelo normalizado 02.030 y se presenta, con la memoria, en la tramitación telemática de la UDIT.",
+  },
+  {
+    code: "la-rioja",
+    name: "La Rioja",
+    mtd: "Modelo oficial del Gobierno de La Rioja (memoria técnica de diseño Mod. BT-21, 4 hojas), relleno casilla a casilla, con el esquema unifilar en su hoja y los cálculos adjuntos.",
+    certificate: "Modelo oficial BT-20 del Gobierno de La Rioja, relleno casilla a casilla: se presenta, con la memoria, en el trámite de instalaciones de baja tensión.",
   },
   {
     code: "navarra",
@@ -465,6 +473,23 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
     }
+  } else if (dossier.region === "la-rioja") {
+    const built = buildMtdLaRioja(dossier, result, documentation);
+    mtd = built.file;
+    officialForm = true;
+    if (built.blockDiagram) {
+      notes.push({ code: "block-diagram", message: "El esquema unifilar no cabe en el recuadro de la hoja 4: se pone un diagrama de bloques y el unifilar completo va en la hoja adjunta, como dice la nota del impreso." });
+    }
+    if (built.receiversGrouped > 0) {
+      notes.push({ code: "receivers-grouped", message: `La tabla de receptores tiene 10 filas: los últimos ${built.receiversGrouped} circuitos van juntos en la fila «Resto», con su potencia sumada, y detallados en la hoja de cálculos.` });
+    }
+    notes.push({
+      code: "la-rioja-blanks",
+      message: `Quedan en blanco, para que los completes: las columnas de otra legislación de los receptores, la potencia ininterrumpible, si el garaje es comunitario o particular y su inspección periódica y el croquis del trazado (hoja 3), donde solo van tus notas. Los receptores son los circuitos del cuadro con su potencia. El uso va en la fila de la tabla de cada grupo de la ITC-BT-04 en el que entra la instalación (una vivienda en un edificio, en «Edificios destinados principalmente a viviendas»): revísalo. «Aparatos y materiales» dice que llevan marcado CE y cumplen las normas UNE (REBT, art. 6): compruébalo antes de firmar.${isDwelling(dossier.kind) ? " El Mod. BT-22 (previsión de cargas) es para un edificio de viviendas: si la memoria es de un edificio, añádelo tú." : ""}`,
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
   } else {
     mtd = buildGeneralMtd(dossier, result, documentation, options);
   }
@@ -515,6 +540,18 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
       code: "murcia-certificate-blanks",
       message:
         "Quedan en blanco, para que los completes: el tipo y el n.º de carné del instalador, la comunidad autónoma de su inscripción y de la de la empresa, el tipo de la empresa, el promotor (si no es el titular), el organismo de control (si hubo inspección), la tensión «Otra», la potencia que se amplía y la de antes (solo en ampliaciones y modificaciones), la potencia con instalación térmica y los equipos de generación y de almacenamiento de la hoja 2. La fecha de la memoria es la de la firma. La resistencia de aislamiento va en megaohmios (MΩ). El sello de la empresa y la firma van a mano.",
+    });
+    for (const item of built.overflow) {
+      certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "la-rioja") {
+    const built = buildCertificateLaRioja(dossier, result, documentation);
+    certificate = built.file;
+    officialCertificate = true;
+    certificateNotes.push({
+      code: "la-rioja-certificate-blanks",
+      message:
+        "Quedan en blanco, para que los completes: el n.º «BT» o «IBT» de una ampliación, la potencia ininterrumpible, el director de obra (solo con proyecto), el n.º de registro del instalador, el organismo de control (su n.º y razón social), la potencia instalada anterior de una ampliación y, en la tabla del reverso, los tipos de los que el expediente no sabe nada (líneas con apoyos de alta tensión, rótulos, cercas, clase de riesgo de incendio, quirófanos). Marca la declaración de la comunidad de propietarios si hay recarga de vehículo eléctrico en un edificio. La tabla del reverso va marcada en el tramo de potencia de cada grupo de la ITC-BT-04 en el que entra la instalación: revísala. El sello de la empresa y la firma van a mano.",
     });
     for (const item of built.overflow) {
       certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });

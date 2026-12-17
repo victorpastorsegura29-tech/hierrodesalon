@@ -9,12 +9,12 @@ import { BT19_AMBIENT_TEMPERATURE_C } from "@/lib/normativa/itc-bt-19";
 export const documentFaqs: Faq[] = [
   {
     question: "¿La memoria que sale es la oficial?",
-    answer: `En la Comunitat Valenciana, Andalucía, Aragón, Asturias, Canarias, Cantabria, Castilla-La Mancha, Cataluña, la Comunidad de Madrid, Galicia, las Illes Balears, Navarra, el País Vasco y la Región de Murcia, sí: los datos se escriben sobre el impreso oficial de la memoria técnica de diseño de cada comunidad (en Valencia, la edición ${MTD_VALENCIA_SOURCE.edition}; en Cataluña, los modelos ELEC-3 y ELEC-2; en Aragón, el modelo C0001), casilla a casilla, y el PDF queda listo para firmar. En el resto sale un modelo general con el contenido mínimo que pide la ITC-BT-04, que sirve de base pero no es el impreso de tu comunidad. Los modelos de las demás comunidades se irán añadiendo.`,
+    answer: `En la Comunitat Valenciana, Andalucía, Aragón, Asturias, Canarias, Cantabria, Castilla-La Mancha, Cataluña, la Comunidad de Madrid, Galicia, las Illes Balears, La Rioja, Navarra, el País Vasco y la Región de Murcia, sí: los datos se escriben sobre el impreso oficial de la memoria técnica de diseño de cada comunidad (en Valencia, la edición ${MTD_VALENCIA_SOURCE.edition}; en Cataluña, los modelos ELEC-3 y ELEC-2; en Aragón, el modelo C0001), casilla a casilla, y el PDF queda listo para firmar. En el resto sale un modelo general con el contenido mínimo que pide la ITC-BT-04, que sirve de base pero no es el impreso de tu comunidad. Los modelos de las demás comunidades se irán añadiendo.`,
   },
   {
     question: "¿Y el certificado de instalación o boletín?",
     answer:
-      "En Cantabria, Castilla-La Mancha, Navarra, el País Vasco y la Región de Murcia sale el modelo oficial del certificado, relleno casilla a casilla y listo para firmar. En las demás comunidades sale un borrador con todos los datos en el orden del certificado. No es el documento oficial: el certificado lo firma la empresa instaladora en el modelo o el trámite de su comunidad (en la Comunitat Valenciana, por ejemplo, lo genera el propio trámite telemático de la Generalitat). El borrador sirve para tener los datos y los cálculos preparados antes de entrar en el trámite, y explica cómo es en tu comunidad.",
+      "En Cantabria, Castilla-La Mancha, La Rioja, Navarra, el País Vasco y la Región de Murcia sale el modelo oficial del certificado, relleno casilla a casilla y listo para firmar. En las demás comunidades sale un borrador con todos los datos en el orden del certificado. No es el documento oficial: el certificado lo firma la empresa instaladora en el modelo o el trámite de su comunidad (en la Comunitat Valenciana, por ejemplo, lo genera el propio trámite telemático de la Generalitat). El borrador sirve para tener los datos y los cálculos preparados antes de entrar en el trámite, y explica cómo es en tu comunidad.",
   },
   {
     question: "¿Puedo corregir el PDF después de descargarlo?",
@@ -48,7 +48,7 @@ export function DocumentContent() {
       <h2>Qué hace</h2>
       <p>
         Rellenas los datos del titular, del emplazamiento y de la instalación, y la herramienta calcula las líneas, comprueba lo que exige el Reglamento electrotécnico para baja tensión
-        y prepara los documentos: la memoria técnica de diseño, el esquema unifilar, los cálculos justificativos y el certificado de instalación (sobre su modelo oficial en Cantabria, Castilla-La Mancha, Navarra, el País Vasco y la Región de Murcia; en las demás comunidades, un borrador).
+        y prepara los documentos: la memoria técnica de diseño, el esquema unifilar, los cálculos justificativos y el certificado de instalación (sobre su modelo oficial en Cantabria, Castilla-La Mancha, La Rioja, Navarra, el País Vasco y la Región de Murcia; en las demás comunidades, un borrador).
       </p>
       <p>
         A la derecha ves cada documento tal como saldrá en el PDF, y cambia mientras escribes. Las comprobaciones que no se cumplen aparecen arriba: al pulsar una, se abre el apartado
@@ -58,7 +58,7 @@ export function DocumentContent() {
       <h2>Qué documentos salen</h2>
       <ul>
         <li>
-          <strong>Memoria técnica de diseño.</strong> En la Comunitat Valenciana, Andalucía, Aragón, Asturias, Canarias, Cantabria, Castilla-La Mancha, Cataluña, la Comunidad de Madrid, Galicia, las Illes Balears, Navarra, el País Vasco y la Región de Murcia, sobre el impreso oficial de
+          <strong>Memoria técnica de diseño.</strong> En la Comunitat Valenciana, Andalucía, Aragón, Asturias, Canarias, Cantabria, Castilla-La Mancha, Cataluña, la Comunidad de Madrid, Galicia, las Illes Balears, La Rioja, Navarra, el País Vasco y la Región de Murcia, sobre el impreso oficial de
           cada comunidad. En las demás, un modelo general con el contenido de la ITC-BT-04.
         </li>
         <li>
@@ -70,7 +70,7 @@ export function DocumentContent() {
           artículo de cada una.
         </li>
         <li>
-          <strong>Certificado de instalación.</strong> En Cantabria, Castilla-La Mancha, Navarra, el País Vasco y la Región de Murcia, sobre el modelo oficial. En las demás, un borrador con los datos en el orden del certificado, para copiarlos al trámite de tu comunidad.
+          <strong>Certificado de instalación.</strong> En Cantabria, Castilla-La Mancha, La Rioja, Navarra, el País Vasco y la Región de Murcia, sobre el modelo oficial. En las demás, un borrador con los datos en el orden del certificado, para copiarlos al trámite de tu comunidad.
         </li>
       </ul>
 

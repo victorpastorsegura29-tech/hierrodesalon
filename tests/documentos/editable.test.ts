@@ -15,7 +15,7 @@ const loadTemplate: TemplateLoader = async (url) => new Uint8Array(readFileSync(
 const compare = process.env.DOCUMENTOS_COMPARAR;
 const DATE = new Date("2026-12-17T12:00:00Z");
 
-const REGIONS: ReadonlyArray<RegionCode> = ["valencia", "andalucia", "madrid", "cataluna", "baleares", "aragon", "asturias", "galicia", "canarias", "castilla-la-mancha", "euskadi", "navarra", "cantabria", "murcia"];
+const REGIONS: ReadonlyArray<RegionCode> = ["valencia", "andalucia", "madrid", "cataluna", "baleares", "aragon", "asturias", "galicia", "canarias", "castilla-la-mancha", "euskadi", "navarra", "cantabria", "murcia", "la-rioja"];
 
 describe("casillas editables en el PDF", () => {
   it.each(REGIONS)("el impreso de %s sale con campos de texto y casillas marcadas", async (region) => {

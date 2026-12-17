@@ -165,6 +165,8 @@ export interface FieldTextOptions {
   /** Tamaño de letra máximo; por defecto el de la casilla. */
   size?: number;
   font?: FontStyle;
+  /** «top»: el primer renglón pegado arriba (1 pt), para las casillas que siguen en el renglón de su rótulo. */
+  valign?: "top" | "middle";
 }
 
 /**
@@ -191,7 +193,7 @@ export function fieldText(field: FormField, value: string, options: FieldTextOpt
 
   const block = fitted.lines.length * fitted.size * lineHeight;
   // Primera línea base: bloque centrado en vertical (o pegado arriba si es una caja grande)
-  const top = field.multiline && field.h > 40 ? field.y + 3 : field.y + (field.h - block) / 2;
+  const top = options.valign === "top" ? field.y + 1 : field.multiline && field.h > 40 ? field.y + 3 : field.y + (field.h - block) / 2;
   const single = fitted.lines.length === 1;
   const items: TextItem[] = fitted.lines.map((line, index) => {
     const baseline = top + index * fitted.size * lineHeight + fitted.size * 0.82;
