@@ -421,6 +421,9 @@ export function certificateNotice(region: RegionCode): string {
   if (region === "navarra") {
     return "Borrador para preparar el certificado. No es el documento oficial: en Navarra el certificado de instalación es el modelo Fc7.09.009.BT del Gobierno de Navarra, lo firma el instalador habilitado de la empresa instaladora y se presenta, con la memoria técnica de diseño (Fc7.09.008.BT), en el trámite de registro de instalaciones eléctricas de baja tensión.";
   }
+  if (region === "murcia") {
+    return "Borrador para preparar el certificado. No es el documento oficial: en la Región de Murcia el certificado de instalación es el modelo de la CARM de septiembre de 2020, lo firma el instalador habilitado de la empresa instaladora y se presenta, con la memoria técnica de diseño (IEBT, junio de 2021), en el procedimiento 0019 de la sede electrónica.";
+  }
   if (region === "asturias") {
     return "Borrador para preparar el certificado. No es el documento oficial: en Asturias el certificado de instalación lo hace la empresa instaladora en la Plataforma CIE del Principado (tramitación telemática), donde se adjunta la memoria técnica de diseño.";
   }

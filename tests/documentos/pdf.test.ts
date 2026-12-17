@@ -143,6 +143,15 @@ describe("PDF de los documentos", () => {
     expect(pdf.getPage(2).getSize().height).toBeCloseTo(841.89, 0);
   });
 
+  it.each(["dwelling", "premises"] as const)("genera el PDF del ejemplo %s sobre el impreso murciano", async (name) => {
+    const { bytes, pages } = await examplePdf(name, "murcia");
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBe(pages);
+    expect(pdf.getPage(0).getSize().width).toBeCloseTo(595.32, 0);
+    // Sin alumbrado exterior no va la hoja 3: la de cálculos (8 del impreso) es la 7.ª y es apaisada
+    expect(pdf.getPage(6).getSize().width).toBeCloseTo(842.04, 0);
+  });
+
   it("genera el PDF del modelo general, sin impreso de fondo", async () => {
     const { bytes } = await examplePdf("dwelling", "general");
     expect(new TextDecoder("latin1").decode(bytes.slice(0, 5))).toBe("%PDF-");

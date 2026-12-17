@@ -18,6 +18,7 @@ import { buildCertificateEuskadi } from "./modelos/euskadi/certificado";
 import { buildMtdEuskadi } from "./modelos/euskadi/mtd";
 import { buildMtdCataluna, CATALUNA_MAX_CIRCUITS } from "./modelos/cataluna/mtd";
 import { buildMtdMadrid } from "./modelos/madrid/mtd";
+import { buildMtdMurcia } from "./modelos/murcia/mtd";
 import { buildMtdNavarra } from "./modelos/navarra/mtd";
 import { buildMtdValencia } from "./modelos/valencia/mtd";
 import type { DocFile } from "./pagina";
@@ -97,6 +98,12 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     name: "Navarra",
     mtd: "Modelo oficial del Gobierno de Navarra (memoria técnica Fc7.09.008.BT, 5 hojas), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
     certificate: "Borrador con los datos del certificado: el oficial es el modelo Fc7.09.009.BT del Gobierno de Navarra y se presenta, con la memoria, en el trámite de registro de instalaciones de baja tensión.",
+  },
+  {
+    code: "murcia",
+    name: "Región de Murcia",
+    mtd: "Modelo oficial de la CARM (memoria técnica de diseño IEBT de junio de 2021, 8 hojas y 1 más de alumbrado exterior), relleno casilla a casilla, con el esquema unifilar (anexo III) y los cálculos (anexo IV) en sus hojas.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo de la CARM de septiembre de 2020 y se presenta, con la memoria, en el procedimiento 0019 de la sede electrónica.",
   },
   {
     code: "euskadi",
@@ -429,6 +436,29 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     notes.push({
       code: "navarra-blanks",
       message: "El croquis y el esquema unifilar son modelos A3 aparte en Navarra: el unifilar va en las hojas adjuntas. Quedan en blanco, para que los completes: el n.º de expediente, las coordenadas UTM, el polígono, la parcela, la subárea y la unidad urbana, el tipo IND, el grupo y la clase de instalación (tablas del Gobierno de Navarra), la placa del cuadro general, el ICP, la acometida (la da la distribuidora), la potencia ininterrumpible, la categoría de sobretensiones, el grado de protección de los contadores, las unidades funcionales de mando y de telecomunicaciones, las dimensiones de los electrodos, el conductor equipotencial y el presupuesto. Van puestos acometida en BT y esquema TT (suministro de la red de la distribuidora, ITC-BT-08): revísalos. El nombre del instalador se parte en nombre y apellidos (los dos últimos apellidos): corrígelo si no es así.",
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "murcia") {
+    const built = buildMtdMurcia(dossier, result, documentation);
+    mtd = built.file;
+    officialForm = true;
+    if (built.annexCodes.length > 0) {
+      notes.push({
+        code: "circuits-in-annex",
+        message: `El esquema unifilar (anexo III) y los cálculos (anexo IV) del impreso tienen 12 circuitos: ${built.annexCodes.join(", ")} ${built.annexCodes.length === 1 ? "va" : "van"} solo en el esquema unifilar y la hoja de cálculos adjuntos.`,
+      });
+    }
+    if (built.rcdsInAnnex > 0) {
+      notes.push({ code: "rcds-in-annex", message: `El esquema unifilar del impreso tiene sitio para 3 diferenciales: ${built.rcdsInAnnex === 1 ? "el otro va" : `los otros ${built.rcdsInAnnex} van`} en el esquema unifilar adjunto.` });
+    }
+    if (built.descriptionSheet) {
+      notes.push({ code: "description-sheet", message: "La breve descripción no cabe en los renglones de la hoja 2: sigue entera en una hoja adicional detrás del impreso." });
+    }
+    notes.push({
+      code: "murcia-blanks",
+      message: `Los planos de situación, de emplazamiento y en planta (anexos I y II) los pones tú: van marcados en «Anexos que se acompañan». Quedan en blanco, para que los completes: el «Tipo» y la comunidad autónoma de la inscripción de la empresa y del instalador, el código postal de la empresa, el n.º de registro o expediente BT anterior (solo en ampliaciones y modificaciones), la superficie ocupable de los locales de pública concurrencia, el presupuesto, el factor de simultaneidad de cada tramo y el interruptor de control de potencia (lo pone la distribuidora). El grupo de la ITC-BT-04 va con las letras del apartado 3.1 en las que entra la instalación, aunque no llegue a sus límites: revísalo.${built.outdoorPage ? " En la hoja 3, de alumbrado exterior, van las luminarias por circuitos: completa la eficiencia, el rendimiento y los datos de eficiencia energética." : ""}`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });

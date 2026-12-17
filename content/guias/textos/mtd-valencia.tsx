@@ -99,7 +99,7 @@ export function Content() {
       <p>
         El <Link href="/documentos">generador de memoria y boletín</Link> rellena el impreso valenciano casilla a casilla con
         tus datos, calcula las líneas, dibuja el unifilar y prepara un borrador del certificado para copiarlo al trámite.
-        También rellena los impresos oficiales de Andalucía, Aragón, Asturias, Canarias, Cantabria, Castilla-La Mancha, Cataluña, la Comunidad de Madrid, Galicia, las Illes Balears, Navarra y el País Vasco; en el resto de
+        También rellena los impresos oficiales de Andalucía, Aragón, Asturias, Canarias, Cantabria, Castilla-La Mancha, Cataluña, la Comunidad de Madrid, Galicia, las Illes Balears, Navarra, el País Vasco y la Región de Murcia; en el resto de
         comunidades sale un modelo general con el contenido de la ITC-BT-04. Si partes de un plano, la{" "}
         <Link href="/planos">medición sobre plano</Link> le pasa los metros de cada circuito.
       </p>

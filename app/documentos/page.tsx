@@ -7,7 +7,7 @@ import { DocumentWorkspace } from "./workspace";
 const path = "/documentos";
 
 const description =
-  "Rellena los datos de la instalación y obtén la memoria técnica de diseño, el esquema unifilar, los cálculos y el borrador del certificado, listos en PDF.";
+  "Rellena los datos de la instalación y obtén la memoria técnica de diseño, el esquema unifilar, los cálculos y el certificado de instalación, listos en PDF.";
 
 export const metadata: Metadata = {
   // Menos de 60 caracteres con el nombre del sitio

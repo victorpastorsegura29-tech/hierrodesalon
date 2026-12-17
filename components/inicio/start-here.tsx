@@ -105,7 +105,7 @@ export function StartHere() {
             href="/documentos"
             eyebrow="Memorias y documentos"
             title="La memoria técnica y el boletín, listos en PDF"
-            text="Memoria técnica de diseño con esquema unifilar y cálculos, y el borrador del certificado. En trece comunidades, en su impreso oficial."
+            text="Memoria técnica de diseño con esquema unifilar y cálculos, y el certificado. En catorce comunidades, la memoria va en su impreso oficial."
             action="Hacer una memoria"
             image={homeImages.singleLine}
             alt="Esquema unifilar de una vivienda hecho con la web"
