@@ -1,5 +1,6 @@
 # Prepara el .docx de la memoria técnica de diseño de Cantabria (Mod. MTD-BT,
-# Anexo II) para convertirlo a PDF con LibreOffice.
+# Anexo II), y también el del certificado (Mod. CI-BT, Anexo IV), que tiene la
+# misma cabecera, para convertirlos a PDF con LibreOffice.
 #
 # La cabecera de la primera hoja es un grupo (escudo, «GOBIERNO de CANTABRIA»
 # y la consejería): LibreOffice coloca mal los cuadros de texto de los grupos

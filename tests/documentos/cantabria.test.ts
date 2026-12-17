@@ -103,10 +103,10 @@ describe("impreso de Cantabria (memoria técnica de diseño)", () => {
     expect(cantabriaAddress("Mayor, 3").streetType).toBe("");
   });
 
-  it("se elige en el expediente y el certificado explica el trámite cántabro", () => {
+  it("se elige en el expediente y el certificado también va sobre el modelo cántabro", () => {
     const set = buildDocuments(cantabria("dwelling"));
     expect(set.officialForm).toBe(true);
     expect(set.notes.map((note) => note.code)).toContain("cantabria-blanks");
-    expect(set.certificate.pages.flatMap((page) => page.items.flatMap((item) => (item.kind === "text" ? [item.text] : []))).join(" ")).toContain("CI-BT");
+    expect(set.officialCertificate).toBe(true);
   });
 });

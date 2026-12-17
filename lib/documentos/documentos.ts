@@ -12,6 +12,7 @@ import { buildMtdCanarias } from "./modelos/canarias/mtd";
 import { buildMtdCantabria } from "./modelos/cantabria/mtd";
 import { buildMtdCastillaLaMancha } from "./modelos/castilla-la-mancha/mtd";
 import { buildMtdGalicia } from "./modelos/galicia/mtd";
+import { buildCertificateCantabria } from "./modelos/cantabria/certificado";
 import { buildCertificateClm } from "./modelos/castilla-la-mancha/certificado";
 import { buildCertificateEuskadi } from "./modelos/euskadi/certificado";
 import { buildMtdEuskadi } from "./modelos/euskadi/mtd";
@@ -59,7 +60,7 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     code: "cantabria",
     name: "Cantabria",
     mtd: "Modelo oficial del Gobierno de Cantabria (memoria técnica de diseño MTD-BT, anexo II, 3 hojas), relleno casilla a casilla, con el esquema unifilar (anexo 1) y los cálculos adjuntos.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo CI-BT (anexo IV) del Gobierno de Cantabria y se presenta, con la memoria, en la inscripción en el registro de instalaciones de baja tensión.",
+    certificate: "Modelo oficial CI-BT (anexo IV) del Gobierno de Cantabria, relleno casilla a casilla: se presenta, con la memoria, en la inscripción en el registro de instalaciones de baja tensión.",
   },
   {
     code: "castilla-la-mancha",
@@ -458,6 +459,18 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     certificateNotes.push({
       code: "clm-certificate-blanks",
       message: `Quedan en blanco, para que los completes: el bloque, el portal, la escalera y el punto kilométrico, el complemento de la dirección, las coordenadas UTM, la potencia no interrumpible (solo si se contrata con maxímetro), la fecha de verificación, el aislamiento entre conductores (la medida que tienes va en «con tierra»), los apellidos de la empresa (la razón social va entera) y el organismo de control. Si el titular es una persona, el nombre se parte en nombre y dos apellidos: corrígelo si no es así.${built.useNumber === null ? " El uso va con palabras: si está en la lista de las instrucciones (hoja 2), pon su número." : ""}`,
+    });
+    for (const item of built.overflow) {
+      certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "cantabria") {
+    const built = buildCertificateCantabria(dossier, result, documentation);
+    certificate = built.file;
+    officialCertificate = true;
+    certificateNotes.push({
+      code: "cantabria-certificate-blanks",
+      message:
+        "Quedan en blanco, para que los completes: el n.º «BT-», la instalación sin CUPS (festejos, red de distribución...), el punto de conexión de la acometida (lo da la distribuidora), la razón social del organismo de control y la fecha de su certificado, y el n.º de carné del instalador. Una ampliación o una modificación van marcadas en «Otras»: si es un aumento de potencia o una modificación de importancia, márcalo en su casilla. La resistencia de tierra es la medida en la verificación.",
     });
     for (const item of built.overflow) {
       certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
