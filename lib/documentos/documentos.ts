@@ -7,6 +7,7 @@ import { buildCalculationSheet, buildCertificateDraft, buildGeneralMtd, buildUni
 import { buildMtdAndalucia } from "./modelos/andalucia/mtd";
 import { buildMtdAragon } from "./modelos/aragon/mtd";
 import { buildMtdBaleares } from "./modelos/baleares/mtd";
+import { buildMtdCanarias } from "./modelos/canarias/mtd";
 import { buildMtdGalicia } from "./modelos/galicia/mtd";
 import { buildMtdCataluna, CATALUNA_MAX_CIRCUITS } from "./modelos/cataluna/mtd";
 import { buildMtdMadrid } from "./modelos/madrid/mtd";
@@ -34,6 +35,12 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     name: "Aragón",
     mtd: "Modelo oficial del Gobierno de Aragón C0001 (memoria técnica de diseño, versión 2), relleno casilla a casilla.",
     certificate: "Borrador con los datos del certificado: el oficial es el modelo C0004 y se presenta, con la memoria, en la comunicación de puesta en servicio.",
+  },
+  {
+    code: "canarias",
+    name: "Canarias",
+    mtd: "Impreso oficial del Gobierno de Canarias (memoria técnica de diseño MTD BT de 2023, 11 hojas), relleno casilla a casilla.",
+    certificate: "Borrador con los datos del certificado: el oficial es el modelo CI BT del Gobierno de Canarias y se presenta, con la memoria, por la tramitación telemática.",
   },
   {
     code: "cataluna",
@@ -245,6 +252,32 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     notes.push({
       code: "galicia-blanks",
       message: "El impreso está solo en gallego; los datos van en castellano, que también vale. Quedan en blanco, para que los completes: el n.º de expediente, la fila de la acometida (la da la distribuidora) y las de líneas secundarias (no hay subcuadros), y los dibujos del plano de emplazamiento (hoja 2) y del croquis del trazado (hoja 5), donde solo van tus notas.",
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "canarias") {
+    const built = buildMtdCanarias(dossier, result);
+    mtd = built.file;
+    officialForm = true;
+    if (built.blockDiagram) {
+      notes.push({
+        code: "block-diagram",
+        message: "El esquema unifilar no cabe en el recuadro de la hoja 8: se pone un diagrama de bloques, se marca «Se adjuntan hojas complementarias de esquema unifilar» y el unifilar completo va en la hoja adjunta.",
+      });
+    }
+    if (built.annexCodes.length > 0) {
+      notes.push({
+        code: "circuits-in-annex",
+        message: `El cuadro resumen de cálculo de la hoja 6 pide los circuitos más importantes y tiene filas contadas: van los de mayor caída y más potencia, y ${built.annexCodes.join(", ")} ${built.annexCodes.length === 1 ? "va" : "van"} solo en la hoja de cálculos adjunta (se marca «Se adjuntan hojas complementarias de cálculos de circuitos»).`,
+      });
+    }
+    if (built.loadsGrouped > 0) {
+      notes.push({ code: "receivers-grouped", message: "La tabla de receptores del impreso tiene filas contadas: los circuitos que no caben van juntos en la última fila, «Resto», con su potencia sumada." });
+    }
+    notes.push({
+      code: "canarias-blanks",
+      message: "Quedan en blanco, para que los completes: el n.º de instalación y de expediente, la isla y el n.º de plantas, la acometida (la da la distribuidora), la clase de aislamiento y el «tipo» del modo de instalación (notas 1 y 2 del impreso), la intensidad de cortocircuito, el suministro de emergencia, el presupuesto, el n.º de documentos de la memoria y los dibujos de los croquis (hojas 7 y 9), donde solo van tus notas. La hoja 10 (página complementaria) va en blanco por si la necesitas. La hoja 11 trae impreso «En Las Palmas a»: si firmas en otro sitio, corrígelo a mano.",
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
