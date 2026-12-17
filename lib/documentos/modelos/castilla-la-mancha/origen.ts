@@ -41,3 +41,35 @@ export const MTD_CLM_FILES = {
   pdf: "/impresos/castilla-la-mancha/mtd-base.pdf",
   image: (page: number) => `/impresos/castilla-la-mancha/mtd-${page}.png`,
 } as const;
+
+/**
+ * Certificado de instalación eléctrica del mismo procedimiento: Word (.docx)
+ * de 2 hojas (certificado e instrucciones), del 5 de junio de 2019, con
+ * declaración responsable del instalador.
+ */
+export const CERT_CLM_SOURCE = {
+  procedure: "1002270 · Instalaciones de baja tensión (eDice-bt)",
+  procedureUrl: "https://www.jccm.es/tramites/1002270",
+  form: "Certificado de Instalación Eléctrica (modelo de 5 de junio de 2019, 2 hojas)",
+  downloadUrl: "https://www.jccm.es/tramites/descarga/3549/SJE4_29581.DOCX",
+  downloadedAt: "2026-12-17",
+  sha256: "8db27d55d85836a5aa73fbf8e0c7826c2a9bde3c10f8b08db20f8aec09f03aff",
+  pages: 2,
+  /** A4 tal como sale de LibreOffice. */
+  pageSize: { width: 595.3, height: 841.89 },
+} as const;
+
+// Cómo se rehace (ver scripts/documentos/):
+//   1. Descargar el .docx en una carpeta vacía fuera del repositorio.
+//   2. python3 -I scripts/documentos/certificado-castilla-la-mancha.py SJE4_29581.DOCX certificado-clm.docx
+//      (acerca al borde el pie vacío para que la firma quepa en la hoja 1, como en Word)
+//   3. soffice --headless --convert-to pdf certificado-clm.docx   (LibreOffice 24.2; 2 hojas)
+//   4. python3 -I scripts/documentos/preparar-impreso.py certificado-clm.pdf public/impresos/castilla-la-mancha/certificado-base.pdf
+//   5. pdftoppm -r 130 -gray -png certificado-base.pdf p   y   preparar-impreso.py --png p-N.png public/impresos/castilla-la-mancha/certificado-N.png
+//   Las casillas están medidas en certificado.ts (CERT_CLM_CELLS).
+
+/** Archivos del impreso del certificado dentro de /public. */
+export const CERT_CLM_FILES = {
+  pdf: "/impresos/castilla-la-mancha/certificado-base.pdf",
+  image: (page: number) => `/impresos/castilla-la-mancha/certificado-${page}.png`,
+} as const;

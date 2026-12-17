@@ -125,10 +125,10 @@ describe("modelo de Castilla-La Mancha (memoria técnica de diseño)", () => {
     expect(inField(built.file, P6.totalKw)).toHaveLength(1);
   });
 
-  it("se elige en el expediente y el certificado explica el modelo de la Junta", () => {
+  it("se elige en el expediente y el certificado también va sobre el modelo de la Junta", () => {
     const set = buildDocuments(clm("dwelling"));
     expect(set.officialForm).toBe(true);
     expect(set.notes.map((note) => note.code)).toContain("clm-blanks");
-    expect(set.certificate.pages.flatMap((page) => page.items.flatMap((item) => (item.kind === "text" ? [item.text] : []))).join(" ")).toContain("Castilla-La Mancha");
+    expect(set.officialCertificate).toBe(true);
   });
 });

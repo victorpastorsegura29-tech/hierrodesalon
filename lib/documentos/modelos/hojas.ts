@@ -424,9 +424,6 @@ export function certificateNotice(region: RegionCode): string {
   if (region === "navarra") {
     return "Borrador para preparar el certificado. No es el documento oficial: en Navarra el certificado de instalación es el modelo Fc7.09.009.BT del Gobierno de Navarra, lo firma el instalador habilitado de la empresa instaladora y se presenta, con la memoria técnica de diseño (Fc7.09.008.BT), en el trámite de registro de instalaciones eléctricas de baja tensión.";
   }
-  if (region === "castilla-la-mancha") {
-    return "Borrador para preparar el certificado. No es el documento oficial: en Castilla-La Mancha el certificado de instalación es el modelo «Certificado de Instalación Eléctrica» de la Junta, lo firma la empresa instaladora y se presenta, con la memoria técnica de diseño, junto a la declaración responsable del trámite 1002270 de la sede electrónica.";
-  }
   if (region === "asturias") {
     return "Borrador para preparar el certificado. No es el documento oficial: en Asturias el certificado de instalación lo hace la empresa instaladora en la Plataforma CIE del Principado (tramitación telemática), donde se adjunta la memoria técnica de diseño.";
   }

@@ -53,7 +53,8 @@ function systemOption(line: Pick<Line, "method"> & { system?: string }, surfaceH
   return "";
 }
 
-const PARTICLES = new Set(["de", "del", "la", "las", "los", "y", "i"]);
+/** Partículas que van con el apellido siguiente: «de la Fuente». */
+export const PARTICLES = new Set(["de", "del", "la", "las", "los", "y", "i"]);
 
 /**
  * Parte un nombre completo en nombre y apellidos para las casillas del

@@ -12,6 +12,7 @@ import { buildMtdCanarias } from "./modelos/canarias/mtd";
 import { buildMtdCantabria } from "./modelos/cantabria/mtd";
 import { buildMtdCastillaLaMancha } from "./modelos/castilla-la-mancha/mtd";
 import { buildMtdGalicia } from "./modelos/galicia/mtd";
+import { buildCertificateClm } from "./modelos/castilla-la-mancha/certificado";
 import { buildCertificateEuskadi } from "./modelos/euskadi/certificado";
 import { buildMtdEuskadi } from "./modelos/euskadi/mtd";
 import { buildMtdCataluna, CATALUNA_MAX_CIRCUITS } from "./modelos/cataluna/mtd";
@@ -64,7 +65,7 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     code: "castilla-la-mancha",
     name: "Castilla-La Mancha",
     mtd: "Modelo oficial de la Junta (memoria técnica de diseño de la sede electrónica, 5 hojas, y 2 más de alumbrado exterior), relleno casilla a casilla, con el esquema unifilar en su hoja.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo «Certificado de Instalación Eléctrica» de la Junta y se presenta, con la memoria, junto a la declaración responsable del trámite 1002270.",
+    certificate: "Modelo oficial de la Junta («Certificado de Instalación Eléctrica», 2 hojas), relleno casilla a casilla: se presenta, con la memoria, junto a la declaración responsable del trámite 1002270.",
   },
   {
     code: "cataluna",
@@ -446,6 +447,17 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
       code: "euskadi-certificate-blanks",
       message:
         "Quedan en blanco, para que los completes: el n.º de carné del instalador, el suministro complementario, las instalaciones agrupadas (solo en edificios completos), los puntos de recarga de vehículo eléctrico, la declaración de desclasificación del garaje y la casilla «Ver documento adjunto». La resistencia de aislamiento medida va en «Observaciones». El sello de la empresa y la firma del instalador van a mano.",
+    });
+    for (const item of built.overflow) {
+      certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "castilla-la-mancha") {
+    const built = buildCertificateClm(dossier, result, documentation);
+    certificate = built.file;
+    officialCertificate = true;
+    certificateNotes.push({
+      code: "clm-certificate-blanks",
+      message: `Quedan en blanco, para que los completes: el bloque, el portal, la escalera y el punto kilométrico, el complemento de la dirección, las coordenadas UTM, la potencia no interrumpible (solo si se contrata con maxímetro), la fecha de verificación, el aislamiento entre conductores (la medida que tienes va en «con tierra»), los apellidos de la empresa (la razón social va entera) y el organismo de control. Si el titular es una persona, el nombre se parte en nombre y dos apellidos: corrígelo si no es así.${built.useNumber === null ? " El uso va con palabras: si está en la lista de las instrucciones (hoja 2), pon su número." : ""}`,
     });
     for (const item of built.overflow) {
       certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
