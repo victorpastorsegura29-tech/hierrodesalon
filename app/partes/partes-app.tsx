@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { FileDown, PackagePlus, PenLine, Plus, Trash2, Unlock } from "lucide-react";
 import { TextAreaField, TextField } from "@/components/agenda/campos";
 import { MeasureField } from "@/components/calculadora/measure-field";
+import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { Notice } from "@/components/calculadora/notice";
 import { ToggleField } from "@/components/calculadora/toggle-field";
 import { SignaturePad } from "@/components/partes/signature-pad";
@@ -82,6 +83,7 @@ function PartesEditor() {
   const [signer, setSigner] = useState("");
   const [saveError, setSaveError] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const branding = usePdfBranding();
 
   // Se guarda solo, un momento después de cada cambio
   useEffect(() => {
@@ -166,7 +168,7 @@ function PartesEditor() {
     setDownloading(true);
     try {
       const { workOrderPdf } = await import("@/lib/partes/pdf");
-      const bytes = await workOrderPdf(order);
+      const bytes = await workOrderPdf(order, undefined, branding);
       const blob = new Blob([bytes.slice().buffer], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");

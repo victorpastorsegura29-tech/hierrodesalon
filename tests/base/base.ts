@@ -99,7 +99,17 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     }
   }
 
-  const call = async <T>(role: string, userId: string | null, fn: string, args: Record<string, unknown>): Promise<T> => {
+  // Hay una sola conexión: las llamadas van de una en una para que el papel de una no se cuele en otra.
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(task: () => Promise<T>): Promise<T> => {
+    const next = turn.then(task, task);
+    turn = next.catch(() => undefined);
+    return next;
+  };
+
+  const call = <T>(role: string, userId: string | null, fn: string, args: Record<string, unknown>): Promise<T> => inTurn(() => callNow<T>(role, userId, fn, args));
+
+  const callNow = async <T>(role: string, userId: string | null, fn: string, args: Record<string, unknown>): Promise<T> => {
     const names = Object.keys(args);
     const casts = ARGUMENT_CASTS[fn] ?? {};
     const list = names.map((name, index) => `${name} => $${index + 1}${casts[name] ? `::${casts[name]}` : ""}`).join(", ");
@@ -118,26 +128,30 @@ export async function createTestDatabase(): Promise<TestDatabase> {
 
   return {
     db,
-    async createUser(email, options = {}) {
+    createUser(email, options = {}) {
       const confirmed = options.confirmed ?? true;
-      const result = await db.query<{ id: string }>(
-        "insert into auth.users (email, email_confirmed_at) values ($1, $2) returning id",
-        [email, confirmed ? new Date().toISOString() : null],
-      );
-      return result.rows[0].id;
+      return inTurn(async () => {
+        const result = await db.query<{ id: string }>("insert into auth.users (email, email_confirmed_at) values ($1, $2) returning id", [
+          email,
+          confirmed ? new Date().toISOString() : null,
+        ]);
+        return result.rows[0].id;
+      });
     },
     rpc: (userId, fn, args = {}) => call(userId ? "authenticated" : "anon", userId, fn, args),
     serverRpc: (fn, args = {}) => call("service_role", null, fn, args),
-    async admin<T>(sql: string, params: unknown[] = []) {
-      return (await db.query<T>(sql, params)).rows;
+    admin<T>(sql: string, params: unknown[] = []) {
+      return inTurn(async () => (await db.query<T>(sql, params)).rows);
     },
-    async queryAs<T>(role: "anon" | "authenticated", userId: string | null, sql: string) {
-      await db.exec(`set role ${role}; select set_config('request.jwt.claim.sub', '${userId ?? ""}', false);`);
-      try {
-        return (await db.query<T>(sql)).rows;
-      } finally {
-        await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);");
-      }
+    queryAs<T>(role: "anon" | "authenticated", userId: string | null, sql: string) {
+      return inTurn(async () => {
+        await db.exec(`set role ${role}; select set_config('request.jwt.claim.sub', '${userId ?? ""}', false);`);
+        try {
+          return (await db.query<T>(sql)).rows;
+        } finally {
+          await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);");
+        }
+      });
     },
   };
 }

@@ -4,17 +4,20 @@
 // y borrador del certificado) y descarga en PDF. La vista previa y el PDF
 // salen del mismo modelo de página, así que coinciden.
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, Maximize2, Minimize2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { LimitNotice } from "@/components/cuentas/limites";
 import { Button } from "@/components/ui/button";
+import { refreshAccount } from "@/lib/cuentas/cuenta";
 import { limitsActive, requestDocument, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
-import type { DocumentSet } from "@/lib/documentos/documentos";
+import { buildDocuments, type DocumentSet } from "@/lib/documentos/documentos";
 import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
 import type { DocFile } from "@/lib/documentos/pagina";
 import type { Dossier } from "@/lib/documentos/tipos";
+import type { BrandLogo } from "@/lib/marca/marca";
 import { cn } from "@/lib/utils";
 import { SaveError, saveFile } from "./descargar";
 import { PagePreview } from "./vista-pagina";
@@ -50,10 +53,23 @@ interface DocumentsViewProps {
   dossier: Dossier;
   /** Carpeta de la que cuelgan los impresos (vacía en la web). */
   assetBase: string;
+  /** Logo guardado en la cuenta, lo incluya o no el plan. */
+  logo?: BrandLogo | null;
+  /** La vista previa ya va con el logo y sin la marca de InstalaCalc (Pro o expediente pagado). */
+  ownBranding?: boolean;
+  /** Hay alguien dentro: se le puede decir dónde poner su logo. */
+  signedIn?: boolean;
   className?: string;
 }
 
-export function DocumentsView({ set, dossier, assetBase, className }: DocumentsViewProps) {
+const FILE_OF: Record<TabId, (set: DocumentSet) => DocFile> = {
+  mtd: (set) => set.mtd,
+  unifilar: (set) => set.unifilar,
+  calculos: (set) => set.calculations,
+  certificado: (set) => set.certificate,
+};
+
+export function DocumentsView({ set, dossier, assetBase, logo = null, ownBranding = false, signedIn = false, className }: DocumentsViewProps) {
   const [tab, setTab] = useState<TabId>("mtd");
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState<"all" | "one" | null>(null);
@@ -70,7 +86,7 @@ export function DocumentsView({ set, dossier, assetBase, className }: DocumentsV
   const active = tabs.find((candidate) => candidate.id === tab) ?? tabs[0];
   const holder = slug(dossier.holder.name) || "expediente";
 
-  const download = async (files: ReadonlyArray<DocFile>, fileName: string, which: "all" | "one") => {
+  const download = async (ids: ReadonlyArray<TabId>, fileName: string, which: "all" | "one") => {
     setBusy(which);
     setError(null);
     setBlocked(null);
@@ -78,16 +94,24 @@ export function DocumentsView({ set, dossier, assetBase, className }: DocumentsV
     try {
       // Con los pagos encendidos, cada expediente nuevo gasta uno de los
       // documentos del plan (los ejemplos no). Volver a descargarlo no gasta.
-      let unbranded = false;
+      // Con marca propia (logo del instalador y sin «Hecho con InstalaCalc»):
+      // lo que ya enseña la vista previa, salvo que esta descarga diga otra cosa.
+      let own = ownBranding;
       if (limitsActive() && !isExampleDossier(dossier)) {
         const allowance = await requestDocument(await sha256Hex(dossierIdentity(dossier)));
         if (!allowance.ok) {
           setBlocked(allowance.reason);
           return;
         }
-        unbranded = allowance.source === "plan" || allowance.source === "pack";
+        own = allowance.source === "plan" || allowance.source === "pack";
         setAllowanceNote(allowanceText(allowance));
+        // Lo pagado cambia lo que enseña la cuenta (documentos que quedan, expedientes con logo)
+        void refreshAccount();
       }
+      // Si la descarga sale distinta de la vista previa (se acaba de pagar con un
+      // documento suelto, o el plan ha cambiado), se preparan otra vez las hojas.
+      const source = own === ownBranding ? set : buildDocuments(dossier, { logo: own ? logo : null });
+      const files = ids.map((id) => FILE_OF[id](source));
       // pdf-lib solo se descarga cuando se pide el primer PDF
       const { renderPdf } = await import("@/lib/documentos/pdf");
       const bytes = await renderPdf(
@@ -97,7 +121,7 @@ export function DocumentsView({ set, dossier, assetBase, className }: DocumentsV
           if (!response.ok) throw new Error(`No se ha podido leer el impreso (${response.status})`);
           return new Uint8Array(await response.arrayBuffer());
         },
-        { author: dossier.installer.company || dossier.installer.installerName || undefined, subject: "Instalación eléctrica en baja tensión", unbranded },
+        { author: dossier.installer.company || dossier.installer.installerName || undefined, subject: "Instalación eléctrica en baja tensión", unbranded: own },
       );
       const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
       await saveFile(fileName, new Blob([buffer], { type: "application/pdf" }));
@@ -188,7 +212,7 @@ export function DocumentsView({ set, dossier, assetBase, className }: DocumentsV
           {active.file.pages.map((page, index) => (
             <li key={index} className={cn(!expanded && active.file.pages.length > 1 && "w-[88%] shrink-0 snap-center lg:w-auto", !expanded && active.file.pages.length === 1 && "w-full shrink-0")}>
               <div className="overflow-hidden rounded-[3px] border border-border shadow-card">
-                <PagePreview page={page} assetBase={assetBase} />
+                <PagePreview page={page} assetBase={assetBase} unbranded={ownBranding} />
               </div>
               <p className="mt-1 text-center text-xs text-muted-foreground">
                 {active.file.title} · página {index + 1} de {active.file.pages.length}
@@ -216,7 +240,7 @@ export function DocumentsView({ set, dossier, assetBase, className }: DocumentsV
             size="compact"
             loading={busy === "all"}
             disabled={busy !== null}
-            onClick={() => download([set.mtd, set.unifilar, set.calculations], `memoria-tecnica-${holder}.pdf`, "all")}
+            onClick={() => download(["mtd", "unifilar", "calculos"], `memoria-tecnica-${holder}.pdf`, "all")}
             className="flex-1"
           >
             <Download aria-hidden />
@@ -227,14 +251,36 @@ export function DocumentsView({ set, dossier, assetBase, className }: DocumentsV
             size="compact"
             loading={busy === "one"}
             disabled={busy !== null}
-            onClick={() => download([active.file], `${active.file.fileName}-${holder}.pdf`, "one")}
+            onClick={() => download([active.id], `${active.file.fileName}-${holder}.pdf`, "one")}
             className="flex-1"
           >
             <Download aria-hidden />
             Solo {active.label.toLowerCase()}
           </Button>
         </div>
-        <p className="mt-2 text-xs leading-snug text-muted-foreground">La memoria completa lleva la memoria, el esquema unifilar y los cálculos. El PDF se crea en tu navegador: los datos no salen de tu dispositivo.</p>
+        <p className="mt-2 text-xs leading-snug text-muted-foreground">
+          La memoria completa lleva la memoria, el esquema unifilar y los cálculos. El PDF se crea en tu navegador.{" "}
+          {ownBranding ? (
+            logo ? (
+              "Las hojas propias salen con tu logo y sin la marca de InstalaCalc; el impreso oficial no lleva logo."
+            ) : (
+              <>
+                Sale sin la marca de InstalaCalc.{" "}
+                <Link href="/cuenta" className="font-medium text-foreground underline underline-offset-4">
+                  Sube tu logo en tu cuenta
+                </Link>{" "}
+                y saldrá en las hojas propias.
+              </>
+            )
+          ) : signedIn ? (
+            <>
+              Tu logo sale con Pro y en los expedientes pagados con un documento suelto.{" "}
+              <Link href="/precios" className="font-medium text-foreground underline underline-offset-4">
+                Ver planes
+              </Link>
+            </>
+          ) : null}
+        </p>
       </div>
     </section>
   );

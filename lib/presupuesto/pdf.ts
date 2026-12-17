@@ -4,6 +4,7 @@
 import { LineCapStyle, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { sanitizeText } from "@/lib/documentos/texto";
 import { formatNumber } from "@/lib/formato";
+import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
 import type { PlanExtract } from "@/lib/planos/extracto";
 import { BUDGET_CHAPTER_NAMES, type Budget, type BudgetSettings } from "./presupuesto";
 
@@ -25,17 +26,20 @@ export interface BudgetPdfInput {
   extract: PlanExtract;
   /** Fecha del presupuesto. */
   date: Date;
-  /** Nombre de la empresa o del instalador, si se conoce. */
+  /** Nombre de la empresa o del instalador, si se conoce y no hay membrete. */
   issuer?: string;
+  /** Logo y datos de la empresa guardados en la cuenta. */
+  branding?: PdfBranding;
 }
 
-export async function budgetPdf({ budget, settings, extract, date, issuer }: BudgetPdfInput): Promise<Uint8Array> {
+export async function budgetPdf({ budget, settings, extract, date, issuer, branding }: BudgetPdfInput): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Presupuesto ${settings.reference || extract.unitName}`);
-  pdf.setCreator("InstalaCalc");
+  setPdfCreator(pdf, branding);
   pdf.setCreationDate(date);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const symbol = await pdf.embedFont(StandardFonts.Symbol);
 
   let page: PDFPage = pdf.addPage([A4.width, A4.height]);
   let y = A4.height - MARGIN;
@@ -68,13 +72,14 @@ export async function budgetPdf({ budget, settings, extract, date, issuer }: Bud
   };
 
   // ----- Cabecera -----
+  y = await drawLetterhead(pdf, page, { regular, bold, symbol }, branding, { left: MARGIN, right: A4.width - MARGIN, top: y });
   text("PRESUPUESTO", MARGIN, 18, bold);
   text(date.toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }), A4.width - MARGIN, 10, regular, GREY, "right");
   y -= 16;
   if (settings.reference) text(`Referencia: ${settings.reference}`, A4.width - MARGIN, 10, regular, GREY, "right");
   y -= 22;
   const header: Array<[string, string]> = [
-    ["Empresa", issuer ?? ""],
+    ["Empresa", hasLetterhead(branding) ? "" : (issuer ?? "")],
     ["Cliente", settings.client],
     ["Obra", settings.site || extract.unitName],
     ["Instalación", `${extract.unitName}, ${formatNumber(extract.areaM2, 2)} m²${extract.dwelling ? `, electrificación ${extract.dwelling.gradeName.toLowerCase()}` : ""}`],
@@ -148,7 +153,9 @@ export async function budgetPdf({ budget, settings, extract, date, issuer }: Bud
     y -= 11;
   }
 
-  for (const sheet of pdf.getPages()) drawSymbol(sheet, A4.width - MARGIN - 14, MARGIN / 2 - 4, 14);
+  // Plan gratuito: símbolo y marca de InstalaCalc al pie. Con marca propia, nada.
+  if (!branding?.own) for (const sheet of pdf.getPages()) drawSymbol(sheet, A4.width - MARGIN - 14, MARGIN / 2 - 4, 14);
+  drawFreeMark(pdf, { regular, bold, symbol }, branding, MARGIN);
 
   return pdf.save();
 }

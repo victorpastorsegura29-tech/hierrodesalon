@@ -13,6 +13,13 @@ import type { DocumentationResult } from "../requisitos";
 import { fitText, sanitizeText, textWidth, truncateText } from "../texto";
 import type { Dossier, InstallationKind, Line, RegionCode } from "../tipos";
 import { conductorsText, drawUnifilar, splitUnifilarGroups, unifilarCapacity, unifilarGroups } from "../unifilar";
+import { fitLogo, type BrandLogo } from "@/lib/marca/marca";
+
+/** Lo que cambia en las hojas propias según el plan de quien las descarga. */
+export interface SheetOptions {
+  /** Logo del instalador, en la cabecera de cada hoja (planes de pago y expedientes pagados). */
+  logo?: BrandLogo | null;
+}
 
 const MARGIN = 36;
 const RED: Rgb = [0.72, 0.11, 0.11];
@@ -65,16 +72,25 @@ function siteLine(dossier: Dossier): string {
 }
 
 /** Cabecera y pie comunes de las hojas verticales. Devuelve la «y» donde empieza el contenido. */
-function decorate(title: string, subtitle: string, dossier: Dossier): (page: DocPage, pageNumber: number) => number {
+function decorate(title: string, subtitle: string, dossier: Dossier, options: SheetOptions = {}): (page: DocPage, pageNumber: number) => number {
   return (page, pageNumber) => {
     const right = page.width - MARGIN;
+    const usable = page.width - 2 * MARGIN;
+    const titleWidth = textWidth(sanitizeText(title), 13, "bold");
+    // El logo va a la izquierda del título, tan ancho como deje el título sin quitarle el sitio al titular
+    const logo = options.logo ? fitLogo(options.logo, Math.max(40, Math.min(96, usable - titleWidth - 143)), 27) : null;
+    const shift = logo ? logo.width + 9 : 0;
     // A la derecha, el titular y el emplazamiento, sin pisar el título ni el subtítulo
+    const holder = truncateText(sanitizeText(dossier.holder.name || "Titular sin indicar"), Math.max(60, Math.min(200, usable - shift - titleWidth - 14)), 8.5);
     const site = truncateText(sanitizeText(siteLine(dossier)), 230, 7.5);
-    const subtitleRoom = page.width - 2 * MARGIN - textWidth(site, 7.5) - 14;
+    const subtitleRoom = usable - shift - textWidth(site, 7.5) - 14;
+    if (logo && options.logo) {
+      page.items.push({ kind: "image", x: MARGIN, y: MARGIN + 1 + (27 - logo.height) / 2, w: logo.width, h: logo.height, src: options.logo.src });
+    }
     page.items.push(
-      text(MARGIN, MARGIN + 12, title, 13, { font: "bold" }),
-      text(MARGIN, MARGIN + 25, truncateText(sanitizeText(subtitle), subtitleRoom, 8), 8, { color: GREY }),
-      text(right, MARGIN + 12, truncateText(sanitizeText(dossier.holder.name || "Titular sin indicar"), 200, 8.5), 8.5, { align: "right" }),
+      text(MARGIN + shift, MARGIN + 12, title, 13, { font: "bold" }),
+      text(MARGIN + shift, MARGIN + 25, truncateText(sanitizeText(subtitle), subtitleRoom, 8), 8, { color: GREY }),
+      text(right, MARGIN + 12, holder, 8.5, { align: "right" }),
       text(right, MARGIN + 23, site, 7.5, { align: "right", color: GREY }),
       { kind: "line", x1: MARGIN, y1: MARGIN + 31, x2: right, y2: MARGIN + 31, width: 1.2, color: BLACK },
       { kind: "line", x1: MARGIN, y1: page.height - MARGIN - 8, x2: right, y2: page.height - MARGIN - 8, width: 0.4, color: LIGHT },
@@ -110,14 +126,14 @@ function overTable(line: LineResult): boolean {
   return line.checks.some((check) => check.code === "overload-load" && check.status === "informativo");
 }
 
-export function buildCalculationSheet(dossier: Dossier, result: DossierResult, documentation: DocumentationResult): DocFile {
+export function buildCalculationSheet(dossier: Dossier, result: DossierResult, documentation: DocumentationResult, options: SheetOptions = {}): DocFile {
   const flow = new Flow({
     width: A4.width,
     height: A4.height,
     margin: MARGIN,
     footer: MARGIN + 14,
     label: "Cálculos justificativos",
-    decorate: decorate("Cálculos justificativos", "Anexo a la memoria técnica de diseño", dossier),
+    decorate: decorate("Cálculos justificativos", "Anexo a la memoria técnica de diseño", dossier, options),
   });
   const dwelling = isDwelling(dossier.kind);
   const supplyType = dossier.supply.lineType;
@@ -307,7 +323,7 @@ export function buildCalculationSheet(dossier: Dossier, result: DossierResult, d
 // ---------------------------------------------------------------------------
 
 /** Hojas apaisadas con el esquema unifilar completo y su cajetín. */
-export function buildUnifilarSheets(dossier: Dossier, result: DossierResult): DocFile {
+export function buildUnifilarSheets(dossier: Dossier, result: DossierResult, options: SheetOptions = {}): DocFile {
   const width = A4.height;
   const height = A4.width;
   const margin = 28;
@@ -344,11 +360,27 @@ export function buildUnifilarSheets(dossier: Dossier, result: DossierResult): Do
     cells.forEach((cell, cellIndex) => {
       const cellWidth = ((width - 2 * margin) * cell.weight) / total;
       if (cellIndex > 0) items.push({ kind: "line", x1: x, y1: top, x2: x, y2: height - margin, width: 0.6, color: BLACK });
+      // El logo va a la derecha de la casilla de la empresa instaladora
+      const logo = cellIndex === 2 && options.logo ? fitLogo(options.logo, 46, titleBlockHeight - 14) : null;
+      if (logo && options.logo) {
+        items.push({ kind: "image", x: x + cellWidth - 5 - logo.width, y: top + (titleBlockHeight - logo.height) / 2, w: logo.width, h: logo.height, src: options.logo.src });
+      }
       items.push(text(x + 5, top + 11, cell.label.toUpperCase(), 6, { color: GREY }));
-      const fitted = fitText(cell.value || "—", { width: cellWidth - 10, height: 12 }, { size: 9, minSize: 6.5, font: "bold" });
-      items.push(text(x + 5, top + 27, fitted.lines[0], fitted.size, { font: "bold" }));
+      if (logo) {
+        // Con el logo al lado queda menos ancho: el nombre va en dos líneas si hace falta
+        const fitted = fitText(cell.value || "—", { width: cellWidth - 16 - logo.width, height: 21.7 }, { size: 9, minSize: 6.5, multiline: true, font: "bold", lineHeight: 1.2 });
+        const lines = fitted.lines.slice(0, 2);
+        lines.forEach((line, lineIndex) => {
+          items.push(text(x + 5, top + (lines.length > 1 ? 23 : 27) + lineIndex * fitted.size * 1.2, line, fitted.size, { font: "bold" }));
+        });
+      } else {
+        const fitted = fitText(cell.value || "—", { width: cellWidth - 10, height: 12 }, { size: 9, minSize: 6.5, font: "bold" });
+        items.push(text(x + 5, top + 27, fitted.lines[0], fitted.size, { font: "bold" }));
+      }
       if (cellIndex === 0) {
-        items.push(text(x + 5, top + 42, `Anexo a la memoria técnica de diseño · hecho con InstalaCalc`, 6, { color: GREY }));
+        items.push(
+          text(x + 5, top + 42, `Anexo a la memoria técnica de diseño · hecho con InstalaCalc`, 6, { color: GREY, unbranded: "Anexo a la memoria técnica de diseño" }),
+        );
       }
       x += cellWidth;
     });
@@ -372,14 +404,14 @@ export function certificateNotice(region: RegionCode): string {
 }
 
 /** Borrador del certificado de instalación eléctrica en baja tensión. */
-export function buildCertificateDraft(dossier: Dossier, result: DossierResult, documentation: DocumentationResult): DocFile {
+export function buildCertificateDraft(dossier: Dossier, result: DossierResult, documentation: DocumentationResult, options: SheetOptions = {}): DocFile {
   const flow = new Flow({
     width: A4.width,
     height: A4.height,
     margin: MARGIN,
     footer: MARGIN + 14,
     label: "Borrador del certificado de instalación",
-    decorate: decorate("Certificado de instalación eléctrica en baja tensión", "BORRADOR · documento de trabajo, sin validez oficial", dossier),
+    decorate: decorate("Certificado de instalación eléctrica en baja tensión", "BORRADOR · documento de trabajo, sin validez oficial", dossier, options),
   });
   const { holder, site, supply, installer, link, board, verification } = dossier;
   const dwelling = isDwelling(dossier.kind);
@@ -566,14 +598,14 @@ export const OTHER_INSTALLATION_NAMES = {
  * apdo. 2.2, para las comunidades cuyo impreso oficial aún no está en la
  * herramienta. Los cálculos y el unifilar van en sus hojas anexas.
  */
-export function buildGeneralMtd(dossier: Dossier, result: DossierResult, documentation: DocumentationResult): DocFile {
+export function buildGeneralMtd(dossier: Dossier, result: DossierResult, documentation: DocumentationResult, options: SheetOptions = {}): DocFile {
   const flow = new Flow({
     width: A4.width,
     height: A4.height,
     margin: MARGIN,
     footer: MARGIN + 14,
     label: "Memoria técnica de diseño",
-    decorate: decorate("Memoria técnica de diseño", "Modelo general (ITC-BT-04, apdo. 2.2) · no es el impreso oficial de tu comunidad", dossier),
+    decorate: decorate("Memoria técnica de diseño", "Modelo general (ITC-BT-04, apdo. 2.2) · no es el impreso oficial de tu comunidad", dossier, options),
   });
   const { holder, site, supply, installer, designer, link, board } = dossier;
   const supplyType = supply.lineType;

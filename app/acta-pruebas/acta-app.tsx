@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ClipboardCheck, FileDown, Plus, Trash2 } from "lucide-react";
 import { TextAreaField, TextField } from "@/components/agenda/campos";
 import { MeasureField } from "@/components/calculadora/measure-field";
+import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { Notice } from "@/components/calculadora/notice";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { ToggleField } from "@/components/calculadora/toggle-field";
@@ -74,6 +75,7 @@ function ActaEditor() {
   const [sites] = useState<AgendaSite[]>(() => agendaSites(browserStorage()));
   const [saveError, setSaveError] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const branding = usePdfBranding();
 
   // Se guarda solo, un momento después de cada cambio
   useEffect(() => {
@@ -139,7 +141,7 @@ function ActaEditor() {
     setDownloading(true);
     try {
       const { testReportPdf } = await import("@/lib/acta/pdf");
-      const bytes = await testReportPdf(report);
+      const bytes = await testReportPdf(report, undefined, branding);
       const blob = new Blob([bytes.slice().buffer], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");

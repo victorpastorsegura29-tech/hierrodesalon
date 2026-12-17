@@ -86,6 +86,8 @@ function Shape({ item }: { item: PageItem }) {
           strokeWidth={item.stroke ? (item.width ?? 0.7) : 0}
         />
       );
+    case "image":
+      return <image href={item.src} x={item.x} y={item.y} width={item.w} height={item.h} preserveAspectRatio="xMidYMid meet" />;
     case "polyline": {
       const points: string[] = [];
       for (let index = 0; index + 1 < item.points.length; index += 2) points.push(`${item.points[index]},${item.points[index + 1]}`);
@@ -104,11 +106,13 @@ interface PagePreviewProps {
   page: DocPage;
   /** Carpeta de la que cuelgan los impresos (vacía en la web; relativa en la página de prueba). */
   assetBase: string;
+  /** Sin la marca «Hecho con InstalaCalc», como saldrá el PDF en los planes de pago. */
+  unbranded?: boolean;
   className?: string;
 }
 
 /** Una página del documento, a escala, sobre papel blanco. */
-export const PagePreview = memo(function PagePreview({ page, assetBase, className }: PagePreviewProps) {
+export const PagePreview = memo(function PagePreview({ page, assetBase, unbranded = false, className }: PagePreviewProps) {
   return (
     <svg
       viewBox={`0 0 ${page.width} ${page.height}`}
@@ -120,7 +124,7 @@ export const PagePreview = memo(function PagePreview({ page, assetBase, classNam
       <rect x={0} y={0} width={page.width} height={page.height} fill="#fff" />
       {page.template ? <image href={`${assetBase}${page.template.image}`} x={0} y={0} width={page.width} height={page.height} preserveAspectRatio="none" /> : null}
       {page.items.map((item, index) => (
-        <Shape key={index} item={item} />
+        <Shape key={index} item={unbranded && item.kind === "text" && item.unbranded !== undefined ? { ...item, text: item.unbranded } : item} />
       ))}
     </svg>
   );

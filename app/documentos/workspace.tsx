@@ -8,6 +8,8 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown, FileDown, FileText, FileUp, Map as MapIcon, RotateCcw, Undo2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
+import { useAccount } from "@/components/cuentas/use-account";
+import { useBrand } from "@/components/marca/use-brand";
 import { StatusLight } from "@/components/calculadora/status-light";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,7 +19,10 @@ import { formatCompact, formatNumber } from "@/lib/formato";
 import { worstStatus, type Check, type FormSection as SectionId } from "@/lib/documentos/calculo";
 import { dossierFromPlan } from "@/lib/documentos/desde-plano";
 import { buildDocuments } from "@/lib/documentos/documentos";
+import { hasOwnBranding } from "@/lib/cuentas/cuenta";
+import { sha256Hex } from "@/lib/cuentas/limites";
 import { emptyDossier, exampleDossier, parseDossier, type ExampleName } from "@/lib/documentos/expediente";
+import { dossierIdentity } from "@/lib/documentos/huella";
 import { KIND_NAMES } from "@/lib/documentos/modelos/hojas";
 import type { Dossier } from "@/lib/documentos/tipos";
 import { parseReport, REPORT_TO_DOSSIER_KEY, reportToVerification, type TestReport } from "@/lib/acta/acta";
@@ -221,7 +226,32 @@ function Editor({ assetBase }: { assetBase: string }) {
 
   // El cálculo y los documentos van un paso por detrás de lo que se teclea, para que escribir no se atasque
   const deferred = useDeferredValue(dossier);
-  const set = useMemo(() => buildDocuments(deferred), [deferred]);
+
+  // Marca propia: con Pro, o si este expediente ya se pagó con un documento
+  // suelto, las hojas llevan el logo de la cuenta y no la marca de InstalaCalc.
+  const { user, account } = useAccount();
+  const { brand } = useBrand();
+  const identity = useMemo(() => dossierIdentity(deferred), [deferred]);
+  const [docKey, setDocKey] = useState<{ identity: string; key: string } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    sha256Hex(identity).then(
+      (key) => {
+        if (!cancelled) setDocKey({ identity, key });
+      },
+      () => {
+        // Sin huella (navegador muy antiguo): solo cuenta el plan
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [identity]);
+  const ownBranding = hasOwnBranding(account, docKey?.identity === identity ? docKey.key : null);
+  const logo = brand?.logo ?? null;
+  const shownLogo = ownBranding ? logo : null;
+
+  const set = useMemo(() => buildDocuments(deferred, { logo: shownLogo }), [deferred, shownLogo]);
   const { result, documentation } = set;
 
   // Borrador en el dispositivo
@@ -517,7 +547,7 @@ function Editor({ assetBase }: { assetBase: string }) {
             ) : null}
           </section>
 
-          <DocumentsView set={set} dossier={deferred} assetBase={assetBase} className="lg:min-h-0 lg:flex-1" />
+          <DocumentsView set={set} dossier={deferred} assetBase={assetBase} logo={logo} ownBranding={ownBranding} signedIn={user !== null} className="lg:min-h-0 lg:flex-1" />
         </div>
       </div>
 

@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { FileDown, FileSpreadsheet, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
+import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,6 +18,7 @@ import { SaveError, saveFile } from "@/app/documentos/descargar";
 import { csvNumber, toCsvText } from "@/app/planos/descargar";
 import { parseDossier } from "@/lib/documentos/expediente";
 import { formatNumber } from "@/lib/formato";
+import { hasLetterhead } from "@/lib/marca/pdf";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, type PlanExtract } from "@/lib/planos/extracto";
 import {
   BUDGET_CHAPTER_NAMES,
@@ -71,6 +73,7 @@ function Editor({ extract }: { extract: PlanExtract }) {
   const [issuer] = useState(() => parseDossier(readStorage(DOCUMENTS_DRAFT_KEY) ?? "")?.installer.company.trim() || undefined);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const branding = usePdfBranding();
   const budget = useMemo(() => buildBudget(extract, settings), [extract, settings]);
 
   // Los precios propios se guardan en el dispositivo
@@ -122,7 +125,7 @@ function Editor({ extract }: { extract: PlanExtract }) {
     try {
       // La librería de PDF pesa mucho: se descarga al pedir el PDF, no al abrir la página.
       const { budgetPdf } = await import("@/lib/presupuesto/pdf");
-      const bytes = await budgetPdf({ budget, settings, extract, date: new Date(), issuer });
+      const bytes = await budgetPdf({ budget, settings, extract, date: new Date(), issuer, branding });
       await saveFile(`${fileBase}.pdf`, new Blob([bytes as BlobPart], { type: "application/pdf" }));
     } catch (cause) {
       setError(cause instanceof SaveError ? cause.message : "No se ha podido preparar el PDF.");
@@ -298,7 +301,11 @@ function Editor({ extract }: { extract: PlanExtract }) {
       </Card>
       <p className="text-sm leading-relaxed text-muted-foreground">
         Las cantidades dependen de lo dibujado en el plano y los precios son los tuyos o los de partida de la herramienta, que no salen de ningún catálogo. Revisa el presupuesto antes de enviarlo.
-        {issuer ? ` En el PDF figura la empresa «${issuer}», tomada de la memoria técnica.` : " Si rellenas la empresa instaladora en la memoria técnica, saldrá también en el PDF."}
+        {hasLetterhead(branding)
+          ? ` En el PDF salen los datos de tu empresa${branding.own && branding.brand?.logo ? " y tu logo" : ""}, guardados en tu cuenta.`
+          : issuer
+            ? ` En el PDF figura la empresa «${issuer}», tomada de la memoria técnica.`
+            : " Si guardas los datos de tu empresa en tu cuenta, saldrán también en el PDF."}
       </p>
     </div>
   );

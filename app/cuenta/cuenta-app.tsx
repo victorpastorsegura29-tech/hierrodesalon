@@ -13,7 +13,10 @@ import { getSupabase, type Profile } from "@/lib/cuentas/supabase";
 import { notifySessionChange } from "@/lib/cuentas/sesion-local";
 import { isValidEmail, normalizeEmail } from "@/lib/aviso-pro/datos";
 import { cn } from "@/lib/utils";
+import { useAccount } from "@/components/cuentas/use-account";
+import { refreshAccount } from "@/lib/cuentas/cuenta";
 import { AdminPanel } from "./admin-panel";
+import { BrandCard } from "./marca-card";
 
 const CONTROL =
   "h-11 w-full rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] font-medium text-foreground transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:text-muted-foreground/60 focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none";
@@ -339,6 +342,11 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
 
   const [profileVersion, setProfileVersion] = useState(0);
   const [isAdmin, setIsAdmin] = useState(false);
+  // Lo que permite el plan (logo, proyectos...); se vuelve a preguntar cuando cambia el plan
+  const { account } = useAccount();
+  useEffect(() => {
+    if (profileVersion > 0) void refreshAccount();
+  }, [profileVersion]);
   const [usage, setUsage] = useState<{ free_used: number; plans_used: number } | null>(null);
 
   useEffect(() => {
@@ -475,6 +483,8 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
         </div>
       </Card>
 
+      <BrandCard account={account} />
+
       {isAdmin ? (
         <AdminPanel
           supabase={supabase}
@@ -486,8 +496,8 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
       <section className="rounded-card border border-border p-5 sm:p-7">
         <h2 className="text-lg font-bold text-foreground">Borrar mi cuenta y mis datos</h2>
         <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">
-          Se borran tu cuenta, tu correo y tu plan de nuestros servidores. No se puede deshacer. Lo que tengas guardado en este
-          aparato (cálculos, agenda...) no se toca.
+          Se borran de nuestros servidores tu cuenta, tu correo, tu plan y todo lo que tengas guardado en ella (logo, proyectos, presupuestos, actas,
+          partes y agenda). No se puede deshacer. Lo que haya en este aparato no se toca.
         </p>
         {confirmDelete ? (
           <div className="mt-4 flex flex-wrap gap-3">

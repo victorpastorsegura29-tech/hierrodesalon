@@ -4,6 +4,7 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { sanitizeText, textRuns } from "@/lib/documentos/texto";
 import { formatCompact } from "@/lib/formato";
+import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
 import { workedHours, type WorkOrder } from "./partes";
 
 const A4 = { width: 595.28, height: 841.89 };
@@ -12,10 +13,14 @@ const GREY = rgb(0.42, 0.45, 0.5);
 const LINE = rgb(0.82, 0.84, 0.87);
 const INK = rgb(0.1, 0.11, 0.13);
 
-export async function workOrderPdf(order: WorkOrder, issuer?: string): Promise<Uint8Array> {
+/**
+ * `issuer`: nombre de la empresa, si se conoce y no hay membrete.
+ * `branding`: logo y datos de la empresa guardados en la cuenta.
+ */
+export async function workOrderPdf(order: WorkOrder, issuer?: string, branding?: PdfBranding): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Parte de trabajo ${order.number}`);
-  pdf.setCreator("InstalaCalc");
+  setPdfCreator(pdf, branding);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const symbol = await pdf.embedFont(StandardFonts.Symbol);
@@ -61,6 +66,7 @@ export async function workOrderPdf(order: WorkOrder, issuer?: string): Promise<U
     y -= 12;
   };
 
+  y = await drawLetterhead(pdf, page, { regular, bold, symbol }, branding, { left: MARGIN, right: A4.width - MARGIN, top: y });
   write("PARTE DE TRABAJO", MARGIN, 16, bold);
   write(order.number, A4.width - MARGIN, 12, bold, INK, "right");
   y -= 16;
@@ -68,7 +74,7 @@ export async function workOrderPdf(order: WorkOrder, issuer?: string): Promise<U
   y -= 20;
   const hours = workedHours(order);
   const header: Array<[string, string]> = [
-    ["Empresa", issuer ?? ""],
+    ["Empresa", hasLetterhead(branding) ? "" : (issuer ?? "")],
     ["Cliente", order.client],
     ["Dirección", order.address],
     ["Teléfono", order.phone],
@@ -150,5 +156,6 @@ export async function workOrderPdf(order: WorkOrder, issuer?: string): Promise<U
     write("Sin firmar", MARGIN, 9, regular, GREY);
   }
 
+  drawFreeMark(pdf, { regular, bold, symbol }, branding, MARGIN);
   return pdf.save();
 }

@@ -3,7 +3,7 @@
 // certificado), listos para la vista previa y para el PDF.
 
 import { calculateDossier, type DossierResult } from "./calculo";
-import { buildCalculationSheet, buildCertificateDraft, buildGeneralMtd, buildUnifilarSheets } from "./modelos/hojas";
+import { buildCalculationSheet, buildCertificateDraft, buildGeneralMtd, buildUnifilarSheets, type SheetOptions } from "./modelos/hojas";
 import { buildMtdValencia } from "./modelos/valencia/mtd";
 import type { DocFile } from "./pagina";
 import { documentationFor, type DocumentationResult } from "./requisitos";
@@ -44,8 +44,12 @@ export interface DocumentSet {
   notes: DocumentNote[];
 }
 
-/** Calcula la instalación y prepara todos los documentos del expediente. */
-export function buildDocuments(dossier: Dossier): DocumentSet {
+/**
+ * Calcula la instalación y prepara todos los documentos del expediente. Con
+ * `options.logo`, las hojas propias llevan el logo del instalador; el impreso
+ * oficial no lo lleva nunca.
+ */
+export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): DocumentSet {
   const result = calculateDossier(dossier);
   const documentation = documentationFor(dossier, result.installedPowerW);
   const notes: DocumentNote[] = [];
@@ -72,7 +76,7 @@ export function buildDocuments(dossier: Dossier): DocumentSet {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
     }
   } else {
-    mtd = buildGeneralMtd(dossier, result, documentation);
+    mtd = buildGeneralMtd(dossier, result, documentation, options);
   }
 
   if (documentation.document === "project") {
@@ -84,9 +88,9 @@ export function buildDocuments(dossier: Dossier): DocumentSet {
     documentation,
     mtd,
     officialForm,
-    unifilar: buildUnifilarSheets(dossier, result),
-    calculations: buildCalculationSheet(dossier, result, documentation),
-    certificate: buildCertificateDraft(dossier, result, documentation),
+    unifilar: buildUnifilarSheets(dossier, result, options),
+    calculations: buildCalculationSheet(dossier, result, documentation, options),
+    certificate: buildCertificateDraft(dossier, result, documentation, options),
     notes,
   };
 }

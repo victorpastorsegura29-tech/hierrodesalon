@@ -25,3 +25,16 @@ export function hasStoredSession(): boolean {
 export function notifySessionChange(): void {
   window.dispatchEvent(new Event(SESSION_CHANGE_EVENT));
 }
+
+/** Quién ha entrado en este navegador, leído de la sesión guardada (sin cargar Supabase). */
+export function storedUser(): { id: string; email: string } | null {
+  try {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const user = (JSON.parse(raw) as { user?: { id?: unknown; email?: unknown } } | null)?.user;
+    if (!user || typeof user.id !== "string" || user.id === "") return null;
+    return { id: user.id, email: typeof user.email === "string" ? user.email : "" };
+  } catch {
+    return null;
+  }
+}

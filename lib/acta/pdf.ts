@@ -4,6 +4,7 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { sanitizeText, textRuns } from "@/lib/documentos/texto";
 import { formatCompact } from "@/lib/formato";
+import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
 import { evaluateReport, type TestReport, type TestStatus } from "./acta";
 
 const A4 = { width: 595.28, height: 841.89 };
@@ -20,11 +21,15 @@ const STATUS_TEXT: Record<TestStatus, string> = { cumple: "CUMPLE", "no-cumple":
 
 const value = (number: number | null, unit: string, decimals = 2) => (number === null ? "—" : `${formatCompact(number, decimals)} ${unit}`);
 
-export async function testReportPdf(report: TestReport, issuer?: string): Promise<Uint8Array> {
+/**
+ * `issuer`: nombre de la empresa, si se conoce y no hay membrete.
+ * `branding`: logo y datos de la empresa guardados en la cuenta.
+ */
+export async function testReportPdf(report: TestReport, issuer?: string, branding?: PdfBranding): Promise<Uint8Array> {
   const evaluation = evaluateReport(report);
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Acta de pruebas ${report.title}`);
-  pdf.setCreator("InstalaCalc");
+  setPdfCreator(pdf, branding);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   // Ω, Δ, ≤ y demás signos van con la fuente Symbol
@@ -56,13 +61,14 @@ export async function testReportPdf(report: TestReport, issuer?: string): Promis
     y -= 12;
   };
 
+  y = await drawLetterhead(pdf, page, { regular, bold, symbol }, branding, { left: MARGIN, right: A4.width - MARGIN, top: y });
   write("ACTA DE PRUEBAS Y VERIFICACIONES", MARGIN, 16, bold);
   write(report.date.split("-").reverse().join("/"), A4.width - MARGIN, 10, regular, GREY, "right");
   y -= 24;
   const header: Array<[string, string]> = [
     ["Obra", report.title],
     ["Dirección", report.address],
-    ["Empresa", issuer ?? ""],
+    ["Empresa", hasLetterhead(branding) ? "" : (issuer ?? "")],
     ["Técnico", report.tester],
     ["Aparato", report.instrument],
   ];
@@ -155,5 +161,6 @@ export async function testReportPdf(report: TestReport, issuer?: string): Promis
   ensure(40);
   write("Firma del técnico:", MARGIN, 9, regular, GREY);
 
+  drawFreeMark(pdf, { regular, bold, symbol }, branding, MARGIN);
   return pdf.save();
 }

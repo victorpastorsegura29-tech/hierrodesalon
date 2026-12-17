@@ -4,7 +4,8 @@
 //
 // El PDF sale «plano»: sin casillas editables, con los datos ya dibujados.
 
-import { degrees, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
+import { degrees, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { parseImageDataUrl } from "@/lib/marca/imagen";
 import { BLACK, type DocFile, type PageItem, type Rgb } from "./pagina";
 import { sanitizeText, textRuns, type FontStyle } from "./texto";
 
@@ -33,9 +34,40 @@ function color(value: Rgb | undefined) {
   return rgb(r, g, b);
 }
 
-function drawItem(page: PDFPage, item: PageItem, fonts: Fonts): void {
+/**
+ * Incrusta una imagen «data:» (PNG o JPEG) en el PDF; cada imagen distinta
+ * entra una sola vez aunque salga en todas las hojas. Si no se puede leer,
+ * devuelve null y el documento sale sin ella.
+ */
+export async function embedDataImage(pdf: PDFDocument, src: string, cache: Map<string, PDFImage | null>): Promise<PDFImage | null> {
+  const known = cache.get(src);
+  if (known !== undefined) return known;
+  let image: PDFImage | null = null;
+  const parsed = parseImageDataUrl(src);
+  if (parsed) {
+    try {
+      image = parsed.mime === "image/png" ? await pdf.embedPng(parsed.bytes) : await pdf.embedJpg(parsed.bytes);
+    } catch {
+      image = null;
+    }
+  }
+  cache.set(src, image);
+  return image;
+}
+
+function drawItem(page: PDFPage, item: PageItem, fonts: Fonts, images: ReadonlyMap<string, PDFImage | null>): void {
   const height = page.getHeight();
   switch (item.kind) {
+    case "image": {
+      const image = images.get(item.src);
+      if (!image) break;
+      // Entera dentro de su caja, centrada y sin deformar
+      const scale = Math.min(item.w / image.width, item.h / image.height);
+      const width = image.width * scale;
+      const drawnHeight = image.height * scale;
+      page.drawImage(image, { x: item.x + (item.w - width) / 2, y: height - item.y - (item.h + drawnHeight) / 2, width, height: drawnHeight });
+      break;
+    }
     case "text": {
       const style: FontStyle = item.font ?? "regular";
       const runs = textRuns(sanitizeText(item.text), item.size, style);
@@ -145,6 +177,15 @@ export async function renderPdf(files: ReadonlyArray<DocFile>, loadTemplate: Tem
     }
   }
 
+  const images = new Map<string, PDFImage | null>();
+  for (const file of files) {
+    for (const docPage of file.pages) {
+      for (const item of docPage.items) {
+        if (item.kind === "image") await embedDataImage(pdf, item.src, images);
+      }
+    }
+  }
+
   for (const file of files) {
     for (const docPage of file.pages) {
       let page: PDFPage;
@@ -156,7 +197,7 @@ export async function renderPdf(files: ReadonlyArray<DocFile>, loadTemplate: Tem
       }
       for (const item of docPage.items) {
         const shown = meta.unbranded && item.kind === "text" && item.unbranded !== undefined ? { ...item, text: item.unbranded } : item;
-        drawItem(page, shown, fonts);
+        drawItem(page, shown, fonts, images);
       }
     }
   }

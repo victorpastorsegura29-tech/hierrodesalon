@@ -76,7 +76,18 @@ export interface PolylineItem {
   width?: number;
 }
 
-export type PageItem = TextItem | LineItem | RectItem | CircleItem | PolylineItem;
+/** Imagen (el logo del usuario). Se dibuja entera dentro de su caja, sin deformarla. */
+export interface ImageItem {
+  kind: "image";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** PNG o JPEG en «data:image/...;base64,...». */
+  src: string;
+}
+
+export type PageItem = TextItem | LineItem | RectItem | CircleItem | PolylineItem | ImageItem;
 
 /** Página de un impreso oficial que se usa como fondo. */
 export interface PageTemplate {
