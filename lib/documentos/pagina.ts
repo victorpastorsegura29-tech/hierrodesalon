@@ -31,6 +31,19 @@ export interface TextItem {
   vertical?: boolean;
   /** Texto que va en su lugar en los documentos sin la marca de InstalaCalc (planes de pago). */
   unbranded?: string;
+  /**
+   * Caja de la casilla del impreso en la que va este renglón. Si está, el PDF
+   * lo pone como campo de texto editable que se ve igual que el texto dibujado.
+   */
+  box?: Box;
+}
+
+/** Rectángulo en puntos, desde la esquina superior izquierda. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface LineItem {
@@ -43,6 +56,10 @@ export interface LineItem {
   color?: Rgb;
   /** Trazos y huecos de una línea discontinua, en puntos. */
   dash?: readonly number[];
+  /** Primer trazo de la cruz de una casilla: el PDF la pone como casilla marcable con esta caja. */
+  check?: Box;
+  /** Segundo trazo de esa cruz (va dentro de la casilla marcable). */
+  checkPart?: boolean;
 }
 
 export interface RectItem {
@@ -175,26 +192,42 @@ export function fieldText(field: FormField, value: string, options: FieldTextOpt
   const block = fitted.lines.length * fitted.size * lineHeight;
   // Primera línea base: bloque centrado en vertical (o pegado arriba si es una caja grande)
   const top = field.multiline && field.h > 40 ? field.y + 3 : field.y + (field.h - block) / 2;
+  const single = fitted.lines.length === 1;
   const items: TextItem[] = fitted.lines.map((line, index) => {
     const baseline = top + index * fitted.size * lineHeight + fitted.size * 0.82;
     const x = align === "left" ? field.x + padding : align === "right" ? field.x + field.w - padding : field.x + field.w / 2;
-    return { kind: "text", x, y: baseline, text: line, size: fitted.size, font, color, align };
+    // Caja del campo editable: pdf-lib deja 1 pt de margen a los lados y centra
+    // el renglón en vertical (la línea base queda a 0,359 · tamaño bajo el
+    // centro, la mitad de la altura de las mayúsculas de Helvetica). Se coloca
+    // para que el texto quede donde se dibuja.
+    const boxHeight = single ? Math.max(field.h, fitted.size * lineHeight) : fitted.size * lineHeight;
+    const centre = baseline - FIELD_BASELINE_BELOW_CENTRE * fitted.size;
+    const box: Box = { x: field.x + padding - 1, y: centre - boxHeight / 2, w: field.w - 2 * padding + 2, h: boxHeight };
+    return { kind: "text", x, y: baseline, text: line, size: fitted.size, font, color, align, box };
   });
   return { items, truncated: fitted.truncated };
 }
 
 /** Marca una casilla de verificación con una cruz. */
 export function fieldCross(field: FormField, color: Rgb = INK): LineItem[] {
-  const inset = Math.min(field.w, field.h) * 0.18;
+  const inset = Math.min(field.w, field.h) * CROSS_INSET;
   const x1 = field.x + inset;
   const y1 = field.y + inset;
   const x2 = field.x + field.w - inset;
   const y2 = field.y + field.h - inset;
+  const check: Box = { x: field.x, y: field.y, w: field.w, h: field.h };
   return [
-    { kind: "line", x1, y1, x2, y2, width: 1.1, color },
-    { kind: "line", x1, y1: y2, x2, y2: y1, width: 1.1, color },
+    { kind: "line", x1, y1, x2, y2, width: CROSS_WIDTH, color, check },
+    { kind: "line", x1, y1: y2, x2, y2: y1, width: CROSS_WIDTH, color, checkPart: true },
   ];
 }
+
+/** Margen de la cruz dentro de su casilla, como fracción del lado menor. */
+export const CROSS_INSET = 0.18;
+/** Grosor de los trazos de la cruz, en puntos. */
+export const CROSS_WIDTH = 1.1;
+/** Distancia de la línea base al centro de su caja en un campo de pdf-lib, por punto de letra. */
+const FIELD_BASELINE_BELOW_CENTRE = 0.359;
 
 // ---------------------------------------------------------------------------
 // Hojas propias (anexos y certificado): texto que fluye de arriba abajo

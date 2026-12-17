@@ -2,11 +2,36 @@
 // Funciona igual en el navegador y en Node (los tests lo usan): solo necesita
 // una función que le dé los bytes del impreso oficial que sirve de fondo.
 //
-// El PDF sale «plano»: sin casillas editables, con los datos ya dibujados.
+// En los impresos oficiales, lo que va dentro de cada casilla sale como campo
+// de formulario: se ve igual que el texto dibujado y se puede corregir en
+// cualquier lector de PDF (Acrobat, el navegador, Vista Previa…). Las cruces
+// salen como casillas marcables. El resto (anexos, unifilar) va dibujado.
 
-import { degrees, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import {
+  degrees,
+  lineTo,
+  moveTo,
+  popGraphicsState,
+  pushGraphicsState,
+  rgb,
+  setLineCap,
+  setLineWidth,
+  setStrokingRgbColor,
+  stroke,
+  LineCapStyle,
+  PDFDocument,
+  PDFName,
+  StandardFonts,
+  TextAlignment,
+  type AppearanceProviderFor,
+  type PDFCheckBox,
+  type PDFForm,
+  type PDFFont,
+  type PDFImage,
+  type PDFPage,
+} from "pdf-lib";
 import { parseImageDataUrl } from "@/lib/marca/imagen";
-import { BLACK, type DocFile, type PageItem, type Rgb } from "./pagina";
+import { BLACK, CROSS_INSET, CROSS_WIDTH, INK, type DocFile, type LineItem, type PageItem, type Rgb, type TextItem } from "./pagina";
 import { sanitizeText, textRuns, type FontStyle } from "./texto";
 
 /** Devuelve los bytes del PDF de un impreso a partir de su dirección. */
@@ -19,6 +44,8 @@ export interface PdfMeta {
   date?: Date;
   /** Sin la marca «Hecho con InstalaCalc» (planes de pago y documentos sueltos). */
   unbranded?: boolean;
+  /** false: todo dibujado, sin campos de formulario. Por defecto, casillas editables. */
+  editable?: boolean;
 }
 
 interface Fonts {
@@ -53,6 +80,95 @@ export async function embedDataImage(pdf: PDFDocument, src: string, cache: Map<s
   }
   cache.set(src, image);
   return image;
+}
+
+/** Contador de campos para que cada uno tenga un nombre distinto. */
+interface FieldContext {
+  form: PDFForm;
+  fonts: Fonts;
+  pageNumber: number;
+  count: number;
+}
+
+/** Cruz de las casillas marcadas, con el mismo trazo que la dibujada. */
+function crossAppearance(colour: Rgb): AppearanceProviderFor<PDFCheckBox> {
+  return (_checkBox, widget) => {
+    const { width, height } = widget.getRectangle();
+    const inset = Math.min(width, height) * CROSS_INSET;
+    const [r, g, b] = colour;
+    const on = [
+      pushGraphicsState(),
+      setStrokingRgbColor(r, g, b),
+      setLineWidth(CROSS_WIDTH),
+      setLineCap(LineCapStyle.Butt),
+      moveTo(inset, inset),
+      lineTo(width - inset, height - inset),
+      moveTo(inset, height - inset),
+      lineTo(width - inset, inset),
+      stroke(),
+      popGraphicsState(),
+    ];
+    return { normal: { on, off: [] }, down: { on, off: [] } };
+  };
+}
+
+/**
+ * Pone un renglón de una casilla como campo de texto. Devuelve false si no se
+ * puede (letras que Helvetica no tiene, como Ω o ≥): entonces se dibuja.
+ */
+function addTextField(page: PDFPage, item: TextItem & { box: NonNullable<TextItem["box"]> }, context: FieldContext): boolean {
+  if (item.vertical) return false;
+  const text = sanitizeText(item.text);
+  const style: FontStyle = item.font ?? "regular";
+  if (textRuns(text, item.size, style).some((run) => run.symbol)) return false;
+  const font = context.fonts[style];
+  try {
+    font.encodeText(text);
+  } catch {
+    return false;
+  }
+  context.count += 1;
+  const field = context.form.createTextField(`hoja${context.pageNumber}_casilla${context.count}`);
+  field.setText(text);
+  field.setAlignment(item.align === "center" ? TextAlignment.Center : item.align === "right" ? TextAlignment.Right : TextAlignment.Left);
+  field.disableScrolling();
+  field.disableSpellChecking();
+  const { box } = item;
+  field.addToPage(page, {
+    x: box.x,
+    y: page.getHeight() - box.y - box.h,
+    width: box.w,
+    height: box.h,
+    font,
+    textColor: color(item.color),
+    // Sin fondo ni borde: solo el texto, encima del impreso
+    backgroundColor: undefined,
+    borderColor: undefined,
+    borderWidth: 0,
+  });
+  // El tamaño va en la apariencia por defecto (/DA), que crea addToPage
+  field.setFontSize(item.size);
+  field.updateAppearances(font);
+  return true;
+}
+
+/** Pone la cruz de una casilla como casilla marcable (ya marcada). */
+function addCheckBox(page: PDFPage, item: LineItem & { check: NonNullable<LineItem["check"]> }, context: FieldContext): void {
+  context.count += 1;
+  const checkBox = context.form.createCheckBox(`hoja${context.pageNumber}_marca${context.count}`);
+  const { check } = item;
+  checkBox.addToPage(page, {
+    x: check.x,
+    y: page.getHeight() - check.y - check.h,
+    width: check.w,
+    height: check.h,
+    textColor: color(item.color),
+    backgroundColor: undefined,
+    borderColor: undefined,
+    borderWidth: 0,
+  });
+  checkBox.check();
+  checkBox.updateAppearances(crossAppearance(item.color ?? INK));
 }
 
 function drawItem(page: PDFPage, item: PageItem, fonts: Fonts, images: ReadonlyMap<string, PDFImage | null>): void {
@@ -186,6 +302,9 @@ export async function renderPdf(files: ReadonlyArray<DocFile>, loadTemplate: Tem
     }
   }
 
+  const editable = meta.editable !== false;
+  const fieldContext: FieldContext | null = editable ? { form: pdf.getForm(), fonts, pageNumber: 0, count: 0 } : null;
+
   for (const file of files) {
     for (const docPage of file.pages) {
       let page: PDFPage;
@@ -195,11 +314,26 @@ export async function renderPdf(files: ReadonlyArray<DocFile>, loadTemplate: Tem
       } else {
         page = pdf.addPage([docPage.width, docPage.height]);
       }
+      if (fieldContext) fieldContext.pageNumber += 1;
       for (const item of docPage.items) {
         const shown = meta.unbranded && item.kind === "text" && item.unbranded !== undefined ? { ...item, text: item.unbranded } : item;
+        if (fieldContext && shown.kind === "text" && shown.box && addTextField(page, { ...shown, box: shown.box }, fieldContext)) continue;
+        if (fieldContext && shown.kind === "line" && shown.check) {
+          addCheckBox(page, { ...shown, check: shown.check }, fieldContext);
+          continue;
+        }
+        if (fieldContext && shown.kind === "line" && shown.checkPart) continue;
         drawItem(page, shown, fonts, images);
       }
     }
+  }
+
+  if (fieldContext && fieldContext.count > 0) {
+    // Letras por defecto del formulario (/DR): las que nombran los campos en su
+    // /DA, para que el lector pueda rehacer el texto cuando se corrige una casilla
+    const fontDict: Record<string, PDFFont["ref"]> = {};
+    for (const font of [fonts.regular, fonts.bold, fonts.italic, fonts.boldItalic]) fontDict[font.name] = font.ref;
+    fieldContext.form.acroForm.dict.set(PDFName.of("DR"), pdf.context.obj({ Font: fontDict }));
   }
 
   const date = meta.date ?? new Date();
@@ -211,5 +345,6 @@ export async function renderPdf(files: ReadonlyArray<DocFile>, loadTemplate: Tem
   pdf.setLanguage("es-ES");
   pdf.setCreationDate(date);
   pdf.setModificationDate(date);
-  return pdf.save();
+  // Las apariencias ya están hechas campo a campo (con su letra y su cruz): no se rehacen al guardar
+  return pdf.save({ updateFieldAppearances: false });
 }

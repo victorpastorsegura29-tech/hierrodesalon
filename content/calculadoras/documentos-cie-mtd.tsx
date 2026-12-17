@@ -17,13 +17,18 @@ export const documentFaqs: Faq[] = [
       "En Cantabria, Castilla-La Mancha, Navarra, el País Vasco y la Región de Murcia sale el modelo oficial del certificado, relleno casilla a casilla y listo para firmar. En las demás comunidades sale un borrador con todos los datos en el orden del certificado. No es el documento oficial: el certificado lo firma la empresa instaladora en el modelo o el trámite de su comunidad (en la Comunitat Valenciana, por ejemplo, lo genera el propio trámite telemático de la Generalitat). El borrador sirve para tener los datos y los cálculos preparados antes de entrar en el trámite, y explica cómo es en tu comunidad.",
   },
   {
+    question: "¿Puedo corregir el PDF después de descargarlo?",
+    answer:
+      "Sí. En los impresos oficiales, lo que va en cada casilla sale como un campo que se puede cambiar en cualquier lector de PDF (Adobe Acrobat Reader, el navegador o Vista Previa), y las cruces marcadas se pueden quitar (una casilla vacía no se puede marcar desde el lector: márcala en la herramienta). Lo más cómodo es corregir el dato en la herramienta y volver a descargarlo, porque así se rehacen también los cálculos. Las hojas propias (unifilar y cálculos) van sin campos.",
+  },
+  {
     question: "¿Me dice si necesito proyecto?",
     answer:
       "Sí. Con la clase de instalación, la potencia y lo que marques (local mojado, riesgo de incendio, piscina, recarga de vehículos...) se compara con la tabla del apartado 3.1 de la ITC-BT-04 y se indica si basta la memoria o hace falta proyecto, y si la instalación pasa inspección inicial de un organismo de control (ITC-BT-05).",
   },
   {
     question: "¿Cómo se calculan las secciones y las caídas de tensión?",
-    answer: `La intensidad admisible sale de la tabla 1 de la ITC-BT-19 (cobre, ${BT19_AMBIENT_TEMPERATURE_C} °C), según la forma de instalación y el aislamiento. Se comprueba que el automático protege al cable y la caída de tensión de cada línea con su límite. En las viviendas se siguen la tabla 1 y el apartado 3 de la ITC-BT-25: la caída se calcula con la intensidad del automático y hasta el punto más alejado.`,
+    answer: `La intensidad admisible sale de la tabla 1 de la ITC-BT-19 (cobre, ${BT19_AMBIENT_TEMPERATURE_C} °C), según la forma de instalación y el aislamiento. Se comprueba que el automático protege al cable y la caída de tensión de cada línea con su límite. La intensidad de cortocircuito máxima en el cuadro sale por el método simplificado del Anexo 3 de la Guía Técnica de Aplicación del Ministerio (0,8 · 230 V / R, con la resistencia de la línea general y de la derivación a 20 °C) y se compara con el poder de corte del interruptor general. En las viviendas se siguen la tabla 1 y el apartado 3 de la ITC-BT-25: la caída se calcula con la intensidad del automático y hasta el punto más alejado.`,
   },
   {
     question: "¿Dónde se guardan los datos del titular?",
