@@ -320,13 +320,9 @@ export function PlanWorkspace() {
               return;
             }
           }
-          const allowance = await requestPlan(await sha256Hex(new Uint8Array(await chosen[0].arrayBuffer())));
-          if (!allowance.ok) {
-            setPlanBlocked(allowance.reason);
-            return;
-          }
         }
         const read: PlanFile[] = [];
+        const addedSources: number[] = [];
         const scale = pdfScaleOf(pdfScale, pdfScaleOther);
         for (const file of chosen) {
           const bytes = new Uint8Array(await file.arrayBuffer());
@@ -335,6 +331,7 @@ export function PlanWorkspace() {
             const source = nextId.current++;
             const extracted = await readPdf(bytes);
             pdfSources.current.set(source, extracted);
+            addedSources.push(source);
             try {
               read.push(...pdfToPlanFiles(extracted, source, file.name, scale, file.size, () => nextId.current++, symbolRegistry.current));
             } catch (problem) {
@@ -343,6 +340,16 @@ export function PlanWorkspace() {
             }
           } else {
             read.push({ id: nextId.current++, name: file.name, text: decodeDxfBytes(bytes), size: file.size });
+          }
+        }
+        // El plano propio se gasta solo cuando el archivo se ha podido leer: un
+        // archivo equivocado o dañado no se come el único plano del plan Gratis.
+        if (limitsActive()) {
+          const allowance = await requestPlan(await sha256Hex(new Uint8Array(await chosen[0].arrayBuffer())));
+          if (!allowance.ok) {
+            for (const source of addedSources) pdfSources.current.delete(source);
+            setPlanBlocked(allowance.reason);
+            return;
           }
         }
         if (mode === "add" && !fromExample) {

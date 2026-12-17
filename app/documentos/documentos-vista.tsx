@@ -18,6 +18,7 @@ import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
 import type { DocFile } from "@/lib/documentos/pagina";
 import type { Dossier } from "@/lib/documentos/tipos";
 import type { BrandLogo } from "@/lib/marca/marca";
+import { refreshProjects } from "@/lib/proyectos/almacen";
 import { cn } from "@/lib/utils";
 import { SaveError, saveFile } from "./descargar";
 import { PagePreview } from "./vista-pagina";
@@ -103,10 +104,16 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
           setBlocked(allowance.reason);
           return;
         }
-        own = allowance.source === "plan" || allowance.source === "pack";
+        // Un expediente nuevo sale con tu marca si se paga con el plan o con un
+        // documento suelto. Uno que ya se descargó en Gratis y se vuelve a
+        // descargar siendo Pro también: Pro incluye siempre tu logo.
+        own = allowance.source === "plan" || allowance.source === "pack" || (allowance.again === true && ownBranding);
         setAllowanceNote(allowanceText(allowance));
-        // Lo pagado cambia lo que enseña la cuenta (documentos que quedan, expedientes con logo)
+        // Lo pagado cambia lo que enseña la cuenta (documentos que quedan,
+        // expedientes con logo) y si su proyecto queda «pagado» (sus actas,
+        // partes y presupuestos ya se pueden guardar en la cuenta)
         void refreshAccount();
+        void refreshProjects();
       }
       // Si la descarga sale distinta de la vista previa (se acaba de pagar con un
       // documento suelto, o el plan ha cambiado), se preparan otra vez las hojas.

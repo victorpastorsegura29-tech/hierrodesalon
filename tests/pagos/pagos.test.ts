@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { checkoutItem, checkoutParams, parsePurchaseRequest } from "@/lib/pagos/catalogo";
-import { actionForEvent, profileFromSubscription } from "@/lib/pagos/avisos";
+import { actionForEvent, currentSubscription, profileFromSubscription } from "@/lib/pagos/avisos";
 import { verifyStripeSignature } from "@/lib/pagos/servidor";
 
 const USER = "00000000-0000-4000-8000-000000000001";
@@ -120,6 +120,17 @@ describe("avisos de Stripe", () => {
       plan: "pro",
       plan_status: "cancela_al_final",
     });
+  });
+  it("un aviso tardío de una suscripción vieja ya cancelada no quita el plan de la nueva", () => {
+    const old = { ...sub, id: "sub_viejo", status: "canceled", metadata: { user_id: USER, plan: "pro", launch: "0" } };
+    const current = { ...sub, id: "sub_nuevo", metadata: { user_id: USER, plan: "proPlanos", launch: "0" } };
+    expect(currentSubscription(old, [old, current])).toBe(current);
+    expect(profileFromSubscription(currentSubscription(old, [old, current]))?.patch.plan).toBe("proPlanos");
+    // Sin otra activa (o de otra cuenta), manda la del aviso: vuelve a Gratis
+    expect(currentSubscription(old, [old])).toBe(old);
+    expect(currentSubscription(old, [{ ...current, metadata: { user_id: "otra", plan: "pro" } }])).toBe(old);
+    // Una activa manda siempre ella misma
+    expect(currentSubscription(current, [old])).toBe(current);
   });
   it("ignora suscripciones sin datos de InstalaCalc", () => {
     expect(profileFromSubscription({ ...sub, metadata: {} })).toBeNull();

@@ -2,7 +2,7 @@
 // actualiza el plan o los documentos del usuario. Responde en /api/pagos/stripe.
 // Es lo ÚNICO que cambia el plan: el navegador nunca puede hacerlo.
 
-import { actionForEvent, profileFromSubscription, type StripeEvent, type StripeSubscription } from "../../../lib/pagos/avisos";
+import { actionForEvent, currentSubscription, isActiveStatus, profileFromSubscription, type StripeEvent, type StripeSubscription } from "../../../lib/pagos/avisos";
 import { json, stripeRequest, supabaseAdmin, verifyStripeSignature, type PaymentsEnv } from "../../../lib/pagos/servidor";
 
 interface Context {
@@ -37,7 +37,18 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
         "GET",
         `subscriptions/${encodeURIComponent(action.subscriptionId)}`,
       );
-      const result = profileFromSubscription(subscription);
+      // Si esta ya no está activa, se mira si el cliente tiene otra que sí
+      // (un aviso tardío de una suscripción vieja no puede quitarle el plan)
+      let others: StripeSubscription[] = [];
+      if (!isActiveStatus(subscription.status) && subscription.customer) {
+        const list = await stripeRequest<{ data?: StripeSubscription[] }>(
+          env.STRIPE_SECRET_KEY,
+          "GET",
+          `subscriptions?customer=${encodeURIComponent(subscription.customer)}&status=all&limit=20`,
+        );
+        others = list.data ?? [];
+      }
+      const result = profileFromSubscription(currentSubscription(subscription, others));
       if (result) {
         await supabaseAdmin(env.SUPABASE_SECRET_KEY, `profiles?id=eq.${encodeURIComponent(result.userId)}`, {
           method: "PATCH",

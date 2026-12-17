@@ -2,6 +2,13 @@
 // (titular y emplazamiento), no cada versión del borrador. Volver a descargar
 // el mismo expediente, aunque se cambien circuitos o datos técnicos, no gasta
 // otro documento; cambiar de titular o de dirección sí es otro expediente.
+//
+// Solo cuentan el NIF del titular y la dirección con su código postal, como
+// dicen las condiciones de compra («cada obra, titular y dirección, gasta un
+// documento una sola vez»). La referencia catastral y el CUPS NO entran: se
+// suelen rellenar al final (el CUPS ni existe hasta que la distribuidora lo
+// da) y, si contaran, completar el expediente después de la primera descarga
+// lo cobraría otra vez.
 
 import { exampleDossier, type ExampleName } from "./expediente";
 import type { Dossier } from "./tipos";
@@ -17,7 +24,7 @@ function clean(value: string): string {
 
 /** Texto del que sale la huella (se pasa por SHA-256 antes de enviarlo). */
 export function dossierIdentity(dossier: Dossier): string {
-  const parts = [dossier.holder.idNumber, dossier.site.address, dossier.site.postalCode, dossier.site.cadastralRef, dossier.supply.cups].map(clean);
+  const parts = [dossier.holder.idNumber, dossier.site.address, dossier.site.postalCode].map(clean);
   // Sin ningún dato que identifique la obra, cada borrador distinto cuenta como uno
   if (parts.every((part) => part === "")) return `borrador:${JSON.stringify({ ...dossier, signature: null })}`;
   return `expediente:${parts.join("|")}`;

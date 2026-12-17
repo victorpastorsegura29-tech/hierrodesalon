@@ -28,6 +28,11 @@ export interface StripeEvent {
 
 /** Estados en los que el plan sigue activo (past_due: Stripe está reintentando el cobro). */
 const ACTIVE_STATUSES = new Set(["active", "trialing", "past_due"]);
+
+/** ¿Con este estado la suscripción sigue dando el plan? */
+export function isActiveStatus(status: string): boolean {
+  return ACTIVE_STATUSES.has(status);
+}
 const PAID_PLANS = new Set(["pro", "proPlanos"]);
 
 export interface ProfilePatch {
@@ -60,6 +65,25 @@ export function profileFromSubscription(subscription: StripeSubscription): { use
       launch_price: active && subscription.metadata?.launch === "1",
     },
   };
+}
+
+/**
+ * Qué suscripción manda en el perfil. Un aviso tardío (o repetido por Stripe)
+ * de una suscripción vieja ya cancelada no puede dejar en Gratis a quien tiene
+ * otra activa: si la del aviso no está activa y el mismo cliente tiene otra
+ * activa de la misma cuenta, manda esa.
+ */
+export function currentSubscription(updated: StripeSubscription, others: ReadonlyArray<StripeSubscription>): StripeSubscription {
+  if (ACTIVE_STATUSES.has(updated.status)) return updated;
+  const userId = updated.metadata?.user_id;
+  const active = others.find(
+    (other) =>
+      other.id !== updated.id &&
+      ACTIVE_STATUSES.has(other.status) &&
+      other.metadata?.user_id === userId &&
+      PAID_PLANS.has(other.metadata?.plan ?? ""),
+  );
+  return active ?? updated;
 }
 
 export type WebhookAction =

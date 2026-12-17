@@ -18,7 +18,14 @@ export const OPEN_ENTITLEMENT: Entitlement = { pro: true, fullPlans: true };
 const GUEST_ENTITLEMENT: Entitlement = { pro: false, fullPlans: false };
 
 export type LimitResult =
-  | { ok: true; source: "plan" | "free" | "pack" | null; freeLeft?: number; credits?: number }
+  | {
+      ok: true;
+      source: "plan" | "free" | "pack" | null;
+      /** Ese expediente ya se había descargado: `source` es con qué se pagó la primera vez. */
+      again?: boolean;
+      freeLeft?: number;
+      credits?: number;
+    }
   | { ok: false; reason: "guest" | "limit" | "fair-use" | "error" };
 
 /** true si los límites se aplican en esta versión de la web. */
@@ -44,6 +51,7 @@ async function client() {
 
 interface RpcAnswer {
   ok: boolean;
+  again?: boolean;
   reason?: string;
   source?: "plan" | "free" | "pack" | null;
   free_left?: number;
@@ -60,7 +68,7 @@ async function ask(fn: "use_document" | "use_plan", key: string): Promise<LimitR
     if (error || !data) return { ok: false, reason: "error" };
     const answer = data as RpcAnswer;
     if (!answer.ok) return { ok: false, reason: answer.reason === "fair-use" ? "fair-use" : "limit" };
-    return { ok: true, source: answer.source ?? null, freeLeft: answer.free_left, credits: answer.credits };
+    return { ok: true, source: answer.source ?? null, again: answer.again === true, freeLeft: answer.free_left, credits: answer.credits };
   } catch {
     return { ok: false, reason: "error" };
   }

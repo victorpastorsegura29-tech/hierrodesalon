@@ -96,6 +96,17 @@ describe("seguridad de lo guardado en la cuenta", () => {
     expect(await base.admin("select 1 from public.user_docs where user_id = $1", [uid])).toEqual([]);
     expect(await base.admin("select 1 from public.profiles where id = $1", [uid])).toEqual([]);
   });
+
+  it("con una suscripción que se renueva no deja borrar la cuenta (se seguiría cobrando)", async () => {
+    const uid = await user("pro");
+    await base.admin("update public.profiles set stripe_customer_id = 'cus_prueba', plan_status = 'active' where id = $1", [uid]);
+    await expect(base.rpc(uid, "delete_my_account")).rejects.toThrow(/Cancela antes tu suscripción/);
+    expect(await base.admin("select 1 from public.profiles where id = $1", [uid])).toHaveLength(1);
+    // Ya cancelada (sigue hasta el final del periodo, sin más cobros) sí se puede borrar
+    await base.admin("update public.profiles set plan_status = 'cancela_al_final' where id = $1", [uid]);
+    await base.rpc(uid, "delete_my_account");
+    expect(await base.admin("select 1 from public.profiles where id = $1", [uid])).toEqual([]);
+  });
 });
 
 describe("lo que permite cada plan", () => {

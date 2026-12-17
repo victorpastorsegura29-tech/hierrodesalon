@@ -11,6 +11,16 @@ describe("huella del expediente", () => {
     expect(dossierIdentity(b)).toBe(dossierIdentity(a));
   });
 
+  it("no cambia al completar después la referencia catastral o el CUPS (no se cobra otra vez)", () => {
+    const a = exampleDossier("dwelling", "2026-12-16");
+    a.site.cadastralRef = "";
+    a.supply.cups = "";
+    const b = structuredClone(a);
+    b.site.cadastralRef = "9872023VH5797S0001WX";
+    b.supply.cups = "ES0021000000000000AA";
+    expect(dossierIdentity(b)).toBe(dossierIdentity(a));
+  });
+
   it("cambia con otro titular u otra obra", () => {
     const a = exampleDossier("dwelling", "2026-12-16");
     const b = structuredClone(a);

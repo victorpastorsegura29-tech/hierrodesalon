@@ -395,6 +395,13 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
     setBusy(false);
   }
 
+  /** Hay una suscripción de pago que se va a renovar (no regalada ni ya cancelada). */
+  const subscriptionRenews =
+    profile !== null &&
+    profile.plan !== "free" &&
+    profile.stripe_customer_id !== null &&
+    ["active", "trialing", "past_due"].includes(profile.plan_status ?? "");
+
   async function deleteAccount() {
     setBusy(true);
     setNotice(null);
@@ -511,7 +518,22 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
           Se borran de nuestros servidores tu cuenta, tu correo, tu plan y todo lo que tengas guardado en ella (logo, proyectos, presupuestos, actas,
           partes y agenda). No se puede deshacer. Lo que haya en este dispositivo no se toca.
         </p>
-        {confirmDelete ? (
+        {subscriptionRenews ? (
+          // Borrar la cuenta no para la suscripción de Stripe: se seguiría cobrando
+          // a alguien que ya no puede entrar a cancelarla. Primero se cancela.
+          <div className="mt-4 grid gap-3">
+            <p className="text-[0.9375rem] leading-relaxed text-foreground">
+              Tienes una suscripción que se renueva sola. Antes de borrar la cuenta, cancélala en «Gestionar mi plan y recibos» para que no se te
+              vuelva a cobrar. Después ya podrás borrarla.
+            </p>
+            {features.payments && profile?.stripe_customer_id ? (
+              <button type="button" onClick={manageBilling} disabled={busy} className={cn(buttonVariants({ variant: "outline" }), "justify-self-start")}>
+                <CreditCard aria-hidden className="size-4" />
+                Gestionar mi plan y recibos
+              </button>
+            ) : null}
+          </div>
+        ) : confirmDelete ? (
           <div className="mt-4 flex flex-wrap gap-3">
             <button
               type="button"
