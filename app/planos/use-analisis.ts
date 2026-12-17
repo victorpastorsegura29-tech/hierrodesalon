@@ -17,6 +17,11 @@ export interface PlanFile extends WorkerFile {
   size: number;
   /** Si sale de una página de un PDF: de cuál y cómo se ha leído. */
   pdf?: PdfFileInfo;
+  /**
+   * Huella del contenido (lib/planos/huella.ts): reconoce el plano aunque se
+   * vuelva a guardar. Los ejemplos no la llevan.
+   */
+  print?: string;
 }
 
 /** Cómo se ha convertido una página de PDF en plano. */

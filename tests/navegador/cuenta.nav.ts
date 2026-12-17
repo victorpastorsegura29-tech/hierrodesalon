@@ -8,6 +8,7 @@ import type { Browser } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addDays, addYears, todayIso } from "@/lib/agenda/fechas";
 import type { AgendaData } from "@/lib/agenda/tipos";
+import { EXAMPLE_PLANS, exampleDxf } from "@/lib/planos/ejemplos";
 import { createTestDatabase, type TestDatabase } from "../base/base";
 import { fakeSupabase, launchBrowser, NAV_URL, openDevice, type Device, type FakeSupabase, type TestUser } from "./entorno";
 
@@ -23,11 +24,11 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
   const open: Device[] = [];
   let count = 0;
 
-  const newUser = async (plan: "free" | "pro"): Promise<TestUser> => {
+  const newUser = async (plan: "free" | "pro" | "proPlanos"): Promise<TestUser> => {
     count += 1;
     const email = `navegador${count}@ejemplo.es`;
     const id = await database.createUser(email);
-    if (plan === "pro") await database.admin("update public.profiles set plan = 'pro' where id = $1", [id]);
+    if (plan !== "free") await database.admin("update public.profiles set plan = $1 where id = $2", [plan, id]);
     const user = { id, email };
     users.push(user);
     return user;
@@ -325,6 +326,58 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     await shared.page.getByRole("button", { name: "Pasarla a mi cuenta" }).click();
     await expect.poll(async () => (await docs<AgendaData>(luis, "agenda"))[0]?.data.clients[0]?.name, SOON).toBe("Cliente de Ana");
     expect(shared.errors).toEqual([]);
+  });
+
+  it("Pro con planos: las correcciones del plano se guardan y vuelven al abrirlo en otro dispositivo", async () => {
+    const user = await newUser("proPlanos");
+    const laptop = await device(user);
+    const phone = await device(user, { width: 390, height: 844, mobile: true });
+    const file = { name: "vivienda.dxf", mimeType: "application/dxf", buffer: Buffer.from(exampleDxf(EXAMPLE_PLANS[0]), "utf8") };
+
+    await laptop.open("/planos");
+    await laptop.page.getByLabel("Archivos DXF o PDF del plano").setInputFiles(file);
+    await laptop.page.getByRole("button", { name: "Guardar en tu cuenta" }).waitFor(SOON);
+    await laptop.page.getByLabel("Unidad del dibujo").selectOption("mm");
+    await laptop.page.getByRole("textbox", { name: "Altura de suelo a techo" }).fill("2,7");
+    await laptop.page.getByRole("button", { name: "Guardar en tu cuenta" }).click();
+    await expect.poll(() => laptop.page.getByText(/Guardado en tu cuenta ·/).isVisible(), SOON).toBe(true);
+    const saved = await docs<{ name: string; corrections: number; settings: { ceiling: string; unit: string } }>(user, "plano");
+    expect(saved.map((row) => [row.data.name, row.data.corrections, row.data.settings.ceiling, row.data.settings.unit])).toEqual([["vivienda.dxf", 1, "2,7", "mm"]]);
+    // Lo que se cambie después se guarda solo
+    await laptop.page.getByRole("textbox", { name: "Altura de suelo a techo" }).fill("2,8");
+    await expect.poll(async () => (await docs<{ settings: { ceiling: string } }>(user, "plano"))[0]?.data.settings.ceiling, SOON).toBe("2,8");
+    await shot(laptop, "planos-guardado");
+
+    // En el móvil, el mismo plano (con otro nombre de archivo) trae sus correcciones
+    await phone.open("/planos");
+    await expect.poll(() => phone.page.getByText("Tus planos guardados en la cuenta").isVisible(), SOON).toBe(true);
+    await phone.page.getByLabel("Archivos DXF o PDF del plano").setInputFiles({ ...file, name: "copia-de-vivienda.dxf" });
+    await expect.poll(() => phone.page.getByText("Correcciones recuperadas de tu cuenta").isVisible(), SOON).toBe(true);
+    expect(await phone.page.getByRole("textbox", { name: "Altura de suelo a techo" }).inputValue()).toBe("2,8");
+    expect(await phone.page.getByLabel("Unidad del dibujo").inputValue()).toBe("mm");
+    expect(await phone.overflow()).toBeLessThanOrEqual(0);
+    await shot(phone, "planos-recuperado-movil");
+
+    // «Empezar sin ellas» quita las correcciones de la página, pero no de la cuenta
+    await phone.page.getByRole("button", { name: "Empezar sin ellas" }).click();
+    expect(await phone.page.getByLabel("Unidad del dibujo").inputValue()).toBe("auto");
+    await phone.page.waitForTimeout(2500);
+    expect((await docs<{ settings: { ceiling: string } }>(user, "plano"))[0]?.data.settings.ceiling).toBe("2,8");
+
+    // Gratis no puede guardar, y se le explica solo si ha corregido algo
+    const free = await newUser("free");
+    const other = await device(free);
+    await other.open("/planos");
+    await other.page.getByLabel("Archivos DXF o PDF del plano").setInputFiles(file);
+    await other.page.getByLabel("Unidad del dibujo").waitFor(SOON);
+    expect(await other.page.getByRole("button", { name: "Guardar en tu cuenta" }).count()).toBe(0);
+    await other.page.getByLabel("Unidad del dibujo").selectOption("mm");
+    await expect.poll(() => other.page.getByText(/Con Pro con planos se guardan en tu cuenta/).isVisible(), SOON).toBe(true);
+    expect(await docs(free, "plano")).toEqual([]);
+
+    expect(laptop.errors).toEqual([]);
+    expect(phone.errors).toEqual([]);
+    expect(other.errors).toEqual([]);
   });
 
   it("las páginas de textos caben en un móvil estrecho", async () => {

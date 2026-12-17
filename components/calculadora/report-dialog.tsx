@@ -106,7 +106,8 @@ export function ReportDialog({ result, valueText, secondary, pathname, reopenQue
       onClose();
       if (registered.ok) onDone("Informe descargado.");
       else if (registered.reason === "muchos") onDone("Informe descargado sin código de verificación: has hecho muchos seguidos. Prueba dentro de un rato.", "info");
-      else onDone("Informe descargado sin código de verificación (sin conexión). Descárgalo otra vez con conexión para que lo lleve.", "info");
+      else if (registered.reason === "offline") onDone("Informe descargado sin código de verificación (sin conexión). Descárgalo otra vez con conexión para que lo lleve.", "info");
+      else onDone("Informe descargado sin código de verificación: no se ha podido registrar ahora. Descárgalo otra vez en un rato para que lo lleve.", "info");
     } catch {
       onDone("No se ha podido hacer el informe en este navegador.", "info");
     } finally {

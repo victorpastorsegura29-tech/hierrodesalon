@@ -230,6 +230,39 @@ describe("lo que permite cada plan", () => {
     const rows = await base.rpc<Array<{ data: unknown }>>(pro, "docs_get", { p_kind: "agenda", p_ids: ["agenda"] });
     expect(rows[0].data).toEqual({ version: 1 });
   });
+
+  it("correcciones de los planos: solo Pro con planos las guarda; se leen y se borran con cualquier plan", async () => {
+    const free = await user();
+    const pro = await user("pro");
+    const planos = await user("proPlanos");
+    const id = "c".repeat(64);
+    const data = { v: 1, name: "vivienda.dxf", corrections: 3 };
+    expect(await put(free, "plano", id, data, at(0))).toEqual({ ok: false, reason: "plan" });
+    expect(await put(pro, "plano", id, data, at(0))).toEqual({ ok: false, reason: "plan" });
+    expect(await put(planos, "plano", id, data, at(0))).toEqual({ ok: true, at: at(0) });
+    // Pesa demasiado (más de 300 kB)
+    expect(await put(planos, "plano", "d".repeat(64), { v: 1, settings: "x".repeat(310_000) }, at(1))).toEqual({ ok: false, reason: "size" });
+    // Al dejar Pro con planos no se pierde: se lee, no se cambia, y se puede borrar
+    await base.admin("update public.profiles set plan = 'pro' where id = $1", [planos]);
+    expect(await put(planos, "plano", id, { ...data, corrections: 4 }, at(5))).toEqual({ ok: false, reason: "plan" });
+    const [row] = await base.rpc<Array<{ data: unknown }>>(planos, "docs_get", { p_kind: "plano", p_ids: [id] });
+    expect(row.data).toEqual(data);
+    expect((await manifest(planos, "plano")).map((entry) => [entry.id, entry.deleted, entry.meta])).toEqual([[id, false, null]]);
+    expect(await base.rpc(planos, "doc_delete", { p_kind: "plano", p_id: id, p_at: at(9) })).toEqual({ ok: true });
+    expect((await manifest(planos, "plano")).map((entry) => entry.deleted)).toEqual([true]);
+  });
+
+  it("como mucho 500 planos guardados por cuenta", async () => {
+    const uid = await user("proPlanos");
+    await base.admin(
+      `insert into public.user_docs (user_id, kind, id, data, client_updated_at)
+       select $1, 'plano', 'p' || n, '{}'::jsonb, now() - interval '1 hour' from generate_series(1, 500) n`,
+      [uid],
+    );
+    expect(await put(uid, "plano", "nuevo", { v: 1 }, at(0))).toEqual({ ok: false, reason: "full" });
+    // Cambiar uno de los que ya hay sí se puede
+    expect((await put(uid, "plano", "p1", { v: 1 }, new Date().toISOString())).ok).toBe(true);
+  });
 });
 
 describe("varios aparatos a la vez", () => {

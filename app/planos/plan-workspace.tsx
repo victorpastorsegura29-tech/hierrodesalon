@@ -33,16 +33,20 @@ import { DEFAULT_PREMISES_CRITERIA, type BuildingAnalysis, type BuildingOptionsI
 import { EXAMPLE_BUILDINGS, exampleBuildingDxf, type ExampleBuilding } from "@/lib/planos/ejemplo-edificio";
 import { EXAMPLE_PLANS, exampleDxf, type ExamplePlan } from "@/lib/planos/ejemplos";
 import { DEFAULT_LINK_OPTIONS } from "@/lib/planos/enlace";
-import { DEFAULT_FLOOR_HEIGHT_M, DEFAULT_PLAN_OPTIONS, UNIT_NAMES, type PlanOptions, type PlanUnit } from "@/lib/planos/parametros";
-import { countFloorEdits, type FloorEdits } from "@/lib/planos/correcciones";
+import { DEFAULT_FLOOR_HEIGHT_M, DEFAULT_PLAN_OPTIONS, UNIT_FACTORS, UNIT_NAMES, type PlanOptions, type PlanUnit } from "@/lib/planos/parametros";
+import { UNIT_TYPE_NAMES, type UnitType } from "@/lib/planos/unidades";
+import { countFloorEdits, parseFloorEdits, type FloorEdits } from "@/lib/planos/correcciones";
+import type { SavedPlan } from "@/lib/planos/en-cuenta";
+import { dxfContentPrint, pdfPagePrint, planSetId } from "@/lib/planos/huella";
 import { cn } from "@/lib/utils";
 import { Tile } from "./casilla";
 import { circuitColor } from "./colores";
 import { addPoint, changePoint, changeRoom, RoomsEditor, type PlanEditor } from "./corregir";
 import { csvNumber, downloadText, toCsvText } from "./descargar";
 import { readPdf } from "./leer-pdf";
-import { pdfScaleOf, pdfToPlanFiles, PdfSummary, PlanFormatsGuide, SymbolPreview, type PdfScaleChoice } from "./pdf-plano";
+import { PDF_SCALE_OPTIONS, pdfScaleOf, pdfToPlanFiles, PdfSummary, PlanFormatsGuide, SymbolPreview, type PdfScaleChoice } from "./pdf-plano";
 import { PlanHandOff } from "./llevar-a-documentos";
+import { PlanInAccount, SavedPlansList, type PlanSnapshot } from "./plano-en-cuenta";
 import { useBuildingAnalysis, type AnalysisFailure, type PlanFile } from "./use-analisis";
 import type { ModelSelection } from "./visor-tipos";
 
@@ -129,6 +133,88 @@ const INITIAL_SETTINGS: Settings = {
 
 /** Lo que es de cada plano y se olvida al cambiar de archivos. */
 const PER_PLAN: Partial<Settings> = { unit: "auto", layerRoles: {}, blockKinds: {}, floors: {}, units: {}, edits: {} };
+
+/** Ajustes que son texto (lo que se escribe en las casillas). */
+const TEXT_SETTINGS = [
+  "ceiling",
+  "margin",
+  "panelHeight",
+  "switchHeight",
+  "socketHeight",
+  "floorHeight",
+  "commonServices",
+  "premisesLighting",
+  "premisesSockets",
+] as const satisfies ReadonlyArray<keyof Settings>;
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** Las entradas de un objeto que pasan `read` (las demás se dejan fuera). */
+function pickRecord<T>(value: unknown, read: (item: unknown) => T | null): Record<string, T> {
+  const out: Record<string, T> = {};
+  if (!isPlainObject(value)) return out;
+  for (const [key, item] of Object.entries(value).slice(0, 5000)) {
+    if (key.length > 300) continue;
+    const parsed = read(item);
+    if (parsed !== null) out[key] = parsed;
+  }
+  return out;
+}
+
+const finite = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+
+/**
+ * Ajustes y correcciones guardados en la cuenta, comprobados uno a uno: lo
+ * que no tenga la forma esperada se queda como al abrir el plano.
+ */
+function restoreSettings(raw: Record<string, unknown>, base: Settings): Settings {
+  const next: Settings = { ...base, ...PER_PLAN };
+  for (const key of TEXT_SETTINGS) {
+    const value = raw[key];
+    if (typeof value === "string" && value.length <= 20) next[key] = value;
+  }
+  if (raw.unit === "auto" || (typeof raw.unit === "string" && Object.hasOwn(UNIT_FACTORS, raw.unit))) next.unit = raw.unit as Settings["unit"];
+  if (raw.routeLevel === "ceiling" || raw.routeLevel === "floor") next.routeLevel = raw.routeLevel;
+  if (raw.garageVentilation === "natural" || raw.garageVentilation === "forced") next.garageVentilation = raw.garageVentilation;
+  if (typeof raw.includeHidden === "boolean") next.includeHidden = raw.includeHidden;
+  next.layerRoles = pickRecord(raw.layerRoles, (item) => (typeof item === "string" && Object.hasOwn(LAYER_ROLE_NAMES, item) ? (item as LayerRole) : null));
+  next.blockKinds = pickRecord(raw.blockKinds, (item) =>
+    item === "none" || (typeof item === "string" && Object.hasOwn(POINT_KIND_NAMES, item)) ? (item as PointKind | "none") : null,
+  );
+  next.floors = pickRecord(raw.floors, (item): FloorSettings | null => {
+    if (!isPlainObject(item)) return null;
+    const floor: FloorSettings = {};
+    if (typeof item.name === "string") floor.name = item.name.slice(0, 120);
+    if (finite(item.rank) !== undefined) floor.rank = finite(item.rank);
+    if (finite(item.repeat) !== undefined) floor.repeat = finite(item.repeat);
+    if (finite(item.clearHeightM) !== undefined) floor.clearHeightM = finite(item.clearHeightM);
+    if (finite(item.heightM) !== undefined) floor.heightM = finite(item.heightM);
+    return floor;
+  });
+  next.units = pickRecord(raw.units, (item): UnitSettings | null => {
+    if (!isPlainObject(item)) return null;
+    const unit: UnitSettings = {};
+    if (typeof item.type === "string" && Object.hasOwn(UNIT_TYPE_NAMES, item.type)) unit.type = item.type as UnitType;
+    if (typeof item.name === "string") unit.name = item.name.slice(0, 120);
+    if (typeof item.publicConcurrence === "boolean") unit.publicConcurrence = item.publicConcurrence;
+    return unit;
+  });
+  next.edits = pickRecord(raw.edits, parseFloorEdits);
+  return next;
+}
+
+/** Correcciones de un plano (para saber si se ha tocado y para la lista de guardados). */
+function correctionsOf(settings: Settings): number {
+  const edits = Object.values(settings.edits).reduce((sum, floor) => sum + countFloorEdits(floor), 0);
+  return (
+    edits +
+    Object.keys(settings.layerRoles).length +
+    Object.keys(settings.blockKinds).length +
+    Object.keys(settings.floors).length +
+    Object.keys(settings.units).length +
+    (settings.unit === "auto" ? 0 : 1)
+  );
+}
 
 /** Lee un número de un campo; si no vale o se sale del intervalo, devuelve `null`. */
 function inRange(raw: string, min: number, max: number): number | null {
@@ -324,28 +410,38 @@ export function PlanWorkspace() {
         const read: PlanFile[] = [];
         const addedSources: number[] = [];
         const scale = pdfScaleOf(pdfScale, pdfScaleOther);
+        // Huella del primer archivo para los límites: la de su dibujo (DXF) o la del archivo (PDF)
+        let planKey: string | null = null;
         for (const file of chosen) {
           const bytes = new Uint8Array(await file.arrayBuffer());
           if (looksLikePdf(bytes) || /\.pdf$/i.test(file.name)) {
             // Un PDF puede traer varias plantas, una por página: cada una entra como un archivo.
+            // La huella va antes de leerlo (la lectura se queda con los bytes).
+            const fileHash = await sha256Hex(bytes);
+            planKey ??= fileHash;
             const source = nextId.current++;
             const extracted = await readPdf(bytes);
             pdfSources.current.set(source, extracted);
             addedSources.push(source);
             try {
-              read.push(...pdfToPlanFiles(extracted, source, file.name, scale, file.size, () => nextId.current++, symbolRegistry.current));
+              const pages = pdfToPlanFiles(extracted, source, file.name, scale, file.size, () => nextId.current++, symbolRegistry.current);
+              read.push(...pages.map((page) => ({ ...page, print: pdfPagePrint(fileHash, page.pdf?.page ?? 1) })));
             } catch (problem) {
               pdfSources.current.delete(source);
               throw problem;
             }
           } else {
-            read.push({ id: nextId.current++, name: file.name, text: decodeDxfBytes(bytes), size: file.size });
+            const text = decodeDxfBytes(bytes);
+            const print = await dxfContentPrint(text);
+            planKey ??= print;
+            read.push({ id: nextId.current++, name: file.name, text, size: file.size, print });
           }
         }
         // El plano propio se gasta solo cuando el archivo se ha podido leer: un
         // archivo equivocado o dañado no se come el único plano del plan Gratis.
-        if (limitsActive()) {
-          const allowance = await requestPlan(await sha256Hex(new Uint8Array(await chosen[0].arrayBuffer())));
+        // Va por su contenido: el mismo plano guardado otra vez no cuenta como otro.
+        if (limitsActive() && planKey) {
+          const allowance = await requestPlan(planKey);
           if (!allowance.ok) {
             for (const source of addedSources) pdfSources.current.delete(source);
             setPlanBlocked(allowance.reason);
@@ -394,12 +490,53 @@ export function PlanWorkspace() {
         if (!extracted) continue;
         const pages = new Set(files.filter((other) => other.pdf?.source === file.pdf?.source).map((other) => other.pdf?.page));
         const converted = pdfToPlanFiles(extracted, file.pdf.source, file.pdf.fileName, scale, file.size, () => nextId.current++, symbolRegistry.current);
-        next.push(...converted.filter((page) => pages.has(page.pdf?.page)));
+        // Cada página conserva su huella (es la del archivo, no depende de la escala)
+        const printOf = (page: number | undefined) => files.find((other) => other.pdf?.source === file.pdf?.source && other.pdf?.page === page)?.print;
+        next.push(...converted.filter((page) => pages.has(page.pdf?.page)).map((page) => ({ ...page, print: printOf(page.pdf?.page) })));
       }
       applyFiles(next, false, "everything");
     },
     [files, applyFiles],
   );
+
+  // ----- Correcciones en la cuenta -----
+  // El plano abierto se reconoce por la huella de sus archivos (los ejemplos, no)
+  const prints = fromExample || files.length === 0 || files.some((file) => !file.print) ? null : files.map((file) => file.print ?? "");
+  const printsKey = prints ? prints.join("\n") : null;
+  const [planIdState, setPlanIdState] = useState<{ key: string; id: string } | null>(null);
+  useEffect(() => {
+    if (printsKey === null) return;
+    let cancelled = false;
+    void planSetId(printsKey.split("\n")).then((id) => {
+      if (!cancelled) setPlanIdState({ key: printsKey, id });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [printsKey]);
+  const planId = printsKey !== null && planIdState?.key === printsKey ? planIdState.id : null;
+  const planSnapshot = useMemo<PlanSnapshot>(
+    () => ({ settings: { ...settings }, pdfScale: { choice: pdfScale, other: pdfScaleOther }, corrections: correctionsOf(settings) }),
+    [settings, pdfScale, pdfScaleOther],
+  );
+  const savedFiles = useMemo(() => files.map((file) => ({ name: file.name, size: file.size })), [files]);
+  const restoreSaved = useCallback(
+    (plan: SavedPlan) => {
+      setSelection(null);
+      setHidden(new Set());
+      setSettings((current) => restoreSettings(plan.settings, current));
+      const choice = plan.pdfScale.choice;
+      const known = choice === "other" || PDF_SCALE_OPTIONS.some((option) => option.value === choice);
+      if (known && files.some((file) => file.pdf) && (choice !== pdfScale || plan.pdfScale.other !== pdfScaleOther)) {
+        changePdfScale(choice as PdfScaleChoice, plan.pdfScale.other);
+      }
+    },
+    [files, pdfScale, pdfScaleOther, changePdfScale],
+  );
+  const discardCorrections = useCallback(() => {
+    setSelection(null);
+    setSettings((current) => ({ ...current, ...PER_PLAN }));
+  }, []);
 
   const openExample = useCallback(
     (name: string, content: string) => applyFiles([{ id: nextId.current++, name, text: content, size: content.length }], true),
@@ -587,6 +724,7 @@ export function PlanWorkspace() {
           </Link>{" "}
           de electricidad y teleco: se reconocen siempre, sin tener que decir qué es cada símbolo.
         </p>
+        {files.length === 0 ? <SavedPlansList /> : null}
         <div className="mt-5 border-t border-border pt-4">
           <p className="text-sm text-muted-foreground">¿No tienes un plano a mano? Prueba con uno de ejemplo:</p>
           <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -623,6 +761,10 @@ export function PlanWorkspace() {
           </ul>
         </div>
       </Card>
+
+      {planId && files.length > 0 && !fromExample ? (
+        <PlanInAccount key={planId} planId={planId} files={savedFiles} snapshot={planSnapshot} onRestore={restoreSaved} onDiscard={discardCorrections} />
+      ) : null}
 
       {planBlocked === "building" ? (
         <UpgradeCard
@@ -669,7 +811,7 @@ export function PlanWorkspace() {
             <Notice title="Medición corregida a mano">
               <span className="block">
                 {analysis.warnings.find((warning) => warning.code === "manual-edits")?.message.replace("Medición con correcciones a mano: ", "Has hecho ") ?? `Has hecho ${editCount} correcciones`}. Los circuitos, los metros y la caída de tensión ya
-                las tienen en cuenta. Se pierden al cambiar de plano.
+                las tienen en cuenta.
               </span>
               <Button
                 variant="outline"

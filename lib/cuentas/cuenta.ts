@@ -198,6 +198,8 @@ export function canStoreInAccount(kind: DocKind, account: AccountInfo | null, pr
     case "agenda":
     case "tarifa":
       return account.pro;
+    case "plano":
+      return account.plan === "proPlanos";
   }
 }
 

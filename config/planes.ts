@@ -227,10 +227,9 @@ export const featureGroups: FeatureGroup[] = [
         values: { free: false, packs: false, pro: false, proPlanos: true },
       },
       {
-        // Hoy lo corregido se pierde al abrir otro plano o cambiar de dispositivo.
-        label: "Guardar el plano corregido en tu cuenta",
+        // Se guardan las correcciones y los ajustes, no el archivo (lib/planos/en-cuenta.ts).
+        label: "Guardar en tu cuenta las correcciones de cada plano",
         values: { free: false, packs: false, pro: false, proPlanos: true },
-        upcoming: true,
       },
       {
         label: "Pasar lo medido a la memoria y al presupuesto",

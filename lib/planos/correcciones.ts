@@ -10,8 +10,9 @@
 // original, para los puntos), no por su número: así sigue valiendo aunque se
 // cambien los ajustes de la medición (alturas, margen, techo o suelo).
 
+import { z } from "zod";
 import type { FloorReading, PlanPoint } from "./analizar";
-import { isWetRoom, type PointKind, type RoomType } from "./clasificar";
+import { isWetRoom, POINT_KIND_NAMES, type PointKind, type RoomType } from "./clasificar";
 import type { Point2 } from "./dxf";
 import { roomAt } from "./estancias";
 import type { PlanOptions, WiredKind } from "./parametros";
@@ -52,6 +53,35 @@ export interface FloorEdits {
   added?: AddedPoint[];
   /** Por clave de la estancia (`roomEditKey`). */
   rooms?: Record<string, RoomEdit>;
+}
+
+const ROOM_TYPES = ["kitchen", "bathroom", "living", "bedroom", "hall", "other"] as const satisfies ReadonlyArray<RoomType>;
+const point2Schema = z.object({ x: z.number().finite(), y: z.number().finite() });
+const pointKindSchema = z.enum(Object.keys(POINT_KIND_NAMES) as [PointKind, ...PointKind[]]);
+const circuitSchema = z.string().max(20).nullable().optional();
+const floorEditsSchema = z.object({
+  points: z
+    .record(
+      z.string().max(200),
+      z.object({ kind: pointKindSchema.optional(), position: point2Schema.optional(), circuit: circuitSchema, removed: z.boolean().optional() }),
+    )
+    .optional(),
+  added: z
+    .array(z.object({ id: z.number().int().nonnegative(), kind: pointKindSchema, position: point2Schema, circuit: circuitSchema }))
+    .max(5000)
+    .optional(),
+  rooms: z
+    .record(z.string().max(200), z.object({ at: point2Schema, name: z.string().max(200).optional(), type: z.enum(ROOM_TYPES).optional() }))
+    .optional(),
+});
+
+/**
+ * Correcciones de una planta leídas de fuera (las guardadas en la cuenta):
+ * null si no tienen la forma esperada, para no romper la medición.
+ */
+export function parseFloorEdits(value: unknown): FloorEdits | null {
+  const parsed = floorEditsSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /** Prefijo de la clave de los puntos añadidos a mano. */

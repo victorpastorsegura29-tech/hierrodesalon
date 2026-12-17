@@ -1,6 +1,6 @@
 // Lo que cada usuario guarda en su cuenta, visto desde el navegador: su logo y
-// su empresa, sus proyectos, presupuestos, actas y partes, su agenda y sus
-// precios. Todo pasa por las funciones de la base
+// su empresa, sus proyectos, presupuestos, actas y partes, su agenda, sus
+// precios y las correcciones de sus planos. Todo pasa por las funciones de la base
 // (supabase/migrations/0005_datos_de_la_cuenta.sql), que usan siempre la
 // cuenta de quien ha entrado y aplican los límites de su plan.
 //
@@ -10,7 +10,7 @@
 import { hasStoredSession } from "@/lib/cuentas/sesion-local";
 
 /** Tipos de dato que se guardan en la cuenta. */
-export type DocKind = "marca" | "proyecto" | "acta" | "parte" | "presupuesto" | "agenda" | "tarifa";
+export type DocKind = "marca" | "proyecto" | "acta" | "parte" | "presupuesto" | "agenda" | "tarifa" | "plano";
 
 /** Llama a una función de la base con la sesión de quien ha entrado y devuelve su respuesta. */
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>;
