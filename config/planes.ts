@@ -195,10 +195,10 @@ export const featureGroups: FeatureGroup[] = [
       },
       {
         label: "Agenda de clientes e inspecciones",
-        values: { free: "En este aparato", packs: "En este aparato", pro: true, proPlanos: true },
+        values: { free: "En este dispositivo", packs: "En este dispositivo", pro: true, proPlanos: true },
       },
       {
-        label: "Avisos por correo y en todos tus aparatos",
+        label: "Avisos por correo y en todos tus dispositivos",
         values: { free: false, packs: false, pro: true, proPlanos: true },
       },
     ],

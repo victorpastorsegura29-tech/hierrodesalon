@@ -33,6 +33,8 @@ export const workOrderSchema = z.object({
   number: z.string().max(30),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   installationId: z.string().max(40).nullable().default(null),
+  /** Proyecto de la cuenta al que pertenece, si pertenece a alguno. */
+  projectId: z.string().max(80).nullable().default(null),
   client: text(200),
   address: text(300),
   phone: text(60),
@@ -72,6 +74,7 @@ export function emptyWorkOrder(list: ReadonlyArray<WorkOrder>, today: string): W
     number: nextNumber(list, Number(today.slice(0, 4))),
     date: today,
     installationId: null,
+    projectId: null,
     client: "",
     address: "",
     phone: "",

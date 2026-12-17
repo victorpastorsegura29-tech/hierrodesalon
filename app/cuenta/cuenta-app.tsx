@@ -509,7 +509,7 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
         <h2 className="text-lg font-bold text-foreground">Borrar mi cuenta y mis datos</h2>
         <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">
           Se borran de nuestros servidores tu cuenta, tu correo, tu plan y todo lo que tengas guardado en ella (logo, proyectos, presupuestos, actas,
-          partes y agenda). No se puede deshacer. Lo que haya en este aparato no se toca.
+          partes y agenda). No se puede deshacer. Lo que haya en este dispositivo no se toca.
         </p>
         {confirmDelete ? (
           <div className="mt-4 flex flex-wrap gap-3">

@@ -1,19 +1,25 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FileDown, PackagePlus, PenLine, Plus, Trash2, Unlock } from "lucide-react";
 import { TextAreaField, TextField } from "@/components/agenda/campos";
 import { MeasureField } from "@/components/calculadora/measure-field";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { Notice } from "@/components/calculadora/notice";
 import { ToggleField } from "@/components/calculadora/toggle-field";
+import { OtherAccountNotice, SyncNote, type SyncWords } from "@/components/nube/sync-note";
+import { useListSync } from "@/components/nube/use-list-sync";
+import { ProjectSelect } from "@/components/proyectos/project-select";
 import { SignaturePad } from "@/components/partes/signature-pad";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { todayIso } from "@/lib/agenda/fechas";
 import { formatCompact } from "@/lib/formato";
+import { isoAt, NEVER } from "@/lib/nube/fusion";
+import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
 import { agendaSites, browserStorage, type AgendaSite } from "@/lib/obras/agenda-obras";
+import { workOrdersAdapter } from "@/lib/partes/nube";
 import {
   addBudgetMaterials,
   budgetMaterialOptions,
@@ -30,6 +36,10 @@ import {
 } from "@/lib/partes/partes";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY } from "@/lib/planos/extracto";
 import { BUDGET_STORAGE_KEY, buildBudget, parseBudgetSettings } from "@/lib/presupuesto/presupuesto";
+import { projectsSnapshot } from "@/lib/proyectos/almacen";
+import { isProjectId, type ProjectSummary } from "@/lib/proyectos/proyectos";
+
+const WORDS: SyncWords = { thisOne: "Este parte", saved: "guardado", alone: "solo", it: "lo", all: "los partes", adopt: "Pasarlos a mi cuenta" };
 
 const subscribeNothing = () => () => {};
 
@@ -72,9 +82,26 @@ function loadBudget(): BudgetData | null {
 
 const formatHours = (hours: number) => `${formatCompact(hours, 2)} h`;
 
+/**
+ * Con qué parte se abre: el que pide la dirección (`?abrir=` desde «Mis
+ * proyectos»), uno nuevo para un proyecto (`?proyecto=`) o el último.
+ */
+function initialOrder(orders: WorkOrder[]): WorkOrder {
+  const params = new URLSearchParams(window.location.search);
+  const wanted = params.get("abrir");
+  const found = wanted ? orders.find((item) => item.id === wanted) : undefined;
+  if (found) return found;
+  const projectId = params.get("proyecto");
+  if (projectId && isProjectId(projectId)) {
+    const project = projectsSnapshot().list?.find((item) => item.id === projectId);
+    return { ...emptyWorkOrder(orders, todayIso()), projectId, client: project?.client ?? "", address: project?.address ?? "" };
+  }
+  return orders[0] ?? emptyWorkOrder(orders, todayIso());
+}
+
 function PartesEditor() {
   const [orders, setOrders] = useState<WorkOrder[]>(loadOrders);
-  const [order, setOrder] = useState<WorkOrder>(() => orders[0] ?? emptyWorkOrder(orders, todayIso()));
+  const [order, setOrder] = useState<WorkOrder>(() => initialOrder(orders));
   const [sites] = useState<AgendaSite[]>(() => agendaSites(browserStorage()));
   const [budget] = useState<BudgetData | null>(loadBudget);
   const [picking, setPicking] = useState(false);
@@ -83,7 +110,11 @@ function PartesEditor() {
   const [signer, setSigner] = useState("");
   const [saveError, setSaveError] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const branding = usePdfBranding();
+  // Sube cuando llega de la cuenta una versión más nueva del parte abierto: los campos vuelven a leer sus valores
+  const [revision, setRevision] = useState(0);
+  const sync = useListSync(workOrdersAdapter);
+  const branding = usePdfBranding(sync.inPaidProject(order));
+  const { changed: syncChanged } = sync;
 
   // Se guarda solo, un momento después de cada cambio
   useEffect(() => {
@@ -93,12 +124,41 @@ function PartesEditor() {
         window.localStorage.setItem(WORK_ORDERS_STORAGE_KEY, JSON.stringify(next));
         setOrders(next);
         setSaveError(false);
+        // Un parte nuevo sin tocar no se manda a la cuenta
+        if (isoAt(order.updatedAt) > NEVER) syncChanged(order);
       } catch {
         setSaveError(true);
       }
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [order]);
+  }, [order, syncChanged]);
+
+  // Lo que llega de la cuenta (otro dispositivo): se vuelve a leer la lista y, si toca al parte abierto, se cambia
+  const openId = useRef(order.id);
+  useEffect(() => {
+    openId.current = order.id;
+  }, [order.id]);
+  useEffect(() => {
+    const onSync = (event: Event) => {
+      const detail = (event as CustomEvent<ListSyncDetail>).detail;
+      if (detail?.kind !== "parte") return;
+      const next = loadOrders();
+      setOrders(next);
+      setOrder((current) => {
+        if (detail.removed.includes(current.id)) return next[0] ?? emptyWorkOrder(next, todayIso());
+        if (!detail.updated.includes(current.id)) return current;
+        const stored = next.find((item) => item.id === current.id);
+        return stored && isoAt(stored.updatedAt) > isoAt(current.updatedAt) ? stored : current;
+      });
+      if (detail.updated.includes(openId.current) || detail.removed.includes(openId.current)) {
+        setRevision((value) => value + 1);
+        // Una firma a medias sobre una versión que ya no es la última no vale
+        setPendingSignature(null);
+      }
+    };
+    window.addEventListener(LIST_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(LIST_SYNC_EVENT, onSync);
+  }, []);
 
   const change = (recipe: (draft: WorkOrder) => void) =>
     setOrder((current) => {
@@ -127,9 +187,22 @@ function PartesEditor() {
     } catch {
       // Sin almacenamiento: no hay nada guardado que borrar
     }
+    // Si estaba en la cuenta, se borra también de allí y de los demás dispositivos
+    noteDeletion("parte", order.id, order.updatedAt);
+    syncChanged();
     setOrders(next);
     open(next[0] ?? emptyWorkOrder(next, todayIso()));
   };
+
+  const pickProject = (project: ProjectSummary | null) =>
+    change((draft) => {
+      draft.projectId = project?.id ?? null;
+      // Con el parte firmado solo cambia a qué proyecto pertenece, no lo que firmó el cliente
+      if (project && !draft.signature) {
+        draft.client ||= project.client;
+        draft.address ||= project.address;
+      }
+    });
 
   const pickSite = (installationId: string) => {
     const site = sites.find((item) => item.installationId === installationId);
@@ -188,7 +261,7 @@ function PartesEditor() {
   const hours = workedHours(order);
   const presentLines = new Set(order.materials.map((item) => item.budgetLineId).filter(Boolean));
   // Clave de los campos numéricos: al cambiar de parte vuelven a leer sus valores
-  const k = (id: string) => `${order.id}-${id}`;
+  const k = (id: string) => `${order.id}-${revision}-${id}`;
 
   return (
     <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-8">
@@ -196,6 +269,7 @@ function PartesEditor() {
         {saveError ? (
           <Notice tone="warn">Este navegador no deja guardar (¿modo privado?). Descarga el PDF antes de cerrar.</Notice>
         ) : null}
+        <OtherAccountNotice sync={sync} words={WORDS} />
 
         {/* Partes guardados */}
         <div className="flex flex-wrap items-end gap-3">
@@ -225,6 +299,16 @@ function PartesEditor() {
             Nuevo parte
           </Button>
         </div>
+
+        {sync.signedIn ? (
+          <ProjectSelect
+            value={order.projectId}
+            projects={sync.projects}
+            loading={sync.projectsLoading}
+            onChange={pickProject}
+            hint="Para tenerlo junto al expediente en «Mis proyectos»."
+          />
+        ) : null}
 
         {signed ? (
           <Notice tone="info">
@@ -494,8 +578,9 @@ function PartesEditor() {
               <Trash2 aria-hidden />
               Borrar este parte
             </Button>
+            <SyncNote sync={sync} item={order} words={WORDS} />
             <p className="text-xs leading-snug text-muted-foreground">
-              Se guarda solo en este dispositivo. Cuando el cliente firma, el PDF lleva su firma y ya no se puede cambiar el parte.
+              Cuando el cliente firma, el PDF lleva su firma y ya no se puede cambiar el parte.
             </p>
           </div>
         </Card>

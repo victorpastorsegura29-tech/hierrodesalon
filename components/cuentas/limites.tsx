@@ -41,7 +41,7 @@ const COPY: Record<LimitKind, Record<Blocked, { title: string; text: string }>> 
   project: {
     guest: {
       title: "Crea tu cuenta para guardar proyectos",
-      text: `Estás como invitado. Con una cuenta gratis guardas ${FREE_PROJECT_LIMIT} proyectos en tu cuenta y los abres desde cualquier aparato. Mientras, tu expediente sigue guardado en este.`,
+      text: `Estás como invitado. Con una cuenta gratis guardas ${FREE_PROJECT_LIMIT} proyectos en tu cuenta y los abres desde cualquier dispositivo. Mientras, tu expediente sigue guardado en este.`,
     },
     limit: {
       title: "Ya tienes todos los proyectos de tu plan",

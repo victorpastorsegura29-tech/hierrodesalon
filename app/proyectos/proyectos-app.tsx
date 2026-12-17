@@ -41,7 +41,7 @@ const FAILURE_TEXT: Record<ProjectFailure["reason"], string> = {
   guest: "Tu sesión ha caducado. Vuelve a entrar en tu cuenta.",
   offline: "Sin conexión. Prueba otra vez cuando tengas cobertura.",
   limit: "Ya tienes todos los proyectos que guarda tu plan.",
-  conflict: "Ese proyecto ha cambiado o se ha borrado desde otro aparato. Se ha actualizado la lista.",
+  conflict: "Ese proyecto ha cambiado o se ha borrado desde otro dispositivo. Se ha actualizado la lista.",
   size: "El expediente pesa demasiado para guardarlo.",
   error: "Algo ha fallado. Prueba otra vez en un momento.",
 };
@@ -117,7 +117,7 @@ function ProjectList() {
       }
       router.push("/documentos");
     } catch (cause) {
-      setError(cause instanceof CloudError && cause.code === "offline" ? "Sin conexión no se puede abrir un proyecto que no esté ya abierto en este aparato." : FAILURE_TEXT.error);
+      setError(cause instanceof CloudError && cause.code === "offline" ? "Sin conexión no se puede abrir un proyecto que no esté ya abierto en este dispositivo." : FAILURE_TEXT.error);
     } finally {
       setBusy(null);
     }
@@ -161,7 +161,7 @@ function ProjectList() {
         <Notice tone="warn" className="mt-4">
           <span className="inline-flex items-center gap-2">
             <CloudOff aria-hidden className="size-4" />
-            Sin conexión: esta es la lista que se vio la última vez en este aparato.
+            Sin conexión: esta es la lista que se vio la última vez en este dispositivo.
           </span>
         </Notice>
       ) : null}
@@ -289,8 +289,8 @@ function ProjectList() {
                 {current === "delete" ? (
                   <div role="alert" className="mt-4 rounded-control bg-bad-soft p-3 text-sm leading-snug text-bad-text">
                     <p>
-                      Se borra de tu cuenta y de todos tus aparatos, con su expediente. No se puede deshacer.
-                      {openId === project.id ? " El expediente que tienes abierto en Memorias se queda en este aparato, ya sin proyecto." : ""}
+                      Se borra de tu cuenta y de todos tus dispositivos, con su expediente. No se puede deshacer.
+                      {openId === project.id ? " El expediente que tienes abierto en Memorias se queda en este dispositivo, ya sin proyecto." : ""}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <Button variant="outline" size="compact" loading={working} onClick={() => void remove(project)} className="border-bad text-bad-text">

@@ -139,7 +139,7 @@ export function useProjectLink(dossier: Dossier, load: (dossier: Dossier) => voi
           seen.current = found.project.dossier;
           load(found.project.dossier);
           setLink({ ...current, name: found.project.name, at: found.at, dirty: false });
-          setNote("Se han traído los cambios que hiciste en este proyecto desde otro aparato.");
+          setNote("Se han traído los cambios que hiciste en este proyecto desde otro dispositivo.");
         } else if (found.project.name !== current.name) {
           setLink({ ...current, name: found.project.name });
         }
@@ -310,26 +310,26 @@ export function ProjectBar({ project, dossier, isExample }: { project: ProjectCo
           </Link>
         </div>
         {status === "conflict" ? (
-          <Notice tone="warn" title="Este proyecto se ha cambiado desde otro aparato" className="mt-2">
+          <Notice tone="warn" title="Este proyecto se ha cambiado desde otro dispositivo" className="mt-2">
             Lo que tienes aquí y lo que hay en tu cuenta no coinciden. Elige con cuál te quedas; la otra versión se pierde.
             <div className="mt-3 flex flex-wrap gap-2">
               <Button variant="outline" size="compact" onClick={project.takeTheirs}>
                 Cargar la de mi cuenta
               </Button>
               <Button variant="outline" size="compact" onClick={project.keepMine}>
-                Quedarme con la de este aparato
+                Quedarme con la de este dispositivo
               </Button>
             </div>
           </Notice>
         ) : null}
         {status === "deleted" ? (
-          <Notice tone="warn" title="Este proyecto se borró desde otro aparato" className="mt-2">
-            El expediente sigue aquí, en este aparato. Puedes volver a guardarlo en tu cuenta o seguir sin proyecto.
+          <Notice tone="warn" title="Este proyecto se borró desde otro dispositivo" className="mt-2">
+            El expediente sigue aquí, en este dispositivo. Puedes volver a guardarlo en tu cuenta o seguir sin proyecto.
             <div className="mt-3 flex flex-wrap gap-2">
               <Button variant="outline" size="compact" onClick={project.keepMine}>
                 Guardarlo otra vez
               </Button>
-              <Button variant="outline" size="compact" onClick={() => project.detach("El expediente ya no está enlazado a ningún proyecto. Sigue guardado en este aparato.")}>
+              <Button variant="outline" size="compact" onClick={() => project.detach("El expediente ya no está enlazado a ningún proyecto. Sigue guardado en este dispositivo.")}>
                 Seguir sin proyecto
               </Button>
             </div>
@@ -340,12 +340,12 @@ export function ProjectBar({ project, dossier, isExample }: { project: ProjectCo
         ) : null}
         {status === "size" ? (
           <Notice tone="warn" className="mt-2">
-            Este expediente pesa demasiado para guardarlo en tu cuenta. Sigue guardado en este aparato; puedes descargar una copia con «Guardar copia».
+            Este expediente pesa demasiado para guardarlo en tu cuenta. Sigue guardado en este dispositivo; puedes descargar una copia con «Guardar copia».
           </Notice>
         ) : null}
         {status === "error" ? (
           <Notice tone="warn" className="mt-2">
-            No se ha podido guardar en tu cuenta. El expediente sigue guardado en este aparato.
+            No se ha podido guardar en tu cuenta. El expediente sigue guardado en este dispositivo.
             <div className="mt-3">
               <Button variant="outline" size="compact" onClick={project.retry}>
                 <RefreshCw aria-hidden />
@@ -393,14 +393,14 @@ export function ProjectBar({ project, dossier, isExample }: { project: ProjectCo
                 </Button>
               </div>
               <p className="mt-2 text-xs leading-snug text-muted-foreground">
-                Se guarda en tu cuenta con cada cambio y lo abres desde cualquier aparato.
+                Se guarda en tu cuenta con cada cambio y lo abres desde cualquier dispositivo.
                 {left !== null && account ? ` Tu plan guarda ${account.projectLimit} proyectos: te ${left === 1 ? "queda 1" : `quedan ${left}`}.` : ""}
                 {isExample ? " Ojo: ahora mismo tienes abierto un ejemplo con datos inventados." : ""}
               </p>
               {failure?.reason === "limit" ? <LimitNotice reason="limit" kind="project" className="mt-3" /> : null}
               {failure?.reason === "offline" ? (
                 <Notice tone="warn" className="mt-3">
-                  Sin conexión no se puede crear el proyecto. Tu expediente sigue guardado en este aparato: vuelve a pulsar «Guardar» cuando tengas cobertura.
+                  Sin conexión no se puede crear el proyecto. Tu expediente sigue guardado en este dispositivo: vuelve a pulsar «Guardar» cuando tengas cobertura.
                 </Notice>
               ) : null}
               {failure?.reason === "size" ? (

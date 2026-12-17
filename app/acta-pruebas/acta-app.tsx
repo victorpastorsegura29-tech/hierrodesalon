@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { ClipboardCheck, FileDown, Plus, Trash2 } from "lucide-react";
 import { TextAreaField, TextField } from "@/components/agenda/campos";
 import { MeasureField } from "@/components/calculadora/measure-field";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { Notice } from "@/components/calculadora/notice";
+import { OtherAccountNotice, SyncNote, type SyncWords } from "@/components/nube/sync-note";
+import { useListSync } from "@/components/nube/use-list-sync";
+import { ProjectSelect } from "@/components/proyectos/project-select";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { ToggleField } from "@/components/calculadora/toggle-field";
 import { Button } from "@/components/ui/button";
@@ -26,11 +29,18 @@ import {
   type TestReport,
   type TestStatus,
 } from "@/lib/acta/acta";
+import { reportsAdapter } from "@/lib/acta/nube";
 import { formatCompact } from "@/lib/formato";
+import { isoAt, NEVER } from "@/lib/nube/fusion";
+import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
 import { BT19_INSULATION_RESISTANCE } from "@/lib/normativa/itc-bt-19";
 import { RCD_COMMON_SENSITIVITIES_MA } from "@/lib/normativa/pruebas";
 import { agendaSites, browserStorage, type AgendaSite } from "@/lib/obras/agenda-obras";
+import { projectsSnapshot } from "@/lib/proyectos/almacen";
+import { isProjectId, type ProjectSummary } from "@/lib/proyectos/proyectos";
 import { cn } from "@/lib/utils";
+
+const WORDS: SyncWords = { thisOne: "Esta acta", saved: "guardada", alone: "sola", it: "la", all: "las actas", adopt: "Pasarlas a mi cuenta" };
 
 const STATUS_LABEL: Record<TestStatus, string> = { cumple: "Cumple", "no-cumple": "No cumple", pendiente: "Pendiente" };
 const STATUS_CLASS: Record<TestStatus, string> = {
@@ -68,14 +78,35 @@ function loadReports(): TestReport[] {
   return parseReports(browserStorage()?.getItem(REPORTS_STORAGE_KEY) ?? null);
 }
 
+/**
+ * Con qué acta se abre: la que pide la dirección (`?abrir=` desde «Mis
+ * proyectos»), una nueva para un proyecto (`?proyecto=`) o la última.
+ */
+function initialReport(reports: TestReport[]): TestReport {
+  const params = new URLSearchParams(window.location.search);
+  const wanted = params.get("abrir");
+  const found = wanted ? reports.find((item) => item.id === wanted) : undefined;
+  if (found) return found;
+  const projectId = params.get("proyecto");
+  if (projectId && isProjectId(projectId)) {
+    const project = projectsSnapshot().list?.find((item) => item.id === projectId);
+    return { ...emptyReport(todayIso()), projectId, title: project ? project.client || project.name : "", address: project?.address ?? "" };
+  }
+  return reports[0] ?? emptyReport(todayIso());
+}
+
 function ActaEditor() {
   const router = useRouter();
   const [reports, setReports] = useState<TestReport[]>(loadReports);
-  const [report, setReport] = useState<TestReport>(() => reports[0] ?? emptyReport(todayIso()));
+  const [report, setReport] = useState<TestReport>(() => initialReport(reports));
   const [sites] = useState<AgendaSite[]>(() => agendaSites(browserStorage()));
   const [saveError, setSaveError] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const branding = usePdfBranding();
+  // Sube cuando llega de la cuenta una versión más nueva del acta abierta: los campos vuelven a leer sus valores
+  const [revision, setRevision] = useState(0);
+  const sync = useListSync(reportsAdapter);
+  const branding = usePdfBranding(sync.inPaidProject(report));
+  const { changed: syncChanged } = sync;
 
   // Se guarda solo, un momento después de cada cambio
   useEffect(() => {
@@ -85,12 +116,37 @@ function ActaEditor() {
         window.localStorage.setItem(REPORTS_STORAGE_KEY, JSON.stringify(next));
         setReports(next);
         setSaveError(false);
+        // Un acta nueva sin tocar no se manda a la cuenta
+        if (isoAt(report.updatedAt) > NEVER) syncChanged(report);
       } catch {
         setSaveError(true);
       }
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [report]);
+  }, [report, syncChanged]);
+
+  // Lo que llega de la cuenta (otro dispositivo): se vuelve a leer la lista y, si toca al acta abierta, se cambia
+  const openId = useRef(report.id);
+  useEffect(() => {
+    openId.current = report.id;
+  }, [report.id]);
+  useEffect(() => {
+    const onSync = (event: Event) => {
+      const detail = (event as CustomEvent<ListSyncDetail>).detail;
+      if (detail?.kind !== "acta") return;
+      const next = loadReports();
+      setReports(next);
+      setReport((current) => {
+        if (detail.removed.includes(current.id)) return next[0] ?? emptyReport(todayIso());
+        if (!detail.updated.includes(current.id)) return current;
+        const stored = next.find((item) => item.id === current.id);
+        return stored && isoAt(stored.updatedAt) > isoAt(current.updatedAt) ? stored : current;
+      });
+      if (detail.updated.includes(openId.current) || detail.removed.includes(openId.current)) setRevision((value) => value + 1);
+    };
+    window.addEventListener(LIST_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(LIST_SYNC_EVENT, onSync);
+  }, []);
 
   const change = (recipe: (draft: TestReport) => void) =>
     setReport((current) => {
@@ -122,9 +178,21 @@ function ActaEditor() {
     } catch {
       // Sin almacenamiento: no hay nada guardado que borrar
     }
+    // Si estaba en la cuenta, se borra también de allí y de los demás dispositivos
+    noteDeletion("acta", report.id, report.updatedAt);
+    syncChanged();
     setReports(next);
     setReport(next[0] ?? emptyReport(todayIso()));
   };
+
+  const pickProject = (project: ProjectSummary | null) =>
+    change((draft) => {
+      draft.projectId = project?.id ?? null;
+      if (project) {
+        draft.title ||= project.client || project.name;
+        draft.address ||= project.address;
+      }
+    });
 
   const pickSite = (installationId: string) => {
     const site = sites.find((item) => item.installationId === installationId);
@@ -167,7 +235,7 @@ function ActaEditor() {
   };
 
   // Clave de los campos numéricos: al cambiar de acta vuelven a leer sus valores
-  const k = (id: string) => `${report.id}-${id}`;
+  const k = (id: string) => `${report.id}-${revision}-${id}`;
 
   return (
     <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-8">
@@ -175,6 +243,7 @@ function ActaEditor() {
         {saveError ? (
           <Notice tone="warn">Este navegador no deja guardar (¿modo privado?). Descarga el PDF antes de cerrar.</Notice>
         ) : null}
+        <OtherAccountNotice sync={sync} words={WORDS} />
 
         {/* Actas guardadas */}
         <div className="flex flex-wrap items-end gap-3">
@@ -228,6 +297,15 @@ function ActaEditor() {
             <TextField label="Fecha de las pruebas" type="date" value={report.date} onChange={(value) => change((draft) => void (draft.date = value || draft.date))} />
           </div>
           <TextField label="Dirección" value={report.address} onChange={(value) => change((draft) => void (draft.address = value))} />
+          {sync.signedIn ? (
+            <ProjectSelect
+              value={report.projectId}
+              projects={sync.projects}
+              loading={sync.projectsLoading}
+              onChange={pickProject}
+              hint="Para tenerla junto al expediente en «Mis proyectos»."
+            />
+          ) : null}
           <div className="grid gap-5 sm:grid-cols-2">
             <TextField label="Técnico que mide" value={report.tester} onChange={(value) => change((draft) => void (draft.tester = value))} />
             <TextField
@@ -453,9 +531,10 @@ function ActaEditor() {
               <Trash2 aria-hidden />
               Borrar esta acta
             </Button>
+            <SyncNote sync={sync} item={report} words={WORDS} />
             <p className="text-xs leading-snug text-muted-foreground">
-              Se guarda sola en este dispositivo. «Pasar al certificado» rellena las verificaciones del expediente de
-              documentos con el aislamiento más bajo, la tierra, los diferenciales y la continuidad.
+              «Pasar al certificado» rellena las verificaciones del expediente de documentos con el aislamiento más bajo, la
+              tierra, los diferenciales y la continuidad.
             </p>
           </div>
         </Card>

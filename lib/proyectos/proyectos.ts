@@ -1,6 +1,6 @@
 // Proyectos: una obra guardada en la cuenta con su expediente (memoria y
 // boletín) y, colgando de ella, sus presupuestos, actas y partes. Se abren
-// desde cualquier aparato. Aquí no hay interfaz: tipos, validación y lo que
+// desde cualquier dispositivo. Aquí no hay interfaz: tipos, validación y lo que
 // se deduce del expediente.
 
 import { z } from "zod";
@@ -10,9 +10,17 @@ import type { Dossier } from "@/lib/documentos/tipos";
 
 const text = (max: number) => z.string().max(max).default("");
 
+/** Forma de un identificador de proyecto (la misma que exige la base). */
+const PROJECT_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+
+/** ¿Tiene forma de identificador de proyecto? (Para lo que llega en una dirección web.) */
+export function isProjectId(value: string): boolean {
+  return PROJECT_ID.test(value);
+}
+
 /** Lo que se guarda de un proyecto, aparte del expediente (que se valida con su propio esquema). */
 const projectEnvelopeSchema = z.object({
-  id: z.string().regex(/^[A-Za-z0-9_.:-]{1,80}$/),
+  id: z.string().regex(PROJECT_ID),
   name: text(200),
   /** Titular de la instalación, para la lista. */
   client: text(200),

@@ -5,7 +5,7 @@ import { owner, siteConfig } from "@/config/sitio";
 
 export const metadata: Metadata = {
   title: "Privacidad",
-  description: `Qué datos trata ${siteConfig.name}, para qué y cómo ejercer tus derechos. Las calculadoras funcionan sin registro y lo que calculas se queda en tu aparato.`,
+  description: `Qué datos trata ${siteConfig.name}, para qué y cómo ejercer tus derechos. Las calculadoras funcionan sin registro y lo que calculas se queda en tu dispositivo.`,
   alternates: { canonical: "/privacidad" },
 };
 
@@ -63,11 +63,11 @@ export default function PrivacidadPage() {
         <Section title="Lo que haces en la web">
           <p>
             Los cálculos, planos, documentos, presupuestos, agenda y partes se procesan en tu navegador. Lo que guardas se
-            queda en el almacenamiento de tu propio aparato y no se envía a ningún servidor. Si borras los datos del navegador,
+            queda en el almacenamiento de tu propio dispositivo y no se envía a ningún servidor. Si borras los datos del navegador,
             se borra también.
           </p>
           <p>
-            No usamos cookies de publicidad ni de seguimiento. La web solo recuerda en tu aparato cosas como el tema claro u
+            No usamos cookies de publicidad ni de seguimiento. La web solo recuerda en tu dispositivo cosas como el tema claro u
             oscuro, para que funcione como lo dejaste.
           </p>
         </Section>
@@ -79,7 +79,7 @@ export default function PrivacidadPage() {
           </p>
           <p>
             <strong className="font-semibold text-foreground">Para qué:</strong> para que puedas entrar, guardar tu plan y tus
-            datos y usarlos en varios aparatos. Te escribiremos solo lo necesario para la cuenta (confirmar el correo o
+            datos y usarlos en varios dispositivos. Te escribiremos solo lo necesario para la cuenta (confirmar el correo o
             cambiar la contraseña).
           </p>
           <p>

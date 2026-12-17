@@ -54,6 +54,8 @@ export const testReportSchema = z.object({
   address: text(300),
   /** Instalación de la agenda de la que salió, si se eligió. */
   installationId: z.string().max(40).nullable().default(null),
+  /** Proyecto de la cuenta al que pertenece, si pertenece a alguno. */
+  projectId: z.string().max(80).nullable().default(null),
   /** Fecha de las pruebas, AAAA-MM-DD. */
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   tester: text(200),
@@ -82,6 +84,7 @@ export function emptyReport(today: string): TestReport {
     title: "",
     address: "",
     installationId: null,
+    projectId: null,
     date: today,
     tester: "",
     instrument: "",

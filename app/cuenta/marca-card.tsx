@@ -112,7 +112,7 @@ export function BrandCard({ account }: { account: AccountInfo | null }) {
         Tu logo y tu empresa
       </h2>
       <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">
-        Rellénalo una vez. Los datos de tu empresa salen solos en la memoria, los presupuestos, las actas y los partes, en todos tus aparatos.
+        Rellénalo una vez. Los datos de tu empresa salen solos en la memoria, los presupuestos, las actas y los partes, en todos tus dispositivos.
       </p>
 
       {!ready ? (
@@ -226,15 +226,15 @@ function SaveStatus({ status, hasData, storageFull }: { status: string; hasData:
       {offline ? <CloudOff aria-hidden className="mt-0.5 size-4 shrink-0" /> : null}
       <span>
         {storageFull
-          ? "No queda sitio en este aparato para guardar el logo. Prueba con una imagen más pequeña."
+          ? "No queda sitio en este dispositivo para guardar el logo. Prueba con una imagen más pequeña."
           : status === "saving"
             ? "Guardando…"
             : status === "saved"
               ? "Guardado en tu cuenta."
               : offline
-                ? "Sin conexión: está guardado en este aparato y se subirá a tu cuenta cuando vuelva la cobertura."
+                ? "Sin conexión: está guardado en este dispositivo y se subirá a tu cuenta cuando vuelva la cobertura."
                 : failed
-                  ? "No se ha podido guardar en tu cuenta. Está guardado en este aparato; se volverá a intentar al recargar la página."
+                  ? "No se ha podido guardar en tu cuenta. Está guardado en este dispositivo; se volverá a intentar al recargar la página."
                   : null}
       </span>
     </p>

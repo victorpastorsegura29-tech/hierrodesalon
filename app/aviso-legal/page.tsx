@@ -84,7 +84,7 @@ export default function AvisoLegalPage() {
       <LegalSection title="Datos personales y cookies">
         <p>
           Qué datos tratamos y cómo ejercer tus derechos está en la <TextLink href="/privacidad">política de privacidad</TextLink>
-          . No usamos cookies de publicidad ni de seguimiento: la web solo guarda en tu aparato lo necesario para funcionar
+          . No usamos cookies de publicidad ni de seguimiento: la web solo guarda en tu dispositivo lo necesario para funcionar
           (el tema claro u oscuro, tus cálculos y, si entras, tu sesión).
         </p>
       </LegalSection>
