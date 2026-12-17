@@ -46,8 +46,8 @@ export default function PrivacidadPage() {
         </h1>
         <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           Las calculadoras funcionan sin registro. Sin cuenta, lo que calculas y guardas se queda en tu dispositivo: no nos
-          llega. Solo guardamos datos tuyos si te creas una cuenta (y entonces, lo que tú guardes en ella) o te apuntas a la
-          lista de aviso, y solo los necesarios.
+          llega. Solo guardamos datos tuyos si te creas una cuenta (y entonces, lo que tú guardes en ella), si descargas un
+          informe PDF con código de verificación o si te apuntas a la lista de aviso, y solo los necesarios.
         </p>
       </header>
 
@@ -67,7 +67,12 @@ export default function PrivacidadPage() {
             Los cálculos, planos, documentos, presupuestos, agenda y partes se hacen en tu navegador. Si no has entrado en
             una cuenta, lo que guardas se queda en el almacenamiento de tu propio dispositivo y no se envía a ningún servidor;
             si borras los datos del navegador, se borra también. Con cuenta, además se guarda en ella lo que explicamos más
-            abajo.
+            abajo. Al descargar el informe PDF de una calculadora se guarda un resumen técnico del cálculo, sin datos de la
+            obra (ver{" "}
+            <a href="#informes" className="text-foreground underline underline-offset-4">
+              más abajo
+            </a>
+            ).
           </p>
           <p>
             No usamos cookies de publicidad ni de seguimiento. La web solo recuerda en tu dispositivo cosas como el tema claro u
@@ -108,8 +113,10 @@ export default function PrivacidadPage() {
           </p>
           <p>
             <strong className="font-semibold text-foreground">Dónde:</strong> en Supabase, con los datos alojados en la Unión
-            Europea (París). Supabase actúa como encargado del tratamiento. Los correos los envía Resend (Resend, Inc., de
-            Estados Unidos), también como encargado y con las cláusulas contractuales tipo de la Comisión Europea.
+            Europea (París). Supabase (Supabase Pte. Ltd., de Singapur, con el apoyo técnico de Supabase, Inc., de Estados
+            Unidos) actúa como encargado del tratamiento; si para el soporte técnico algún dato sale de la Unión Europea, es
+            con las cláusulas contractuales tipo de la Comisión Europea. Los correos los envía Resend (Resend, Inc., de
+            Estados Unidos), también como encargado y con esas mismas cláusulas.
           </p>
         </Section>
 
@@ -123,6 +130,35 @@ export default function PrivacidadPage() {
           <p>
             No los usamos para nada más, no se los damos a nadie y nunca escribimos a tus clientes. Se borran cuando tú los
             borras o cuando borras tu cuenta. Si necesitas un contrato de encargo de tratamiento firmado, pídelo a {contact}.
+          </p>
+        </Section>
+
+        <Section id="informes" title="Si descargas el informe PDF de una calculadora">
+          <p>
+            <strong className="font-semibold text-foreground">Qué guardamos:</strong> un resumen técnico del cálculo (qué
+            calculadora, los datos de entrada, el resultado, los avisos y la fecha), el nombre de la empresa que sale en el
+            membrete si lo has puesto y, si has entrado en tu cuenta, a qué cuenta pertenece. No guardamos el cliente, la
+            dirección de la obra, la referencia ni las observaciones: solo van en el PDF, que se hace en tu dispositivo.
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Para qué:</strong> el PDF lleva un código y un QR. Quien lo
+            reciba puede ver ese resumen en{" "}
+            <Link href="/verificar" className="text-foreground underline underline-offset-4">
+              Comprobar un informe
+            </Link>{" "}
+            y saber si las cifras se han cambiado. Lo puede ver cualquiera que tenga el código. Para frenar abusos guardamos
+            también una huella de tu dirección IP (no la dirección), que cambia cada día y se borra al día siguiente.
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Por qué podemos:</strong> el resumen, porque es parte del
+            servicio que pides al descargar el informe (artículo 6.1.b del Reglamento General de Protección de Datos); la
+            huella de la IP, por nuestro interés legítimo en evitar abusos (artículo 6.1.f).
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Cuánto tiempo:</strong> cinco años desde la descarga, para que
+            el informe se pueda comprobar mientras se usa. Si lo descargaste con tu cuenta, se borra antes si borras la
+            cuenta. Si lo descargaste sin cuenta y quieres que lo borremos, escríbenos a {contact} con su código. Se guarda
+            en Supabase, como los datos de las cuentas.
           </p>
         </Section>
 

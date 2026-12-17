@@ -6,6 +6,7 @@ import { parseDecimal } from "@/lib/formato";
 import { useObraMode, useTouchScreen } from "@/components/layout/obra-mode";
 import { cn } from "@/lib/utils";
 import { applyKey, ObraKeypad } from "./obra-keypad";
+import { reportField } from "./report-collect";
 
 interface NumberFieldProps {
   label: string;
@@ -64,7 +65,7 @@ export function NumberField({
       .join(" ") || undefined;
 
   return (
-    <div className={className}>
+    <div className={className} {...reportField(label, invalid ? "" : value.trim(), unit)}>
       {/* En el código el campo va antes que la ayuda, para que el tabulador
           pase de campo a campo; la rejilla coloca la ayuda junto a la etiqueta. */}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center">

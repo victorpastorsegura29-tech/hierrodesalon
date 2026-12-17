@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { ChevronUp, Copy, FileDown, FolderPlus, Lightbulb, Share2, TriangleAlert } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Disclaimer } from "@/components/confianza/disclaimer";
 import { Button } from "@/components/ui/button";
 import { pulseLogoContact } from "@/components/layout/logo-contact";
-import { siteConfig } from "@/config/sitio";
+import { features, siteConfig } from "@/config/sitio";
 import type { CalcResult } from "@/lib/calc/tipos";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,23 @@ import { calculatorName, useHistoryRecord } from "./use-history-record";
 import { buildShareCard } from "@/lib/compartir/tarjeta";
 import { useCountUp } from "./use-count-up";
 import { useResultGesture } from "./use-result-gesture";
+import type { ReportDialogProps } from "./report-dialog";
+
+// La ventana del informe (y todo lo que hace el PDF) se carga al pulsar el botón
+const ReportDialog = lazy<ComponentType<ReportDialogProps>>(() =>
+  import("./report-dialog")
+    .then((module) => ({ default: module.ReportDialog }))
+    // Sin conexión y sin copia guardada de esta parte: se avisa y se cierra
+    .catch(() => ({ default: ReportUnavailable })),
+);
+
+function ReportUnavailable({ onClose, onDone }: ReportDialogProps) {
+  useEffect(() => {
+    onDone("Sin conexión no se ha podido preparar el informe. Inténtalo con cobertura.", "info");
+    onClose();
+  }, [onClose, onDone]);
+  return null;
+}
 
 export interface SecondaryValue {
   label: string;
@@ -41,7 +58,11 @@ interface ResultPanelProps {
   recommendation?: Recommendation;
   /** Qué falta para poder calcular. */
   emptyMessage?: string;
-  /** Genera y descarga el informe PDF (fase 6). Sin ella, el botón avisa de que llegará pronto. */
+  /**
+   * Genera y descarga el informe PDF a su manera. Sin ella, el botón abre la
+   * ventana del informe común a todas las calculadoras (si los informes están
+   * activados en config/sitio.ts).
+   */
   onDownloadReport?: () => Promise<void>;
   /** Guarda el cálculo en un proyecto (fase 5). Sin ella, «Guardar» lo guarda en este móvil. */
   onSaveToProject?: () => void;
@@ -110,6 +131,9 @@ export function ResultPanel({
   const [expanded, setExpanded] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const closeReport = useCallback(() => setReportOpen(false), []);
   const pathname = usePathname();
   const animatedValue = useCountUp(result?.value ?? 0);
   const gesture = useResultGesture(result ? `${result.value}|${result.status}` : "", result?.status ?? null);
@@ -203,7 +227,8 @@ export function ResultPanel({
 
   const downloadReport = async () => {
     if (!onDownloadReport) {
-      toast.show("Los informes PDF estarán disponibles próximamente.", "info");
+      if (features.reports) setReportOpen(true);
+      else toast.show("Los informes PDF estarán disponibles próximamente.", "info");
       return;
     }
     setDownloading(true);
@@ -236,6 +261,7 @@ export function ResultPanel({
       />
 
       <section
+        ref={sectionRef}
         aria-label="Resultado"
         className={cn(
           "fixed inset-x-0 bottom-0 z-30 transition-transform duration-[320ms] ease-out lg:sticky lg:top-24 lg:z-auto lg:transform-none",
@@ -420,6 +446,20 @@ export function ResultPanel({
           </div>
         </div>
       </section>
+      {reportOpen && result ? (
+        <Suspense fallback={null}>
+          <ReportDialog
+            result={result}
+            valueText={finalValueText}
+            secondary={secondary}
+            pathname={pathname}
+            reopenQuery={reopenQuery}
+            anchorRef={sectionRef}
+            onClose={closeReport}
+            onDone={toast.show}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }

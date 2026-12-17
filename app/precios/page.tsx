@@ -23,7 +23,7 @@ const pricingFaqs = faqs.filter((faq) =>
 );
 
 const reportContents = [
-  "Cabecera con tu logo, tus colores y los datos de tu empresa instaladora",
+  "Cabecera con tu logo y los datos de tu empresa instaladora",
   "Datos de la obra y tabla de datos de entrada con sus unidades",
   "Desarrollo del cálculo: fórmula, valores sustituidos y resultados intermedios",
   "Conclusión «CUMPLE» o «NO CUMPLE» con el límite de la norma",
@@ -78,7 +78,7 @@ export default function PreciosPage() {
             </ul>
             <p className="mt-6 max-w-xl text-sm leading-relaxed text-muted-foreground">
               {features.reports
-                ? "Puedes descargar un informe de muestra antes de pagar, para ver exactamente lo que compras."
+                ? "Pruébalo gratis en cualquier calculadora con el botón «Descargar informe PDF»: en el plan gratuito sale con la marca de InstalaCalc."
                 : "La imagen es un ejemplo del diseño. Los informes PDF se activarán próximamente; las calculadoras son gratis desde el primer día."}
             </p>
           </Reveal>

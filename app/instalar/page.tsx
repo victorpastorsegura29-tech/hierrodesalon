@@ -50,7 +50,7 @@ export default function InstalarPage() {
       </dl>
 
       <p className="mt-10 text-sm leading-relaxed text-muted-foreground">
-        Sin conexión no se pueden descargar informes PDF ni entrar en la cuenta cuando existan; los cálculos sí.
+        Sin conexión los cálculos funcionan igual y el informe PDF se descarga sin código de verificación; para entrar en tu cuenta hace falta conexión.
       </p>
     </div>
   );

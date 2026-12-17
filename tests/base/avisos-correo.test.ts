@@ -184,7 +184,7 @@ describe("qué se manda cada mañana", () => {
   });
 
   it("queda programada todos los días a las 05:15 UTC", async () => {
-    expect(await base.admin("select jobname, schedule, command from cron.job")).toEqual([
+    expect(await base.admin("select jobname, schedule, command from cron.job where jobname = 'instalacalc-avisos-por-correo'")).toEqual([
       { jobname: "instalacalc-avisos-por-correo", schedule: "15 5 * * *", command: "select public.send_due_reminders()" },
     ]);
   });

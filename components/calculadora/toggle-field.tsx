@@ -3,6 +3,7 @@
 import { useId } from "react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { reportField } from "./report-collect";
 
 interface ToggleFieldProps {
   label: string;
@@ -24,6 +25,7 @@ export function ToggleField({ label, detail, checked, onChange, disabled = false
   return (
     <label
       htmlFor={id}
+      {...reportField(detail ? `${label} (${detail})` : label, checked ? "Sí" : "No")}
       className={cn(
         "flex min-h-12 items-center gap-3 rounded-control border-[1.5px] px-3.5 py-2.5 transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
         disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
@@ -59,7 +61,7 @@ export function ToggleField({ label, detail, checked, onChange, disabled = false
 /** Grupo de casillas con su título. */
 export function ToggleGroup({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   return (
-    <fieldset className={cn("min-w-0", className)}>
+    <fieldset className={cn("min-w-0", className)} data-report-heading={label}>
       <legend className="mb-1.5 text-[0.9375rem] font-medium text-foreground">{label}</legend>
       <div className="grid gap-2 sm:grid-cols-2">{children}</div>
     </fieldset>

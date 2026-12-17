@@ -3,7 +3,7 @@
 // Decidido por el titular el 16-dic-2026: gratis, documentos sueltos (1, 3 o 5), Pro
 // y Pro con planos, con precio de lanzamiento para los primeros suscriptores.
 
-import { features } from "@/config/sitio";
+import { features } from "./sitio";
 
 export type PlanId = "free" | "packs" | "pro" | "proPlanos";
 

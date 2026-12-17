@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import { ChevronDown } from "lucide-react";
+import { reportField } from "./report-collect";
 
 interface SelectOption<T extends string> {
   value: T;
@@ -32,8 +33,10 @@ interface SelectFieldProps<T extends string> {
  */
 export function SelectField<T extends string>({ label, groups, options, value, onChange, hint, className }: SelectFieldProps<T>) {
   const id = useId();
+  // Lo que se lee en el desplegable, para el informe (la opción vacía no sale)
+  const chosen = value === "" ? "" : ([...(options ?? []), ...(groups ?? []).flatMap((group) => group.options)].find((option) => option.value === value)?.label ?? "");
   return (
-    <div className={className}>
+    <div className={className} {...reportField(label, chosen)}>
       <label htmlFor={id} className="mb-1.5 block text-[0.9375rem] font-medium text-foreground">
         {label}
       </label>

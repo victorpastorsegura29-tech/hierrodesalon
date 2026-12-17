@@ -17,6 +17,10 @@ const REPLACEMENTS: Record<string, string> = {
   "‑": "-",
   "−": "-",
   "′": "'",
+  // Redondeo hacia arriba (⌈x⌉): la Symbol no tiene esos signos, pero sí la
+  // parte de arriba de los corchetes grandes, que se ve igual.
+  "⌈": "\uf8ee",
+  "⌉": "\uf8f9",
   "\t": " ",
 };
 

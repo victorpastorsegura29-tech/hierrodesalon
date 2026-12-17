@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import { cn } from "@/lib/utils";
+import { reportField } from "./report-collect";
 
 interface Option<T extends string> {
   value: T;
@@ -26,8 +27,10 @@ interface SegmentedFieldProps<T extends string> {
 export function SegmentedField<T extends string>({ label, options, value, onChange, className }: SegmentedFieldProps<T>) {
   const name = useId();
   const selectedIndex = options.findIndex((option) => option.value === value);
+  const selected = options[selectedIndex];
+  const chosen = selected ? `${selected.label}${selected.detail ? ` (${selected.detail})` : ""}` : "";
   return (
-    <fieldset className={cn("min-w-0", className)}>
+    <fieldset className={cn("min-w-0", className)} {...reportField(label, chosen)}>
       <legend className="mb-1.5 text-[0.9375rem] font-medium text-foreground">{label}</legend>
       <div
         className="relative grid rounded-control border-[1.5px] border-input bg-card p-[3px]"

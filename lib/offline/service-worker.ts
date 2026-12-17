@@ -220,6 +220,10 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname === "/sw.js") return;
+  // Funciones del servidor (comprobar un informe...): siempre a la red. La
+  // caché de recursos no mira la parte "?..." y daría la respuesta de otra
+  // petición.
+  if (url.pathname.startsWith("/api/")) return;
 
   // Peticiones internas de Next: se dejan pasar a la red.
   if (request.headers.get("RSC") || url.searchParams.has("_rsc")) return;

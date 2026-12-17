@@ -84,6 +84,7 @@ const ARGUMENT_CASTS: Record<string, Record<string, string>> = {
   mark_reminders_sent: { p_items: "jsonb" },
   take_cron_ticket: { p_token: "uuid" },
   admin_grant_plan: { p_documents: "integer" },
+  report_check_add: { p_summary: "jsonb", p_user_id: "uuid" },
 };
 
 export async function createTestDatabase(): Promise<TestDatabase> {

@@ -172,7 +172,7 @@ export function SignalLevelsCalculator() {
     <CalculatorWorkspace
       form={
         <>
-          <fieldset className="min-w-0">
+          <fieldset className="min-w-0" data-report-heading="Cabecera y cable">
             <legend className="mb-3 text-base font-semibold text-foreground">Cabecera y cable</legend>
             <div className="grid gap-5 sm:grid-cols-2">
               <NumberField
@@ -364,7 +364,7 @@ function FloorCard({ floor, index, isLast, canRemove, canDuplicate, open, valid,
   };
 
   return (
-    <li className="min-w-0 rounded-control border-[1.5px] border-border bg-background">
+    <li className="min-w-0 rounded-control border-[1.5px] border-border bg-background" data-report-heading={`${index + 1}. ${displayName}`}>
       <div className="flex items-center gap-1 p-1.5">
         <button
           type="button"

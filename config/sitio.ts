@@ -37,8 +37,8 @@ export const owner = {
 export const features = {
   /** Cuentas y proyectos guardados (fase 5). */
   accounts: true,
-  /** Informes PDF y pagos con Stripe (fase 6). */
-  reports: false,
+  /** Informes PDF de las calculadoras, con código de verificación (lib/informes). */
+  reports: true,
   /**
    * Pagos con Stripe. Apagado en la web publicada hasta que el titular active los
    * cobros reales; en la rama de la vista previa está en true (modo de prueba).
