@@ -77,7 +77,7 @@ const DOCUMENTS_DRAFT_KEY = DOSSIER_DRAFT_KEY;
 
 const WORDS: SyncWords = { thisOne: "Este presupuesto", saved: "guardado", alone: "solo", it: "lo", all: "los presupuestos", adopt: "Pasarlos a mi cuenta" };
 
-const UNIT_NAMES: Record<BudgetUnit, string> = { ud: "Unidades", m: "Metros", h: "Horas", m2: "Metros cuadrados", kg: "Kilos" };
+const UNIT_NAMES: Record<BudgetUnit, string> = { ud: "unidades", m: "metros", h: "horas", m2: "metros cuadrados", kg: "kilos" };
 
 const euros = (value: number) => `${formatNumber(value, 2)} €`;
 const day = (iso: string) => iso.split("-").reverse().join("/");
@@ -233,20 +233,50 @@ function Editor() {
   }, [start]);
 
   // Se guarda solo, un momento después de cada cambio
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
+  const saveBudget = useCallback(
+    (current: SavedBudget) => {
       // Uno nuevo a mano y sin tocar no se guarda: no hay nada en él
-      if (!isTouched(budget)) return;
-      const next = upsertBudget(loadList(), withTotal(budget));
+      if (!isTouched(current)) return;
+      const next = upsertBudget(loadList(), withTotal(current));
       const problem = saveLocal(SAVED_BUDGETS_KEY, JSON.stringify(next));
       setSaveError(problem);
       if (problem !== null) return;
-      writeStorage(OPEN_BUDGET_KEY, budget.id);
+      writeStorage(OPEN_BUDGET_KEY, current.id);
       setList(next);
-      syncChanged(budget);
+      syncChanged(current);
+    },
+    [syncChanged],
+  );
+  /** Cambio que aún no se ha guardado (se guarda al momento si se sale de la página antes). */
+  const unsaved = useRef<SavedBudget | null>(null);
+  useEffect(() => {
+    // Se ha abierto otro: lo que quedara por guardar del anterior se guarda ya
+    if (unsaved.current && unsaved.current.id !== budget.id) saveBudget(unsaved.current);
+    unsaved.current = budget;
+    const timer = window.setTimeout(() => {
+      unsaved.current = null;
+      saveBudget(budget);
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [budget, syncChanged]);
+  }, [budget, saveBudget]);
+  useEffect(() => {
+    const flush = () => {
+      const pending = unsaved.current;
+      unsaved.current = null;
+      if (pending) saveBudget(pending);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      // Al ir a otra herramienta (o a «Tu catálogo») sin esperar
+      flush();
+    };
+  }, [saveBudget]);
 
   const startPrices = tariff.start.prices;
 
@@ -436,6 +466,8 @@ function Editor() {
   };
   const startNew = () => open(newBudget(null, startPrices, todayIso(), new Date().toISOString()));
   const remove = () => {
+    // Lo borrado no se vuelve a guardar
+    unsaved.current = null;
     const next = loadList().filter((item) => item.id !== budget.id);
     writeStorage(SAVED_BUDGETS_KEY, JSON.stringify(next));
     // Si estaba en la cuenta, se borra también de allí y de los demás dispositivos
@@ -481,7 +513,9 @@ function Editor() {
   const downloadCsv = async () => {
     setError(null);
     const rows: string[][] = [["Capítulo", "Descripción", "Referencia", "Cantidad", "Unidad", "Precio (€)", "Importe (€)"]];
-    for (const line of deliverableBudget(totals).lines) {
+    // En el orden de los capítulos, como en pantalla y en el PDF
+    const deliverable = deliverableBudget(totals);
+    for (const line of deliverable.chapters.flatMap(({ chapter }) => deliverable.lines.filter((item) => item.chapter === chapter))) {
       rows.push([budgetChapterName(line.chapter, manual), line.description, line.code ?? "", csvNumber(line.quantity, 2), unitLabel(line.unit), csvNumber(line.price), csvNumber(line.amount)]);
     }
     rows.push([], ["", "Base imponible", "", "", "", "", csvNumber(totals.subtotal)], ["", `IVA (${totals.vatPercent} %)`, "", "", "", "", csvNumber(totals.vat)], ["", "Total", "", "", "", "", csvNumber(totals.total)]);
@@ -619,12 +653,13 @@ function Editor() {
                             <span className="sr-only">Se mide en</span>
                             <select
                               value={line.unit}
+                              title={`Se mide en ${UNIT_NAMES[line.unit]}`}
                               onChange={(event) => changeExtra(line.id, (extra) => void (extra.unit = event.target.value as BudgetUnit))}
                               className="h-11 rounded-control border-[1.5px] border-input bg-card px-2 text-[0.9375rem] font-medium text-foreground"
                             >
                               {BUDGET_UNITS.map((unit) => (
                                 <option key={unit} value={unit}>
-                                  {UNIT_NAMES[unit]}
+                                  {unitLabel(unit)}
                                 </option>
                               ))}
                             </select>

@@ -161,7 +161,7 @@ export function NumberInput({ label, unit, value, onChange, hint, placeholder, c
             setDraft(text);
             onChange(parseDecimal(text));
           }}
-          className={cn(CONTROL, "font-mono", unit && "pr-12", invalid && "border-bad focus:border-bad focus:ring-bad/25")}
+          className={cn(CONTROL, "font-mono", unit && (unit.length <= 2 ? "pr-8" : "pr-12"), invalid && "border-bad focus:border-bad focus:ring-bad/25")}
         />
         {unit ? (
           <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-mono text-xs font-medium text-muted-foreground">

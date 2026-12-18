@@ -58,6 +58,11 @@ import { cn } from "@/lib/utils";
 const noSubscription = () => () => {};
 
 const euros = (value: number) => `${formatNumber(value, 2)} €`;
+/** Precio de tarifa o de compra con los decimales que tenga (hasta 4): el cable por metro suele llevar más de 2. */
+const preciseEuros = (value: number) => {
+  const decimals = [2, 3, 4].find((places) => Math.abs(value - Number(value.toFixed(places))) < 1e-9) ?? 4;
+  return `${formatNumber(value, decimals)} €`;
+};
 const count = (value: number) => formatNumber(value, 0);
 const percent = (value: number) => `${formatNumber(value, Number.isInteger(value) ? 0 : 1)} %`;
 
@@ -106,8 +111,8 @@ function Catalog() {
       {deviceFull ? <Notice tone="warn">No queda sitio en este dispositivo para guardar el catálogo. Borra artículos que ya no uses y vuelve a probar.</Notice> : null}
       <MarginCard {...shared} />
       <TariffsSection {...shared} tariffs={imported.tariffs} loadError={imported.error} />
-      <ArticlesSection {...shared} tariffs={imported.tariffs ?? []} />
       <LinksSection {...shared} />
+      <ArticlesSection {...shared} tariffs={imported.tariffs ?? []} />
       <ResetSection {...shared} />
     </div>
   );
@@ -615,7 +620,7 @@ function ImportReview({
                     {[item.code && `Ref. ${item.code}`, `por ${unitLabel(item.unit)}`, item.group, CATALOG_FAMILIES[item.family].name].filter(Boolean).join(" · ")}
                   </p>
                   <p className="mt-0.5 font-mono text-xs text-foreground">
-                    Tarifa {euros(item.listPrice)} · te cuesta {euros(cost)} · venta {euros(saleFromCost(cost, margin))}
+                    Tarifa {preciseEuros(item.listPrice)} · te cuesta {preciseEuros(cost)} · venta {euros(saleFromCost(cost, margin))}
                   </p>
                 </li>
               );
@@ -799,7 +804,7 @@ function ArticlesSection({ tariff, save, tariffs }: Shared & { tariffs: Imported
                   <p className="text-sm font-medium text-foreground">{entry.description}</p>
                   <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
                     {entry.imported
-                      ? [entry.code && `Ref. ${entry.code}`, entry.imported.item.group, `tarifa ${euros(entry.imported.item.listPrice)}`, `te cuesta ${euros(entry.cost ?? 0)}`]
+                      ? [entry.code && `Ref. ${entry.code}`, entry.imported.item.group, `tarifa ${preciseEuros(entry.imported.item.listPrice)}`, `te cuesta ${preciseEuros(entry.cost ?? 0)}`]
                           .filter(Boolean)
                           .join(" · ")
                       : [entry.code && `Ref. ${entry.code}`, CATALOG_FAMILIES[entry.family].name, entry.source && `de ${entry.source}`, originText(entry.origin, catalog.marginPercent)]
