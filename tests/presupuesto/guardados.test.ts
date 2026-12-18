@@ -23,7 +23,7 @@ import {
 } from "@/lib/presupuesto/guardados";
 import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
 import { budgetPdf } from "@/lib/presupuesto/pdf";
-import { budgetChapterName, buildBudget, DEFAULT_BUDGET_SETTINGS, parseBudgetSettings, type BudgetSettings } from "@/lib/presupuesto/presupuesto";
+import { budgetChapterName, buildBudget, DEFAULT_BUDGET_SETTINGS, deliverableBudget, parseBudgetSettings, type BudgetSettings } from "@/lib/presupuesto/presupuesto";
 import { createTestDatabase, type TestDatabase } from "../base/base";
 import { hex, pdfDrawing } from "../marca/leer-pdf";
 import { createDevice, testCloud, type Device, type TestCloud } from "../nube/entorno";
@@ -68,17 +68,48 @@ describe("presupuesto a mano, sin plano", () => {
     expect(budgetChapterName("board", true)).toBe("Cuadro general de mando y protección");
   });
 
-  it("las horas se guardan y lo que no es una unidad conocida se descarta", () => {
+  it("las horas, los m² y los kilos se guardan y lo que no es una unidad conocida se descarta", () => {
     const read = parseBudgetSettings(
       JSON.stringify({
         extras: [
           { id: "h", description: "Horas", unit: "h", quantity: 2, price: 30 },
-          { id: "x", description: "Rara", unit: "kg", quantity: 2, price: 30 },
+          { id: "k", description: "Kilos", unit: "kg", quantity: 2, price: 3 },
+          { id: "s", description: "Superficie", unit: "m2", quantity: 2, price: 3 },
+          { id: "x", description: "Rara", unit: "lb", quantity: 2, price: 30 },
           { id: "n", description: "Negativa", unit: "ud", quantity: -1, price: 30 },
         ],
       }),
     );
-    expect(read.extras.map((extra) => extra.id)).toEqual(["h"]);
+    expect(read.extras.map((extra) => extra.id)).toEqual(["h", "k", "s"]);
+  });
+
+  it("una partida del catálogo conserva su capítulo, su artículo y su referencia", () => {
+    const read = parseBudgetSettings(
+      JSON.stringify({
+        extras: [
+          { id: "a", description: "Cable H07V-K 2,5", unit: "m", quantity: 100, price: 0.5, chapter: "wiring", catalogId: "own-abc", code: "REF-1" },
+          { id: "b", description: "Escrita", unit: "ud", quantity: 1, price: 5, chapter: "inventado", catalogId: 7 },
+        ],
+      }),
+    );
+    expect(read.extras).toEqual([
+      { id: "a", description: "Cable H07V-K 2,5", unit: "m", quantity: 100, price: 0.5, chapter: "wiring", catalogId: "own-abc", code: "REF-1" },
+      { id: "b", description: "Escrita", unit: "ud", quantity: 1, price: 5 },
+    ]);
+    const budget = buildBudget(null, settings({ extras: read.extras }));
+    expect(budget.chapters.map((item) => item.chapter)).toEqual(["wiring", "other"]);
+    expect(budget.lines[0].origin).toBe("De tu catálogo");
+  });
+
+  it("una partida añadida y dejada en blanco no sale en el parte ni en el PDF", () => {
+    const config = settings({ extras: [{ id: "a", description: "Cable", unit: "m", quantity: 20, price: 1 }, { id: "b", description: "  ", unit: "ud", quantity: 1, price: 0 }] });
+    const budget = buildBudget(null, config);
+    expect(budget.lines).toHaveLength(2);
+    expect(budgetMaterialOptions(budget.lines).map((option) => option.description)).toEqual(["Cable"]);
+    expect(deliverableBudget(budget).lines.map((line) => line.id)).toEqual(["a"]);
+    // Con importe sí se entrega (aunque no tenga texto): no se esconde dinero
+    const priced = buildBudget(null, settings({ extras: [{ id: "b", description: "", unit: "ud", quantity: 1, price: 9 }] }));
+    expect(deliverableBudget(priced).lines).toHaveLength(1);
   });
 
   it("las horas no se ofrecen como material en el parte de trabajo", () => {

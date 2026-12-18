@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
 import { parsePlanExtract, type PlanExtract } from "@/lib/planos/extracto";
-import { buildBudget, DEFAULT_BUDGET_SETTINGS, parseBudgetSettings, type BudgetSettings } from "./presupuesto";
+import { buildBudget, DEFAULT_BUDGET_SETTINGS, parseBudgetSettings, type BudgetMaterial, type BudgetSettings } from "./presupuesto";
 
 export interface SavedBudget {
   id: string;
@@ -96,8 +96,16 @@ export function parseSavedBudgets(raw: string | null): SavedBudget[] {
  * plano ya tiene contenido, así que cuenta como cambiado ahora; el que se
  * empieza a mano no se guarda hasta que se escribe algo.
  */
-export function newBudget(extract: PlanExtract | null, prices: Readonly<Record<string, number>>, today: string, now: string, projectId: string | null = null): SavedBudget {
-  const settings: BudgetSettings = { ...structuredClone(DEFAULT_BUDGET_SETTINGS), prices: { ...prices }, quantitiesFor: extract?.createdAt ?? "" };
+export function newBudget(
+  extract: PlanExtract | null,
+  prices: Readonly<Record<string, number>>,
+  today: string,
+  now: string,
+  projectId: string | null = null,
+  materials: Readonly<Record<string, BudgetMaterial>> = {},
+): SavedBudget {
+  // El material elegido para las partidas del plano solo tiene sentido con plano
+  const settings: BudgetSettings = { ...structuredClone(DEFAULT_BUDGET_SETTINGS), prices: { ...prices }, materials: extract ? structuredClone({ ...materials }) : {}, quantitiesFor: extract?.createdAt ?? "" };
   const budget: SavedBudget = { id: newBudgetId(), projectId, date: today, settings, extract, total: 0, updatedAt: extract ? now : NEVER };
   return withTotal(budget);
 }
@@ -167,17 +175,20 @@ export function initialBudget(input: {
   lastOpenId: string | null;
   projectId: string | null;
   prices: Readonly<Record<string, number>>;
+  /** Material ya elegido para las partidas del plano (ver `catalogStart`). */
+  materials?: Readonly<Record<string, BudgetMaterial>>;
   today: string;
   now: string;
 }): InitialBudget {
   const { list, extract, prices, today, now } = input;
+  const materials = input.materials ?? {};
   const asked = input.openId ? list.find((item) => item.id === input.openId) : undefined;
   if (asked) return { budget: asked, fromNewPlan: false };
   if (extract && extract.createdAt !== input.seenExtract) {
     // Si ya hay un presupuesto de ese mismo plano (otra pestaña, otro dispositivo), es ese
     const same = list.find((item) => item.extract?.createdAt === extract.createdAt);
     if (same) return { budget: same, fromNewPlan: false };
-    return { budget: newBudget(extract, prices, today, now, input.projectId), fromNewPlan: true };
+    return { budget: newBudget(extract, prices, today, now, input.projectId, materials), fromNewPlan: true };
   }
   if (input.projectId) return { budget: newBudget(null, prices, today, now, input.projectId), fromNewPlan: false };
   const last = input.lastOpenId ? list.find((item) => item.id === input.lastOpenId) : undefined;

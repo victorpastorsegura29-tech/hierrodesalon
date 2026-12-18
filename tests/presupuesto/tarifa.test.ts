@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { storedUser } from "@/lib/cuentas/sesion-local";
 import { BUDGET_STORAGE_KEY, DEFAULT_BUDGET_SETTINGS } from "@/lib/presupuesto/presupuesto";
-import { mergePrices, parsePrices, readTariff, saveTariff, syncTariff, TARIFF_EVENT, TARIFF_STORAGE_KEY } from "@/lib/presupuesto/tarifa";
+import { emptyCatalog, type CatalogData, type OwnArticle } from "@/lib/presupuesto/catalogo";
+import { mergePrices, parsePrices, readTariff, readTariffData, saveTariff, saveTariffData, syncTariff, TARIFF_EVENT, TARIFF_STORAGE_KEY } from "@/lib/presupuesto/tarifa";
 import { createTestDatabase, type TestDatabase } from "../base/base";
 import { createDevice, testCloud, type Device, type TestCloud } from "../nube/entorno";
 
@@ -192,6 +193,84 @@ describe("precios propios en el dispositivo y en la cuenta", () => {
     expect((await rows())[0].data.prices).toEqual({ rcd: 90 });
     await sync(phone);
     expect((await rows())[0].data.prices).toEqual({ rcd: 90, "mech-light": 4 });
+  });
+
+  const article = (id: string, changes: Partial<OwnArticle> = {}): OwnArticle => ({
+    id,
+    family: "mechanism",
+    description: `Artículo ${id}`,
+    unit: "ud",
+    code: id.toUpperCase(),
+    cost: 2,
+    price: null,
+    source: "Almacén",
+    updatedAt: new Date().toISOString(),
+    ...changes,
+  });
+  const setCatalog = (device: Device, catalog: Partial<CatalogData>, prices?: Record<string, number>) => {
+    device.use();
+    const current = readTariffData();
+    saveTariffData({ prices: prices ?? current.prices, catalog: { ...current.catalog, ...catalog } });
+  };
+  const catalogOf = (device: Device) => {
+    device.use();
+    return readTariffData().catalog;
+  };
+
+  it("el catálogo (margen, compras y artículos propios) llega al otro dispositivo", async () => {
+    setCatalog(phone, { marginPercent: 30, costs: { "cable:2.5": 0.25 }, items: [article("own-a")] });
+    expect(await sync(phone)).toEqual({ status: "synced", changed: false });
+    expect(await sync(laptop)).toEqual({ status: "synced", changed: true });
+    expect(catalogOf(laptop)).toMatchObject({ marginPercent: 30, costs: { "cable:2.5": 0.25 } });
+    expect(catalogOf(laptop).items.map((item) => item.id)).toEqual(["own-a"]);
+  });
+
+  it("un artículo borrado en un dispositivo no vuelve aunque el otro cambie cosas a la vez", async () => {
+    setCatalog(phone, { items: [article("own-a"), article("own-b")] });
+    await sync(phone);
+    await sync(laptop);
+    // El móvil borra own-b; el portátil, sin enterarse, cambia el margen
+    const removedAt = new Date(Date.now() + 1000).toISOString();
+    setCatalog(phone, { items: catalogOf(phone).items.filter((item) => item.id !== "own-b"), removed: { "own-b": removedAt } });
+    // (el cambio del portátil es un poco después: el margen es el de la versión más nueva)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    setCatalog(laptop, { marginPercent: 25 });
+    await sync(phone);
+    await sync(laptop);
+    await sync(phone);
+    for (const device of [phone, laptop]) {
+      expect(catalogOf(device).items.map((item) => item.id)).toEqual(["own-a"]);
+      expect(catalogOf(device).marginPercent).toBe(25);
+    }
+  });
+
+  it("si una versión anterior de la web guarda solo los precios, el catálogo no se pierde y se vuelve a subir", async () => {
+    setCatalog(phone, { marginPercent: 30, items: [article("own-a")] }, { rcd: 90 });
+    await sync(phone);
+    // Otro dispositivo con la web antigua guarda la tarifa sin catálogo
+    const at = new Date(Date.now() + 5000).toISOString();
+    phone.use();
+    await cloud.api.put("tarifa", "tarifa", { prices: { rcd: 95 }, updatedAt: at }, at);
+    expect(await sync(phone)).toEqual({ status: "synced", changed: true });
+    expect(readTariffData()).toMatchObject({ prices: { rcd: 95 }, catalog: { marginPercent: 30 } });
+    const [row] = await database.admin<{ data: { prices: Record<string, number>; catalog: CatalogData } }>("select data from public.user_docs where user_id = $1 and kind = 'tarifa'", [userId]);
+    expect(row.data.prices).toEqual({ rcd: 95 });
+    expect(row.data.catalog.items.map((item) => item.id)).toEqual(["own-a"]);
+  });
+
+  it("un catálogo que no cabe en la cuenta se queda en el dispositivo y lo dice", async () => {
+    const long = "x".repeat(150);
+    setCatalog(phone, { items: Array.from({ length: 300 }, (_, index) => article(`own-${index}`, { description: `${long} ${index}`, code: long.slice(0, 40), source: long.slice(0, 60) })) });
+    expect(catalogOf(phone).items).toHaveLength(300);
+    expect(await sync(phone)).toEqual({ status: "too-big", changed: false });
+    expect(await rows()).toEqual([]);
+    expect(catalogOf(phone).items).toHaveLength(300);
+  });
+
+  it("un catálogo vacío no cuenta como algo que guardar", async () => {
+    setCatalog(phone, emptyCatalog());
+    expect(await sync(phone)).toEqual({ status: "synced", changed: false });
+    expect(await rows()).toEqual([]);
   });
 
   it("si lo guardado en el dispositivo está roto, empieza de cero sin fallar", () => {

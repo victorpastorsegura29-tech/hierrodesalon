@@ -42,9 +42,10 @@ import { saveLocal } from "@/lib/dispositivo/guardar";
 import { currentBrand } from "@/lib/marca/almacen";
 import { fillInstaller } from "@/lib/marca/marca";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY, type PlanExtract } from "@/lib/planos/extracto";
+import { catalogStart } from "@/lib/presupuesto/catalogo";
 import { BUDGET_DETAILS_KEY, budgetForPlan, parseSavedBudgets, SAVED_BUDGETS_KEY } from "@/lib/presupuesto/guardados";
 import { buildBudget, DEFAULT_BUDGET_SETTINGS } from "@/lib/presupuesto/presupuesto";
-import { readTariff } from "@/lib/presupuesto/tarifa";
+import { readTariffData } from "@/lib/presupuesto/tarifa";
 import { readLink } from "@/lib/proyectos/almacen";
 import { siteLine } from "@/lib/proyectos/proyectos";
 import { cn } from "@/lib/utils";
@@ -473,7 +474,14 @@ function Editor({ assetBase }: { assetBase: string }) {
     const saved = budgetForPlan(parseSavedBudgets(readStorage(SAVED_BUDGETS_KEY)), planAt);
     if (saved) return { total: saved.total, saved: true, id: saved.id };
     if (planExtract?.createdAt !== planAt) return null;
-    return { total: buildBudget(planExtract, { ...structuredClone(DEFAULT_BUDGET_SETTINGS), prices: readTariff(), quantitiesFor: planExtract.createdAt }).total, saved: false, id: null };
+    // Con los precios del catálogo y el material ya elegido para cada partida, como saldrá al abrirlo
+    const tariffData = readTariffData();
+    const start = catalogStart(tariffData.prices, tariffData.catalog);
+    return {
+      total: buildBudget(planExtract, { ...structuredClone(DEFAULT_BUDGET_SETTINGS), prices: start.prices, materials: start.materials, quantitiesFor: planExtract.createdAt }).total,
+      saved: false,
+      id: null,
+    };
   }, [planAt, planExtract]);
 
   /** Abre el presupuesto del mismo plano, con el titular y la dirección de este expediente. */

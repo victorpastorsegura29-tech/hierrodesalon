@@ -1,0 +1,23 @@
+~V|SOFT S.A.|FIEBDC-3/2020\18122026|Programa de prueba 1.0|Base de precios de prueba\|ANSI|Datos inventados para los tests||||
+~K|\2\2\3\2\2\2\2\EUR\|0|
+~C|BASE##||Base de precios eléctrica de prueba|||0|
+~C|01#||Conductores|||0|
+~C|02#||Mecanismos|||0|
+~C|03#||Mano de obra|||0|
+~D|BASE##|01#\1\1\02#\1\1\03#\1\1\|
+~D|01#|CAB25\1\1\CAB15\1\1\|
+~D|02#|MEC01\1\1\PUNTO\1\1\|
+~D|03#|MO001\1\1\|
+~C|CAB25|m|Conductor H07V-K 2,5 mm²|0.452|18122026|3|
+~C|CAB15|m|Conductor H07V-K 1,5 mm²|0.3\0.31|18122026|3|
+~C|MEC01\SIM27|ud|Base de enchufe 16 A 2P+T con tapa|6.12|18122026|3|
+~C|PUNTO|ud|Punto de luz sencillo, instalado|38.90|18122026|0|
+~D|PUNTO|CAB15
+\8\1\MO001\0.5\1\
+|
+~C|MO001|h|Oficial 1ª electricista|28.50|18122026|1|
+~T|MO001|Oficial de primera
+electricista, incluido seguro.|
+~C|SINPRE|ud|Concepto sin precio||18122026|3|
+~C|LARGO|ud||12.5||3|
+~T|LARGO|Texto largo que hace de descripción porque el resumen está vacío|

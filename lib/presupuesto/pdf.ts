@@ -6,7 +6,7 @@ import { sanitizeText } from "@/lib/documentos/texto";
 import { formatNumber } from "@/lib/formato";
 import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
 import type { PlanExtract } from "@/lib/planos/extracto";
-import { budgetChapterName, type Budget, type BudgetSettings } from "./presupuesto";
+import { budgetChapterName, deliverableBudget, unitLabel, type Budget, type BudgetSettings } from "./presupuesto";
 
 const A4 = { width: 595.28, height: 841.89 };
 const MARGIN = 48;
@@ -33,7 +33,8 @@ export interface BudgetPdfInput {
   branding?: PdfBranding;
 }
 
-export async function budgetPdf({ budget, settings, extract, date, issuer, branding }: BudgetPdfInput): Promise<Uint8Array> {
+export async function budgetPdf({ budget: full, settings, extract, date, issuer, branding }: BudgetPdfInput): Promise<Uint8Array> {
+  const budget = deliverableBudget(full);
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Presupuesto ${settings.reference || settings.site || extract?.unitName || settings.client}`.trim());
   setPdfCreator(pdf, branding);
@@ -119,7 +120,7 @@ export async function budgetPdf({ budget, settings, extract, date, issuer, brand
         text(piece, COLUMNS.description + 8, 9);
         if (index === 0) {
           text(formatNumber(line.quantity, Number.isInteger(line.quantity) ? 0 : 2), COLUMNS.quantity, 9, regular, INK, "right");
-          text(line.unit, COLUMNS.unit, 9, regular, GREY);
+          text(unitLabel(line.unit), COLUMNS.unit, 9, regular, GREY);
           text(euros(line.price), COLUMNS.price, 9, regular, INK, "right");
           text(euros(line.amount), COLUMNS.amount, 9, regular, INK, "right");
         }

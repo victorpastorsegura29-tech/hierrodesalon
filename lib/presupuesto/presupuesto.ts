@@ -29,9 +29,14 @@ export function budgetChapterName(chapter: BudgetChapter, manual: boolean): stri
   return manual && chapter === "other" ? "Partidas" : BUDGET_CHAPTER_NAMES[chapter];
 }
 
-/** Unidades de una partida: metros, unidades u horas (estas, solo en las escritas a mano). */
-export type BudgetUnit = "m" | "ud" | "h";
-export const BUDGET_UNITS: BudgetUnit[] = ["ud", "m", "h"];
+/** Unidades de una partida: metros, unidades u horas; m² y kilos, en las del catálogo o escritas a mano. */
+export type BudgetUnit = "m" | "ud" | "h" | "m2" | "kg";
+export const BUDGET_UNITS: BudgetUnit[] = ["ud", "m", "h", "m2", "kg"];
+
+/** Cómo se escribe la unidad en el presupuesto y en el PDF. */
+export function unitLabel(unit: BudgetUnit): string {
+  return unit === "m2" ? "m²" : unit;
+}
 
 export interface BudgetLine {
   /** Clave estable de la partida: con ella se guarda el precio de cada usuario. */
@@ -46,20 +51,41 @@ export interface BudgetLine {
   amount: number;
   /** De dónde sale la cantidad, en pocas palabras. */
   origin: string;
+  /** Artículo del catálogo del que sale (las del plano, si se les eligió material). */
+  catalogId?: string;
+  /** Referencia del fabricante o del almacén (no sale en el PDF). */
+  code?: string;
 }
 
-/** Partida añadida a mano por el usuario. */
+/** Partida añadida a mano por el usuario, escrita o elegida de su catálogo. */
 export interface ExtraLine {
   id: string;
   description: string;
   unit: BudgetUnit;
   quantity: number;
   price: number;
+  /** Capítulo en el que sale (las escritas a mano, en «Otros» o «Partidas»). */
+  chapter?: BudgetChapter;
+  /** Artículo del catálogo del que sale, para poder ponerle otra vez su precio. */
+  catalogId?: string;
+  /** Referencia del fabricante o del almacén (no sale en el PDF). */
+  code?: string;
+}
+
+const isChapter = (value: unknown): value is BudgetChapter => typeof value === "string" && (BUDGET_CHAPTER_ORDER as string[]).includes(value);
+
+/** Material elegido del catálogo para una partida del plano. */
+export interface BudgetMaterial {
+  catalogId: string;
+  description: string;
+  code?: string;
 }
 
 export interface BudgetSettings {
   /** Precios propios del usuario, por clave de partida. Lo que no está aquí usa el precio de partida. */
   prices: Record<string, number>;
+  /** Material elegido para las partidas del plano, por clave de partida: cambia su descripción. */
+  materials: Record<string, BudgetMaterial>;
   /** Cantidades cambiadas a mano, por clave de partida. Valen solo para el plano de `quantitiesFor`. */
   quantities: Record<string, number>;
   /** Fecha del resumen del plano al que pertenecen las cantidades cambiadas. */
@@ -87,6 +113,7 @@ export interface Budget {
 
 export const DEFAULT_BUDGET_SETTINGS: BudgetSettings = {
   prices: {},
+  materials: {},
   quantities: {},
   quantitiesFor: "",
   extras: [],
@@ -261,10 +288,23 @@ export function buildBudget(extract: PlanExtract | null, settings: BudgetSetting
   const lines: BudgetLine[] = (extract ? budgetQuantities(extract) : []).map((line) => {
     const quantity = (settings.quantitiesFor === extract?.createdAt ? settings.quantities[line.id] : undefined) ?? line.quantity;
     const price = settings.prices[line.id] ?? defaultPrice(line.id);
-    return { ...line, quantity, price, amount: cents(quantity * price) };
+    const material = settings.materials[line.id];
+    const chosen: Partial<BudgetLine> = material ? { description: material.description, catalogId: material.catalogId, ...(material.code ? { code: material.code } : {}) } : {};
+    return { ...line, ...chosen, quantity, price, amount: cents(quantity * price) };
   });
   for (const extra of settings.extras) {
-    lines.push({ id: extra.id, chapter: "other", description: extra.description, unit: extra.unit, quantity: extra.quantity, price: extra.price, amount: cents(extra.quantity * extra.price), origin: "Añadida a mano" });
+    lines.push({
+      id: extra.id,
+      chapter: extra.chapter ?? "other",
+      description: extra.description,
+      unit: extra.unit,
+      quantity: extra.quantity,
+      price: extra.price,
+      amount: cents(extra.quantity * extra.price),
+      origin: extra.catalogId ? "De tu catálogo" : "Añadida a mano",
+      ...(extra.catalogId ? { catalogId: extra.catalogId } : {}),
+      ...(extra.code ? { code: extra.code } : {}),
+    });
   }
   const chapters = BUDGET_CHAPTER_ORDER.map((chapter) => ({ chapter, amount: cents(lines.filter((line) => line.chapter === chapter).reduce((sum, line) => sum + line.amount, 0)) })).filter(
     (item) => lines.some((line) => line.chapter === item.chapter),
@@ -272,6 +312,17 @@ export function buildBudget(extract: PlanExtract | null, settings: BudgetSetting
   const subtotal = cents(chapters.reduce((sum, item) => sum + item.amount, 0));
   const vat = cents((subtotal * settings.vatPercent) / 100);
   return { lines, chapters, subtotal, vatPercent: settings.vatPercent, vat, total: cents(subtotal + vat) };
+}
+
+/**
+ * El presupuesto tal como se entrega (PDF y hoja de cálculo): sin las partidas
+ * añadidas que se quedaron vacías (sin descripción y sin importe), que en el
+ * papel serían una fila en blanco. Los importes no cambian.
+ */
+export function deliverableBudget(budget: Budget): Budget {
+  const lines = budget.lines.filter((line) => line.description.trim() !== "" || line.amount !== 0);
+  if (lines.length === budget.lines.length) return budget;
+  return { ...budget, lines, chapters: budget.chapters.filter((item) => lines.some((line) => line.chapter === item.chapter)) };
 }
 
 // ---------------------------------------------------------------------------
@@ -289,21 +340,39 @@ export function parseBudgetSettings(raw: string | null): BudgetSettings {
   try {
     const value = JSON.parse(raw) as Partial<BudgetSettings>;
     const text = (item: unknown) => (typeof item === "string" ? item : "");
+    const materials: Record<string, BudgetMaterial> = {};
+    if (value.materials !== null && typeof value.materials === "object" && !Array.isArray(value.materials)) {
+      for (const [lineId, raw] of Object.entries(value.materials as Record<string, unknown>).slice(0, 200)) {
+        const item = raw as Partial<BudgetMaterial> | null;
+        if (lineId.length > 80 || typeof item?.catalogId !== "string" || item.catalogId.length > 80 || typeof item.description !== "string" || item.description.trim() === "") continue;
+        materials[lineId] = { catalogId: item.catalogId, description: item.description.slice(0, 300) };
+        if (typeof item.code === "string" && item.code.trim() !== "") materials[lineId].code = item.code.trim().slice(0, 40);
+      }
+    }
     return {
       prices: isNumberRecord(value.prices) ? value.prices : {},
+      materials,
       quantities: isNumberRecord(value.quantities) ? value.quantities : {},
       quantitiesFor: text(value.quantitiesFor),
       extras: Array.isArray(value.extras)
-        ? value.extras.filter(
-            (item): item is ExtraLine =>
-              typeof item?.id === "string" &&
-              typeof item.description === "string" &&
-              BUDGET_UNITS.includes(item.unit) &&
-              Number.isFinite(item.quantity) &&
-              item.quantity >= 0 &&
-              Number.isFinite(item.price) &&
-              item.price >= 0,
-          )
+        ? value.extras
+            .filter(
+              (item): item is ExtraLine =>
+                typeof item?.id === "string" &&
+                typeof item.description === "string" &&
+                BUDGET_UNITS.includes(item.unit) &&
+                Number.isFinite(item.quantity) &&
+                item.quantity >= 0 &&
+                Number.isFinite(item.price) &&
+                item.price >= 0,
+            )
+            .map((item) => {
+              const extra: ExtraLine = { id: item.id, description: item.description, unit: item.unit, quantity: item.quantity, price: item.price };
+              if (isChapter(item.chapter) && item.chapter !== "other") extra.chapter = item.chapter;
+              if (typeof item.catalogId === "string" && item.catalogId.length > 0 && item.catalogId.length <= 80) extra.catalogId = item.catalogId;
+              if (typeof item.code === "string" && item.code.trim() !== "") extra.code = item.code.trim().slice(0, 40);
+              return extra;
+            })
         : [],
       vatPercent: typeof value.vatPercent === "number" && value.vatPercent >= 0 && value.vatPercent <= 100 ? value.vatPercent : DEFAULT_BUDGET_SETTINGS.vatPercent,
       client: text(value.client),

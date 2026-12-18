@@ -157,13 +157,17 @@ export interface BudgetMaterialOption {
   budgetQuantity: number;
 }
 
-/** Partidas de material del presupuesto (sin mano de obra, horas ni papeleo). */
+/**
+ * Partidas de material del presupuesto (sin mano de obra, horas ni papeleo).
+ * Las partidas añadidas a mano que se quedaron sin descripción no salen: en
+ * el parte serían una casilla sin nombre.
+ */
 export function budgetMaterialOptions(
   lines: ReadonlyArray<{ id: string; chapter: string; description: string; unit: string; quantity: number }>,
 ): BudgetMaterialOption[] {
   return lines
-    .filter((line) => line.chapter !== "labour" && line.unit !== "h" && line.id !== "paperwork")
-    .map((line) => ({ budgetLineId: line.id, description: line.description, unit: line.unit, budgetQuantity: line.quantity }));
+    .filter((line) => line.chapter !== "labour" && line.unit !== "h" && line.id !== "paperwork" && line.description.trim() !== "")
+    .map((line) => ({ budgetLineId: line.id, description: line.description.trim(), unit: line.unit, budgetQuantity: line.quantity }));
 }
 
 /** Añade al parte las partidas elegidas que aún no estén (cantidad vacía: se escribe lo que se puso). */

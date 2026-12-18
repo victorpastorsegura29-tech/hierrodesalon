@@ -1,22 +1,25 @@
 "use client";
 
 // Presupuestos: partidas por capítulos con los precios del usuario, partidas
-// escritas a mano, IVA y descarga en PDF y en hoja de cálculo. Las cantidades
-// salen del último plano medido en /planos o, sin plano, se escriben a mano.
+// escritas a mano o elegidas de su catálogo, IVA y descarga en PDF y en hoja
+// de cálculo. Las cantidades salen del último plano medido en /planos o, sin
+// plano, se escriben a mano; a cada partida del plano se le puede elegir el
+// material del catálogo, y la elección se recuerda para los siguientes.
 // Cada presupuesto se guarda solo en este dispositivo y, si el plan lo
 // permite, también en la cuenta.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { FileDown, FileSpreadsheet, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { BookOpen, FileDown, FileSpreadsheet, PackageSearch, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { LocalSaveNotice } from "@/components/nube/local-save-notice";
 import { OtherAccountNotice, SyncNote, type SyncWords } from "@/components/nube/sync-note";
 import { useListSync } from "@/components/nube/use-list-sync";
-import { useTariff } from "@/components/presupuesto/use-tariff";
+import { CatalogPicker } from "@/components/presupuesto/catalog-picker";
+import { useTariff, type BudgetStart } from "@/components/presupuesto/use-tariff";
 import { ProjectSelect } from "@/components/proyectos/project-select";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NumberInput, TextInput } from "@/app/documentos/campos";
@@ -50,8 +53,22 @@ import {
   type SavedBudget,
 } from "@/lib/presupuesto/guardados";
 import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
-import { BUDGET_STORAGE_KEY, BUDGET_UNITS, budgetChapterName, buildBudget, type BudgetLine, type BudgetUnit, type ExtraLine } from "@/lib/presupuesto/presupuesto";
-import { readTariff, type Prices } from "@/lib/presupuesto/tarifa";
+import { baseArticle, canonicalPriceId, catalogStart, findArticle, isCostPriced, lineMaterial, MAX_OWN_ARTICLES, type CatalogData, type CatalogFamily } from "@/lib/presupuesto/catalogo";
+import type { CatalogEntry } from "@/lib/presupuesto/entradas";
+import {
+  BUDGET_STORAGE_KEY,
+  BUDGET_UNITS,
+  budgetChapterName,
+  buildBudget,
+  defaultPrice,
+  deliverableBudget,
+  unitLabel,
+  type BudgetLine,
+  type BudgetUnit,
+  type ExtraLine,
+} from "@/lib/presupuesto/presupuesto";
+import { readTariffData } from "@/lib/presupuesto/tarifa";
+import { adoptImported } from "@/lib/presupuesto/tarifas-importadas";
 import { projectsSnapshot } from "@/lib/proyectos/almacen";
 import { isProjectId, type ProjectSummary } from "@/lib/proyectos/proyectos";
 
@@ -60,12 +77,22 @@ const DOCUMENTS_DRAFT_KEY = DOSSIER_DRAFT_KEY;
 
 const WORDS: SyncWords = { thisOne: "Este presupuesto", saved: "guardado", alone: "solo", it: "lo", all: "los presupuestos", adopt: "Pasarlos a mi cuenta" };
 
-const UNIT_NAMES: Record<BudgetUnit, string> = { ud: "Unidades", m: "Metros", h: "Horas" };
+const UNIT_NAMES: Record<BudgetUnit, string> = { ud: "Unidades", m: "Metros", h: "Horas", m2: "Metros cuadrados", kg: "Kilos" };
 
 const euros = (value: number) => `${formatNumber(value, 2)} €`;
 const day = (iso: string) => iso.split("-").reverse().join("/");
 
 const noSubscription = () => () => {};
+
+/** Por dónde empieza a buscar el material de una partida del plano: su familia y, si la hay, su medida. */
+function materialSearch(lineId: string): { query: string; family: CatalogFamily | undefined } {
+  const canonical = canonicalPriceId(lineId);
+  const family = baseArticle(canonical)?.family;
+  const at = canonical.lastIndexOf(":");
+  const size = at < 0 ? "" : canonical.slice(at + 1).replace(".", ",");
+  const words: Record<string, string> = { rcd: "diferencial", "mech-socket": "enchufe", "mech-switch": "interruptor", "mech-cooker": "25", "box-mechanism": "caja", "box-junction": "registro" };
+  return { query: words[canonical] ?? size, family };
+}
 
 function readStorage(key: string): string | null {
   try {
@@ -110,7 +137,7 @@ interface Start {
 }
 
 /** Lo que hay al abrir la página. Solo lee: lo que haya que apuntar se apunta después, ya con la página puesta. */
-function loadStart(prices: Prices): Start {
+function loadStart({ prices, materials }: BudgetStart): Start {
   const today = todayIso();
   const now = new Date().toISOString();
   const extract = parsePlanExtract(readStorage(PLAN_EXTRACT_STORAGE_KEY));
@@ -136,6 +163,7 @@ function loadStart(prices: Prices): Start {
     lastOpenId: readStorage(OPEN_BUDGET_KEY),
     projectId,
     prices,
+    materials,
     today,
     now,
   });
@@ -152,16 +180,26 @@ function loadStart(prices: Prices): Start {
 }
 
 function Editor() {
-  const [start] = useState(() => loadStart(readTariff()));
+  const [start] = useState(() => {
+    const data = readTariffData();
+    return loadStart(catalogStart(data.prices, data.catalog));
+  });
   const [list, setList] = useState<SavedBudget[]>(start.list);
   const [budget, setBudget] = useState<SavedBudget>(start.budget);
   // Si llegan de la cuenta los precios propios y el presupuesto recién sacado del plano está sin tocar, los toma
   const pristine = useRef(false);
-  const onTariff = useCallback((prices: Prices) => {
+  const onTariff = useCallback(({ prices, materials }: BudgetStart) => {
     if (!pristine.current) return;
-    setBudget((current) => ({ ...current, settings: { ...current.settings, prices: { ...prices } }, updatedAt: stamp(current.updatedAt) }));
+    setBudget((current) => ({
+      ...current,
+      settings: { ...current.settings, prices: { ...prices }, materials: current.extract ? structuredClone(materials) : {} },
+      updatedAt: stamp(current.updatedAt),
+    }));
   }, []);
   const tariff = useTariff(onTariff);
+  /** Buscador del catálogo abierto: para añadir partidas o para elegir el material de una partida del plano. */
+  const [picker, setPicker] = useState<{ mode: "add" } | { mode: "material"; line: BudgetLine } | null>(null);
+  const [catalogNote, setCatalogNote] = useState<string | null>(null);
   const [issuer] = useState(() => parseDossier(readStorage(DOCUMENTS_DRAFT_KEY) ?? "")?.installer.company.trim() || undefined);
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
@@ -210,6 +248,8 @@ function Editor() {
     return () => window.clearTimeout(timer);
   }, [budget, syncChanged]);
 
+  const startPrices = tariff.start.prices;
+
   // Lo que llega de la cuenta (otro dispositivo): se vuelve a leer la lista y, si toca al presupuesto abierto, se cambia
   useEffect(() => {
     const onSync = (event: Event) => {
@@ -218,7 +258,7 @@ function Editor() {
       const next = loadList();
       setList(next);
       setBudget((current) => {
-        if (detail.removed.includes(current.id)) return next[0] ?? newBudget(null, tariff.prices, todayIso(), new Date().toISOString());
+        if (detail.removed.includes(current.id)) return next[0] ?? newBudget(null, startPrices, todayIso(), new Date().toISOString());
         if (!detail.updated.includes(current.id)) return current;
         const stored = next.find((item) => item.id === current.id);
         return stored && isoAt(stored.updatedAt) > isoAt(current.updatedAt) ? stored : current;
@@ -226,7 +266,7 @@ function Editor() {
     };
     window.addEventListener(LIST_SYNC_EVENT, onSync);
     return () => window.removeEventListener(LIST_SYNC_EVENT, onSync);
-  }, [tariff.prices]);
+  }, [startPrices]);
 
   const change = (recipe: (draft: SavedBudget) => void) => {
     pristine.current = false;
@@ -243,16 +283,49 @@ function Editor() {
       if (extra) recipe(extra);
     });
 
-  const setPrice = (id: string, value: number | null) => {
-    change((draft) => {
-      if (value === null) delete draft.settings.prices[id];
-      else draft.settings.prices[id] = value;
-    });
-    // El precio queda también como propio, para los presupuestos siguientes
+  /**
+   * El precio cambiado en el presupuesto queda también en el catálogo, para
+   * los siguientes; salvo si el artículo tiene precio de compra: entonces sigue
+   * saliendo de la compra y el margen, y el cambio vale solo para este.
+   */
+  const rememberPrice = (articleId: string, value: number | null) => {
+    const own = tariff.catalog.items.find((item) => item.id === articleId);
+    if (own) {
+      if (own.cost !== null) return;
+      tariff.saveCatalog({ ...tariff.catalog, items: tariff.catalog.items.map((item) => (item.id === own.id ? { ...item, price: value, updatedAt: stamp(item.updatedAt) } : item)) });
+      return;
+    }
+    if (isCostPriced(articleId, tariff.prices, tariff.catalog)) return;
+    const id = canonicalPriceId(articleId);
     const next = { ...tariff.prices };
     if (value === null) delete next[id];
     else next[id] = value;
     tariff.save(next);
+  };
+
+  /** Precio que pone el catálogo a una partida del plano (con su material, si se le eligió). */
+  const catalogLinePrice = (lineId: string, catalogId?: string): number => {
+    if (catalogId) {
+      const article = findArticle(catalogId, tariff.prices, tariff.catalog);
+      if (article && article.origin !== "none") return article.price;
+    }
+    return startPrices[lineId] ?? defaultPrice(lineId);
+  };
+
+  const setPrice = (line: BudgetLine, value: number | null) => {
+    change((draft) => {
+      // Al vaciar el precio vuelve el del catálogo
+      if (value === null) {
+        delete draft.settings.prices[line.id];
+        const back = catalogLinePrice(line.id, draft.settings.materials[line.id]?.catalogId);
+        if (back !== defaultPrice(line.id)) draft.settings.prices[line.id] = back;
+      } else draft.settings.prices[line.id] = value;
+    });
+    rememberPrice(line.catalogId ?? line.id, value);
+  };
+  const setExtraPrice = (line: BudgetLine, value: number | null) => {
+    changeExtra(line.id, (extra) => void (extra.price = Math.max(0, value ?? 0)));
+    if (line.catalogId) rememberPrice(line.catalogId, value);
   };
   const setQuantity = (line: BudgetLine, value: number | null) =>
     change((draft) => {
@@ -261,10 +334,98 @@ function Editor() {
       if (value === null) delete draft.settings.quantities[line.id];
       else draft.settings.quantities[line.id] = value;
     });
-  const resetPrices = () => {
-    change((draft) => void (draft.settings.prices = {}));
-    tariff.save({});
+
+  /** Precio de cada partida según el catálogo de ahora (las que no salen del catálogo no están). */
+  const catalogNow = new Map<string, number>();
+  for (const line of totals.lines) {
+    const extra = settings.extras.find((item) => item.id === line.id);
+    if (extra) {
+      const article = extra.catalogId ? findArticle(extra.catalogId, tariff.prices, tariff.catalog) : undefined;
+      if (article && article.origin !== "none") catalogNow.set(line.id, article.price);
+    } else catalogNow.set(line.id, catalogLinePrice(line.id, line.catalogId));
+  }
+  const outdated = totals.lines.filter((line) => catalogNow.has(line.id) && catalogNow.get(line.id) !== line.price).length;
+  const applyCatalogPrices = () =>
+    change((draft) => {
+      for (const line of totals.lines) {
+        const price = catalogNow.get(line.id);
+        if (price === undefined) continue;
+        const extra = draft.settings.extras.find((item) => item.id === line.id);
+        if (extra) extra.price = price;
+        else if (price === defaultPrice(line.id)) delete draft.settings.prices[line.id];
+        else draft.settings.prices[line.id] = price;
+      }
+    });
+
+  /** Pasa al catálogo propio lo elegido de una tarifa importada; devuelve el artículo del catálogo (o null si no cabe). */
+  const toCatalog = (entry: CatalogEntry): { catalogId: string; catalog: CatalogData } | null => {
+    if (!entry.imported) return { catalogId: entry.id, catalog: tariff.catalog };
+    const adopted = adoptImported(tariff.catalog, entry.imported.item, entry.imported.tariff, stamp());
+    if (!adopted) return null;
+    return { catalogId: adopted.article.id, catalog: adopted.catalog };
   };
+
+  const addFromCatalog = (entry: CatalogEntry) => {
+    const placed = toCatalog(entry);
+    if (placed && placed.catalog !== tariff.catalog) tariff.saveCatalog(placed.catalog);
+    setCatalogNote(placed ? null : `Tu catálogo ya tiene ${MAX_OWN_ARTICLES} artículos: la partida se ha añadido, pero no se guarda en él. Borra los que ya no uses en «Tu catálogo».`);
+    change((draft) => {
+      const catalogId = placed?.catalogId;
+      const existing = catalogId ? draft.settings.extras.find((extra) => extra.catalogId === catalogId) : undefined;
+      // Si ya está en el presupuesto, se suma uno a esa partida
+      if (existing) {
+        existing.quantity += 1;
+        return;
+      }
+      const extra: ExtraLine = {
+        id: `extra-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        description: entry.description,
+        unit: entry.unit,
+        quantity: 1,
+        price: entry.origin === "none" ? 0 : entry.price,
+      };
+      if (entry.chapter !== "other") extra.chapter = entry.chapter;
+      if (catalogId) extra.catalogId = catalogId;
+      if (entry.code) extra.code = entry.code;
+      draft.settings.extras.push(extra);
+    });
+  };
+
+  /** Material del catálogo para una partida del plano: cambia su descripción y su precio, y se recuerda para los siguientes. */
+  const chooseMaterial = (line: BudgetLine, entry: CatalogEntry) => {
+    const placed = toCatalog(entry);
+    if (!placed) {
+      setCatalogNote(`Tu catálogo ya tiene ${MAX_OWN_ARTICLES} artículos: borra los que ya no uses en «Tu catálogo» para poder elegir este.`);
+      return;
+    }
+    setCatalogNote(null);
+    tariff.saveCatalog({ ...placed.catalog, links: { ...placed.catalog.links, [line.id]: placed.catalogId } });
+    const material = lineMaterial({ catalogId: placed.catalogId, description: entry.description, ...(entry.code ? { code: entry.code } : {}) });
+    change((draft) => {
+      draft.settings.materials[line.id] = material;
+      if (entry.origin !== "none") draft.settings.prices[line.id] = entry.price;
+    });
+    setPicker(null);
+  };
+  /** Precio de una partida del plano sin el material elegido (el de su artículo de la lista básica). */
+  const startPricesWithout = (lineId: string): number | undefined => {
+    const links = { ...tariff.catalog.links };
+    delete links[lineId];
+    return catalogStart(tariff.prices, { ...tariff.catalog, links }).prices[lineId];
+  };
+
+  const clearMaterial = (line: BudgetLine) => {
+    const links = { ...tariff.catalog.links };
+    delete links[line.id];
+    tariff.saveCatalog({ ...tariff.catalog, links });
+    const back = startPricesWithout(line.id);
+    change((draft) => {
+      delete draft.settings.materials[line.id];
+      if (back === undefined) delete draft.settings.prices[line.id];
+      else draft.settings.prices[line.id] = back;
+    });
+  };
+
   const isExtra = (id: string) => settings.extras.some((extra) => extra.id === id);
 
   const open = (next: SavedBudget) => {
@@ -273,7 +434,7 @@ function Editor() {
     setBudget(next);
     if (isTouched(next)) writeStorage(OPEN_BUDGET_KEY, next.id);
   };
-  const startNew = () => open(newBudget(null, tariff.prices, todayIso(), new Date().toISOString()));
+  const startNew = () => open(newBudget(null, startPrices, todayIso(), new Date().toISOString()));
   const remove = () => {
     const next = loadList().filter((item) => item.id !== budget.id);
     writeStorage(SAVED_BUDGETS_KEY, JSON.stringify(next));
@@ -281,7 +442,7 @@ function Editor() {
     noteDeletion("presupuesto", budget.id, budget.updatedAt);
     syncChanged();
     setList(next);
-    open(next[0] ?? newBudget(null, tariff.prices, todayIso(), new Date().toISOString()));
+    open(next[0] ?? newBudget(null, startPrices, todayIso(), new Date().toISOString()));
   };
 
   const pickProject = (project: ProjectSummary | null) =>
@@ -319,9 +480,11 @@ function Editor() {
 
   const downloadCsv = async () => {
     setError(null);
-    const rows: string[][] = [["Capítulo", "Descripción", "Cantidad", "Unidad", "Precio (€)", "Importe (€)"]];
-    for (const line of totals.lines) rows.push([budgetChapterName(line.chapter, manual), line.description, csvNumber(line.quantity, 2), line.unit, csvNumber(line.price), csvNumber(line.amount)]);
-    rows.push([], ["", "Base imponible", "", "", "", csvNumber(totals.subtotal)], ["", `IVA (${totals.vatPercent} %)`, "", "", "", csvNumber(totals.vat)], ["", "Total", "", "", "", csvNumber(totals.total)]);
+    const rows: string[][] = [["Capítulo", "Descripción", "Referencia", "Cantidad", "Unidad", "Precio (€)", "Importe (€)"]];
+    for (const line of deliverableBudget(totals).lines) {
+      rows.push([budgetChapterName(line.chapter, manual), line.description, line.code ?? "", csvNumber(line.quantity, 2), unitLabel(line.unit), csvNumber(line.price), csvNumber(line.amount)]);
+    }
+    rows.push([], ["", "Base imponible", "", "", "", "", csvNumber(totals.subtotal)], ["", `IVA (${totals.vatPercent} %)`, "", "", "", "", csvNumber(totals.vat)], ["", "Total", "", "", "", "", csvNumber(totals.total)]);
     try {
       await saveFile(`${fileBase}.csv`, new Blob([toCsvText(rows)], { type: "text/csv;charset=utf-8" }));
     } catch (cause) {
@@ -334,7 +497,6 @@ function Editor() {
       draft.settings.extras.push({ id: `extra-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`, description: manual ? "" : "Partida nueva", unit: "ud", quantity: 1, price: 0 });
     });
 
-  const customised = Object.keys(settings.prices).length;
   const saved = list.some((item) => item.id === budget.id);
   const empty = totals.lines.length === 0;
   const otherAccount = { ...sync, adopt: () => (sync.adopt(), tariff.adopt()) };
@@ -373,22 +535,26 @@ function Editor() {
           <Plus aria-hidden />
           Nuevo presupuesto
         </Button>
+        <Link href="/presupuesto/catalogo" className={buttonVariants({ variant: "ghost", size: "compact" })}>
+          <BookOpen aria-hidden />
+          Tu catálogo y tarifas
+        </Link>
       </div>
 
       {extract ? (
         <Notice title={`Plano: ${extract.unitName}`}>
           {extract.files.join(", ")} · {formatNumber(extract.areaM2, 2)} m² · {extract.circuits.length} circuitos
           {extract.copies > 1 ? ` · se repite ${extract.copies} veces (el presupuesto es de una)` : ""}. Las cantidades salen del plano con un margen del{" "}
-          {formatNumber(extract.marginPercent, 0)} %; puedes cambiarlas. Los precios de partida son orientativos y sin IVA: pon los tuyos y valdrán también para los
-          presupuestos siguientes.{" "}
+          {formatNumber(extract.marginPercent, 0)} %; puedes cambiarlas. Los precios son sin IVA y salen de tu catálogo; los de partida son orientativos. Pon los
+          tuyos o elige el material de cada partida, y valdrán también para los presupuestos siguientes.{" "}
           <Link href="/planos" className="font-semibold text-primary-text underline underline-offset-2">
             Medir otro plano
           </Link>
         </Notice>
       ) : (
         <Notice title="Presupuesto a mano">
-          Escribe tus partidas con «Añadir partida»: descripción, cantidad y precio sin IVA. Si mides un plano, las partidas de cable, tubo, mecanismos y cuadro salen
-          solas con sus metros.{" "}
+          Elige el material con «Añadir del catálogo» y sale con tu precio, o escribe la partida con «Añadir partida». Precios sin IVA. Si mides un plano, las partidas de
+          cable, tubo, mecanismos y cuadro salen solas con sus metros.{" "}
           <Link href="/planos" className="font-semibold text-primary-text underline underline-offset-2">
             Medir un plano
           </Link>
@@ -439,42 +605,65 @@ function Editor() {
                 >
                   <div role="cell" className="col-span-3 sm:col-span-1">
                     {isExtra(line.id) ? (
-                      <div className="flex gap-2">
-                        <TextInput
-                          hideLabel
-                          className="min-w-0 flex-1"
-                          label="Descripción"
-                          placeholder="Qué se presupuesta"
-                          value={line.description}
-                          onChange={(value) => changeExtra(line.id, (extra) => void (extra.description = value))}
-                        />
-                        <label className="shrink-0">
-                          <span className="sr-only">Se mide en</span>
-                          <select
-                            value={line.unit}
-                            onChange={(event) => changeExtra(line.id, (extra) => void (extra.unit = event.target.value as BudgetUnit))}
-                            className="h-11 rounded-control border-[1.5px] border-input bg-card px-2 text-[0.9375rem] font-medium text-foreground"
-                          >
-                            {BUDGET_UNITS.map((unit) => (
-                              <option key={unit} value={unit}>
-                                {UNIT_NAMES[unit]}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
+                      <>
+                        <div className="flex gap-2">
+                          <TextInput
+                            hideLabel
+                            className="min-w-0 flex-1"
+                            label="Descripción"
+                            placeholder="Qué se presupuesta"
+                            value={line.description}
+                            onChange={(value) => changeExtra(line.id, (extra) => void (extra.description = value))}
+                          />
+                          <label className="shrink-0">
+                            <span className="sr-only">Se mide en</span>
+                            <select
+                              value={line.unit}
+                              onChange={(event) => changeExtra(line.id, (extra) => void (extra.unit = event.target.value as BudgetUnit))}
+                              className="h-11 rounded-control border-[1.5px] border-input bg-card px-2 text-[0.9375rem] font-medium text-foreground"
+                            >
+                              {BUDGET_UNITS.map((unit) => (
+                                <option key={unit} value={unit}>
+                                  {UNIT_NAMES[unit]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                        {line.catalogId ? <span className="mt-1 block text-xs text-muted-foreground">{[line.code ? `Ref. ${line.code}` : "", line.origin].filter(Boolean).join(" · ")}</span> : null}
+                      </>
                     ) : (
                       <>
                         <span className="text-sm font-medium">{line.description}</span>
-                        {line.origin ? <span className="block text-xs text-muted-foreground">{line.origin}</span> : null}
+                        <span className="block text-xs text-muted-foreground">{[line.code ? `Ref. ${line.code}` : "", line.origin].filter(Boolean).join(" · ")}</span>
+                        <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                          <button
+                            type="button"
+                            onClick={() => setPicker({ mode: "material", line })}
+                            aria-label={`${line.catalogId ? "Cambiar el material" : "Elegir el material"} de ${line.description}`}
+                            className="text-xs font-semibold text-primary-text underline underline-offset-2"
+                          >
+                            {line.catalogId ? "Cambiar material" : "Elegir material"}
+                          </button>
+                          {line.catalogId ? (
+                            <button
+                              type="button"
+                              onClick={() => clearMaterial(line)}
+                              aria-label={`Quitar el material elegido para ${line.description}`}
+                              className="text-xs font-semibold text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                            >
+                              Quitar material
+                            </button>
+                          ) : null}
+                        </span>
                       </>
                     )}
                   </div>
                   <div role="cell">
                     <NumberInput
                       hideLabel
-                      label={`Cantidad (${line.unit})`}
-                      unit={line.unit}
+                      label={`Cantidad (${unitLabel(line.unit)})`}
+                      unit={unitLabel(line.unit)}
                       value={line.quantity}
                       onChange={(value) => (isExtra(line.id) ? changeExtra(line.id, (extra) => void (extra.quantity = Math.max(0, value ?? 0))) : setQuantity(line, value))}
                     />
@@ -485,7 +674,7 @@ function Editor() {
                       label="Precio"
                       unit="€"
                       value={line.price}
-                      onChange={(value) => (isExtra(line.id) ? changeExtra(line.id, (extra) => void (extra.price = Math.max(0, value ?? 0))) : setPrice(line.id, value))}
+                      onChange={(value) => (isExtra(line.id) ? setExtraPrice(line, value) : setPrice(line, value))}
                     />
                   </div>
                   <div role="cell" className="flex items-center justify-end gap-1 text-right font-mono text-sm">
@@ -504,6 +693,21 @@ function Editor() {
                 </div>
               ))}
           </div>
+          {picker?.mode === "material" && picker.line.chapter === chapter ? (
+            <div className="mt-4">
+              <CatalogPicker
+                key={picker.line.id}
+                single
+                prices={tariff.prices}
+                catalog={tariff.catalog}
+                title={`Material para «${picker.line.description}»`}
+                initialQuery={materialSearch(picker.line.id).query}
+                family={materialSearch(picker.line.id).family}
+                onPick={(entry) => chooseMaterial(picker.line, entry)}
+                onClose={() => setPicker(null)}
+              />
+            </div>
+          ) : null}
         </Card>
       ))}
 
@@ -515,17 +719,25 @@ function Editor() {
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button variant={empty ? "primary" : "outline"} size="compact" onClick={addLine}>
+        <Button variant={empty ? "primary" : "outline"} size="compact" aria-expanded={picker?.mode === "add"} onClick={() => setPicker(picker?.mode === "add" ? null : { mode: "add" })}>
+          <PackageSearch aria-hidden />
+          Añadir del catálogo
+        </Button>
+        <Button variant="outline" size="compact" onClick={addLine}>
           <Plus aria-hidden />
           Añadir partida
         </Button>
-        {customised > 0 && !manual ? (
-          <Button variant="ghost" size="compact" onClick={resetPrices}>
+        {outdated > 0 ? (
+          <Button variant="ghost" size="compact" onClick={applyCatalogPrices}>
             <RotateCcw aria-hidden />
-            Volver a los precios de partida ({customised})
+            Poner los precios de tu catálogo ({outdated})
           </Button>
         ) : null}
       </div>
+      {catalogNote ? <Notice tone="warn">{catalogNote}</Notice> : null}
+      {picker?.mode === "add" ? (
+        <CatalogPicker prices={tariff.prices} catalog={tariff.catalog} title="Añadir del catálogo" onPick={addFromCatalog} onClose={() => setPicker(null)} />
+      ) : null}
 
       <Card className="p-4 sm:p-6">
         <dl className="ml-auto grid max-w-sm grid-cols-[1fr_auto] gap-x-6 gap-y-1.5 text-[0.9375rem]">
@@ -566,7 +778,7 @@ function Editor() {
       <p className="text-sm leading-relaxed text-muted-foreground">
         {manual
           ? "Los precios y las cantidades son los que tú escribes. Revisa el presupuesto antes de enviarlo."
-          : "Las cantidades dependen de lo dibujado en el plano y los precios son los tuyos o los de partida de la herramienta, que no salen de ningún catálogo. Revisa el presupuesto antes de enviarlo."}
+          : "Las cantidades dependen de lo dibujado en el plano, y los precios son los de tu catálogo o los de partida de la herramienta, que son orientativos y no salen de ningún almacén. Revisa el presupuesto antes de enviarlo."}
         {hasLetterhead(branding)
           ? ` En el PDF salen los datos de tu empresa${branding.own && branding.brand?.logo ? " y tu logo" : ""}, guardados en tu cuenta.`
           : issuer

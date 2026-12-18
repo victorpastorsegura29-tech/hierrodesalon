@@ -44,6 +44,7 @@ const EXTRA_OFFLINE_PAGES = [
   "/documentos",
   "/proyectos",
   "/presupuesto",
+  "/presupuesto/catalogo",
   "/agenda",
   "/guardados",
   "/acta-pruebas",

@@ -1,32 +1,47 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "@/components/cuentas/use-account";
 import { canStoreInAccount } from "@/lib/cuentas/cuenta";
-import { readTariff, saveTariff, syncTariff, TARIFF_EVENT, type Prices } from "@/lib/presupuesto/tarifa";
+import { catalogStart, type CatalogData, type LineMaterial } from "@/lib/presupuesto/catalogo";
+import { readTariffData, saveTariffData, syncTariff, TARIFF_EVENT, type Prices, type TariffData, type TariffSyncStatus } from "@/lib/presupuesto/tarifa";
+
+export interface BudgetStart {
+  prices: Prices;
+  materials: Record<string, LineMaterial>;
+}
 
 /** Cuánto se espera tras el último cambio de precio antes de hablar con la cuenta. */
 const SAVE_DELAY_MS = 2500;
 
 export interface TariffHandle {
-  /** Precios propios con los que empieza cada presupuesto nuevo. */
+  /** Precios de venta puestos a mano, por artículo de la lista básica. */
   prices: Prices;
+  /** Margen, precios de compra y artículos propios. */
+  catalog: CatalogData;
+  /** Con qué empieza cada presupuesto nuevo: los precios puestos a mano y los de compra más margen, y el material elegido para las partidas del plano. */
+  start: BudgetStart;
   /** Guarda los precios propios en este dispositivo y, con Pro, en la cuenta. */
   save(prices: Prices): void;
+  /** Guarda el catálogo (y, si se dan, los precios) en este dispositivo y, con Pro, en la cuenta. Devuelve false si no hay sitio. */
+  saveCatalog(catalog: CatalogData, prices?: Prices): boolean;
   /** Pasa a esta cuenta la tarifa que hay en el dispositivo, aunque se guardara con otra. */
   adopt(): void;
+  /** Cómo fue la última vez que se habló con la cuenta (null si aún no se ha hablado). */
+  status: TariffSyncStatus | null;
 }
 
 /**
- * Los precios propios del instalador, al día con su cuenta: se leen de este
- * dispositivo al momento y, si llegan otros de la cuenta, `onArrive` los
- * recibe.
+ * Los precios propios y el catálogo del instalador, al día con su cuenta: se
+ * leen de este dispositivo al momento y, si llegan otros de la cuenta,
+ * `onArrive` recibe con qué empieza un presupuesto.
  */
-export function useTariff(onArrive?: (prices: Prices) => void): TariffHandle {
+export function useTariff(onArrive?: (start: BudgetStart) => void): TariffHandle {
   const { user, account } = useAccount();
   const userId = user?.id ?? null;
   const canStore = canStoreInAccount("tarifa", account);
-  const [prices, setPrices] = useState<Prices>(readTariff);
+  const [data, setData] = useState<TariffData>(readTariffData);
+  const [status, setStatus] = useState<TariffSyncStatus | null>(null);
 
   const canStoreNow = useRef(canStore);
   const arrive = useRef(onArrive);
@@ -55,7 +70,8 @@ export function useTariff(onArrive?: (prices: Prices) => void): TariffHandle {
         again.current = false;
         const adopt = adoptNext.current;
         adoptNext.current = false;
-        await syncTariff({ canStore: canStoreNow.current, adopt });
+        const outcome = await syncTariff({ canStore: canStoreNow.current, adopt });
+        setStatus(outcome.status);
       } while (again.current);
     } finally {
       busy.current = false;
@@ -69,9 +85,9 @@ export function useTariff(onArrive?: (prices: Prices) => void): TariffHandle {
 
   useEffect(() => {
     const onChange = () => {
-      const next = readTariff();
-      setPrices(next);
-      arrive.current?.(next);
+      const next = readTariffData();
+      setData(next);
+      arrive.current?.(catalogStart(next.prices, next.catalog));
     };
     const onOnline = () => void run();
     const flush = () => {
@@ -93,15 +109,29 @@ export function useTariff(onArrive?: (prices: Prices) => void): TariffHandle {
     };
   }, [run]);
 
+  const schedule = useCallback(() => {
+    if (!userId || !canStoreNow.current) return;
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void run(), SAVE_DELAY_MS);
+  }, [userId, run]);
+
   const save = useCallback(
-    (next: Prices) => {
-      saveTariff(next);
-      setPrices(next);
-      if (!userId || !canStoreNow.current) return;
-      if (timer.current !== null) window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => void run(), SAVE_DELAY_MS);
+    (prices: Prices) => {
+      saveTariffData({ prices });
+      setData(readTariffData());
+      schedule();
     },
-    [userId, run],
+    [schedule],
+  );
+
+  const saveCatalog = useCallback(
+    (catalog: CatalogData, prices?: Prices) => {
+      const ok = saveTariffData({ prices: prices ?? readTariffData().prices, catalog });
+      setData(readTariffData());
+      schedule();
+      return ok;
+    },
+    [schedule],
   );
 
   const adopt = useCallback(() => {
@@ -110,5 +140,6 @@ export function useTariff(onArrive?: (prices: Prices) => void): TariffHandle {
     void run();
   }, [userId, run]);
 
-  return { prices, save, adopt };
+  const start = useMemo(() => catalogStart(data.prices, data.catalog), [data]);
+  return { prices: data.prices, catalog: data.catalog, start, save, saveCatalog, adopt, status };
 }
