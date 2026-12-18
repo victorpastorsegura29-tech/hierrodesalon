@@ -1,0 +1,40 @@
+# Comprobaciones automáticas: cada vez que se sube algo a cualquier rama (o se
+# abre una petición de cambios), GitHub instala todo desde cero y pasa lo mismo
+# que hay que pasar a mano antes de publicar. Si algo falla, sale una cruz roja
+# junto al commit. No publica nada: eso lo sigue haciendo Cloudflare con main.
+name: Comprobaciones
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Si se sube otra vez a la misma rama, se cancela la pasada anterior.
+concurrency:
+  group: comprobaciones-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  comprobar:
+    name: Tipos, lint, pruebas y compilación
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Instalación limpia
+        run: npm ci --no-audit --no-fund
+      - name: Tipos
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Pruebas
+        run: npm test
+      - name: Compilación (la misma que hace Cloudflare)
+        run: npx next build
