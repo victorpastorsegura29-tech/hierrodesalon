@@ -13,7 +13,7 @@ import { fillInstaller, type Brand } from "@/lib/marca/marca";
 import { DWELLING_RCD, NOMINAL_VOLTAGE } from "@/lib/normativa/rebt";
 import { nextBreaker } from "@/lib/presupuesto/presupuesto";
 import type { PlanExtract } from "@/lib/planos/extracto";
-import { dwellingCircuit, emptyDossier, newRcd } from "./expediente";
+import { assignDwellingRcds, dwellingCircuit, emptyDossier, newRcd } from "./expediente";
 import type { Circuit, Dossier, InstallationKind, Rcd } from "./tipos";
 
 export interface PlanImport {
@@ -141,13 +141,17 @@ export function dossierFromPlan(extract: PlanExtract, base: Dossier = emptyDossi
   if (!extract.dwelling) review.push("Revisa el interruptor general: en locales y oficinas se ha elegido el que deja pasar la potencia prevista, y depende de la potencia que se contrate.");
 
   // ----- Circuitos -----
+  // Viviendas: lavadora, calefacción, aire y secadora juntos en el último diferencial. Locales: por turnos
+  const rcdOf = isDwelling
+    ? assignDwellingRcds(extract.circuits.map((source) => source.baseCode), rcds.map((rcd) => rcd.id))
+    : extract.circuits.map((_, index) => rcds[index % rcds.length].id);
   const circuits: Circuit[] = extract.circuits.map((source, index) => {
     const circuit = dwellingCircuit(source.baseCode, {
       id: `p${index + 1}`,
       label: source.code,
       points: Math.max(1, source.points),
       lengthM: source.farthestM,
-      rcdId: rcds[index % rcds.length].id,
+      rcdId: rcdOf[index],
     });
     if (!isDwelling) {
       circuit.name = source.name;

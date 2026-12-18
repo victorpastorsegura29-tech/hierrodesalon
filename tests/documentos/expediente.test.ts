@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  assignDwellingRcds,
   dossierSchema,
   dwellingCircuit,
   dwellingStarter,
@@ -57,6 +58,31 @@ describe("expedientes de partida", () => {
     expect(high.rcds.every((rcd) => rcd.ratedA === 63)).toBe(true);
     const ids = new Set(high.rcds.map((rcd) => rcd.id));
     expect(high.circuits.every((circuit) => ids.has(circuit.rcdId))).toBe(true);
+    // Lavadora, aire y secadora juntos detrás del segundo diferencial; luz y tomas en el primero
+    const byRcd = (rcdId: string) => high.circuits.filter((circuit) => circuit.rcdId === rcdId).map((circuit) => circuit.code);
+    expect(byRcd("id1")).toEqual(["C1", "C2", "C3", "C5"]);
+    expect(byRcd("id2")).toEqual(["C4", "C9", "C10"]);
+  });
+
+  it("separa los circuitos conflictivos en el último diferencial sin pasar de cinco por diferencial", () => {
+    const ids = ["id1", "id2", "id3"];
+    // Un solo diferencial: todos en él
+    expect(assignDwellingRcds(["C1", "C9"], ["id1"])).toEqual(["id1", "id1"]);
+    // Con calefacción también
+    expect(assignDwellingRcds(["C1", "C2", "C3", "C4", "C5", "C8"], ["id1", "id2"])).toEqual(["id1", "id1", "id1", "id2", "id1", "id2"]);
+    // Muchos generales: se reparten por turnos en los primeros y los conflictivos van al último
+    const codes = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12"] as const;
+    const result = assignDwellingRcds(codes, ids);
+    const on = (id: string) => codes.filter((_, index) => result[index] === id);
+    expect(on("id3")).toEqual(["C4", "C8", "C9", "C10"]);
+    expect([...on("id1"), ...on("id2")].sort()).toEqual(["C1", "C11", "C12", "C2", "C3", "C5", "C6", "C7"]);
+    expect(ids.every((id) => on(id).length <= 5)).toBe(true);
+    // Si no caben, ninguno pasa de cinco: los que sobran van donde haya sitio
+    const crowded = ["C1", "C2", "C3", "C5", "C6", "C7", "C11", "C12", "C4", "C10"] as const;
+    const placed = assignDwellingRcds(crowded, ["id1", "id2"]);
+    expect(placed.filter((id) => id === "id1")).toHaveLength(5);
+    expect(placed.filter((id) => id === "id2")).toHaveLength(5);
+    expect(placed.slice(-2)).toEqual(["id2", "id2"]);
   });
 });
 

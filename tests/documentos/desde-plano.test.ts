@@ -72,6 +72,13 @@ describe("del plano a la memoria", () => {
     expect(dossier.supply.plannedPowerW).toBe(extract.dwelling!.minPowerW);
     expect(dossier.board.mainBreakerA).toBe(extract.dwelling!.mainBreakerA);
     expect(dossier.board.rcds).toHaveLength(extract.dwelling!.rcdCount);
+    // Lavadora, calefacción, aire y secadora, si los hay, comparten el último diferencial con nada de alumbrado
+    if (dossier.board.rcds.length > 1) {
+      const last = dossier.board.rcds[dossier.board.rcds.length - 1].id;
+      const conflictive = dossier.circuits.filter((circuit) => ["C4", "C8", "C9", "C10"].includes(circuit.dwellingCode ?? ""));
+      expect(conflictive.every((circuit) => circuit.rcdId === last)).toBe(true);
+      expect(dossier.circuits.filter((circuit) => circuit.use === "lighting").every((circuit) => circuit.rcdId !== last)).toBe(true);
+    }
     expect(dossier.circuits).toHaveLength(extract.circuits.length);
     dossier.circuits.forEach((circuit, index) => {
       const source = extract.circuits[index];

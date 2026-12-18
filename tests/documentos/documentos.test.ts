@@ -171,8 +171,8 @@ describe("esquema unifilar", () => {
   it("agrupa los circuitos por su diferencial, en el orden del cuadro", () => {
     const groups = unifilarGroups(exampleDossier("dwelling", DATE));
     expect(groups.map((group) => [group.rcdNumber, group.circuits.map((circuit) => circuit.id)])).toEqual([
-      [1, ["c1", "c3", "c4", "c10"]],
-      [2, ["c2", "c5", "c9"]],
+      [1, ["c1", "c2", "c3", "c5"]],
+      [2, ["c4", "c9", "c10"]],
     ]);
   });
 

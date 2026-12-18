@@ -244,6 +244,16 @@ describe("casos que no cumplen", () => {
     expect(find(result, "dwelling-max-power", "c9")?.status).toBe("no-cumple");
   });
 
+  it("fusibles de seguridad no mayores que el interruptor general", () => {
+    // El local de ejemplo lleva 63 A detrás del contador y un general de 25 A
+    expect(find(calculateDossier(premises()), "di-fuse-selectivity")?.status).toBe("informativo");
+    const dossier = premises();
+    dossier.link.di.protectionA = 25;
+    const check = find(calculateDossier(dossier), "di-fuse-selectivity");
+    expect(check?.status).toBe("limite");
+    expect(check?.message).toContain("no son mayores");
+  });
+
   it("pocos diferenciales y uno de sensibilidad excesiva", () => {
     const dossier = dwelling();
     dossier.board.rcds = [{ ...dossier.board.rcds[0], sensitivityMa: 300 }];
@@ -251,7 +261,7 @@ describe("casos que no cumplen", () => {
     expect(find(result, "rcd-count")?.status).toBe("no-cumple");
     expect(find(result, "rcd-sensitivity")?.status).toBe("no-cumple");
     // Los circuitos que colgaban del diferencial quitado se quedan sin él
-    expect(find(result, "rcd-missing", "c2")?.status).toBe("limite");
+    expect(find(result, "rcd-missing", "c4")?.status).toBe("limite");
     // Con 300 mA la tierra máxima baja a 50 / 0,3 = 166,7 Ω
     expect(result.earth.maxResistanceOhm).toBeCloseTo(166.667, 3);
   });

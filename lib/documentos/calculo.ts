@@ -494,6 +494,21 @@ export function calculateDossier(dossier: Dossier): DossierResult {
       section: "enlace",
     });
   }
+  // Fusibles de seguridad (detrás del contador) frente al interruptor general: si no son mayores, ante una sobrecarga
+  // se funden ellos antes que saltar el general, y hay que llamar a la distribuidora. El calibre lo fija su norma.
+  if (link.di.protectionA !== null && board.mainBreakerA !== null) {
+    const ok = link.di.protectionA > board.mainBreakerA;
+    di.checks.push({
+      code: "di-fuse-selectivity",
+      status: ok ? "informativo" : "limite",
+      subject: diSubject,
+      message: ok
+        ? `Fusibles de seguridad de ${amps(link.di.protectionA)}, mayores que el interruptor general de ${amps(board.mainBreakerA)}: salta antes el general. El calibre lo fija la norma de la distribuidora.`
+        : `Los fusibles de seguridad de ${amps(link.di.protectionA)} no son mayores que el interruptor general de ${amps(board.mainBreakerA)}: ante una sobrecarga se fundirían antes que saltar el general. Lo habitual es un calibre mayor (63 A, por ejemplo); confírmalo con la norma de la distribuidora.`,
+      reference: "ITC-BT-16 y norma de la distribuidora",
+      section: "enlace",
+    });
+  }
   closeLine(di, { subject: diSubject, section: "enlace" });
   checks.push(...di.checks);
 
