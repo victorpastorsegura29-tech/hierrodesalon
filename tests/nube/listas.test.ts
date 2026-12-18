@@ -158,7 +158,7 @@ describe("actas guardadas en la cuenta y en varios aparatos", () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
-  });
+  }, 120_000);
 
   beforeEach(async () => {
     count += 1;

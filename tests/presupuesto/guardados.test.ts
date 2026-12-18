@@ -338,7 +338,7 @@ describe("presupuestos en la cuenta", () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
-  });
+  }, 120_000);
 
   beforeEach(async () => {
     count += 1;

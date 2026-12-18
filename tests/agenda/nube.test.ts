@@ -54,7 +54,7 @@ describe("la agenda en el dispositivo y en la cuenta", () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
-  });
+  }, 120_000);
 
   beforeEach(async () => {
     userId = await newUser("pro");

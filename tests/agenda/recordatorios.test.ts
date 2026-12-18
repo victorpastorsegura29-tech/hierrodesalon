@@ -162,7 +162,7 @@ describe("dejar los avisos en la cuenta", () => {
   beforeAll(async () => {
     database = await createTestDatabase();
     today = (await database.admin<{ day: string }>("select public.madrid_today()::text as day"))[0].day;
-  });
+  }, 120_000);
 
   beforeEach(async () => {
     count += 1;

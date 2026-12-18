@@ -70,7 +70,7 @@ describe("impreso de Canarias (MTD BT)", () => {
     // El cuadro de cálculo: 27 filas de 14 columnas, de arriba abajo
     expect(CALC_ROWS).toHaveLength(27);
     for (let index = 1; index < CALC_ROWS.length; index++) expect(CALC_ROWS[index].powerW.y).toBeGreaterThan(CALC_ROWS[index - 1].powerW.y);
-  });
+  }, 120_000);
 
   it.each(["dwelling", "premises"] as const)("rellena el ejemplo %s sin que nada se corte", (name) => {
     const dossier = canarias(name);

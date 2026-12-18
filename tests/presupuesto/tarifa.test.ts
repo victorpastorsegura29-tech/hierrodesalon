@@ -44,7 +44,7 @@ describe("precios propios en el dispositivo y en la cuenta", () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
-  });
+  }, 120_000);
 
   beforeEach(async () => {
     count += 1;

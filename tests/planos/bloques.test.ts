@@ -97,7 +97,7 @@ describe("biblioteca de bloques: el archivo DXF", () => {
   it("el archivo de la biblioteca, abierto en la medición, no se toma por un plano", () => {
     const analysis = analyzePlan(libraryDxf("mm"));
     expect(analysis.rooms).toHaveLength(0);
-  });
+  }, 120_000);
 
   it("cada bloque tiene vista previa", () => {
     for (const block of LIBRARY_BLOCKS) {

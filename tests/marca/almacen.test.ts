@@ -28,7 +28,7 @@ beforeAll(async () => {
   database = await createTestDatabase();
   userId = await database.createUser("marca@ejemplo.es");
   otherId = await database.createUser("otra@ejemplo.es");
-});
+}, 120_000);
 
 beforeEach(async () => {
   await database.admin("delete from public.user_docs");

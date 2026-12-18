@@ -15,6 +15,8 @@ const example = EXAMPLE_BUILDINGS[0];
 const exampleSource = exampleBuildingDxf(example);
 const analyzeExample = (input: BuildingOptionsInput = {}) => analyzeBuilding([{ name: example.fileName, source: exampleSource }], input);
 const floorKey = (building: BuildingAnalysis, name: string) => building.floors.find((floor) => floor.name === name)!.key;
+// Las pruebas que analizan el edificio de ejemplo entero tardan unos 3 s, y
+// bastante más en un ordenador lento u ocupado: llevan su propio tiempo máximo.
 
 describe("plantas tipo", () => {
   const base = analyzeExample();
@@ -78,14 +80,14 @@ describe("altura libre de cada planta", () => {
     expect(lights.every((point) => point.heightM === 4)).toBe(true);
     const other = building.floors.find((item) => item.key !== ground)!;
     expect(other.analysis.points.filter((point) => point.kind === "light").every((point) => point.heightM === 2.5)).toBe(true);
-  });
+  }, 120_000);
 
   it("si no cabe en la altura de suelo a suelo, se recorta y se avisa", () => {
     const building = analyzeExample({ floors: { [ground]: { clearHeightM: 4 } } });
     const floor = building.floors.find((item) => item.key === ground)!;
     expect(floor.clearHeightM).toBeCloseTo(2.9, 9);
     expect(building.warnings.some((warning) => warning.code === "clear-height-above-floor")).toBe(true);
-  });
+  }, 120_000);
 });
 
 describe("una casa con ascensor o con una habitación de oficina sigue siendo una casa", () => {
@@ -196,7 +198,7 @@ describe("pública concurrencia (ITC-BT-28)", () => {
     const bar = building.units.find((unit) => unit.key === small.key)!;
     expect(bar.publicConcurrence).toBe(true);
     expect(bar.publicConcurrenceSource).toBe("use");
-  });
+  }, 120_000);
 
   it("un local por ocupación sigue siéndolo, y uno pequeño sin rótulo de uso no", () => {
     expect(shops.map((unit) => [unit.publicConcurrence, unit.publicConcurrenceSource])).toEqual([
@@ -218,5 +220,5 @@ describe("pública concurrencia (ITC-BT-28)", () => {
       floor.analysis.circuits.some((circuit) => circuit.unitKey === office.key && circuit.category === "emergency"),
     );
     if (!hasEmergency) expect(codes(marked)).toContain("public-without-emergency");
-  });
+  }, 120_000);
 });
