@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { guideDateLines, guides, type GuideEntry } from "@/content/guias/guias";
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const base: GuideEntry = guides[0];
+
+describe("fechas de las guías", () => {
+  it("cada guía tiene fecha de edición válida y, si tiene revisión técnica, con fecha y quién", () => {
+    for (const guide of guides) {
+      expect(guide.updated, guide.slug).toMatch(ISO_DATE);
+      if (guide.technicalReview) {
+        expect(guide.technicalReview.date, guide.slug).toMatch(ISO_DATE);
+        expect(guide.technicalReview.by.trim(), guide.slug).not.toBe("");
+      }
+    }
+  });
+
+  it("sin revisión técnica, la guía dice «Actualizada el» y nunca «Revisada»", () => {
+    const lines = guideDateLines({ ...base, technicalReview: undefined });
+    expect(lines).toEqual([{ label: "Actualizada el", date: base.updated }]);
+    for (const guide of guides.filter((entry) => !entry.technicalReview)) {
+      expect(guideDateLines(guide).map((line) => line.label).join(" ")).not.toMatch(/revisad/i);
+    }
+  });
+
+  it("con revisión técnica, enseña la fecha y quién la hizo, aparte de la edición", () => {
+    const lines = guideDateLines({ ...base, updated: "2026-12-16", technicalReview: { date: "2026-12-20", by: "Ana López, ingeniera técnica industrial" } });
+    expect(lines).toEqual([
+      { label: "Actualizada el", date: "2026-12-16" },
+      { label: "Revisión técnica el", date: "2026-12-20", by: "Ana López, ingeniera técnica industrial" },
+    ]);
+  });
+
+  it("si el texto se cambió después de revisarlo, se dice que la revisión es anterior", () => {
+    const lines = guideDateLines({ ...base, updated: "2027-01-10", technicalReview: { date: "2026-12-20", by: "Ana López" } });
+    expect(lines[1].label).toBe("Revisión técnica, anterior a los últimos cambios, el");
+  });
+});

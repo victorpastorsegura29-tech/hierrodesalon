@@ -7,7 +7,10 @@
 // Las cifras salen de /lib/normativa y de las mismas funciones que usan las
 // calculadoras, así que si cambia un valor, cambia también la guía.
 //
-// BORRADOR: textos pendientes de revisión por el titular.
+// BORRADOR: textos pendientes de revisión técnica. Cuando un profesional
+// competente revise una guía, se rellena su `technicalReview` (fecha y quién):
+// la página lo enseña aparte de la fecha de edición. Mientras no la haya, la
+// guía dice solo «Actualizada el…», nunca «Revisada».
 
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { VOLTAGE_DROP_LIMITS } from "@/lib/normativa/rebt";
@@ -31,8 +34,43 @@ export interface GuideEntry {
   norm: string;
   /** Herramienta que lo calcula: el botón principal de la guía. */
   tool: { href: string; label: string };
-  /** Fecha de la última revisión del texto (AAAA-MM-DD). */
+  /** Fecha de la última edición del texto (AAAA-MM-DD). No es una revisión técnica. */
   updated: string;
+  /** Revisión técnica por un profesional competente, si la hay. */
+  technicalReview?: GuideTechnicalReview;
+}
+
+export interface GuideTechnicalReview {
+  /** Fecha de la revisión (AAAA-MM-DD). */
+  date: string;
+  /** Quién la hizo: nombre y profesión o empresa. */
+  by: string;
+}
+
+/** Una línea de fecha bajo el titular de la guía. */
+export interface GuideDateLine {
+  label: string;
+  /** AAAA-MM-DD */
+  date: string;
+  by?: string;
+}
+
+/**
+ * Fechas bajo el titular: la de la última edición y, si la hay, la de la
+ * revisión técnica. Si el texto se cambió después de revisarlo, se dice, para
+ * que se vea que la revisión es de una versión anterior.
+ */
+export function guideDateLines(guide: GuideEntry): GuideDateLine[] {
+  const lines: GuideDateLine[] = [{ label: "Actualizada el", date: guide.updated }];
+  const review = guide.technicalReview;
+  if (review) {
+    lines.push({
+      label: review.date < guide.updated ? "Revisión técnica, anterior a los últimos cambios, el" : "Revisión técnica el",
+      date: review.date,
+      by: review.by,
+    });
+  }
+  return lines;
 }
 
 export const GUIDE_CATEGORY_NAMES: Record<GuideCategory, string> = {

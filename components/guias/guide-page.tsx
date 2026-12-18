@@ -6,7 +6,7 @@ import { NormTag } from "@/components/confianza/norm-tag";
 import { FaqList } from "@/components/inicio/faq-list";
 import { buttonVariants } from "@/components/ui/button";
 import { DISCLAIMER, siteConfig } from "@/config/sitio";
-import { GUIDE_CATEGORY_NAMES, GUIDES_PATH, guidePath, guides, type GuideEntry } from "@/content/guias/guias";
+import { GUIDE_CATEGORY_NAMES, GUIDES_PATH, guideDateLines, guidePath, guides, type GuideEntry } from "@/content/guias/guias";
 import type { Faq } from "@/content/preguntas";
 import { cn } from "@/lib/utils";
 
@@ -83,9 +83,12 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
         <p className="mt-3 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">{guide.description}</p>
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
           <NormTag>{guide.norm}</NormTag>
-          <p className="text-sm text-muted-foreground">
-            Revisada el <time dateTime={guide.updated}>{formatGuideDate(guide.updated)}</time>
-          </p>
+          {guideDateLines(guide).map((line) => (
+            <p key={line.label} className="text-sm text-muted-foreground">
+              {line.label} <time dateTime={line.date}>{formatGuideDate(line.date)}</time>
+              {line.by ? ` por ${line.by}` : null}
+            </p>
+          ))}
         </div>
         <Link href={guide.tool.href} className={cn(buttonVariants(), "mt-6")}>
           {guide.tool.label}
