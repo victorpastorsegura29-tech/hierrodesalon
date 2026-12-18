@@ -71,14 +71,15 @@ describe("expedientes de partida", () => {
     // Con calefacción también
     expect(assignDwellingRcds(["C1", "C2", "C3", "C4", "C5", "C8"], ["id1", "id2"])).toEqual(["id1", "id1", "id1", "id2", "id1", "id2"]);
     // Muchos generales: se reparten por turnos en los primeros y los conflictivos van al último
-    const codes = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12"] as const;
+    // Los adicionales (C6, C7, C12) llegan con el código de su circuito base
+    const codes = ["C1", "C2", "C3", "C4", "C5", "C1", "C2", "C8", "C9", "C10", "C11", "C5"] as const;
     const result = assignDwellingRcds(codes, ids);
     const on = (id: string) => codes.filter((_, index) => result[index] === id);
     expect(on("id3")).toEqual(["C4", "C8", "C9", "C10"]);
-    expect([...on("id1"), ...on("id2")].sort()).toEqual(["C1", "C11", "C12", "C2", "C3", "C5", "C6", "C7"]);
+    expect([...on("id1"), ...on("id2")].sort()).toEqual(["C1", "C1", "C11", "C2", "C2", "C3", "C5", "C5"]);
     expect(ids.every((id) => on(id).length <= 5)).toBe(true);
     // Si no caben, ninguno pasa de cinco: los que sobran van donde haya sitio
-    const crowded = ["C1", "C2", "C3", "C5", "C6", "C7", "C11", "C12", "C4", "C10"] as const;
+    const crowded = ["C1", "C2", "C3", "C5", "C1", "C2", "C11", "C5", "C4", "C10"] as const;
     const placed = assignDwellingRcds(crowded, ["id1", "id2"]);
     expect(placed.filter((id) => id === "id1")).toHaveLength(5);
     expect(placed.filter((id) => id === "id2")).toHaveLength(5);
