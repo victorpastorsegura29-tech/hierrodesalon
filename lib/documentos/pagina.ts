@@ -185,10 +185,12 @@ export function fieldText(field: FormField, value: string, options: FieldTextOpt
   const lineHeight = 1.12;
   const width = field.w - 2 * padding;
   let fitted = fitText(text, { width, height: field.h - 1 }, { size, minSize: 4.5, multiline: field.multiline, font, lineHeight });
-  // Casilla de una línea en la que la letra quedaría diminuta: si en dos líneas se lee mejor, se parte
+  // Casilla de una línea en la que la letra quedaría diminuta: si en dos líneas se lee mejor, se parte.
+  // Solo por un espacio: partir una palabra o una cifra («2×10+T1» y «0») se puede leer mal
   if (!field.multiline && fitted.size < 6.5) {
     const twoLines = fitText(text, { width, height: field.h }, { size: Math.min(size, 7), minSize: 5, multiline: true, font, lineHeight });
-    if (!twoLines.truncated && twoLines.lines.length === 2 && twoLines.size > fitted.size + 0.4) fitted = twoLines;
+    const wholeWords = twoLines.lines.join(" ").replace(/\s+/g, " ") === text.replace(/\s+/g, " ");
+    if (!twoLines.truncated && twoLines.lines.length === 2 && wholeWords && twoLines.size > fitted.size + 0.4) fitted = twoLines;
   }
 
   const block = fitted.lines.length * fitted.size * lineHeight;
