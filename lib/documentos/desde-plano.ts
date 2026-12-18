@@ -3,10 +3,13 @@
 // derivación individual, diferenciales y circuitos con su longitud, sección,
 // tubo, automático y puntos.
 //
-// Lo que no sale del plano (titular, instalador, dirección, empresa
-// distribuidora, puesta a tierra, verificaciones...) se deja como estaba en el
-// borrador. Devuelve también la lista de lo que ha cambiado, para enseñarla.
+// Lo que no sale del plano (titular, dirección, empresa distribuidora, puesta
+// a tierra, verificaciones...) se deja como estaba en el borrador. La empresa
+// instaladora, si está vacía, se toma de la guardada en la cuenta («Tu logo y
+// tu empresa»). Devuelve también la lista de lo que ha cambiado, para
+// enseñarla.
 
+import { fillInstaller, type Brand } from "@/lib/marca/marca";
 import { DWELLING_RCD, NOMINAL_VOLTAGE } from "@/lib/normativa/rebt";
 import { nextBreaker } from "@/lib/presupuesto/presupuesto";
 import type { PlanExtract } from "@/lib/planos/extracto";
@@ -45,16 +48,31 @@ const AUTOMATIC_USES = new Set(["", ...Object.values(USE_OF_UNIT)]);
 
 const number = (value: number, decimals = 0) => value.toLocaleString("es-ES", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 
+/** Nombre de estancia como frase: «DORMITORIO PRINCIPAL» → «Dormitorio principal» (lo escrito con minúsculas se deja). */
+function roomText(name: string): string {
+  const text = name.trim().replace(/\s+/g, " ");
+  if (text !== text.toUpperCase()) return text;
+  const lower = text.toLocaleLowerCase("es-ES");
+  return lower.charAt(0).toLocaleUpperCase("es-ES") + lower.slice(1);
+}
+
+export interface PlanImportOptions {
+  /** Empresa guardada en la cuenta: rellena la empresa instaladora y el lugar de la firma si están vacíos. */
+  brand?: Brand | null;
+}
+
 /**
  * Pasa el resumen de un plano a un expediente. `base` es el borrador que ya
  * había (con el titular y el instalador escritos); si no se da, se parte de
  * uno en blanco.
  */
-export function dossierFromPlan(extract: PlanExtract, base: Dossier = emptyDossier()): PlanImport {
+export function dossierFromPlan(extract: PlanExtract, base: Dossier = emptyDossier(), options: PlanImportOptions = {}): PlanImport {
   const dossier = structuredClone(base);
   const filled: string[] = [];
   const review: string[] = [];
   const isDwelling = extract.unitType === "dwelling";
+  // Para encontrar después el presupuesto que sale del mismo plano
+  dossier.plan = { createdAt: extract.createdAt, unitName: extract.unitName, files: extract.files.join(", ").slice(0, 400) };
 
   // ----- Tipo de instalación y emplazamiento -----
   const kind: InstallationKind = extract.publicConcurrence ? "publicPremises" : KIND_OF_UNIT[extract.unitType];
@@ -109,6 +127,12 @@ export function dossierFromPlan(extract: PlanExtract, base: Dossier = emptyDossi
     return rcd;
   });
   dossier.board.rcds = rcds;
+  if (extract.panelRoom && !dossier.board.location.trim()) {
+    // Como en la memoria: «Pasillo, a 1,6 m del suelo» (la altura es la que se usó para medir el cable)
+    const height = extract.panelHeightM ? `, a ${number(extract.panelHeightM, extract.panelHeightM % 1 === 0 ? 0 : 1)} m del suelo` : "";
+    dossier.board.location = `${roomText(extract.panelRoom)}${height}`;
+    filled.push(`Situación del cuadro: ${dossier.board.location.charAt(0).toLowerCase()}${dossier.board.location.slice(1)}, donde está dibujado en el plano.`);
+  }
   // Interruptor general: el del grado en viviendas; en locales, el normalizado que deja pasar la potencia prevista
   const voltage = threePhase ? Math.sqrt(3) * NOMINAL_VOLTAGE.threePhase : NOMINAL_VOLTAGE.singlePhase;
   const mainBreakerA = extract.dwelling?.mainBreakerA ?? (extract.plannedPowerW !== null ? nextBreaker(extract.plannedPowerW / voltage) : null);
@@ -168,6 +192,18 @@ export function dossierFromPlan(extract: PlanExtract, base: Dossier = emptyDossi
     filled.push("Nota del croquis con el plano de origen y los metros de tubo.");
   }
   if (extract.copies > 1) review.push(`«${extract.unitName}» se repite ${extract.copies} veces: la memoria es de una; haz una por cada suministro.`);
+
+  // ----- Empresa instaladora y lugar de la firma, de la cuenta -----
+  const brand = options.brand ?? null;
+  const installer = fillInstaller(dossier.installer, brand);
+  if (installer.filled.length > 0) {
+    dossier.installer = installer.installer;
+    filled.push(`Empresa instaladora: la guardada en tu cuenta (${dossier.installer.company || dossier.installer.installerName}).`);
+  }
+  if (brand && brand.town.trim() !== "" && !dossier.signature.place.trim()) {
+    dossier.signature.place = brand.town.trim();
+    filled.push(`Lugar de la firma: ${dossier.signature.place}, el de tu empresa.`);
+  }
 
   return { dossier, filled, review };
 }

@@ -185,3 +185,59 @@ export function initialBudget(input: {
   if (list.length > 0) return { budget: list[0], fromNewPlan: false };
   return { budget: newBudget(null, prices, today, now), fromNewPlan: false };
 }
+
+// ---------------------------------------------------------------------------
+// Del expediente de /documentos al presupuesto del mismo plano
+// ---------------------------------------------------------------------------
+
+/**
+ * Cliente y obra del expediente que se manda al presupuesto del mismo plano
+ * (lo deja /documentos al pulsar «Abrir el presupuesto» y lo lee
+ * /presupuesto al abrirse).
+ */
+export const BUDGET_DETAILS_KEY = "instalacalc:presupuesto:del-expediente:v1";
+
+export interface BudgetDetails {
+  /** Fecha del resumen del plano del que salen el expediente y el presupuesto. */
+  extractAt: string;
+  client: string;
+  site: string;
+  /** Proyecto de la cuenta del expediente, si lo es. */
+  projectId: string | null;
+}
+
+const detailsSchema = z.object({
+  extractAt: z.string().min(1).max(40),
+  client: z.string().max(200),
+  site: z.string().max(300),
+  projectId: z.string().regex(/^[A-Za-z0-9_.:-]{1,80}$/).nullable(),
+});
+
+export function parseBudgetDetails(raw: string | null): BudgetDetails | null {
+  if (!raw) return null;
+  try {
+    const parsed = detailsSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Presupuesto ya hecho con ese plano (el más reciente), o `undefined`. */
+export function budgetForPlan(list: ReadonlyArray<SavedBudget>, extractAt: string): SavedBudget | undefined {
+  return list.find((item) => item.extract?.createdAt === extractAt);
+}
+
+/**
+ * Pone en el presupuesto del mismo plano el cliente, la obra y el proyecto
+ * del expediente, solo donde estén vacíos: lo escrito en el presupuesto no se
+ * toca. Devuelve el mismo objeto si no cambia nada (o si es de otro plano).
+ */
+export function withDossierDetails(budget: SavedBudget, details: BudgetDetails | null): SavedBudget {
+  if (!details || budget.extract?.createdAt !== details.extractAt) return budget;
+  const client = budget.settings.client.trim() === "" ? details.client.trim() : budget.settings.client;
+  const site = budget.settings.site.trim() === "" ? details.site.trim() : budget.settings.site;
+  const projectId = budget.projectId ?? details.projectId;
+  if (client === budget.settings.client && site === budget.settings.site && projectId === budget.projectId) return budget;
+  return { ...budget, projectId, settings: { ...budget.settings, client, site } };
+}

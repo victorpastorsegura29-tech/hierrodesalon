@@ -6,6 +6,7 @@
 // (/lib/documentos) y el borrador se guarda en el propio dispositivo.
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronDown, FileDown, FileText, FileUp, Map as MapIcon, RotateCcw, Undo2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { useAccount } from "@/components/cuentas/use-account";
@@ -18,22 +19,40 @@ import type { ComplianceStatus } from "@/lib/calc/tipos";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { worstStatus, type Check, type FormSection as SectionId } from "@/lib/documentos/calculo";
 import { dossierFromPlan } from "@/lib/documentos/desde-plano";
+import { missingData, type MissingItem } from "@/lib/documentos/pendientes";
 import { buildDocuments } from "@/lib/documentos/documentos";
 import { hasOwnBranding } from "@/lib/cuentas/cuenta";
 import { sha256Hex } from "@/lib/cuentas/limites";
-import { DOSSIER_DRAFT_KEY, emptyDossier, exampleDossier, parseDossier, type ExampleName } from "@/lib/documentos/expediente";
-import { dossierIdentity } from "@/lib/documentos/huella";
+import { DOSSIER_DRAFT_KEY, emptyDossier, exampleDossier, parseDossier, todayIso, type ExampleName } from "@/lib/documentos/expediente";
+import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
 import { KIND_NAMES } from "@/lib/documentos/modelos/hojas";
 import type { Dossier } from "@/lib/documentos/tipos";
-import { parseReport, REPORT_TO_DOSSIER_KEY, reportToVerification, type TestReport } from "@/lib/acta/acta";
+import {
+  findReportForDossier,
+  parseReport,
+  parseReports,
+  REPORT_TO_DOSSIER_KEY,
+  reportFromDossier,
+  REPORTS_STORAGE_KEY,
+  reportToVerification,
+  upsertReport,
+  type TestReport,
+} from "@/lib/acta/acta";
+import { saveLocal } from "@/lib/dispositivo/guardar";
 import { currentBrand } from "@/lib/marca/almacen";
 import { fillInstaller } from "@/lib/marca/marca";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY, type PlanExtract } from "@/lib/planos/extracto";
+import { BUDGET_DETAILS_KEY, budgetForPlan, parseSavedBudgets, SAVED_BUDGETS_KEY } from "@/lib/presupuesto/guardados";
+import { buildBudget, DEFAULT_BUDGET_SETTINGS } from "@/lib/presupuesto/presupuesto";
+import { readTariff } from "@/lib/presupuesto/tarifa";
+import { readLink } from "@/lib/proyectos/almacen";
+import { siteLine } from "@/lib/proyectos/proyectos";
 import { cn } from "@/lib/utils";
 import { FormSection, StatusDot } from "./campos";
 import { CircuitsSection } from "./circuitos";
 import { SaveError, saveFile } from "./descargar";
 import { DocumentsView } from "./documentos-vista";
+import { PaperworkPanel, type PlanBudget } from "./papeleo";
 import { ProjectBar, useProjectLink } from "./proyecto";
 import { BoardSection, HolderSection, InstallerSection, KindSection, LinkSection, SignatureSection, SiteSection, SpecialSection, VerificationSection } from "./formulario";
 import type { UpdateDossier } from "./tipos";
@@ -114,6 +133,37 @@ function arrivedFromPlan(): boolean {
     // Sin almacenamiento: queda la dirección
   }
   return new URLSearchParams(window.location.search).get("desde") === "plano";
+}
+
+/**
+ * ¿El expediente abierto es ya de una obra? (Tiene titular, dirección o
+ * mediciones, o es un proyecto de la cuenta.) Entonces, al llegar con un plano,
+ * se pregunta si el plano es de esa obra antes de mezclarlos.
+ */
+function belongsToJob(dossier: Dossier): boolean {
+  if (isExampleDossier(dossier)) return false;
+  const { holder, site, verification } = dossier;
+  if (holder.name.trim() || holder.idNumber.trim() || site.address.trim()) return true;
+  if (verification.insulationMohm !== null || verification.earthResistanceOhm !== null) return true;
+  try {
+    return readLink() !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Cómo se llama la obra del expediente abierto, para preguntar por ella. */
+function jobName(dossier: Dossier): string {
+  return dossier.holder.name.trim() || dossier.site.address.trim() || "otra obra";
+}
+
+/** Lee un dato del almacenamiento del navegador; `null` si no deja. */
+function readStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
 }
 
 function sectionSummary(id: SectionId, dossier: Dossier): string {
@@ -210,15 +260,28 @@ function Editor({ assetBase }: { assetBase: string }) {
       return {
         dossier,
         planImport: { title: `Datos traídos del acta de pruebas${report.title ? `: ${report.title}` : ""}`, filled, review: [], previous: draft },
+        pendingPlan: null,
       };
     }
     const extract = arrivedFromPlan() ? loadPlanExtract() : null;
-    if (!extract) return { dossier: draft, planImport: null };
-    const imported = dossierFromPlan(extract, draft);
-    return { dossier: imported.dossier, planImport: { title: `Datos traídos del plano: ${extract.unitName}`, filled: imported.filled, review: imported.review, previous: draft } };
+    if (!extract) return { dossier: draft, planImport: null, pendingPlan: null };
+    // El expediente abierto ya es de una obra: antes de mezclar, se pregunta si el plano es de ella
+    if (belongsToJob(draft)) return { dossier: draft, planImport: null, pendingPlan: extract };
+    // Sobre el ejemplo no: sus datos son inventados
+    const base = isExampleDossier(draft) ? blankDossier(draft.region) : draft;
+    const imported = dossierFromPlan(extract, base, { brand: currentBrand() });
+    return {
+      dossier: imported.dossier,
+      planImport: { title: `Datos traídos del plano: ${extract.unitName}`, filled: imported.filled, review: imported.review, previous: draft },
+      pendingPlan: null,
+    };
   });
+  const router = useRouter();
   const [dossier, setDossier] = useState<Dossier>(initial.dossier);
   const [planImport, setPlanImport] = useState<PlanImportState | null>(initial.planImport);
+  /** Plano recién llegado que espera a saber si es de la obra abierta o de otra. */
+  const [pendingPlan, setPendingPlan] = useState<PlanExtract | null>(initial.pendingPlan);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [planExtract] = useState<PlanExtract | null>(loadPlanExtract);
   const [openSections, setOpenSections] = useState<ReadonlySet<SectionId>>(() => new Set<SectionId>(["tipo"]));
   const [openCircuits, setOpenCircuits] = useState<ReadonlySet<string>>(() => new Set());
@@ -335,6 +398,7 @@ function Editor({ assetBase }: { assetBase: string }) {
     setConfirmReset(false);
     setFileError(null);
     setPlanImport(null);
+    setPendingPlan(null);
   };
 
   // El expediente como proyecto de la cuenta (se guarda allí con cada cambio)
@@ -351,12 +415,79 @@ function Editor({ assetBase }: { assetBase: string }) {
     replaceDossier(next, open);
   };
 
-  /** Trae al expediente lo medido en el último plano. */
-  const importPlan = () => {
-    if (!planExtract) return;
-    const imported = dossierFromPlan(planExtract, dossier);
+  /** Trae al expediente abierto lo medido en un plano (el último, si no se dice cuál). */
+  const importPlan = (extract: PlanExtract | null = planExtract) => {
+    if (!extract) return;
+    const imported = dossierFromPlan(extract, dossier, { brand: currentBrand() });
     replaceDossier(imported.dossier, ["tipo", "circuitos"]);
-    setPlanImport({ title: `Datos traídos del plano: ${planExtract.unitName}`, filled: imported.filled, review: imported.review, previous: dossier });
+    setPlanImport({ title: `Datos traídos del plano: ${extract.unitName}`, filled: imported.filled, review: imported.review, previous: dossier });
+  };
+
+  /** El plano es de otra obra: expediente nuevo con él (el que estaba abierto queda como estaba). */
+  const startFromPlan = (extract: PlanExtract) => {
+    const blank = blankDossier(dossier.region);
+    const imported = dossierFromPlan(extract, blank, { brand: currentBrand() });
+    startOther(imported.dossier, ["tipo", "circuitos"]);
+    setPlanImport({ title: `Expediente nuevo con el plano: ${extract.unitName}`, filled: imported.filled, review: imported.review, previous: blank });
+  };
+
+  // Lo que falta para que la memoria y el boletín salgan completos
+  const missing = useMemo(() => missingData(deferred, { inspectionRequired: documentation.inspection.required }), [deferred, documentation.inspection.required]);
+
+  /** Lleva hasta el campo de un dato que falta: abre su apartado, lo enseña y le pone el foco. */
+  const jumpToField = (item: MissingItem) => {
+    setOpenSections((current) => new Set(current).add(item.section));
+    window.setTimeout(() => {
+      const section = document.getElementById(item.section);
+      if (!section) return;
+      const label = item.field ? Array.from(section.querySelectorAll("label")).find((candidate) => (candidate.textContent ?? "").trim().startsWith(item.field!)) : undefined;
+      const control = label ? (label.htmlFor ? document.getElementById(label.htmlFor) : label.querySelector("input, select, textarea")) : null;
+      if (control instanceof HTMLElement) {
+        control.scrollIntoView({ behavior: "smooth", block: "center" });
+        control.focus({ preventScroll: true });
+      } else {
+        section.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 80);
+  };
+
+  /** Abre el acta de pruebas de este expediente (la hace con sus circuitos y diferenciales si aún no existe). */
+  const openReport = () => {
+    setActionError(null);
+    const reports = parseReports(readStorage(REPORTS_STORAGE_KEY));
+    let report = findReportForDossier(reports, dossier);
+    if (!report) {
+      report = reportFromDossier(dossier, todayIso(), new Date().toISOString(), { previous: reports[0] ?? null, projectId: project.link?.id ?? null });
+      if (saveLocal(REPORTS_STORAGE_KEY, JSON.stringify(upsertReport(reports, report))) !== null) {
+        setActionError("No queda sitio en este dispositivo para guardar el acta. Borra alguna acta o presupuesto antiguo y vuelve a probar.");
+        return;
+      }
+    }
+    router.push(`/acta-pruebas?abrir=${encodeURIComponent(report.id)}`);
+  };
+
+  // Presupuesto del plano del que sale el expediente: el guardado o el que saldrá con los precios propios
+  const planAt = dossier.plan?.createdAt ?? null;
+  const budgetInfo = useMemo<(PlanBudget & { id: string | null }) | null>(() => {
+    if (!planAt) return null;
+    const saved = budgetForPlan(parseSavedBudgets(readStorage(SAVED_BUDGETS_KEY)), planAt);
+    if (saved) return { total: saved.total, saved: true, id: saved.id };
+    if (planExtract?.createdAt !== planAt) return null;
+    return { total: buildBudget(planExtract, { ...structuredClone(DEFAULT_BUDGET_SETTINGS), prices: readTariff(), quantitiesFor: planExtract.createdAt }).total, saved: false, id: null };
+  }, [planAt, planExtract]);
+
+  /** Abre el presupuesto del mismo plano, con el titular y la dirección de este expediente. */
+  const openBudget = () => {
+    if (!planAt) return;
+    try {
+      window.localStorage.setItem(
+        BUDGET_DETAILS_KEY,
+        JSON.stringify({ extractAt: planAt, client: dossier.holder.name.trim().slice(0, 200), site: siteLine(dossier).slice(0, 300), projectId: project.link?.id ?? null }),
+      );
+    } catch {
+      // Sin almacenamiento: el presupuesto se abre sin el cliente
+    }
+    router.push(budgetInfo?.id ? `/presupuesto?abrir=${encodeURIComponent(budgetInfo.id)}` : "/presupuesto");
   };
 
   const loadExample = (name: ExampleName) => startOther({ ...exampleDossier(name), region: dossier.region }, ["tipo", "circuitos"]);
@@ -408,7 +539,7 @@ function Editor({ assetBase }: { assetBase: string }) {
       case "especiales":
         return <SpecialSection dossier={dossier} update={update} />;
       case "verificaciones":
-        return <VerificationSection dossier={dossier} update={update} />;
+        return <VerificationSection dossier={dossier} update={update} onMakeReport={openReport} />;
       case "firma":
         return <SignatureSection dossier={dossier} update={update} />;
     }
@@ -426,7 +557,7 @@ function Editor({ assetBase }: { assetBase: string }) {
           Ejemplo: local
         </Button>
         {planExtract ? (
-          <Button variant="outline" size="compact" onClick={importPlan} title={`Rellena con lo medido en el plano: ${planExtract.unitName}`}>
+          <Button variant="outline" size="compact" onClick={() => importPlan()} title={`Rellena con lo medido en el plano: ${planExtract.unitName}`}>
             <MapIcon aria-hidden />
             Traer del plano
           </Button>
@@ -495,10 +626,43 @@ function Editor({ assetBase }: { assetBase: string }) {
           </div>
         </Notice>
       ) : null}
+      {pendingPlan ? (
+        <Notice title={`Plano «${pendingPlan.unitName}» listo para el papeleo`} className="mb-4">
+          <p>Tienes abierto el expediente de «{jobName(dossier)}». ¿Este plano es de esa obra?</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="compact" onClick={() => importPlan(pendingPlan)}>
+              Sí, es de esta obra
+            </Button>
+            <Button variant="outline" size="compact" onClick={() => startFromPlan(pendingPlan)}>
+              No, es otra obra
+            </Button>
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">Si es otra obra, empiezas un expediente nuevo con el plano y el de «{jobName(dossier)}» se queda como estaba.</p>
+        </Notice>
+      ) : null}
       {isExample ? (
         <Notice tone="warn" title="Datos de ejemplo" className="mb-4">
           El titular, la empresa y la instalación que ves son inventados, para que pruebes la herramienta. Cámbialos por los tuyos o pulsa «Empezar de cero».
         </Notice>
+      ) : null}
+      {actionError ? (
+        <Notice tone="warn" className="mb-4">
+          {actionError}
+        </Notice>
+      ) : null}
+      {!isExample ? (
+        <PaperworkPanel
+          className="mb-5"
+          missing={missing}
+          documentation={documentation}
+          officialCertificate={set.officialCertificate}
+          budget={budgetInfo}
+          plan={dossier.plan}
+          signedIn={user !== null}
+          onJump={jumpToField}
+          onMakeReport={openReport}
+          onOpenBudget={openBudget}
+        />
       ) : null}
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">

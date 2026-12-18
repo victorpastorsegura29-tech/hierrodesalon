@@ -6,7 +6,7 @@
 // Aquí no hay interfaz: tipos, validación, comprobaciones y almacén.
 
 import { z } from "zod";
-import type { Verification } from "@/lib/documentos/tipos";
+import type { Dossier, Verification } from "@/lib/documentos/tipos";
 import { formatCompact } from "@/lib/formato";
 import { BT19_INSULATION_RESISTANCE } from "@/lib/normativa/itc-bt-19";
 import { RCD_MAX_TRIP_TIME_MS, RCD_TRIP_CURRENT_RANGE } from "@/lib/normativa/pruebas";
@@ -103,6 +103,78 @@ export function emptyReport(today: string): TestReport {
     notes: "",
     updatedAt: new Date(0).toISOString(),
   };
+}
+
+/** Obra y dirección con las que un expediente pone nombre a su acta. */
+function dossierHeading(dossier: Dossier): { title: string; address: string } {
+  const { holder, site } = dossier;
+  const town = [site.postalCode.trim(), site.town.trim()].filter(Boolean).join(" ");
+  return {
+    title: (holder.name.trim() || site.use.trim() || dossier.plan?.unitName || "").slice(0, 200),
+    address: [site.address.trim(), town].filter(Boolean).join(", ").slice(0, 300),
+  };
+}
+
+/** Tramos del acta de un expediente: la derivación individual y cada circuito, con su nombre del esquema. */
+function dossierCircuitNames(dossier: Dossier): string[] {
+  const names = dossier.circuits.map((circuit) => [circuit.code.trim(), circuit.name.trim()].filter(Boolean).join(" ") || "Circuito");
+  return ["Derivación individual", ...names].slice(0, 60);
+}
+
+/**
+ * Acta nueva con los tramos y diferenciales de un expediente de /documentos
+ * (los que salieron del plano, si salió de un plano): en la obra solo queda
+ * apuntar lo medido. El aparato de medida y quien prueba se copian del acta
+ * anterior (`previous`), porque suelen ser los mismos.
+ */
+export function reportFromDossier(
+  dossier: Dossier,
+  today: string,
+  now: string,
+  options: { previous?: TestReport | null; projectId?: string | null } = {},
+): TestReport {
+  const { title, address } = dossierHeading(dossier);
+  const { board } = dossier;
+  const circuits: CircuitTest[] = dossierCircuitNames(dossier).map((name) => ({ id: newId("c"), name: name.slice(0, 120), insulationMohm: null, continuity: "pending" }));
+  const rcds: RcdTest[] = [];
+  if (board.mainRcd.present) {
+    rcds.push({ id: newId("d"), name: "Diferencial general", sensitivityMa: board.mainRcd.sensitivityMa, tripTimeMs: null, tripCurrentMa: null, testButton: "pending" });
+  }
+  board.rcds.forEach((rcd, index) => {
+    // Qué circuitos cuelgan de él, para saber cuál es en el cuadro
+    const codes = dossier.circuits.filter((circuit) => circuit.rcdId === rcd.id).map((circuit) => circuit.code.trim()).filter(Boolean);
+    const name = `Diferencial ${index + 1}${codes.length > 0 ? ` (${codes.join(", ")})` : ""}`;
+    rcds.push({ id: newId("d"), name: name.slice(0, 120), sensitivityMa: rcd.sensitivityMa, tripTimeMs: null, tripCurrentMa: null, testButton: "pending" });
+  });
+  const previous = options.previous ?? null;
+  return {
+    id: newId("acta"),
+    title,
+    address,
+    installationId: null,
+    projectId: options.projectId ?? null,
+    date: today,
+    tester: (dossier.installer.installerName.trim() || previous?.tester || "").slice(0, 200),
+    instrument: previous?.instrument ?? "",
+    insulationClass: 1,
+    conductiveLocation: dossier.link.earth.conductiveLocation,
+    circuits,
+    earthOhm: null,
+    rcds: rcds.slice(0, 20),
+    notes: "",
+    // Ya tiene contenido: se guarda al abrirla
+    updatedAt: now,
+  };
+}
+
+/**
+ * Acta que ya se hizo desde este expediente (misma obra, misma dirección y
+ * mismos tramos), para abrirla en vez de hacer otra igual. `null` si no hay.
+ */
+export function findReportForDossier(list: ReadonlyArray<TestReport>, dossier: Dossier): TestReport | null {
+  const { title, address } = dossierHeading(dossier);
+  const names = dossierCircuitNames(dossier).join("\n");
+  return list.find((report) => report.title === title && report.address === address && report.circuits.map((circuit) => circuit.name).join("\n") === names) ?? null;
 }
 
 // ---------------------------------------------------------------------------

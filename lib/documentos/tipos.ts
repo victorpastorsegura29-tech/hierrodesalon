@@ -308,6 +308,16 @@ export interface Signature {
   date: string;
 }
 
+/** Plano de /planos del que sale el expediente: con él se encuentra el presupuesto de la misma obra. */
+export interface PlanLink {
+  /** Fecha y hora del resumen del plano, en ISO: la misma que lleva el presupuesto que sale de él. */
+  createdAt: string;
+  /** Unidad del plano: «Vivienda», «Local 1», «Vivienda 1.º A»... */
+  unitName: string;
+  /** Archivos del plano, separados por comas: «piso.dxf». */
+  files: string;
+}
+
 export interface Dossier {
   /** Versión del formato de estos datos, para poder leer borradores antiguos. */
   version: 1;
@@ -335,4 +345,6 @@ export interface Dossier {
   locationNote: string;
   verification: Verification;
   signature: Signature;
+  /** Plano del que sale, o `null` si se rellenó a mano. */
+  plan: PlanLink | null;
 }

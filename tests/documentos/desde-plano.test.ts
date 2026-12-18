@@ -3,6 +3,7 @@ import { calculateDossier } from "@/lib/documentos/calculo";
 import { dossierFromPlan } from "@/lib/documentos/desde-plano";
 import { buildDocuments } from "@/lib/documentos/documentos";
 import { emptyDossier, exampleDossier } from "@/lib/documentos/expediente";
+import { emptyBrand } from "@/lib/marca/marca";
 import { analyzeBuilding } from "@/lib/planos/edificio";
 import { EXAMPLE_BUILDINGS, exampleBuildingDxf } from "@/lib/planos/ejemplo-edificio";
 import { EXAMPLE_PLANS, exampleDxf } from "@/lib/planos/ejemplos";
@@ -131,5 +132,64 @@ describe("del plano a la memoria", () => {
     expect(dossierFromPlan(extract, base).dossier.site.use).toBe("Gestoría");
     base.site.use = "Vivienda";
     expect(dossierFromPlan(extract, base).dossier.site.use).toBe("Oficina");
+  });
+
+  it("un nombre de estancia en mayúsculas pasa a frase", () => {
+    const extract = { ...extractOf(flat, "dwelling"), panelRoom: "DORMITORIO PRINCIPAL", panelHeightM: null };
+    expect(dossierFromPlan(extract, emptyDossier(DATE)).dossier.board.location).toBe("Dormitorio principal");
+  });
+
+  it("recuerda de qué plano sale y pone la situación del cuadro", () => {
+    const extract = extractOf(flat, "dwelling");
+    const { dossier, filled } = dossierFromPlan(extract, emptyDossier(DATE));
+    expect(dossier.plan).toEqual({ createdAt: extract.createdAt, unitName: extract.unitName, files: "piso.dxf" });
+    // El cuadro del piso de ejemplo está dibujado en el pasillo
+    expect(extract.panelRoom).toBe("Pasillo");
+    expect(extract.panelHeightM).toBe(1.6);
+    expect(dossier.board.location).toBe("Pasillo, a 1,6 m del suelo");
+    expect(filled.some((line) => line.startsWith("Situación del cuadro: pasillo"))).toBe(true);
+    // Lo escrito a mano se respeta
+    const base = emptyDossier(DATE);
+    base.board.location = "Junto a la puerta de entrada";
+    expect(dossierFromPlan(extract, base).dossier.board.location).toBe("Junto a la puerta de entrada");
+    // Cada unidad del edificio tiene su cuadro en una de sus estancias
+    for (const unit of exportableUnits(building)) {
+      const unitExtract = extractUnit(building, unit.key, NOW)!;
+      if (unitExtract.panelRoom) expect(unitExtract.rooms.some((room) => room.name === unitExtract.panelRoom)).toBe(true);
+    }
+  });
+
+  it("un resumen antiguo sin la estancia del cuadro sigue valiendo", () => {
+    const extract = extractOf(flat, "dwelling");
+    const old = { ...extract };
+    delete old.panelRoom;
+    delete old.panelHeightM;
+    const parsed = parsePlanExtract(JSON.stringify(old))!;
+    expect(parsed).not.toBeNull();
+    expect(dossierFromPlan(parsed, emptyDossier(DATE)).dossier.board.location).toBe("");
+  });
+
+  it("la empresa instaladora y el lugar de la firma salen de la cuenta si están vacíos", () => {
+    const extract = extractOf(flat, "dwelling");
+    const brand = {
+      ...emptyBrand(),
+      company: "Electricidad Ruiz, S.L.",
+      companyId: "B12345678",
+      registration: "IBT-46-1234",
+      installerName: "Jorge Ruiz",
+      installerId: "11111111H",
+      town: "Paterna",
+    };
+    const { dossier, filled } = dossierFromPlan(extract, emptyDossier(DATE), { brand });
+    expect(dossier.installer).toMatchObject({ company: "Electricidad Ruiz, S.L.", registration: "IBT-46-1234", installerName: "Jorge Ruiz" });
+    expect(dossier.signature.place).toBe("Paterna");
+    expect(filled.some((line) => line.includes("Electricidad Ruiz"))).toBe(true);
+    // Lo que ya tenía el expediente no se cambia
+    const base = exampleDossier("dwelling", DATE);
+    const kept = dossierFromPlan(extract, base, { brand }).dossier;
+    expect(kept.installer).toEqual(base.installer);
+    expect(kept.signature.place).toBe(base.signature.place);
+    // Sin cuenta, nada
+    expect(dossierFromPlan(extract, emptyDossier(DATE)).dossier.installer.company).toBe("");
   });
 });

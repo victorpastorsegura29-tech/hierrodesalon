@@ -10,6 +10,7 @@ import { Notice } from "@/components/calculadora/notice";
 import { Button } from "@/components/ui/button";
 import { formatCompact } from "@/lib/formato";
 import { isDwelling, type DossierResult } from "@/lib/documentos/calculo";
+import { provinceFromPostalCode, provinceToFill } from "@/lib/documentos/codigo-postal";
 import { REGIONS } from "@/lib/documentos/documentos";
 import { gradeDefaults, newRcd } from "@/lib/documentos/expediente";
 import { KIND_NAMES, METER_NAMES, OTHER_INSTALLATION_NAMES, SPECIAL_PREMISES_NAMES, WORK_NAMES } from "@/lib/documentos/modelos/hojas";
@@ -188,20 +189,52 @@ export function KindSection({ dossier, update, documentation }: SectionProps & {
 // ---------------------------------------------------------------------------
 
 export function HolderSection({ dossier, update }: SectionProps) {
-  const { holder, representative } = dossier;
+  const { holder, representative, site } = dossier;
+  const canCopy = site.address.trim() !== "" && holder.address.trim() === "";
   return (
-    <FieldGrid>
-      <TextInput label="Apellidos y nombre o razón social" value={holder.name} onChange={(value) => update((draft) => void (draft.holder.name = value))} className="col-span-2 sm:col-span-3" autoComplete="name" />
-      <TextInput label="NIF o NIE" value={holder.idNumber} onChange={(value) => update((draft) => void (draft.holder.idNumber = value))} className="col-span-2 sm:col-span-1" />
-      <TextInput label="Domicilio" value={holder.address} onChange={(value) => update((draft) => void (draft.holder.address = value))} className="col-span-2 sm:col-span-3" autoComplete="street-address" />
-      <TextInput label="Código postal" value={holder.postalCode} onChange={(value) => update((draft) => void (draft.holder.postalCode = value))} inputMode="numeric" autoComplete="postal-code" />
-      <TextInput label="Localidad" value={holder.town} onChange={(value) => update((draft) => void (draft.holder.town = value))} className="col-span-1 sm:col-span-2" />
-      <TextInput label="Provincia" value={holder.province} onChange={(value) => update((draft) => void (draft.holder.province = value))} className="col-span-2" />
-      <TextInput label="Correo electrónico" type="email" inputMode="email" value={holder.email} onChange={(value) => update((draft) => void (draft.holder.email = value))} className="col-span-2" autoComplete="email" />
-      <TextInput label="Teléfono" type="tel" inputMode="tel" value={holder.phone} onChange={(value) => update((draft) => void (draft.holder.phone = value))} className="col-span-2" autoComplete="tel" />
-      <TextInput label="Representante (si procede)" value={representative.name} onChange={(value) => update((draft) => void (draft.representative.name = value))} className="col-span-2 sm:col-span-3" />
-      <TextInput label="NIF del representante" value={representative.idNumber} onChange={(value) => update((draft) => void (draft.representative.idNumber = value))} className="col-span-2 sm:col-span-1" />
-    </FieldGrid>
+    <div>
+      {canCopy ? (
+        <Button
+          variant="outline"
+          size="compact"
+          className="mb-3"
+          onClick={() =>
+            update((draft) => {
+              draft.holder.address = draft.site.address;
+              draft.holder.postalCode = draft.site.postalCode;
+              draft.holder.town = draft.site.town;
+              draft.holder.province = draft.site.province;
+            })
+          }
+        >
+          Es la misma dirección que la de la instalación
+        </Button>
+      ) : null}
+      <FieldGrid>
+        <TextInput label="Apellidos y nombre o razón social" value={holder.name} onChange={(value) => update((draft) => void (draft.holder.name = value))} className="col-span-2 sm:col-span-3" autoComplete="name" />
+        <TextInput label="NIF o NIE" value={holder.idNumber} onChange={(value) => update((draft) => void (draft.holder.idNumber = value))} className="col-span-2 sm:col-span-1" />
+        <TextInput label="Domicilio" value={holder.address} onChange={(value) => update((draft) => void (draft.holder.address = value))} className="col-span-2 sm:col-span-3" autoComplete="street-address" />
+        <TextInput
+          label="Código postal"
+          value={holder.postalCode}
+          onChange={(value) =>
+            update((draft) => {
+              draft.holder.postalCode = value;
+              // La provincia sale del código postal
+              draft.holder.province = provinceToFill(value, draft.holder.province) ?? draft.holder.province;
+            })
+          }
+          inputMode="numeric"
+          autoComplete="postal-code"
+        />
+        <TextInput label="Localidad" value={holder.town} onChange={(value) => update((draft) => void (draft.holder.town = value))} className="col-span-1 sm:col-span-2" />
+        <TextInput label="Provincia" value={holder.province} onChange={(value) => update((draft) => void (draft.holder.province = value))} className="col-span-2" />
+        <TextInput label="Correo electrónico" type="email" inputMode="email" value={holder.email} onChange={(value) => update((draft) => void (draft.holder.email = value))} className="col-span-2" autoComplete="email" />
+        <TextInput label="Teléfono" type="tel" inputMode="tel" value={holder.phone} onChange={(value) => update((draft) => void (draft.holder.phone = value))} className="col-span-2" autoComplete="tel" />
+        <TextInput label="Representante (si procede)" value={representative.name} onChange={(value) => update((draft) => void (draft.representative.name = value))} className="col-span-2 sm:col-span-3" />
+        <TextInput label="NIF del representante" value={representative.idNumber} onChange={(value) => update((draft) => void (draft.representative.idNumber = value))} className="col-span-2 sm:col-span-1" />
+      </FieldGrid>
+    </div>
   );
 }
 
@@ -212,6 +245,9 @@ export function HolderSection({ dossier, update }: SectionProps) {
 export function SiteSection({ dossier, update }: SectionProps) {
   const { site, supply, holder } = dossier;
   const canCopy = holder.address.trim() !== "" && (site.address !== holder.address || site.town !== holder.town);
+  // El impreso tiene que ser el de la comunidad donde está la instalación
+  const province = provinceFromPostalCode(site.postalCode);
+  const regionForSite = province && province.region !== dossier.region ? REGIONS.find((candidate) => candidate.code === province.region) : undefined;
   return (
     <div>
       {canCopy ? (
@@ -233,7 +269,18 @@ export function SiteSection({ dossier, update }: SectionProps) {
       ) : null}
       <FieldGrid>
         <TextInput label="Emplazamiento (calle, plaza y número)" value={site.address} onChange={(value) => update((draft) => void (draft.site.address = value))} className="col-span-2 sm:col-span-3" />
-        <TextInput label="Código postal" value={site.postalCode} onChange={(value) => update((draft) => void (draft.site.postalCode = value))} inputMode="numeric" />
+        <TextInput
+          label="Código postal"
+          value={site.postalCode}
+          onChange={(value) =>
+            update((draft) => {
+              draft.site.postalCode = value;
+              // La provincia sale del código postal
+              draft.site.province = provinceToFill(value, draft.site.province) ?? draft.site.province;
+            })
+          }
+          inputMode="numeric"
+        />
         <TextInput label="Localidad" value={site.town} onChange={(value) => update((draft) => void (draft.site.town = value))} className="col-span-1 sm:col-span-2" />
         <TextInput label="Provincia" value={site.province} onChange={(value) => update((draft) => void (draft.site.province = value))} className="col-span-2" />
         <TextInput label="Referencia catastral" value={site.cadastralRef} onChange={(value) => update((draft) => void (draft.site.cadastralRef = value))} className="col-span-2" />
@@ -244,6 +291,17 @@ export function SiteSection({ dossier, update }: SectionProps) {
         <TextInput label="Empresa distribuidora" value={supply.distributor} onChange={(value) => update((draft) => void (draft.supply.distributor = value))} className="col-span-2" />
         <TextInput label="CUPS (si ya existe)" value={supply.cups} onChange={(value) => update((draft) => void (draft.supply.cups = value))} className="col-span-2" />
       </FieldGrid>
+      {province && regionForSite ? (
+        <Notice tone="warn" className="mt-3">
+          <p>
+            El código postal {site.postalCode.trim()} es de {province.name} ({province.community}):{" "}
+            {province.region === "general" ? `${province.community} aún no tiene impreso propio en InstalaCalc y se usa el modelo general.` : "la memoria y el certificado van en el impreso de esa comunidad."}
+          </p>
+          <Button variant="outline" size="compact" className="mt-2" onClick={() => update((draft) => void (draft.region = province.region))}>
+            {province.region === "general" ? "Usar el modelo general" : `Usar el impreso de ${regionForSite.name}`}
+          </Button>
+        </Notice>
+      ) : null}
       <GroupTitle detail="Solo si la instalación lleva placas solares.">Autoconsumo</GroupTitle>
       <FieldGrid>
         <NumberInput label="Potencia del inversor" unit="kW" value={supply.inverterKw} onChange={(value) => update((draft) => void (draft.supply.inverterKw = value))} className="col-span-2" />
@@ -716,16 +774,27 @@ export function SpecialSection({ dossier, update }: SectionProps) {
 // 9 · Verificaciones
 // ---------------------------------------------------------------------------
 
-export function VerificationSection({ dossier, update }: SectionProps) {
+export function VerificationSection({ dossier, update, onMakeReport }: SectionProps & { onMakeReport?: () => void }) {
   const { verification } = dossier;
   return (
     <div>
       <Notice className="mb-3">
         Estos datos son para el certificado de instalación: se miden con la instalación ya terminada. La memoria se puede hacer sin ellos.{" "}
-        <Link href="/acta-pruebas" className="font-semibold underline underline-offset-4">
-          Apúntalos en la obra con el acta de pruebas
-        </Link>{" "}
-        y se rellenan solos.
+        {onMakeReport ? (
+          <>
+            Apúntalos en la obra con el acta de pruebas, que sale con los circuitos y diferenciales de este expediente, y se rellenan solos.
+            <Button variant="outline" size="compact" className="mt-2 flex" onClick={onMakeReport}>
+              Hacer el acta de pruebas de este expediente
+            </Button>
+          </>
+        ) : (
+          <>
+            <Link href="/acta-pruebas" className="font-semibold underline underline-offset-4">
+              Apúntalos en la obra con el acta de pruebas
+            </Link>{" "}
+            y se rellenan solos.
+          </>
+        )}
       </Notice>
       <FieldGrid>
         <NumberInput label="Resistencia de aislamiento" unit="MΩ" value={verification.insulationMohm} onChange={(value) => update((draft) => void (draft.verification.insulationMohm = value))} className="col-span-2" />

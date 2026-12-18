@@ -91,4 +91,14 @@ describe("borradores guardados", () => {
     textAsNumber.circuits[0].lengthM = "veinte";
     expect(parseDossier(JSON.stringify(textAsNumber))).toBeNull();
   });
+
+  it("guarda de qué plano sale; los borradores de antes salen sin plano", () => {
+    const dossier = emptyDossier("2026-12-18");
+    expect(dossier.plan).toBeNull();
+    dossier.plan = { createdAt: "2026-12-18T07:00:00.000Z", unitName: "Vivienda", files: "piso.dxf" };
+    expect(parseDossier(JSON.stringify(dossier))?.plan).toEqual(dossier.plan);
+    const old: Record<string, unknown> = { ...emptyDossier("2026-12-18") };
+    delete old.plan;
+    expect(parseDossier(JSON.stringify(old))?.plan).toBeNull();
+  });
 });

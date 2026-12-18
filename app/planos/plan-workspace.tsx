@@ -33,6 +33,7 @@ import { DEFAULT_PREMISES_CRITERIA, type BuildingAnalysis, type BuildingOptionsI
 import { EXAMPLE_BUILDINGS, exampleBuildingDxf, type ExampleBuilding } from "@/lib/planos/ejemplo-edificio";
 import { EXAMPLE_PLANS, exampleDxf, type ExamplePlan } from "@/lib/planos/ejemplos";
 import { DEFAULT_LINK_OPTIONS } from "@/lib/planos/enlace";
+import { exportableUnits } from "@/lib/planos/extracto";
 import { DEFAULT_FLOOR_HEIGHT_M, DEFAULT_PLAN_OPTIONS, UNIT_FACTORS, UNIT_NAMES, type PlanOptions, type PlanUnit } from "@/lib/planos/parametros";
 import { UNIT_TYPE_NAMES, type UnitType } from "@/lib/planos/unidades";
 import { countFloorEdits, parseFloorEdits, type FloorEdits } from "@/lib/planos/correcciones";
@@ -802,6 +803,15 @@ export function PlanWorkspace() {
               </>
             ) : null}
           </div>
+          {fullPlans && exportableUnits(building).length > 0 ? (
+            <p className="-mt-1 text-sm leading-snug text-muted-foreground">
+              Cuando esté bien leído,{" "}
+              <a href="#llevar-a-documentos" className="font-semibold text-primary-text underline underline-offset-4">
+                haz el papeleo: memoria, boletín y presupuesto
+              </a>{" "}
+              sin teclear lo medido.
+            </p>
+          ) : null}
 
           {/* ----- Modelo ----- */}
           <PlanModel id={MODEL_CARD_ID} building={building} hidden={hidden} onToggleCircuit={toggleCircuit} selection={selection} onSelect={setSelection} editor={fullPlans ? (editor ?? undefined) : undefined} />

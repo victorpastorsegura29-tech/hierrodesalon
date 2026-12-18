@@ -5,16 +5,19 @@ import { NEVER } from "@/lib/nube/fusion";
 import { syncList } from "@/lib/nube/listas";
 import { budgetMaterialOptions } from "@/lib/partes/partes";
 import {
+  budgetForPlan,
   budgetFromLegacy,
   budgetTitle,
   initialBudget,
   isTouched,
   newBudget,
+  parseBudgetDetails,
   parseSavedBudget,
   parseSavedBudgets,
   SAVED_BUDGETS_KEY,
   SAVED_BUDGETS_MAX,
   upsertBudget,
+  withDossierDetails,
   withTotal,
   type SavedBudget,
 } from "@/lib/presupuesto/guardados";
@@ -237,6 +240,54 @@ describe("con qué presupuesto se abre la página", () => {
     expect(fresh.extract).toBeNull();
     expect(fresh.settings.prices).toEqual({ rcd: 90 });
     expect(isTouched(fresh)).toBe(false);
+  });
+});
+
+describe("del expediente al presupuesto del mismo plano", () => {
+  const details = { extractAt: TEST_EXTRACT.createdAt, client: "Ana Pérez Martí", site: "C/ de la Prueba 3, 46001 València", projectId: "proyecto-1" };
+
+  it("pone el cliente, la obra y el proyecto donde están vacíos", () => {
+    const budget = newBudget(TEST_EXTRACT, {}, TODAY, NOW);
+    const next = withDossierDetails(budget, details);
+    expect(next.settings.client).toBe("Ana Pérez Martí");
+    expect(next.settings.site).toBe("C/ de la Prueba 3, 46001 València");
+    expect(next.projectId).toBe("proyecto-1");
+    // Las partidas y el total no cambian
+    expect(buildBudget(next.extract, next.settings).total).toBe(budget.total);
+  });
+
+  it("lo escrito en el presupuesto se respeta", () => {
+    const budget = { ...newBudget(TEST_EXTRACT, {}, TODAY, NOW, "proyecto-2"), settings: { ...newBudget(TEST_EXTRACT, {}, TODAY, NOW).settings, client: "Comunidad de propietarios" } };
+    const next = withDossierDetails(budget, details);
+    expect(next.settings.client).toBe("Comunidad de propietarios");
+    expect(next.settings.site).toBe(details.site);
+    expect(next.projectId).toBe("proyecto-2");
+  });
+
+  it("no toca el presupuesto de otro plano ni uno a mano", () => {
+    const manualBudget = manual({ id: "a-mano" });
+    expect(withDossierDetails(manualBudget, details)).toBe(manualBudget);
+    const other = newBudget({ ...TEST_EXTRACT, createdAt: "2026-12-01T08:00:00.000Z" }, {}, TODAY, NOW);
+    expect(withDossierDetails(other, details)).toBe(other);
+    expect(withDossierDetails(other, null)).toBe(other);
+    // Si no hay nada que poner, es el mismo objeto
+    const done = withDossierDetails(newBudget(TEST_EXTRACT, {}, TODAY, NOW), details);
+    expect(withDossierDetails(done, details)).toBe(done);
+  });
+
+  it("encuentra el presupuesto de un plano", () => {
+    const ofPlan = newBudget(TEST_EXTRACT, {}, TODAY, NOW);
+    expect(budgetForPlan([manual({ id: "a-mano" }), ofPlan], TEST_EXTRACT.createdAt)).toBe(ofPlan);
+    expect(budgetForPlan([manual({ id: "a-mano" })], TEST_EXTRACT.createdAt)).toBeUndefined();
+  });
+
+  it("solo lee datos con la forma esperada", () => {
+    expect(parseBudgetDetails(JSON.stringify(details))).toEqual(details);
+    expect(parseBudgetDetails(JSON.stringify({ ...details, projectId: null }))?.projectId).toBeNull();
+    expect(parseBudgetDetails(JSON.stringify({ ...details, projectId: "no vale / esto" }))).toBeNull();
+    expect(parseBudgetDetails(JSON.stringify({ ...details, client: "x".repeat(201) }))).toBeNull();
+    expect(parseBudgetDetails("no es json")).toBeNull();
+    expect(parseBudgetDetails(null)).toBeNull();
   });
 });
 

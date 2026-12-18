@@ -32,6 +32,7 @@ import {
 } from "@/lib/normativa/edificios";
 import { selectionSummary, type BuildingAnalysis, type BuildingFloor, type BuildingUnit, type FloorSettings, type UnitSettings } from "@/lib/planos/edificio";
 import type { PowerSource } from "@/lib/planos/enlace";
+import { exportableUnits } from "@/lib/planos/extracto";
 import { floorNameOf } from "@/lib/planos/plantas";
 import { TELECOM_SERVICE_NAMES } from "@/lib/planos/simbolos-edificio";
 import { TELECOM_CABLE_NAMES, telecomSelectionTotals, type TelecomCable } from "@/lib/planos/teleco";
@@ -1077,6 +1078,15 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
                   0,
                 )} m de cable.`}
         </p>
+        {model === "electric" && exportableUnits(building).length > 0 ? (
+          <p className="mt-2 text-sm leading-snug text-muted-foreground">
+            Cuando esté bien leído,{" "}
+            <a href="#llevar-a-documentos" className="font-semibold text-primary-text underline underline-offset-4">
+              haz el papeleo de cada vivienda o local: memoria, boletín y presupuesto
+            </a>{" "}
+            sin teclear lo medido.
+          </p>
+        ) : null}
       </div>
 
       {/* ----- Modelo ----- */}

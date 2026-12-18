@@ -124,6 +124,7 @@ export function emptyDossier(date: string = todayIso()): Dossier {
     locationNote: "",
     verification: { insulationMohm: null, earthResistanceOhm: null, rcdTripOk: false, continuityOk: false, inspectionReference: "", notes: "" },
     signature: { place: "", date },
+    plan: null,
   };
 }
 
@@ -550,6 +551,7 @@ export const dossierSchema = z.object({
     notes: z.string(),
   }),
   signature: z.object({ place: z.string(), date: z.string() }),
+  plan: z.object({ createdAt: z.string().max(40), unitName: z.string().max(200), files: z.string().max(400).default("") }).nullable(),
 }) satisfies z.ZodType<Dossier>;
 
 /** Completa con los valores de `base` lo que le falte a `value` (solo objetos; las listas se dejan como están). */

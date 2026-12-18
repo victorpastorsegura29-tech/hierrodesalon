@@ -127,7 +127,7 @@ export const plans: Plan[] = [
       "Todo lo de Pro",
       "Planos DXF y PDF sin límite: 3D y metros de cable",
       "Edificios por plantas y teleco",
-      "Del plano a la memoria y al presupuesto",
+      "Del plano a la memoria, el boletín y el presupuesto",
     ],
     excludes: [],
     paid: true,
@@ -232,7 +232,7 @@ export const featureGroups: FeatureGroup[] = [
         values: { free: false, packs: false, pro: false, proPlanos: true },
       },
       {
-        label: "Pasar lo medido a la memoria y al presupuesto",
+        label: "Pasar lo medido a la memoria, el boletín y el presupuesto",
         values: { free: false, packs: false, pro: false, proPlanos: true },
       },
     ],

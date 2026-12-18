@@ -32,16 +32,20 @@ import { isoAt } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY } from "@/lib/planos/extracto";
 import {
+  BUDGET_DETAILS_KEY,
+  budgetForPlan,
   budgetFromLegacy,
   budgetTitle,
   initialBudget,
   isTouched,
   newBudget,
   OPEN_BUDGET_KEY,
+  parseBudgetDetails,
   parseSavedBudgets,
   SAVED_BUDGETS_KEY,
   SEEN_EXTRACT_KEY,
   upsertBudget,
+  withDossierDetails,
   withTotal,
   type SavedBudget,
 } from "@/lib/presupuesto/guardados";
@@ -120,11 +124,15 @@ function loadStart(prices: Prices): Start {
   const params = new URLSearchParams(window.location.search);
   const project = params.get("proyecto");
   const projectId = project && isProjectId(project) ? project : null;
+  // Desde /documentos («Abrir el presupuesto»): el presupuesto de ese plano, con el cliente y la obra del expediente
+  const details = parseBudgetDetails(readStorage(BUDGET_DETAILS_KEY));
+  const forPlan = details ? budgetForPlan(list, details.extractAt) : undefined;
   const initial = initialBudget({
     list,
     extract,
-    seenExtract: readStorage(SEEN_EXTRACT_KEY),
-    openId: params.get("abrir"),
+    // Si ese plano aún no tiene presupuesto (o se borró), se hace aunque el plano ya se hubiera usado
+    seenExtract: details && !forPlan && extract?.createdAt === details.extractAt ? null : readStorage(SEEN_EXTRACT_KEY),
+    openId: params.get("abrir") ?? forPlan?.id ?? null,
     lastOpenId: readStorage(OPEN_BUDGET_KEY),
     projectId,
     prices,
@@ -137,6 +145,9 @@ function loadStart(prices: Prices): Start {
     const summary = projectsSnapshot().list?.find((item) => item.id === projectId);
     if (summary) budget = { ...budget, settings: { ...budget.settings, client: summary.client, site: summary.address } };
   }
+  const detailed = withDossierDetails(budget, details);
+  // Uno ya guardado que cambia se marca como cambiado ahora, para que llegue a la cuenta
+  if (detailed !== budget) budget = list.some((item) => item.id === budget.id) ? { ...detailed, updatedAt: stamp(budget.updatedAt) } : detailed;
   return { list, budget, legacy, fromNewPlan: initial.fromNewPlan, extractAt: extract?.createdAt ?? null };
 }
 
@@ -175,6 +186,12 @@ function Editor() {
     pristine.current = start.fromNewPlan;
     // El plano que hay en el dispositivo ya tiene su presupuesto: no se vuelve a crear otro al entrar
     if (start.extractAt) writeStorage(SEEN_EXTRACT_KEY, start.extractAt);
+    // Los datos del expediente ya se han puesto: recargar no los vuelve a poner
+    try {
+      window.localStorage.removeItem(BUDGET_DETAILS_KEY);
+    } catch {
+      // Nada que quitar
+    }
   }, [start]);
 
   // Se guarda solo, un momento después de cada cambio

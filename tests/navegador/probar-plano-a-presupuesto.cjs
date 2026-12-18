@@ -15,7 +15,7 @@ require("node:fs").mkdirSync(OUT, { recursive: true });
   // 1. Piso suelto -> memoria
   await page.goto(URL + "/planos", { waitUntil: "networkidle", timeout: 120000 });
   await page.getByRole("button", { name: "Ver este ejemplo" }).first().click();
-  const mtd = page.getByRole("button", { name: "Rellenar la memoria (MTD)" });
+  const mtd = page.getByRole("button", { name: "Hacer el papeleo" });
   await mtd.waitFor({ timeout: 120000 });
   await mtd.scrollIntoViewIfNeeded();
   await page.screenshot({ path: OUT + "/1-planos-tarjeta.png" });
@@ -33,7 +33,7 @@ require("node:fs").mkdirSync(OUT, { recursive: true });
   // 2. Edificio -> presupuesto del local
   await page.goto(URL + "/planos", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Ver este ejemplo" }).last().click();
-  const budgetBtn = page.getByRole("button", { name: "Hacer el presupuesto" });
+  const budgetBtn = page.getByRole("button", { name: "Solo el presupuesto" });
   await budgetBtn.waitFor({ timeout: 180000 });
   await page.getByLabel("Unidad", { exact: true }).selectOption({ label: /Local 1/ }).catch(async () => {
     const sel = page.getByLabel("Unidad", { exact: true });

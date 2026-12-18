@@ -78,6 +78,10 @@ export interface PlanExtract {
   individualLine: ExtractIndividualLine | null;
   /** Puntos de cada tipo de toda la unidad. */
   counts: Partial<Record<PointKind, number>>;
+  /** Estancia en la que está dibujado el cuadro de la unidad, o `null` si no se sabe. (Falta en los resúmenes de antes del 18-12-2026.) */
+  panelRoom?: string | null;
+  /** Altura del cuadro sobre el suelo con la que se ha medido, en m (falta en los resúmenes de antes del 18-12-2026). */
+  panelHeightM?: number | null;
   /** Margen de cable y tubo aplicado, en %. */
   marginPercent: number;
   /** Altura de suelo a techo, en m. */
@@ -186,6 +190,16 @@ export function extractUnit(building: BuildingAnalysis, unitKey: string, now: Da
     : null;
   const options = building.floors[0].analysis.options;
 
+  // Estancia del cuadro, para la «situación del cuadro» de la memoria
+  let panelRoom: string | null = null;
+  let panelHeightM: number | null = null;
+  if (unit.panel) {
+    const { floorKey, pointId } = unit.panel;
+    const point = building.floors.find((item) => item.key === floorKey)?.analysis.points.find((item) => item.id === pointId);
+    if (point && point.roomId !== 0 && point.roomName.trim() !== "") panelRoom = point.roomName.trim();
+    if (point && Number.isFinite(point.heightM) && point.heightM > 0) panelHeightM = round(point.heightM, 2);
+  }
+
   return {
     version: PLAN_EXTRACT_VERSION,
     createdAt: now.toISOString(),
@@ -202,6 +216,8 @@ export function extractUnit(building: BuildingAnalysis, unitKey: string, now: Da
     circuits,
     individualLine,
     counts: { ...unit.counts },
+    panelRoom,
+    panelHeightM,
     marginPercent: options.marginPercent,
     ceilingHeightM: options.ceilingHeightM,
     routeLevel: options.routeLevel,
@@ -221,7 +237,7 @@ function round(value: number, decimals: number): number {
 export const PLAN_EXTRACT_STORAGE_KEY = "instalacalc:planos:extracto:v1";
 
 /**
- * Aviso de «acabo de pulsar Rellenar la memoria» (en sessionStorage): la
+ * Aviso de «acabo de pulsar Hacer el papeleo» (en sessionStorage): la
  * página de documentos lo lee al abrirse y trae el plano una sola vez.
  */
 export const PLAN_IMPORT_PENDING_KEY = "instalacalc:planos:pendiente";

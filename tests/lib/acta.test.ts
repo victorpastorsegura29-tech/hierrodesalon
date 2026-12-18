@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { emptyDossier } from "@/lib/documentos/expediente";
-import { emptyReport, evaluateReport, parseReport, reportToVerification, upsertReport, type TestReport } from "@/lib/acta/acta";
+import { emptyDossier, exampleDossier } from "@/lib/documentos/expediente";
+import {
+  emptyReport,
+  evaluateReport,
+  findReportForDossier,
+  parseReport,
+  reportFromDossier,
+  reportToVerification,
+  testReportSchema,
+  upsertReport,
+  type TestReport,
+} from "@/lib/acta/acta";
 import { testReportPdf } from "@/lib/acta/pdf";
 
 function filled(): TestReport {
@@ -91,5 +101,64 @@ describe("corriente de disparo en el borde", () => {
     report.rcds = [{ ...report.rcds[0], sensitivityMa: 30, tripTimeMs: 20, tripCurrentMa: 15, testButton: "ok" }];
     const check = evaluateReport(report).checks.find((item) => item.subject.startsWith("Corriente de disparo"));
     expect(check?.status).toBe("no-cumple");
+  });
+});
+
+describe("acta hecha desde un expediente", () => {
+  const NOW = "2026-12-18T10:00:00.000Z";
+
+  it("trae la derivación, los circuitos y los diferenciales con los suyos", () => {
+    const dossier = exampleDossier("dwelling", "2026-12-18");
+    const report = reportFromDossier(dossier, "2026-12-18", NOW);
+    expect(testReportSchema.safeParse(report).success).toBe(true);
+    expect(report.title).toBe(dossier.holder.name);
+    expect(report.address).toContain(dossier.site.address);
+    expect(report.address).toContain(dossier.site.postalCode);
+    expect(report.circuits[0].name).toBe("Derivación individual");
+    expect(report.circuits.slice(1).map((circuit) => circuit.name)).toEqual(dossier.circuits.map((circuit) => `${circuit.code} ${circuit.name}`));
+    expect(report.circuits.every((circuit) => circuit.insulationMohm === null && circuit.continuity === "pending")).toBe(true);
+    expect(report.rcds).toHaveLength(dossier.board.rcds.length);
+    // Cada diferencial dice qué circuitos protege, para encontrarlo en el cuadro
+    const first = dossier.circuits.filter((circuit) => circuit.rcdId === dossier.board.rcds[0].id).map((circuit) => circuit.code);
+    expect(report.rcds[0].name).toBe(`Diferencial 1 (${first.join(", ")})`);
+    expect(report.rcds[0].sensitivityMa).toBe(dossier.board.rcds[0].sensitivityMa);
+    expect(report.tester).toBe(dossier.installer.installerName);
+    // Tiene contenido: se guarda al abrirla
+    expect(report.updatedAt).toBe(NOW);
+    expect(evaluateReport(report).status).toBe("pendiente");
+  });
+
+  it("copia el aparato de medida del acta anterior y añade el diferencial general", () => {
+    const dossier = exampleDossier("premises", "2026-12-18");
+    dossier.board.mainRcd = { present: true, ratedA: 63, sensitivityMa: 300 };
+    const previous = { ...filled(), instrument: "Comprobador MI 3155, n.º 123" };
+    const report = reportFromDossier(dossier, "2026-12-18", NOW, { previous, projectId: "proyecto-abc" });
+    expect(report.instrument).toBe("Comprobador MI 3155, n.º 123");
+    expect(report.projectId).toBe("proyecto-abc");
+    expect(report.rcds[0]).toMatchObject({ name: "Diferencial general", sensitivityMa: 300 });
+    expect(report.rcds).toHaveLength(dossier.board.rcds.length + 1);
+  });
+
+  it("sin titular usa el uso o la unidad del plano", () => {
+    const dossier = emptyDossier("2026-12-18");
+    dossier.plan = { createdAt: NOW, unitName: "Vivienda 1.º A", files: "edificio.dxf" };
+    expect(reportFromDossier(dossier, "2026-12-18", NOW).title).toBe("Vivienda");
+    dossier.site.use = "";
+    expect(reportFromDossier(dossier, "2026-12-18", NOW).title).toBe("Vivienda 1.º A");
+  });
+
+  it("la que ya se hizo para ese expediente se encuentra; la de otra obra no", () => {
+    const dossier = exampleDossier("dwelling", "2026-12-18");
+    const report = reportFromDossier(dossier, "2026-12-18", NOW);
+    const other = { ...filled(), id: "acta-otra" };
+    expect(findReportForDossier([other, report], dossier)?.id).toBe(report.id);
+    // Con las medidas ya apuntadas sigue siendo la misma
+    const measured = { ...report, earthOhm: 20, circuits: report.circuits.map((circuit) => ({ ...circuit, insulationMohm: 300 })) };
+    expect(findReportForDossier([measured], dossier)?.id).toBe(report.id);
+    // Otro circuito en el expediente: es otra acta
+    const changed = structuredClone(dossier);
+    changed.circuits.pop();
+    expect(findReportForDossier([report], changed)).toBeNull();
+    expect(findReportForDossier([], dossier)).toBeNull();
   });
 });
