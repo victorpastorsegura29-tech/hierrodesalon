@@ -130,6 +130,9 @@ async function openExample(page, index) {
   check("El acta trae la derivación y los circuitos del plano", names[0] === "Derivación individual" && names.some((name) => /^C1 /.test(name)) && names.some((name) => /^C9 /.test(name)), names.join(" | "));
   check("El acta trae los diferenciales con sus circuitos", names.some((name) => /^Diferencial 1 \(C/.test(name)), names.filter((name) => name.startsWith("Diferencial")).join(" | "));
   check("La obra del acta es la del expediente", (await page.getByLabel("Obra o titular", { exact: true }).inputValue()) === "Ana Pérez Martí");
+  // Que acabe la transición de página antes de la captura
+  await page.waitForTimeout(800);
+  await page.getByLabel("Circuito 1", { exact: true }).scrollIntoViewIfNeeded();
   await shot(page, "3-acta", { fullPage: false });
   // Mediciones: aislamiento y continuidad de cada tramo, tierra y cada diferencial
   const insulation = page.getByLabel("Aislamiento", { exact: true });
@@ -180,13 +183,16 @@ async function openExample(page, index) {
   const question = page.getByText("¿Este plano es de esa obra?");
   await question.waitFor({ timeout: 60000 });
   check("Con otro plano pregunta si es de la obra abierta", await question.isVisible());
+  await page.waitForTimeout(800);
+  await question.scrollIntoViewIfNeeded();
+  await shot(page, "5-pregunta", { fullPage: false });
   saved = await draft(page);
   check("Mientras no se contesta, el expediente no cambia", saved?.plan?.unitName === "Vivienda" && saved?.holder?.name === "Ana Pérez Martí");
   await page.getByRole("button", { name: "No, es otra obra" }).click();
   await page.waitForTimeout(800);
   saved = await draft(page);
   check("«Es otra obra» empieza un expediente nuevo con el plano", saved?.holder?.name === "" && saved?.plan !== null && (saved?.circuits?.length ?? 0) > 0, `${saved?.circuits?.length} circuitos`);
-  await shot(page, "5-otra-obra");
+  await shot(page, "6-otra-obra");
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("No hay desplazamiento horizontal", overflow <= 1, `${overflow} px`);

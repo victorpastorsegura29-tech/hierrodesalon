@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fieldText } from "@/lib/documentos/pagina";
 import { fitText, sanitizeText, textRuns, textWidth, truncateText, wrapText } from "@/lib/documentos/texto";
 
 // La vista previa y el PDF miden con estas funciones: si fallan, los textos se
@@ -95,5 +96,22 @@ describe("encaje en una casilla", () => {
     const tooLong = fitText(text.repeat(6), { width: 200, height: 20 }, { size: 9, minSize: 6, multiline: true });
     expect(tooLong.truncated).toBe(true);
     expect(tooLong.lines.length).toBeLessThanOrEqual(Math.floor(20 / (6 * 1.15)));
+  });
+});
+
+describe("texto en una casilla del impreso", () => {
+  // Casilla «Deriv. individual» de los conductores en la memoria de Navarra: 29 × 13 puntos
+  const narrow = { page: 1, x: 0, y: 0, w: 29.06, h: 13.04, kind: "text" as const, size: 9 };
+
+  it("no parte una cifra en dos líneas: «2×10+T10» va entero, más pequeño", () => {
+    const drawn = fieldText(narrow, "2×10+T10", { size: 7 });
+    expect(drawn.items.map((item) => (item.kind === "text" ? item.text : ""))).toEqual(["2×10+T10"]);
+    expect(drawn.truncated).toBe(false);
+  });
+
+  it("sí parte por un espacio si así se lee mejor", () => {
+    const drawn = fieldText({ ...narrow, w: 40 }, "Dos picas de cobre", { size: 7 });
+    expect(drawn.items.length).toBe(2);
+    expect(drawn.items.map((item) => (item.kind === "text" ? item.text : "")).join(" ")).toBe("Dos picas de cobre");
   });
 });
