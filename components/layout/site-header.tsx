@@ -9,7 +9,7 @@ import { AccountLink } from "./account-link";
 import { LoadLine } from "./load-line";
 import { Logo } from "./logo";
 import { pulseLogoContact } from "./logo-contact";
-import { mainNav } from "./nav";
+import { isNavItemActive, mainNav } from "./nav";
 import { ObraToggle } from "./obra-toggle";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -38,7 +38,6 @@ export function SiteHeader() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
   // En la barra del móvil, el apartado abierto se coloca a la vista (centrado
   // si se puede) al llegar a una página. Se mueve solo la barra, no la página.
@@ -96,10 +95,10 @@ export function SiteHeader() {
             <Link
               key={item.href}
               href={item.href}
-              aria-current={isActive(item.href) ? "page" : undefined}
+              aria-current={isNavItemActive(item, pathname) ? "page" : undefined}
               className={cn(
                 "flex min-h-12 items-center gap-1.5 rounded-control px-2.5 text-[0.9375rem] xl:px-3 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground",
-                isActive(item.href) && "text-foreground",
+                isNavItemActive(item, pathname) && "text-foreground",
               )}
             >
               {item.calculator ? <Calculator aria-hidden className="size-4 shrink-0" /> : null}
@@ -107,7 +106,7 @@ export function SiteHeader() {
                 className={cn(
                   // El enlace de la página abierta lleva un subrayado de tinta de 2 px
                   "relative py-1 after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:origin-left after:scale-x-0 after:bg-foreground after:transition-transform after:duration-200 after:ease-out",
-                  isActive(item.href) && "after:scale-x-100",
+                  isNavItemActive(item, pathname) && "after:scale-x-100",
                 )}
               >
                 {item.label}
@@ -136,7 +135,7 @@ export function SiteHeader() {
           className="nav-bar flex h-12 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-4 sm:px-6"
         >
           {mainNav.map((item) => {
-            const active = isActive(item.href);
+            const active = isNavItemActive(item, pathname);
             return (
               <Link
                 key={item.href}

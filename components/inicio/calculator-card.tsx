@@ -53,12 +53,20 @@ export function CalculatorCard({ entry, className }: { entry: CalculatorEntry; c
             <span className="sr-only">Código </span>
             {entry.code}
           </span>
-          {/* La norma solo se parte por los puntos: «ITC-BT-19» nunca queda cortado */}
+          {/* La norma solo se parte por los puntos: «ITC-BT-19» o «RD 346/2011»
+              nunca quedan cortados. Un trozo sin cifras («Fórmulas generales»)
+              sí se parte entre palabras, para que en las tarjetas estrechas del
+              móvil no se salga de la pantalla */}
           <span className="label-instrument text-muted-foreground">
             {entry.norm.split(" · ").map((part, index) => (
               <Fragment key={part}>
                 {index > 0 ? " · " : null}
-                <span className="whitespace-nowrap">{part}</span>
+                {(/\d/.test(part) ? [part] : part.split(" ")).map((word, wordIndex) => (
+                  <Fragment key={wordIndex}>
+                    {wordIndex > 0 ? " " : null}
+                    <span className="whitespace-nowrap">{word}</span>
+                  </Fragment>
+                ))}
               </Fragment>
             ))}
           </span>

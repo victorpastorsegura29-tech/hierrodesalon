@@ -26,7 +26,7 @@ export default function SignalUnitsPage() {
       description={description}
       norm={entry.norm}
       path={path}
-      breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/ict", label: "Telecomunicaciones (ICT)" }, { label: entry.name }]}
+      breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/calculadoras", label: "Calculadoras" }, { href: "/ict", label: "Telecomunicaciones (ICT)" }, { label: entry.name }]}
       content={<SignalUnitsContent />}
       faqs={signalUnitsFaqs}
       related={related}

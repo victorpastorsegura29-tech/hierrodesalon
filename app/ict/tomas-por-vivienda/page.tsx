@@ -26,7 +26,7 @@ export default function OutletsPage() {
       description={description}
       norm={entry.norm}
       path={path}
-      breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/ict", label: "Telecomunicaciones (ICT)" }, { label: entry.name }]}
+      breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/calculadoras", label: "Calculadoras" }, { href: "/ict", label: "Telecomunicaciones (ICT)" }, { label: entry.name }]}
       content={<OutletsContent />}
       faqs={outletsFaqs}
       related={related}

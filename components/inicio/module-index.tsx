@@ -1,13 +1,18 @@
 import { NormTag } from "@/components/confianza/norm-tag";
 import { categories, type CalculatorCategory } from "@/lib/calculadoras";
 import { CalculatorGrid } from "./calculator-grid";
+import { CategorySwitch } from "./category-chooser";
 
-/** Índice de un módulo (electricidad o ICT): cabecera y rejilla de calculadoras. */
+/**
+ * Índice de un módulo (electricidad o ICT): selector para pasar al otro tipo
+ * de cálculo, cabecera y rejilla de calculadoras.
+ */
 export function ModuleIndex({ category, title }: { category: CalculatorCategory; title: string }) {
   const info = categories[category];
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-6 pb-16 sm:px-6 sm:pt-10 sm:pb-20 lg:pt-14">
-      <header className="max-w-3xl">
+    <div className="mx-auto max-w-6xl px-4 pt-4 pb-16 sm:px-6 sm:pt-8 sm:pb-20 lg:pt-10">
+      <CategorySwitch current={category} />
+      <header className="mt-4 max-w-3xl sm:mt-6">
         <NormTag>{info.norm}</NormTag>
         <h1 className="mt-4 text-[clamp(2rem,4vw,3rem)] leading-[1.02] font-extrabold text-balance text-foreground">
           {title}

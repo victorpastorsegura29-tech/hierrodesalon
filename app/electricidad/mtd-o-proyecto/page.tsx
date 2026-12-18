@@ -24,7 +24,7 @@ export default function DocRequirementPage() {
       description={description}
       norm={entry.norm}
       path={path}
-      breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/electricidad", label: "Electricidad" }, { label: entry.name }]}
+      breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/calculadoras", label: "Calculadoras" }, { href: "/electricidad", label: "Electricidad" }, { label: entry.name }]}
       content={<DocRequirementContent />}
       faqs={docRequirementFaqs}
       related={related}

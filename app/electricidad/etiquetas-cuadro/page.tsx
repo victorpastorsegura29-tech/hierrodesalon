@@ -33,6 +33,7 @@ export default function PanelLabelsPage() {
       path={path}
       breadcrumbs={[
         { href: "/", label: "Inicio" },
+        { href: "/calculadoras", label: "Calculadoras" },
         { href: "/electricidad", label: "Electricidad" },
         { label: entry.name },
       ]}

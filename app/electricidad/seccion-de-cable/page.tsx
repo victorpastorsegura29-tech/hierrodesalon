@@ -38,7 +38,7 @@ export default function CableSectionPage() {
       description={description}
       norm="REBT · ITC-BT-19 (tabla 1)"
       path={path}
-      breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/electricidad", label: "Electricidad" }, { label: entry.name }]}
+      breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/calculadoras", label: "Calculadoras" }, { href: "/electricidad", label: "Electricidad" }, { label: entry.name }]}
       content={<CableSectionContent />}
       faqs={cableSectionFaqs}
       related={related}

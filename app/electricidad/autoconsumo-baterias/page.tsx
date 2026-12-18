@@ -26,7 +26,7 @@ export default function SelfConsumptionPage() {
       description={description}
       norm="RD 244/2019 · RD 1699/2011 · ITC-BT-40"
       path={path}
-      breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/electricidad", label: "Electricidad" }, { label: entry.name }]}
+      breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/calculadoras", label: "Calculadoras" }, { href: "/electricidad", label: "Electricidad" }, { label: entry.name }]}
       content={<SelfConsumptionContent />}
       faqs={selfConsumptionFaqs}
       related={related}

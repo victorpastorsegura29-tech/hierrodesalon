@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import { CalculatorGrid } from "@/components/inicio/calculator-grid";
 import { CalculatorSearch } from "@/components/inicio/calculator-search";
+import { CategoryChooser } from "@/components/inicio/category-chooser";
 import { HeroDemo } from "@/components/inicio/hero-demo";
 import { PageHeader } from "@/components/inicio/page-header";
 import { Reveal } from "@/components/ui/reveal";
@@ -20,17 +21,26 @@ const promises = [
   "Paso a paso con la fórmula y los valores sustituidos",
 ];
 
-/** Todas las calculadoras: buscador, demostración y las dos rejillas (electricidad e ICT). */
+/**
+ * Apartado Calculadoras (uno solo en el menú): primero se elige entre los
+ * cálculos eléctricos y los de teleco; debajo, el buscador, una demostración
+ * y la lista entera por si se prefiere verlas todas.
+ */
 export default function CalculadorasPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
       <PageHeader
         eyebrow="Calculadoras gratis"
         title="Calculadoras de electricidad y telecomunicaciones"
-        intro="Cada una da el resultado, dice si cumple con la norma y enseña el cálculo paso a paso."
+        intro="Elige si vas a calcular algo eléctrico o de teleco. Cada calculadora da el resultado, dice si cumple con la norma y enseña el cálculo paso a paso."
       />
 
-      <div className="mt-10 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12">
+      <div className="mt-8 sm:mt-10">
+        <CategoryChooser />
+      </div>
+
+      <h2 className="mt-14 text-xl font-extrabold tracking-[-0.02em] text-foreground sm:mt-16">¿Buscas una en concreto?</h2>
+      <div className="mt-4 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12">
         <Reveal className="lg:pt-2">
           <CalculatorSearch />
           <ul className="mt-6 grid gap-3">
@@ -56,7 +66,8 @@ export default function CalculadorasPage() {
         </Reveal>
       </div>
 
-      <div id="lista" className="mt-14 grid scroll-mt-24 gap-12">
+      <h2 className="mt-14 text-xl font-extrabold tracking-[-0.02em] text-foreground sm:mt-16">Todas las calculadoras</h2>
+      <div id="lista" className="mt-6 grid scroll-mt-24 gap-12">
         <CalculatorGrid category="electricidad" withHeading />
         <CalculatorGrid category="ict" withHeading />
       </div>
