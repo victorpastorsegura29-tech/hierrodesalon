@@ -8,6 +8,7 @@
 
 import { calculatorPath, calculators, categories } from "@/lib/calculadoras";
 import { homeImagePaths } from "@/components/inicio/home-images";
+import { previewPaths } from "@/lib/planos/portada";
 import { MTD_VALENCIA_FILES, MTD_VALENCIA_SOURCE } from "@/lib/documentos/modelos/valencia/origen";
 import { MTD_MADRID_FILES, MTD_MADRID_SOURCE } from "@/lib/documentos/modelos/madrid/origen";
 import { MTD_ANDALUCIA_FILES, MTD_ANDALUCIA_SOURCE } from "@/lib/documentos/modelos/andalucia/origen";
@@ -69,5 +70,5 @@ export function offlineAssets(): string[] {
   // instalarla, así que se guardan de antemano.
   const icons = ["/iconos/icon-192.png", "/iconos/icon-512.png", "/iconos/icon-maskable-512.png"];
   // Capturas de la portada: van en <img>, que el service worker no busca en el HTML.
-  return [...pages, ...icons, ...homeImagePaths];
+  return [...pages, ...icons, ...homeImagePaths, ...Object.values(previewPaths)];
 }
