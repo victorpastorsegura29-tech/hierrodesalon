@@ -346,6 +346,10 @@ export function PlanWorkspace() {
   const [pdfScaleOther, setPdfScaleOther] = useState("");
   const replaceRef = useRef<HTMLInputElement>(null);
   const addRef = useRef<HTMLInputElement>(null);
+  const [opening, setOpening] = useState(0);
+  const completed = useRef(0);
+  const feedback = useRef<HTMLDivElement>(null);
+  const resultStart = useRef<HTMLDivElement>(null);
   const nextId = useRef(1);
 
   const { options, invalid } = useMemo(() => toOptions(settings), [settings]);
@@ -388,13 +392,15 @@ export function PlanWorkspace() {
   const openFiles = useCallback(
     async (chosen: File[], mode: "replace" | "add") => {
       if (chosen.length === 0) return;
+      setOpening(value => value + 1);
+      setReadError(null);
+      setPlanBlocked(null);
       const tooBig = chosen.filter((file) => file.size > MAX_FILE_BYTES);
       if (tooBig.length > 0) {
         setReadError(`${tooBig.map((file) => `«${file.name}»`).join(", ")} ${tooBig.length === 1 ? "pesa" : "pesan"} más de 60 MB. Guarda cada planta en un DXF aparte y súbelos de nuevo.`);
         return;
       }
       setReading(true);
-      setPlanBlocked(null);
       try {
         // Con los pagos encendidos: un plano propio por cuenta (el mismo se
         // vuelve a abrir siempre); varios archivos o plantas, solo con Pro con planos.
@@ -540,7 +546,11 @@ export function PlanWorkspace() {
   }, []);
 
   const openExample = useCallback(
-    (name: string, content: string) => applyFiles([{ id: nextId.current++, name, text: content, size: content.length }], true),
+    (name: string, content: string) => {
+      setOpening(value => value + 1);
+      setPlanBlocked(null);
+      applyFiles([{ id: nextId.current++, name, text: content, size: content.length }], true);
+    },
     [applyFiles],
   );
 
@@ -556,19 +566,6 @@ export function PlanWorkspace() {
     });
     return () => cancelAnimationFrame(frame);
   }, [openExample]);
-
-  const resultStart = useRef<HTMLDivElement>(null);
-  const lastExample = useRef<number | null>(null);
-  const exampleId = fromExample ? files[0]?.id : undefined;
-  useEffect(() => {
-    if (exampleId === undefined || lastExample.current === exampleId || busy || !building) return;
-    const frame = requestAnimationFrame(() => {
-      lastExample.current = exampleId;
-      resultStart.current?.focus({ preventScroll: true });
-      resultStart.current?.scrollIntoView({ block: "start" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [exampleId, busy, building]);
 
   // Un archivo que no se puede leer se quita, y se dice por qué (una sola vez por cada fallo).
   const [handledFailure, setHandledFailure] = useState<AnalysisFailure | null>(null);
@@ -587,6 +584,21 @@ export function PlanWorkspace() {
         ? failure.message
         : "Ha fallado el análisis de este plano. Si puedes, prueba a exportarlo de nuevo como DXF."
       : null;
+
+  // Una apertura puede terminar en un aviso o en mediciones. Los ajustes
+  // posteriores no cambian de nuevo el foco ni desplazan la pantalla.
+  const hasNotice = Boolean(planBlocked || readError || analysisError);
+  useEffect(() => {
+    if (opening === completed.current) return;
+    const frame = requestAnimationFrame(() => {
+      const target = hasNotice || busy ? feedback.current : resultStart.current;
+      if (!target) return;
+      if (hasNotice || !busy) completed.current = opening;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: busy && !hasNotice ? "nearest" : "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [opening, hasNotice, busy, building]);
 
   const removeFile = (id: number) => applyFiles(files.filter((file) => file.id !== id), fromExample, "names");
 
@@ -718,6 +730,24 @@ export function PlanWorkspace() {
             </Button>
           </div>
         </div>
+        {hasNotice || busy ? (
+          <div className="mt-4" ref={feedback} tabIndex={-1} aria-live="polite">
+            {planBlocked === "building" ? (
+              <UpgradeCard
+                title="Varios archivos o plantas: Pro con planos"
+                text="Con tu plan puedes abrir un plano de una sola planta. Los edificios por plantas, locales y oficinas van en Pro con planos."
+              />
+            ) : planBlocked ? (
+              <LimitNotice reason={planBlocked} kind="plan" />
+            ) : readError || analysisError ? (
+              <Notice tone="warn" title="No se ha podido leer el plano">
+                {readError ?? analysisError}
+              </Notice>
+            ) : (
+              <p role="status">{reading ? "Leyendo el archivo…" : "Analizando el plano…"}</p>
+            )}
+          </div>
+        ) : null}
         {files.length > 1 ? (
           <ul className="mt-4 flex flex-wrap gap-2" aria-label="Archivos que se están midiendo">
             {files.map((file) => (
@@ -760,7 +790,7 @@ export function PlanWorkspace() {
                 <p className="text-[0.9375rem] font-medium text-foreground">{example.name}</p>
                 <p className="text-sm leading-snug text-muted-foreground">{example.description}</p>
                 <div className="mt-auto flex flex-wrap gap-2 pt-1">
-                  <Button variant="outline" size="compact" onClick={() => openExample(example.fileName, exampleDxf(example))}>
+                  <Button variant="outline" size="compact" disabled={reading} onClick={() => openExample(example.fileName, exampleDxf(example))}>
                     Ver este ejemplo
                   </Button>
                   <Button variant="ghost" size="compact" onClick={() => downloadText(example.fileName, exampleDxf(example), "application/dxf")}>
@@ -775,7 +805,7 @@ export function PlanWorkspace() {
                 <p className="text-[0.9375rem] font-medium text-foreground">{example.name}</p>
                 <p className="text-sm leading-snug text-muted-foreground">{example.description}</p>
                 <div className="mt-auto flex flex-wrap gap-2 pt-1">
-                  <Button variant="outline" size="compact" onClick={() => openExample(example.fileName, exampleBuildingDxf(example))}>
+                  <Button variant="outline" size="compact" disabled={reading} onClick={() => openExample(example.fileName, exampleBuildingDxf(example))}>
                     Ver este ejemplo
                   </Button>
                   <Button variant="ghost" size="compact" onClick={() => downloadText(example.fileName, exampleBuildingDxf(example), "application/dxf")}>
@@ -793,33 +823,12 @@ export function PlanWorkspace() {
         <PlanInAccount key={planId} planId={planId} files={savedFiles} snapshot={planSnapshot} onRestore={restoreSaved} onDiscard={discardCorrections} />
       ) : null}
 
-      {planBlocked === "building" ? (
-        <UpgradeCard
-          title="Varios archivos o plantas: Pro con planos"
-          text="Con tu plan puedes abrir un plano de una sola planta. Los edificios por plantas, locales y oficinas van en Pro con planos."
-        />
-      ) : planBlocked ? (
-        <LimitNotice reason={planBlocked} kind="plan" />
-      ) : null}
-
-      {readError || analysisError ? (
-        <Notice tone="warn" title="No se ha podido leer el plano">
-          {readError ?? analysisError}
-        </Notice>
-      ) : null}
-
-      {fromExample && building ? (
+      {building ? (
         <div ref={resultStart} tabIndex={-1} className="flex items-center justify-between gap-2 rounded-control">
-          <p className="font-semibold" role="status">Plano de ejemplo</p>
-          <a className="py-3 text-sm underline underline-offset-4" href="#elegir-ejemplo">Cambiar ejemplo</a>
+          <p className="font-semibold" role="status">{fromExample ? "Plano de ejemplo" : "Mediciones del plano"}</p>
+          <a className="py-3 text-sm underline underline-offset-4" href="#elegir-ejemplo">Ver ejemplos</a>
         </div>
       ) : null}
-      {busy && !building ? (
-        <p className="text-sm text-muted-foreground" role="status">
-          Analizando el plano…
-        </p>
-      ) : null}
-
       {analysis && building ? (
         <>
           {/* ----- Resumen ----- */}
