@@ -1,0 +1,91 @@
+// Ejecutar con Playwright contra el export estático local, servido con URLs sin extensión.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const baseURL = process.env.NAV_URL || "http://127.0.0.1:3111";
+assert.ok(["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname));
+
+async function check(browser, width) {
+  const context = await browser.newContext({ baseURL, viewport: { width, height: 844 }, hasTouch: width < 600 });
+  const page = await context.newPage();
+  page.setDefaultTimeout(60000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const button = name => page.getByRole("button", { name, exact: true });
+  const ready = () => page.locator('figure [data-ready="true"] canvas').waitFor();
+  const capture = async name => {
+    if (process.env.NAV_CAPTURAS) await page.screenshot({ path: process.env.NAV_CAPTURAS + "/" + name + "-" + width + ".png" });
+  };
+  async function visible(text) {
+    const item = page.getByText(text, { exact: true }).first();
+    await item.waitFor();
+    await page.waitForFunction(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.top >= document.querySelector("header").getBoundingClientRect().bottom && rect.bottom <= innerHeight;
+    }, await item.elementHandle(), { timeout: 10000 });
+    console.log(width, text);
+  }
+  try {
+    await page.goto("/");
+    await ready();
+    await capture("portada");
+    const box = await page.locator("figure").first().boundingBox();
+    for (const name of ["Acercar", "Alejar", "Restablecer vista"]) {
+      const b = await button(name).boundingBox();
+      assert.ok(b.x >= box.x && b.x + b.width <= box.x + box.width);
+      await button(name).click();
+    }
+    if (width < 600) {
+      await button("Abrir menú").click();
+      await button("Cerrar menú").click();
+    }
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await context.setOffline(true);
+    await page.reload();
+    await ready();
+    const start = Date.now();
+    await button("Edificio").click();
+    await page.getByRole("application", { name: /Edificio/ }).waitFor();
+    await ready();
+    console.log(width, "Edificio sin red, ms", Date.now() - start);
+    await capture("edificio");
+    await context.setOffline(false);
+    await page.getByRole("link", { name: "Probar ejemplo" }).click();
+    await visible("Plano de ejemplo");
+    await page.goto("/planos");
+    const input = page.getByLabel("Archivos DXF o PDF del plano", { exact: true });
+    await input.setInputFiles({ name: "roto.pdf", mimeType: "application/pdf", buffer: Buffer.from("pdf invalido") });
+    await visible("No se ha podido leer el plano");
+    await input.setInputFiles({ name: "prueba.dxf", mimeType: "application/dxf", buffer: Buffer.from("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n") });
+    await visible("Crea tu cuenta para abrir tu plano");
+    await capture("aviso");
+    for (const i of [1, 0]) {
+      await button("Ver este ejemplo").nth(i).click();
+      await page.getByText(i ? "ejemplo-apartamento.dxf" : "ejemplo-piso-3-dormitorios.dxf", { exact: true }).waitFor();
+      await page.getByText("Analizando el plano…").waitFor({ state: "hidden" });
+      await visible("Plano de ejemplo");
+      assert.equal(await page.getByText("Crea tu cuenta para abrir tu plano").count(), 0);
+    }
+    const margin = page.getByLabel(/Margen de cable y tubo/).first();
+    await margin.fill("12");
+    await margin.blur();
+    await page.getByText("Analizando el plano…").waitFor({ state: "hidden" });
+    assert.ok((await page.getByText("Plano de ejemplo", { exact: true }).boundingBox()).y < 0);
+    assert.deepEqual(errors, []);
+    console.log(width, "OK");
+  } catch (error) {
+    await page.screenshot({ path: "test-results/portada-" + width + ".png" });
+    console.error(errors);
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const width of [390, 320, 1280]) await check(browser, width);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
