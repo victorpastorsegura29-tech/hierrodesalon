@@ -5,6 +5,9 @@
 // /proyectos, /presupuesto, /agenda) van a mano en EXTRA_OFFLINE_PAGES. Las piezas que
 // cargan al usarlas (lector de PDF, visor 3D) las encuentra solo el service
 // worker; los archivos de /public que no salen en el HTML van en offlineAssets.
+// Los impresos oficiales (offlineForms) no se guardan al entrar: pesan unos
+// 9 MB entre todas las comunidades. Se guardan los de la comunidad de cada uno
+// al abrir Memorias, y todos si se pide en /instalar.
 
 import { calculatorPath, calculators, categories } from "@/lib/calculadoras";
 import { homeImagePaths } from "@/components/inicio/home-images";
@@ -59,15 +62,21 @@ export function offlinePages(): string[] {
   return [...new Set([...EXTRA_OFFLINE_PAGES, ...categoryPages, ...calculatorPages])];
 }
 
-/** Archivos fijos que no salen en el HTML y hacen falta sin cobertura. */
-export function offlineAssets(): string[] {
-  // Impresos oficiales de las comunidades: el PDF de fondo y una imagen por página
+/**
+ * Impresos oficiales de las comunidades: el PDF de fondo y una imagen por
+ * página de cada uno. No se guardan al instalarse (ver arriba).
+ */
+export function offlineForms(): string[] {
   const forms = [MTD_VALENCIA_FILES, MTD_ANDALUCIA_FILES, MTD_MADRID_FILES, MTD_BALEARES_FILES, MTD_ARAGON_FILES, MTD_GALICIA_FILES, MTD_CANARIAS_FILES, MTD_EUSKADI_FILES, MTD_CLM_FILES, MTD_ASTURIAS_FILES, MTD_NAVARRA_FILES, MTD_CANTABRIA_FILES, MTD_MURCIA_FILES, MTD_LA_RIOJA_FILES, ELEC3_FILES, ELEC2_FILES, CERT_EUSKADI_FILES, CERT_CLM_FILES, CERT_CANTABRIA_FILES, CERT_NAVARRA_FILES, CERT_MURCIA_FILES, CERT_LA_RIOJA_FILES];
   const formPages = [MTD_VALENCIA_SOURCE.pages, MTD_ANDALUCIA_SOURCE.pages, MTD_MADRID_SOURCE.pages, MTD_BALEARES_SOURCE.pages, MTD_ARAGON_SOURCE.pages, MTD_GALICIA_SOURCE.pages, MTD_CANARIAS_SOURCE.pages, MTD_EUSKADI_SOURCE.pages, MTD_CLM_SOURCE.pages, MTD_ASTURIAS_SOURCE.pages, MTD_NAVARRA_SOURCE.pages, MTD_CANTABRIA_SOURCE.pages, MTD_MURCIA_SOURCE.pages, MTD_LA_RIOJA_SOURCE.pages, MTD_CATALUNA_SOURCE.elec3.pages, MTD_CATALUNA_SOURCE.elec2.pages, CERT_EUSKADI_SOURCE.pages, CERT_CLM_SOURCE.pages, CERT_CANTABRIA_SOURCE.pages, CERT_NAVARRA_SOURCE.pages, CERT_MURCIA_SOURCE.pages, CERT_LA_RIOJA_SOURCE.pages];
-  const pages = forms.flatMap((files, form) => [files.pdf, ...Array.from({ length: formPages[form] }, (_, index) => files.image(index + 1))]);
+  return forms.flatMap((files, form) => [files.pdf, ...Array.from({ length: formPages[form] }, (_, index) => files.image(index + 1))]);
+}
+
+/** Archivos fijos que no salen en el HTML y hacen falta sin cobertura (sin los impresos). */
+export function offlineAssets(): string[] {
   // Iconos de la app (los del manifest): el navegador solo los pide al
   // instalarla, así que se guardan de antemano.
   const icons = ["/iconos/icon-192.png", "/iconos/icon-512.png", "/iconos/icon-maskable-512.png"];
   // Capturas de la portada: van en <img>, que el service worker no busca en el HTML.
-  return [...pages, ...icons, ...homeImagePaths];
+  return [...icons, ...homeImagePaths];
 }

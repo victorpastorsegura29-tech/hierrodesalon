@@ -5,7 +5,7 @@
 // salen del mismo modelo de página, así que coinciden.
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, Maximize2, Minimize2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
@@ -13,11 +13,12 @@ import { LimitNotice } from "@/components/cuentas/limites";
 import { Button } from "@/components/ui/button";
 import { refreshAccount } from "@/lib/cuentas/cuenta";
 import { limitsActive, requestDocument, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
-import { buildDocuments, type DocumentSet } from "@/lib/documentos/documentos";
+import { buildDocuments, templateFiles, type DocumentSet } from "@/lib/documentos/documentos";
 import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
 import type { DocFile } from "@/lib/documentos/pagina";
 import type { Dossier } from "@/lib/documentos/tipos";
 import type { BrandLogo } from "@/lib/marca/marca";
+import { keepFormsOffline } from "@/lib/offline/impresos-cliente";
 import { refreshProjects } from "@/lib/proyectos/almacen";
 import { cn } from "@/lib/utils";
 import { SaveError, saveFile } from "./descargar";
@@ -86,6 +87,13 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
   ];
   const active = tabs.find((candidate) => candidate.id === tab) ?? tabs[0];
   const holder = slug(dossier.holder.name) || "expediente";
+
+  // El impreso oficial de esta comunidad se guarda en el dispositivo para poder
+  // sacar el PDF sin cobertura (los de las demás, solo si se pide en /instalar).
+  const formFiles = useMemo(() => templateFiles(set).join("\n"), [set]);
+  useEffect(() => {
+    if (formFiles) keepFormsOffline(formFiles.split("\n"));
+  }, [formFiles]);
 
   const download = async (ids: ReadonlyArray<TabId>, fileName: string, which: "all" | "one") => {
     setBusy(which);

@@ -588,3 +588,20 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     certificateNotes,
   };
 }
+
+/**
+ * Archivos de los impresos oficiales que usan estos documentos: el PDF de
+ * fondo y la imagen de cada página. Memorias los pide guardar en el
+ * dispositivo para poder generar el PDF sin cobertura.
+ */
+export function templateFiles(set: DocumentSet): string[] {
+  const files = new Set<string>();
+  for (const file of [set.mtd, set.unifilar, set.calculations, set.certificate]) {
+    for (const page of file.pages) {
+      if (!page.template) continue;
+      files.add(page.template.pdf);
+      files.add(page.template.image);
+    }
+  }
+  return [...files].sort();
+}
