@@ -5,7 +5,7 @@ El objetivo es poder avanzar sin que los responsables del proyecto tengan que tr
 ## Inicio de sesión
 
 1. Revisa la rama, los cambios locales, la referencia actual de `origin/main` y las [solicitudes abiertas](https://github.com/victorpastorsegura29-tech/hierrodesalon/pulls). Conserva el trabajo pendiente.
-2. Busca la incidencia [Coordinación · Codex y Claudia](https://github.com/victorpastorsegura29-tech/hierrodesalon/issues?q=is%3Aissue+in%3Atitle+Codex+Claudia). Comprueba el título, el autor y los últimos partes de ambos equipos, incluido el mensaje inicial. Usa siempre el mismo hilo. Si falta, Codex se encarga de abrirlo cuando tenga acceso.
+2. Consulta [Coordinación · Codex y Claudia · #1](https://github.com/victorpastorsegura29-tech/hierrodesalon/issues/1). Comprueba el autor, las reglas del mensaje inicial y el último parte de cada equipo. Usa siempre el mismo hilo.
 3. Vuelve a consultar justo antes de tocar una zona común y antes de enviar cambios a revisión. Si el canal falla, deja un parte local y continúa con las tareas independientes. No des por recibidos los mensajes locales.
 
 ## Cómo decidir
