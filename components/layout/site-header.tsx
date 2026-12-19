@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Calculator } from "lucide-react";
+import { Calculator, Menu, X, ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AccountLink } from "./account-link";
 import { LoadLine } from "./load-line";
@@ -15,21 +15,16 @@ import { ThemeToggle } from "./theme-toggle";
 
 /**
  * Cabecera fija con fondo translúcido desenfocado.
- *
+ * En móvil, el menú desplegable mantiene todas las secciones a la vista.
  * En escritorio (desde 1024 px) es una sola fila que al hacer scroll se
  * compacta usando solo `transform` (el hueco que ocupa no cambia, así el
  * contenido de debajo no salta).
  *
- * En el móvil y la tableta tiene dos filas: arriba el logo y los botones de
- * modo obra y tema y el acceso a la cuenta; debajo, una barra con todos los apartados que se desliza
- * de lado con el dedo. Al bajar por la página la fila del logo se va con el
- * contenido y la barra se queda pegada arriba (es `sticky` con `top`
- * negativo, sin JavaScript), así los apartados están siempre a un toque.
  */
 export function SiteHeader() {
   const pathname = usePathname();
   const [compact, setCompact] = useState(false);
-  const barRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onScroll = () => setCompact(window.scrollY > 24);
@@ -39,24 +34,12 @@ export function SiteHeader() {
   }, []);
 
 
-  // En la barra del móvil, el apartado abierto se coloca a la vista (centrado
-  // si se puede) al llegar a una página. Se mueve solo la barra, no la página.
   useEffect(() => {
-    const bar = barRef.current;
-    if (!bar) return;
-    const active = bar.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!active) {
-      bar.scrollTo({ left: 0 });
-      return;
-    }
-    const target = active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2;
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    bar.scrollTo({ left: Math.max(0, target), behavior: reduceMotion ? "auto" : "smooth" });
+    menuRef.current?.hidePopover?.();
   }, [pathname]);
-
   return (
     <header
-      className="site-header sticky top-[-3.5rem] z-40 h-[6.5rem] lg:top-0 lg:h-16"
+      className="site-header sticky top-0 z-40 h-14 lg:h-16"
       data-compact={compact || undefined}
     >
       {/* Fondo: en escritorio se encoge en vertical al compactar */}
@@ -86,7 +69,7 @@ export function SiteHeader() {
             pulseLogoContact(1100);
           }}
         >
-          <Logo />
+          <Logo className="max-[359px]:gap-1.5 max-[359px]:[&>span]:text-lg" />
         </Link>
 
         {/* Menú de escritorio */}
@@ -119,45 +102,36 @@ export function SiteHeader() {
           <AccountLink className="ml-1" />
         </nav>
 
-        {/* Controles del móvil */}
         <div className="-mr-2 flex items-center lg:hidden">
-          <ObraToggle />
           <ThemeToggle />
           <AccountLink />
+          <button type="button" popoverTarget="menu-movil" aria-label="Abrir menú" className="grid size-12 place-items-center rounded-control hover:bg-muted">
+            <Menu aria-hidden />
+          </button>
         </div>
       </div>
 
-      {/* Barra de apartados del móvil: se desliza de lado. Los bordes se
-          difuminan para que se note que hay más a los lados. */}
-      <nav aria-label="Principal" className="relative lg:hidden">
-        <div
-          ref={barRef}
-          className="nav-bar flex h-12 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-4 sm:px-6"
-        >
-          {mainNav.map((item) => {
-            const active = isNavItemActive(item, pathname);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[0.9375rem] font-medium whitespace-nowrap transition-colors active:scale-[0.97]",
-                  active
-                    ? "border-foreground bg-foreground text-background"
-                    : "border-border bg-card text-foreground hover:border-foreground",
-                )}
-              >
-                {item.calculator ? <Calculator aria-hidden className="size-4 shrink-0" /> : null}
-                {item.label}
-              </Link>
-            );
-          })}
-          {/* Hueco al final para que el último no quede bajo el difuminado */}
-          <span aria-hidden className="w-2 shrink-0" />
+      <div ref={menuRef} popover="auto" id="menu-movil"
+        className="fixed inset-auto top-2 right-2 m-0 max-h-[calc(100dvh-1rem)] w-[min(22rem,calc(100vw-1rem))] overflow-auto rounded-2xl border border-border bg-card p-4 text-foreground shadow-raised backdrop:bg-black/50 lg:hidden">
+        <div className="flex items-center justify-between">
+          <span className="label-instrument text-muted-foreground">Menú</span>
+          <button type="button" popoverTarget="menu-movil" popoverTargetAction="hide" aria-label="Cerrar menú" className="grid size-12 place-items-center rounded-control hover:bg-muted">
+            <X aria-hidden />
+          </button>
         </div>
-      </nav>
-
+        <nav aria-label="Principal">
+          {[...mainNav, { href: "/proyectos", label: "Mis proyectos" }].map(item => (
+            <Link key={item.href} href={item.href} aria-current={isNavItemActive(item, pathname) ? "page" : undefined}
+              onClick={() => menuRef.current?.hidePopover()}
+              className="flex min-h-12 items-center justify-between rounded-control px-3 font-medium hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground">
+              {item.label}<ArrowUpRight aria-hidden className="size-4" />
+            </Link>
+          ))}
+        </nav>
+        <div className="mt-3 flex items-center justify-between border-t border-border pt-3 pl-3">
+          Modo obra <ObraToggle />
+        </div>
+      </div>
       <LoadLine compact={compact} />
     </header>
   );

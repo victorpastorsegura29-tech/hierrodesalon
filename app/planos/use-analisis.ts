@@ -6,6 +6,7 @@
 // último.
 
 import { useEffect, useRef, useState } from "react";
+import type { PreviewId } from "@/lib/planos/portada";
 import { DxfError, type DxfDocument } from "@/lib/planos/dxf";
 import type { BuildingAnalysis, BuildingOptionsInput } from "@/lib/planos/edificio";
 import type { PdfSymbol, ScaleSource } from "@/lib/planos/pdf-geometria";
@@ -49,6 +50,7 @@ export interface AnalysisFailure {
 }
 
 interface Job {
+  preview?: PreviewId;
   files: PlanFile[];
   options: BuildingOptionsInput;
 }
@@ -73,7 +75,7 @@ const failureOf = (problem: unknown, fileId: number | null): AnalysisFailure => 
   fileId,
 });
 
-export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsInput): AnalysisState {
+export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsInput, preview?: PreviewId): AnalysisState {
   const [done, setDone] = useState<Done | null>(null);
   const engineRef = useRef<{ request: (job: Job) => void } | null>(null);
 
@@ -92,7 +94,7 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
     const documents = new Map<number, DxfDocument>();
 
     const finish = (job: Job, building: BuildingAnalysis | null, failure: AnalysisFailure | null) => {
-      if (!disposed) setDone({ files: job.files, options: job.options, building, failure });
+      if (!disposed) setDone({ files: job.files, options: job.options, preview: job.preview, building, failure });
     };
     const next = () => {
       if (running || !pending || disposed) return;
@@ -200,7 +202,7 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
         worker.postMessage(message);
         sentFiles = job.files;
       }
-      const message: AnalysisRequest = { type: "analyze", id: running.id, fileIds: job.files.map((file) => file.id), options: job.options };
+      const message: AnalysisRequest = { type: "analyze", id: running.id, fileIds: job.files.map((file) => file.id), options: job.options, preview: job.preview };
       worker.postMessage(message);
     };
 
@@ -220,10 +222,10 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
   }, []);
 
   useEffect(() => {
-    if (files.length > 0) engineRef.current?.request({ files, options });
-  }, [files, options]);
+    if (files.length > 0) engineRef.current?.request({ files, options, preview });
+  }, [files, options, preview]);
 
   if (files.length === 0) return { building: null, failure: null, busy: false };
-  const current = done !== null && done.files === files && done.options === options;
+  const current = done !== null && done.files === files && done.options === options && done.preview === preview;
   return { building: done?.building ?? null, failure: current ? done.failure : null, busy: !current };
 }

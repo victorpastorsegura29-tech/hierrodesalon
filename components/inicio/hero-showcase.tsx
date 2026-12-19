@@ -1,85 +1,55 @@
-import { circuitColor } from "@/app/planos/colores";
-import { cn } from "@/lib/utils";
+import Link from "next/link";
+import dynamic from "next/dynamic";
+import { ArrowUpRight, Box, Building2, House, LoaderCircle } from "lucide-react";
 import { homeImages } from "./home-images";
 
-/**
- * Circuitos del piso de ejemplo de /planos, con los metros que da la propia
- * web al abrirlo (comprobado en la página el 16-dic-2026). Si cambia el
- * ejemplo o el trazado, hay que volver a sacar la captura y estas cifras.
- */
-const exampleCircuits = [
-  { code: "C1", meters: "37,9" },
-  { code: "C2", meters: "60,6" },
-  { code: "C3", meters: "7,9" },
-  { code: "C4", meters: "12,4" },
-  { code: "C5", meters: "19,3" },
+const Preview3D = dynamic(() => import("./preview-3d"), { ssr: false });
+
+export const previews = [
+  { id: "piso", label: "Piso", icon: House, title: "Piso de 3 dormitorios", image: homeImages.dwelling3d },
+  { id: "edificio", label: "Edificio", icon: Building2, title: "Edificio de 4 plantas", image: homeImages.building3d },
 ] as const;
 
-/**
- * Captura de la portada: el modelo 3D del piso de ejemplo en una ventana con
- * sus circuitos debajo y, encima, la primera hoja de la memoria técnica que
- * sale de él. Son imágenes reales de la web, no dibujos: así se ve de un
- * vistazo lo que hace sin tener que leer nada.
- *
- * La hoja va en papel también en modo oscuro (es un documento impreso).
- */
-export function HeroShowcase({ className }: { className?: string }) {
+export function HeroShowcase({ selected, onSelect, href }: {
+  selected: number;
+  onSelect: (index: number) => void;
+  href: string;
+}) {
+  const preview = previews[selected];
   return (
-    <figure className={cn("relative pb-20 sm:pb-24", className)}>
-      <div className="overflow-hidden rounded-card border border-border bg-card shadow-raised">
-        <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-          <p className="label-instrument truncate text-foreground">Modelo de la instalación</p>
-          <p className="label-instrument shrink-0 text-muted-foreground">Piso de ejemplo</p>
-        </div>
-        {/* La captura es clara en los dos temas: el fondo de papel la enmarca igual */}
-        <div className="bg-[#F4F5F0]">
-          {/* eslint-disable-next-line @next/next/no-img-element -- web estática: las imágenes ya van optimizadas en /public */}
-          <img
-            src={homeImages.dwelling3d.src}
-            width={homeImages.dwelling3d.width}
-            height={homeImages.dwelling3d.height}
-            alt="Modelo 3D de un piso de tres dormitorios con los puntos de luz, los enchufes y el recorrido de cada circuito en colores"
-            fetchPriority="high"
-            className="block h-auto w-full"
-          />
-        </div>
-        <ul aria-label="Metros por circuito" className="flex flex-wrap gap-1.5 border-t border-border py-3 pr-[36%] pl-4">
-          {exampleCircuits.map((circuit) => (
-            <li
-              key={circuit.code}
-              className="inline-flex items-center gap-1.5 rounded-tag border border-input px-2 py-1 text-xs font-semibold text-foreground"
-            >
-              <span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: circuitColor(circuit.code) }} />
-              {circuit.code}
-              <span className="font-mono font-normal text-muted-foreground">{circuit.meters} m</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      {/* Primera hoja de la memoria que sale de ese plano, encima y algo girada */}
-      <div className="absolute right-3 bottom-0 w-[30%] max-w-[12rem] rotate-[2.5deg] sm:right-5 lg:-right-5">
-        <div className="overflow-hidden rounded-[4px] border border-black/10 bg-white shadow-raised">
-          {/* eslint-disable-next-line @next/next/no-img-element -- web estática: las imágenes ya van optimizadas en /public */}
-          <img
-            src={homeImages.reportCover.src}
-            width={homeImages.reportCover.width}
-            height={homeImages.reportCover.height}
-            alt="Primera hoja de una memoria técnica de diseño hecha con la web"
-            loading="lazy"
-            decoding="async"
-            className="block h-auto w-full"
-          />
-        </div>
-        {/* Rótulo en tinta en los dos temas, con un canto claro para que no se pierda sobre el fondo oscuro */}
-        <span className="label-instrument absolute -top-3 left-2 rounded-tag bg-[#0E1110] px-1.5 py-1 leading-none whitespace-nowrap text-[#F4F5F0] ring-1 ring-white/25">
-          Memoria · PDF
+    <figure className="overflow-hidden rounded-2xl border border-border bg-card shadow-raised">
+      <div className="flex items-center justify-between gap-1 px-3 py-2 sm:px-4">
+        <span className="label-instrument flex items-center gap-2 text-muted-foreground">
+          <Box aria-hidden className="size-4 max-[359px]:hidden" /> Vista 3D
         </span>
+        <div role="group" aria-label="Tipo de plano" className="flex gap-1">
+          {previews.map(({ id, label, icon: Icon }, index) => (
+            <button type="button" key={id} onClick={() => onSelect(index)} aria-pressed={selected === index}
+              className="flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground sm:px-3">
+              <Icon aria-hidden className="size-4" />{label}
+            </button>
+          ))}
+        </div>
       </div>
-
-      <figcaption className="sr-only">
-        Capturas de la web con el plano de ejemplo: el modelo 3D de la instalación y la memoria técnica en PDF.
-      </figcaption>
+      <div className="group/preview relative aspect-[1.42] min-h-64 w-full overflow-hidden bg-[var(--stage)]">
+        <Preview3D id={preview.id} title={preview.title} />
+        <div className="pointer-events-none absolute inset-0 z-10 bg-[#f4f5f0] group-has-[[data-ready=true]]/preview:hidden">
+          {/* eslint-disable-next-line @next/next/no-img-element -- Capturas WebP optimizadas para la exportación estática. */}
+          <img {...preview.image} alt={"Instalación eléctrica en 3D. " + preview.title} fetchPriority="high"
+            className="size-full object-contain" />
+          <span role="status" className="absolute bottom-2 left-2 flex items-center gap-2 rounded-control bg-card px-3 py-2 text-xs shadow-card group-has-[[data-unavailable]]/preview:hidden">
+            <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" /> Preparando 3D…
+          </span>
+        </div>
+      </div>
+      <Link href={href} aria-label={"Abrir ejemplo de " + preview.title.toLowerCase()} className="group block border-t border-border focus-visible:outline-offset-[-4px]">
+        <div aria-live="polite" className="flex min-h-14 items-center justify-between gap-2 px-4 text-sm sm:px-5">
+          <span className="font-semibold">{preview.title}
+            <span className="block text-xs font-normal text-muted-foreground">Arrastra para girar</span>
+          </span>
+          <span className="flex items-center gap-1 text-muted-foreground group-hover:text-foreground">Abrir<span className="max-sm:hidden">ejemplo</span><ArrowUpRight aria-hidden className="size-4" /></span>
+        </div>
+      </Link>
     </figure>
   );
 }
