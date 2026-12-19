@@ -564,18 +564,6 @@ html[data-theme-switching] .site-header {
     opacity 200ms linear 160ms;
 }
 
-/* Barra de apartados del móvil: se desliza de lado, sin barra de scroll a la
-   vista y con los bordes difuminados para que se note que sigue. */
-.nav-bar {
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  mask-image: linear-gradient(to right, transparent 0, #000 1rem, #000 calc(100% - 1.75rem), transparent 100%);
-}
-
-.nav-bar::-webkit-scrollbar {
-  display: none;
-}
-
 /* Quien tiene reducido el movimiento lo ve todo sin animación */
 @media (prefers-reduced-motion: reduce) {
   html {

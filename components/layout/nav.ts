@@ -4,9 +4,7 @@
 // el pie.
 // Las calculadoras van juntas en un solo apartado (/calculadoras): dentro se
 // elige entre las eléctricas (/electricidad) y las de teleco (/ict). Llevan el
-// icono de calculadora para que se sepa que son para calcular. En el móvil
-// salen en una barra que se desliza de lado, con los mismos nombres que en
-// escritorio.
+// icono de calculadora para que se sepa que son para calcular.
 export interface NavItem {
   href: string;
   label: string;
