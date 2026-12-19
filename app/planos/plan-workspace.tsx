@@ -544,6 +544,32 @@ export function PlanWorkspace() {
     [applyFiles],
   );
 
+  // La portada enlaza a ejemplos locales, sin transportar el DXF en la URL.
+  useEffect(() => {
+    const id = window.location.hash.match(/^#ejemplo-([a-z]+)$/)?.[1];
+    if (!id) return;
+    const frame = requestAnimationFrame(() => {
+      const plan = EXAMPLE_PLANS.find(item => item.id === id);
+      const block = EXAMPLE_BUILDINGS.find(item => item.id === id);
+      if (plan) openExample(plan.fileName, exampleDxf(plan));
+      else if (block) openExample(block.fileName, exampleBuildingDxf(block));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [openExample]);
+
+  const resultStart = useRef<HTMLDivElement>(null);
+  const lastExample = useRef<number | null>(null);
+  const exampleId = fromExample ? files[0]?.id : undefined;
+  useEffect(() => {
+    if (exampleId === undefined || lastExample.current === exampleId || busy || !building) return;
+    const frame = requestAnimationFrame(() => {
+      lastExample.current = exampleId;
+      resultStart.current?.focus({ preventScroll: true });
+      resultStart.current?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [exampleId, busy, building]);
+
   // Un archivo que no se puede leer se quita, y se dice por qué (una sola vez por cada fallo).
   const [handledFailure, setHandledFailure] = useState<AnalysisFailure | null>(null);
   if (failure && failure !== handledFailure) {
@@ -727,7 +753,7 @@ export function PlanWorkspace() {
         </p>
         {files.length === 0 ? <SavedPlansList /> : null}
         <div className="mt-5 border-t border-border pt-4">
-          <p className="text-sm text-muted-foreground">¿No tienes un plano a mano? Prueba con uno de ejemplo:</p>
+          <p id="elegir-ejemplo" className="text-sm text-muted-foreground">¿No tienes un plano a mano? Prueba con uno de ejemplo:</p>
           <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {EXAMPLE_PLANS.map((example: ExamplePlan) => (
               <li key={example.id} className="flex flex-col gap-2 rounded-control border border-border p-3">
@@ -782,6 +808,12 @@ export function PlanWorkspace() {
         </Notice>
       ) : null}
 
+      {fromExample && building ? (
+        <div ref={resultStart} tabIndex={-1} className="flex items-center justify-between gap-2 rounded-control">
+          <p className="font-semibold" role="status">Plano de ejemplo</p>
+          <a className="py-3 text-sm underline underline-offset-4" href="#elegir-ejemplo">Cambiar ejemplo</a>
+        </div>
+      ) : null}
       {busy && !building ? (
         <p className="text-sm text-muted-foreground" role="status">
           Analizando el plano…
