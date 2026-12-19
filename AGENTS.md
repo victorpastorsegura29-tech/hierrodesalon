@@ -1,3 +1,7 @@
+## InstalaCalc · Codex
+
+Lee [COORDINACION.md](COORDINACION.md) y [RESPONSABILIDADES.md](RESPONSABILIDADES.md) al empezar. Usa el prefijo `[CODEX]` en los partes y ramas propias `codex/*`. Continúa las tareas independientes sin esperar a Claudia. Respeta las autorizaciones del usuario y deja la integración en `main` a Víctor.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
