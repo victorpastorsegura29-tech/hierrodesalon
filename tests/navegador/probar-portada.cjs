@@ -39,6 +39,9 @@ async function check(browser, width) {
       await button("Cerrar menú").click();
     }
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    for (const id of ["piso", "edificio"]) {
+      assert.ok(await page.evaluate(async path => !!(await caches.match(path)), "/modelos/" + id + "-v1.bin"));
+    }
     await context.setOffline(true);
     await page.reload();
     await ready();
@@ -48,6 +51,12 @@ async function check(browser, width) {
     await ready();
     console.log(width, "Edificio sin red, ms", Date.now() - start);
     await capture("edificio");
+    for (const name of ["Piso", "Edificio"]) {
+      await button(name).click();
+      await page.getByRole("application", { name: new RegExp(name) }).waitFor();
+      await ready();
+      assert.equal(await page.locator("figure canvas").count(), 1);
+    }
     await context.setOffline(false);
     await page.getByRole("link", { name: "Probar ejemplo" }).click();
     await visible("Plano de ejemplo");
@@ -81,10 +90,35 @@ async function check(browser, width) {
   }
 }
 
+async function checkFallback(browser) {
+  const context = await browser.newContext({ baseURL, serviceWorkers: "block" });
+  try {
+    const requests = [];
+    await context.route("**/modelos/*.bin", route => {
+      requests.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 200, body: "archivo incompleto" });
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(60000);
+    await page.goto("/");
+    const ready = name => page.getByRole("application", { name }).and(page.locator('[data-ready="true"]')).waitFor();
+    await ready(/Piso/);
+    for (const name of ["Edificio", "Piso", "Edificio"]) {
+      await page.getByRole("button", { name, exact: true }).click();
+    }
+    await ready(/Edificio/);
+    assert.deepEqual(requests, ["/modelos/piso-v1.bin", "/modelos/edificio-v1.bin"]);
+    console.log("Respaldo local y cambio rápido OK");
+  } finally {
+    await context.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
     for (const width of [390, 320, 1280]) await check(browser, width);
+    await checkFallback(browser);
   } finally {
     await browser.close();
   }

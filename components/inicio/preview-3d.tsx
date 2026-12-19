@@ -31,7 +31,7 @@ export default function Preview3D({ id, title }: { id: "piso" | "edificio"; titl
     const text = exampleBuildingDxf(block);
     return [{ id: 2, name: block.fileName, text, size: text.length }];
   }, [id]);
-  const { building, failure, busy } = useBuildingAnalysis(files, options);
+  const { building, failure, busy } = useBuildingAnalysis(files, options, id);
   const floorKeys = useMemo(() => building?.floors.map(floor => floor.key) ?? [], [building]);
 
   if (unavailable || failure || !files.length) {

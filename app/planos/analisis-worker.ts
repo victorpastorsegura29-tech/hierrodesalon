@@ -14,6 +14,7 @@ import { DxfError, parseDxf, type DxfDocument } from "@/lib/planos/dxf";
 import { analyzeBuilding, type BuildingAnalysis, type BuildingOptionsInput } from "@/lib/planos/edificio";
 import { buildFloorData, SceneCache, transferablesOf, type FloorRequest } from "./visor/datos";
 import type { GeometryResponse } from "./visor/fuente";
+import { previewPaths, unpackPreview, type PreviewId } from "@/lib/planos/portada";
 
 export interface WorkerFile {
   id: number;
@@ -24,7 +25,7 @@ export interface WorkerFile {
 export type AnalysisRequest =
   /** Archivos que hay ahora (los que no vengan se olvidan). */
   | { type: "files"; files: WorkerFile[] }
-  | { type: "analyze"; id: number; fileIds: number[]; options: BuildingOptionsInput }
+  | { type: "analyze"; id: number; fileIds: number[]; options: BuildingOptionsInput; preview?: PreviewId }
   /** Piezas del visor de una planta de un análisis ya hecho. */
   | { type: "geometry"; id: number; analysisId: number; request: FloorRequest };
 
@@ -42,9 +43,21 @@ const scope = self as unknown as {
 const files = new Map<number, { name: string; text: string; document: DxfDocument | null }>();
 /** Últimos edificios medidos, con sus plantas ya preparadas para el visor. */
 const KEPT_ANALYSES = 2;
-const analyses = new Map<number, { building: BuildingAnalysis; scenes: SceneCache }>();
+const analyses = new Map<number, { building: BuildingAnalysis; scenes: SceneCache; preview?: PreviewId }>();
 
-scope.onmessage = (event) => {
+async function loadPreview(id: PreviewId) {
+  try {
+    const response = await fetch(previewPaths[id], { signal: AbortSignal.timeout(2000) });
+    if (!response.ok || !response.body) return null;
+    const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
+    return unpackPreview(id, await new Response(stream).arrayBuffer());
+  } catch {
+    // Versión anterior sin el recurso, red lenta o navegador sin descompresión.
+    return null;
+  }
+}
+
+scope.onmessage = async (event) => {
   const request = event.data;
   if (request.type === "geometry") {
     const analysis = analyses.get(request.analysisId);
@@ -66,19 +79,20 @@ scope.onmessage = (event) => {
     for (const file of request.files) if (!files.has(file.id)) files.set(file.id, { name: file.name, text: file.text, document: null });
     return;
   }
-  const { id, fileIds, options } = request;
+  const { id, fileIds, options, preview } = request;
   let current: number | null = null;
   try {
-    const sources = fileIds.map((fileId) => {
+    const cached = preview && [...analyses.values()].find(entry => entry.preview === preview);
+    const prepared = cached ? cached.building : preview ? await loadPreview(preview) : null;
+    const building = prepared ?? analyzeBuilding(fileIds.map((fileId) => {
       current = fileId;
       const file = files.get(fileId);
       if (!file) throw new Error("Falta un archivo: vuelve a subirlo.");
       file.document ??= parseDxf(file.text);
+      current = null;
       return { name: file.name, source: file.document };
-    });
-    current = null;
-    const building = analyzeBuilding(sources, options);
-    analyses.set(id, { building, scenes: new SceneCache(building) });
+    }), options);
+    analyses.set(id, cached || { building, scenes: new SceneCache(building), preview });
     for (const old of [...analyses.keys()].slice(0, -KEPT_ANALYSES)) analyses.delete(old);
     scope.postMessage({ id, building });
   } catch (problem) {
