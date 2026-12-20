@@ -10,6 +10,7 @@ import type { BuildingModelKind, ModelSelection, ViewerApi, ViewMode } from "../
 import { getEngine, type VisorDom, type VisorEvents, type VisorProps } from "./motor";
 
 export interface Visor3DProps {
+  preview?: boolean;
   building: BuildingAnalysis;
   /** Plantas que se enseñan (claves), en cualquier combinación. */
   floorKeys: readonly string[];
@@ -41,6 +42,7 @@ export interface Visor3DProps {
 function visorProps(props: Visor3DProps): VisorProps {
   return {
     building: props.building,
+    preview: props.preview,
     floorKeys: props.floorKeys,
     model: props.model,
     separated: props.separated,
@@ -101,7 +103,7 @@ export default function Visor3D(props: Visor3DProps) {
     };
   }, [apiRef]);
 
-  const { building, floorKeys, model, separated, hidden, filterBy, highlight, hiddenSymbols, selection, selectedUnit, mode, coverLeft } = props;
+  const { building, floorKeys, model, separated, hidden, filterBy, highlight, hiddenSymbols, selection, selectedUnit, mode, coverLeft, preview } = props;
   useEffect(() => {
     if (!mounted.current) return;
     const engine = getEngine();
@@ -112,8 +114,8 @@ export default function Visor3D(props: Visor3DProps) {
       onIsolateFloor: (key) => latest.current.onIsolateFloor(key),
       onUnavailable: () => latest.current.onUnavailable(),
     };
-    engine.update({ building, floorKeys, model, separated, hidden, filterBy, highlight, hiddenSymbols, selection, selectedUnit, mode, coverLeft }, events);
-  }, [building, floorKeys, model, separated, hidden, filterBy, highlight, hiddenSymbols, selection, selectedUnit, mode, coverLeft]);
+    engine.update({ building, floorKeys, model, separated, hidden, filterBy, highlight, hiddenSymbols, selection, selectedUnit, mode, coverLeft, preview }, events);
+  }, [building, floorKeys, model, separated, hidden, filterBy, highlight, hiddenSymbols, selection, selectedUnit, mode, coverLeft, preview]);
 
   return (
     <div

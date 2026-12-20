@@ -13,8 +13,8 @@ export function Hero() {
       <div aria-hidden className="bg-grid absolute inset-0 -z-10 opacity-60 [mask-image:linear-gradient(110deg,transparent_12%,black_85%)]" />
       <div className="mx-auto grid max-w-6xl items-center gap-8 px-4 py-8 sm:px-6 sm:py-12 lg:grid-cols-[1fr_1.05fr] lg:gap-10 lg:py-16 xl:py-20">
         <div>
-          <p className="label-instrument flex items-center gap-2 text-muted-foreground">
-            <Zap aria-hidden className="size-4 fill-current text-foreground dark:text-accent" />
+          <p className="flex items-center gap-2 text-[clamp(1rem,4.7vw,1.375rem)] leading-tight font-bold tracking-tight text-foreground">
+            <Zap aria-hidden className="size-[1.15em] shrink-0 fill-current text-[#45600a] dark:text-accent" />
             Electricidad y telecomunicaciones
           </p>
           <h1 className="mt-4 text-[clamp(2.35rem,10.6vw,4.5rem)] leading-[0.99] font-extrabold tracking-[-0.045em] lg:text-[clamp(3rem,5vw,4rem)]">

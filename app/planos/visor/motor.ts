@@ -180,6 +180,7 @@ export function releaseSpeed(samples: GestureSample[], end: number): { vx: numbe
 }
 
 export interface VisorProps {
+  preview?: boolean;
   building: BuildingAnalysis;
   floorKeys: readonly string[];
   model: ModelKind;
@@ -1501,7 +1502,12 @@ export class Engine {
     // Conserva al menos un píxel por píxel CSS para las líneas finas.
     // Si hay varios fotogramas lentos, baja un escalón más hasta soltar.
     const scale = this.slowFrames >= 4 ? 0.6 : 0.75;
-    const target = Math.max(1, this.pixelRatio * scale);
+    // En el lienzo pequeño de portada conservamos el muestreo de las líneas
+    // finas. El visor grande mantiene su presupuesto de píxeles habitual.
+    const compact = mobile && this.props?.preview && this.rig.width * this.rig.height <= 160_000;
+    const target = compact && this.slowFrames < 2
+      ? Math.min(1.5, this.pixelRatio)
+      : Math.max(1, this.pixelRatio * scale);
     if (target < renderer.getPixelRatio()) {
       renderer.setPixelRatio(target);
       this.shared.uPixelRatio.value = target;
@@ -1523,7 +1529,7 @@ export class Engine {
       this.lowRes = false;
       this.slowFrames = 0;
       if (mobile) this.lastFrameAt = 0;
-      renderer.setPixelRatio(this.pixelRatio);
+      if (renderer.getPixelRatio() !== this.pixelRatio) renderer.setPixelRatio(this.pixelRatio);
       this.shared.uPixelRatio.value = this.pixelRatio;
       if (this.dom) this.dom.root.dataset.resolution = "normal";
       this.invalidate();
@@ -1655,7 +1661,8 @@ export class Engine {
     const content = this.content;
     const props = this.props;
     if (!content || !props) return;
-    if (this.interior || this.viewMode === "walk") {
+    const previewBlock = props.preview && !content.building.single;
+    if (this.interior || this.viewMode === "walk" || (previewBlock && !props.separated)) {
       this.labels.hideAll();
       return;
     }
@@ -1680,6 +1687,7 @@ export class Engine {
         if (spec.y + this.lifts[spec.floorIndex] > this.cutWorldAt(spec.floorIndex) + 0.1) return false;
         // Desde arriba, los rótulos de las plantas caerían uno encima de otro.
         if (spec.kind === "floor") return !single && !oneFloor && !topView;
+        if (previewBlock) return false;
         if (onlyFloor >= 0 && spec.floorIndex !== onlyFloor) return false;
         if (spec.kind === "room") return single || oneFloor;
         if (spec.kind === "enclosure") return props.model === "telecom";

@@ -28,6 +28,8 @@ async function check(browser, width) {
     await page.goto("/");
     await ready();
     await capture("portada");
+    const heading = page.getByText("Electricidad y telecomunicaciones", { exact: true }).first();
+    assert.ok(await heading.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 16 && el.scrollWidth <= el.clientWidth));
     const box = await page.locator("figure").first().boundingBox();
     for (const name of ["Acercar", "Alejar", "Restablecer vista"]) {
       const b = await button(name).boundingBox();
@@ -51,6 +53,7 @@ async function check(browser, width) {
     await ready();
     console.log(width, "Edificio sin red, ms", Date.now() - start);
     await capture("edificio");
+    assert.equal(await page.locator("figure [data-ready=true]").getAttribute("data-labels"), "0");
     await button("Separar plantas").click();
     const stage = await page.locator("figure canvas").boundingBox();
     const join = await button("Juntar plantas").boundingBox();

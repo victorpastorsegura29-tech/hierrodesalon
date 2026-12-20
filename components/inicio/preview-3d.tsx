@@ -44,7 +44,7 @@ export default function Preview3D({ id, title, separated }: { id: "piso" | "edif
     // empieza sobre ellos también debe llegar al lienzo.
     <div className="relative size-full [&_[role=application]_button]:pointer-events-none!">
       <Visor3D
-        building={building} floorKeys={floorKeys} model="electric" separated={separated}
+        building={building} floorKeys={floorKeys} model="electric" separated={separated} preview
         hidden={hidden} hiddenSymbols={hidden} filterBy={building.single ? "circuit" : "code"}
         highlight={null} selection={null} selectedUnit={null} coverLeft={0}
         onSelect={noop} onSelectUnit={noop} onModeChange={noop} onIsolateFloor={noop}
