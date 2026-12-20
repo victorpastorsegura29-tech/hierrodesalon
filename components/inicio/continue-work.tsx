@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, History } from "lucide-react";
+import { ArrowRight, FileText, History } from "lucide-react";
 import { SESSION_CHANGE_EVENT } from "@/lib/cuentas/sesion-local";
 import type { Work } from "@/lib/obra/continuidad";
 
@@ -29,13 +29,24 @@ export function ContinueWork({ compact = false }: { compact?: boolean }) {
 
   if (compact) {
     if (!items.length) return null;
+    const dated = items.find(item => item.updated);
+    const draft = items.find(item => !item.updated);
     return (
       <div className="border-b border-border bg-muted">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 px-4 py-1 text-sm sm:px-6">
           {/* Los editores leen window.location.search al montarse. Abrir la URL completa garantiza el id correcto. */}
-          <a href={items[0].href} className="flex min-h-11 items-center gap-2 font-semibold hover:underline">
-            <History aria-hidden className="size-4" /> Continuar · {items[0].kind}
-          </a>
+          {dated && (
+            <a href={dated.href} className="flex min-h-11 items-center gap-2 font-semibold hover:underline">
+              <History aria-hidden className="size-4 shrink-0" />
+              <span>{draft ? "Último con fecha" : "Continuar"} · {dated.kind}</span>
+            </a>
+          )}
+          {draft && (
+            <a href={draft.href} className="flex min-h-11 items-center gap-2 font-semibold hover:underline">
+              <FileText aria-hidden className="size-4 shrink-0" />
+              {dated ? draft.kind : "Continuar · " + draft.kind}
+            </a>
+          )}
           <Link href="/en-la-obra#continuar" className="flex min-h-11 items-center gap-2 hover:underline">
             Ver trabajos recientes <ArrowRight aria-hidden className="size-4" />
           </Link>

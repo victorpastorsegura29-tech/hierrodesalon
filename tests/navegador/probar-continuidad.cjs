@@ -39,6 +39,20 @@ async function check(browser, width) {
     const name = "Apellidos y nombre o razón social";
     if (!await field(name).isVisible()) await page.getByRole("button", { name: "Nombre del titular", exact: true }).first().click();
     await save(name, "Obra Cinco");
+    await page.goto("/");
+    const draft = page.getByRole("link", { name: "Expediente abierto", exact: true });
+    await draft.waitFor();
+    assert.equal(await draft.getAttribute("href"), "/documentos");
+    await page.getByText("Último con fecha · Parte de trabajo").waitFor();
+    assert.equal(await page.getByText("Obra Cinco").count(), 0);
+    await page.goto("/presupuesto");
+    await save("Obra", "Reforma posterior");
+    await page.goto("/");
+    await draft.waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.getByText("Último con fecha · Presupuesto").click();
+    await field("Obra").waitFor();
+    assert.equal(await field("Obra").inputValue(), "Reforma posterior");
     await page.goto("/en-la-obra");
     await recent.getByText("Obra Cinco").waitFor();
     if (width === 390) {
