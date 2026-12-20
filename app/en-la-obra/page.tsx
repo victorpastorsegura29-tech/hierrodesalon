@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/inicio/page-header";
 import { WorkTools } from "@/components/inicio/work-tools";
+import { ContinueWork } from "@/components/inicio/continue-work";
 
 export const metadata: Metadata = {
   title: "Herramientas para la obra",
@@ -18,6 +19,7 @@ export default function EnLaObraPage() {
         title="Para el día a día, desde el móvil"
         intro="Herramientas pequeñas para lo que se apunta y se entrega a pie de obra."
       />
+      <ContinueWork />
       <WorkTools />
     </div>
   );

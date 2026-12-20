@@ -3,6 +3,7 @@ import { BookOpenCheck, EyeOff, ListChecks, UserX } from "lucide-react";
 import { JsonLd } from "@/components/confianza/json-ld";
 import { RecentCalcsStrip } from "@/components/historial/saved-list";
 import { Hero } from "@/components/inicio/hero";
+import { ContinueWork } from "@/components/inicio/continue-work";
 import { Section } from "@/components/inicio/section";
 import { StartHere } from "@/components/inicio/start-here";
 import { Reveal } from "@/components/ui/reveal";
@@ -65,6 +66,7 @@ export default function HomePage() {
           logo: `${siteConfig.url}/iconos/icon-512.png`,
         }}
       />
+      <ContinueWork compact />
       <Hero />
 
       {/* Solo aparece si ya hay cálculos guardados en este dispositivo */}
