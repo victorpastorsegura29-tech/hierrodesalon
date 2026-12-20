@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import { FileDown, PackagePlus, PenLine, Plus, Trash2, Unlock } from "lucide-react";
 import { TextAreaField, TextField } from "@/components/agenda/campos";
 import { MeasureField } from "@/components/calculadora/measure-field";
@@ -130,20 +131,16 @@ function PartesEditor() {
   const branding = usePdfBranding(sync.inPaidProject(order));
   const { changed: syncChanged } = sync;
 
-  // Se guarda solo, un momento después de cada cambio
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      // Un parte nuevo sin tocar no se guarda: no hay nada en él
-      if (isoAt(order.updatedAt) <= NEVER) return;
-      const next = upsertWorkOrder(loadOrders(), order);
-      const problem = saveLocal(WORK_ORDERS_STORAGE_KEY, JSON.stringify(next));
-      setSaveError(problem);
-      if (problem !== null) return;
-      setOrders(next);
-      syncChanged(order);
-    }, 400);
-    return () => window.clearTimeout(timer);
+  const save = useCallback(() => {
+    const next = upsertWorkOrder(loadOrders(), order);
+    const problem = saveLocal(WORK_ORDERS_STORAGE_KEY, JSON.stringify(next));
+    setSaveError(problem);
+    if (problem !== null) return false;
+    setOrders(next);
+    syncChanged(order);
+    return true;
   }, [order, syncChanged]);
+  const { flush, discard } = usePendingSave(!orders.includes(order) && isoAt(order.updatedAt) > NEVER ? save : null);
 
   // Lo que llega de la cuenta (otro dispositivo): se vuelve a leer la lista y, si toca al parte abierto, se cambia
   const openId = useRef(order.id);
@@ -155,6 +152,7 @@ function PartesEditor() {
       const detail = (event as CustomEvent<ListSyncDetail>).detail;
       if (detail?.kind !== "parte") return;
       const next = loadOrders();
+      if (detail.removed.includes(openId.current)) discard();
       setOrders(next);
       setOrder((current) => {
         if (detail.removed.includes(current.id)) return next[0] ?? emptyWorkOrder(next, todayIso());
@@ -170,7 +168,7 @@ function PartesEditor() {
     };
     window.addEventListener(LIST_SYNC_EVENT, onSync);
     return () => window.removeEventListener(LIST_SYNC_EVENT, onSync);
-  }, []);
+  }, [discard]);
 
   const change = (recipe: (draft: WorkOrder) => void) =>
     setOrder((current) => {
@@ -191,8 +189,9 @@ function PartesEditor() {
     setPendingSignature(null);
     setSigner("");
   };
-  const newOrder = () => open(emptyWorkOrder(loadOrders(), todayIso()));
+  const newOrder = () => { if (flush()) open(emptyWorkOrder(loadOrders(), todayIso())); };
   const deleteOrder = () => {
+    discard();
     const next = loadOrders().filter((item) => item.id !== order.id);
     try {
       window.localStorage.setItem(WORK_ORDERS_STORAGE_KEY, JSON.stringify(next));
@@ -292,7 +291,7 @@ function PartesEditor() {
                 value={order.id}
                 onChange={(event) => {
                   const found = orders.find((item) => item.id === event.target.value);
-                  if (found) open(found);
+                  if (found && flush()) open(found);
                 }}
                 className="h-[3.25rem] rounded-control border-[1.5px] border-input bg-card px-3 text-base"
               >

@@ -38,7 +38,8 @@ import {
   upsertReport,
   type TestReport,
 } from "@/lib/acta/acta";
-import { saveLocal } from "@/lib/dispositivo/guardar";
+import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
+import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import { currentBrand } from "@/lib/marca/almacen";
 import { fillInstaller } from "@/lib/marca/marca";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY, type PlanExtract } from "@/lib/planos/extracto";
@@ -330,16 +331,14 @@ function Editor({ assetBase }: { assetBase: string }) {
   const { result, documentation } = set;
 
   // Borrador en el dispositivo
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(dossier));
-      } catch {
-        // Sin sitio o en modo privado: se sigue trabajando sin guardar
-      }
-    }, 400);
-    return () => window.clearTimeout(timer);
+  const [draftError, setDraftError] = useState<LocalSaveProblem | null>(null);
+  const saveDraft = useCallback(() => {
+    const problem = saveLocal(STORAGE_KEY, JSON.stringify(dossier));
+    setDraftError(problem);
+    return problem === null;
   }, [dossier]);
+  // Leer un borrador no es editarlo. Otra pestaña puede haberlo cambiado al salir.
+  const { flush } = usePendingSave(dossier === initial.dossier && !initial.planImport ? null : saveDraft);
 
   // El acta ya se ha aplicado: se borra para que recargar no la vuelva a traer
   useEffect(() => {
@@ -434,6 +433,7 @@ function Editor({ assetBase }: { assetBase: string }) {
 
   // Lo que falta para que la memoria y el boletín salgan completos
   const missing = useMemo(() => missingData(deferred, { inspectionRequired: documentation.inspection.required }), [deferred, documentation.inspection.required]);
+  const missingText = missing.length === 1 ? "Falta 1 dato" : `Faltan ${missing.length} datos`;
 
   /** Lleva hasta el campo de un dato que falta: abre su apartado, lo enseña y le pone el foco. */
   const jumpToField = (item: MissingItem) => {
@@ -526,6 +526,8 @@ function Editor({ assetBase }: { assetBase: string }) {
   const tight = result.checks.filter((check) => check.status === "limite");
   const passed = result.checks.filter((check) => check.status === "cumple");
   const isExample = dossier.holder.name === EXAMPLE_HOLDER;
+  const showTechnicalStatus = missing.length === 0 || failing.length + tight.length > 0;
+  const technicalStatus = result.checks.length > 0 ? result.status : null;
   const worstCircuit = result.circuits.reduce<number | null>((worst, entry) => (entry.line.dropPercent !== null && (worst === null || entry.line.dropPercent > worst) ? entry.line.dropPercent : worst), null);
 
   const sectionBody = (id: SectionId) => {
@@ -601,6 +603,16 @@ function Editor({ assetBase }: { assetBase: string }) {
           </button>
         ) : null}
       </div>
+      {draftError && (
+        <div role="alert" className="sticky top-16 z-20 mb-4 rounded-card border border-border bg-card p-3 text-sm shadow-raised">
+          <strong>No se ha guardado el último cambio en este dispositivo.</strong>{" "}
+          {draftError === "lleno" ? "No queda espacio." : "El navegador ha bloqueado el guardado."} Guarda una copia antes de salir.
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="compact" onClick={saveCopy}>Guardar copia</Button>
+            <Button variant="outline" size="compact" onClick={flush}>Reintentar</Button>
+          </div>
+        </div>
+      )}
       {fileError ? (
         <Notice tone="warn" className="mb-4">
           {fileError}
@@ -691,9 +703,9 @@ function Editor({ assetBase }: { assetBase: string }) {
             </FormSection>
           ))}
           <p className="px-1 text-xs leading-snug text-muted-foreground">
-            {project.link
+            {!draftError && (project.link
               ? "El expediente se guarda en este dispositivo y, como proyecto, en tu cuenta."
-              : "El expediente se guarda solo en este dispositivo y no se envía a ningún sitio."}{" "}
+              : "El expediente se guarda solo en este dispositivo y no se envía a ningún sitio.")}{" "}
             {DISCLAIMER}
           </p>
         </div>
@@ -701,8 +713,14 @@ function Editor({ assetBase }: { assetBase: string }) {
         {/* Resultado y documentos */}
         <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100dvh-6rem)] lg:flex-col lg:gap-4 lg:space-y-0">
           <section id="resultado" aria-label="Resultado" className="scroll-mt-24 rounded-card border border-border bg-card p-4 shadow-card lg:max-h-[38dvh] lg:shrink-0 lg:overflow-y-auto">
+            {isExample ? <p className="mb-2 font-semibold">Datos de ejemplo</p> : missing.length > 0 && (
+              <button type="button" className="mb-2 min-h-11 text-left font-semibold underline underline-offset-4" onClick={() => scrollTo("papeleo-titulo")}>
+                Expediente incompleto · {missingText}
+              </button>
+            )}
+            <h3 className="mb-2 text-sm font-semibold">Comprobaciones técnicas</h3>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <StatusLight status={result.checks.length > 0 ? result.status : null} />
+              {showTechnicalStatus && <StatusLight status={technicalStatus} />}
               <p className="min-w-0 flex-1 text-sm leading-snug text-muted-foreground">
                 {result.checks.length === 0
                   ? "Rellena el cuadro y los circuitos para ver las comprobaciones."
@@ -757,9 +775,9 @@ function Editor({ assetBase }: { assetBase: string }) {
       {/* En el móvil, el resultado y el acceso a los documentos van siempre a la vista, abajo */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-raised lg:hidden">
         <div className="mx-auto flex max-w-6xl items-center gap-3">
-          <button type="button" onClick={() => scrollTo("resultado")} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left">
-            <StatusLight status={result.checks.length > 0 ? result.status : null} size="sm" />
-            {failing.length + tight.length > 0 ? <span className="truncate text-xs text-muted-foreground">{failing.length + tight.length} por revisar</span> : null}
+          <button type="button" onClick={() => scrollTo(isExample || showTechnicalStatus ? "resultado" : "papeleo-titulo")} className="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center gap-1 text-left">
+            <span className="text-sm font-semibold">{isExample ? "Ejemplo" : missing.length ? missingText : "Comprobaciones"}</span>
+            {showTechnicalStatus && <StatusLight status={technicalStatus} size="sm" />}
           </button>
           <Button size="compact" onClick={() => scrollTo("documentos")}>
             <FileText aria-hidden />
