@@ -124,6 +124,7 @@ export function DishPointingCalculator() {
 
   return (
     <CalculatorWorkspace
+      inputs={parsed.data}
       form={
         <>
           <div className="grid gap-2">

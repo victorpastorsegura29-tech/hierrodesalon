@@ -3,6 +3,9 @@ import { Notice } from "./notice";
 
 /** Aviso de que los datos de la línea vienen de otra calculadora y qué falta por poner. */
 export function PrefillNotice({ prefill, missingLength }: { prefill: LinePrefill; missingLength: boolean }) {
+  if (prefill.origin === "Cálculo guardado") {
+    return <Notice title="Cálculo guardado">Revisa los datos recuperados. Los cálculos antiguos pueden tener opciones sin guardar.</Notice>;
+  }
   const brought = [
     prefill.powerW !== undefined && "la potencia",
     prefill.sectionMm2 !== undefined && "la sección",

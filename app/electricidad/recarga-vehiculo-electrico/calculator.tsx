@@ -188,6 +188,7 @@ export function EvChargingCalculator() {
 
   return (
     <CalculatorWorkspace
+      inputs={parsed.data}
       form={
         <>
           <SegmentedField label="Dónde va la recarga" options={modeOptions} value={mode} onChange={setMode} />

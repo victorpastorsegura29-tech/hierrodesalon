@@ -51,6 +51,7 @@ export function ConduitCalculator() {
 
   return (
     <CalculatorWorkspace
+      inputs={parsed.data}
       notice={
         outcome && !outcome.ok ? (
           <Notice tone="warn" title="Fuera de la tabla">

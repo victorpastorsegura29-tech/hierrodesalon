@@ -75,7 +75,7 @@ const REVIEW_TEXT: Record<CircuitsPrefill["review"][number], string> = {
 };
 
 const chainLinkClass =
-  "inline-flex min-h-9 items-center justify-center rounded-control border border-input bg-card px-2 text-[0.8125rem] font-semibold whitespace-nowrap text-foreground transition-colors hover:bg-muted";
+  "relative inline-flex min-h-9 items-center justify-center rounded-control border border-input bg-card px-2 text-[0.8125rem] font-semibold whitespace-nowrap text-foreground transition-colors hover:bg-muted";
 
 /**
  * Calculadora E5 con los datos de la dirección: una vivienda completa
@@ -173,6 +173,14 @@ export function DwellingCircuitsCalculator({ dwelling = null, forecast = null }:
 
   return (
     <CalculatorWorkspace
+      inputs={parsed.data}
+      origin={dwelling ? "Guardado" : forecast ? "Datos recibidos" : "Ejemplo"}
+      clearExample={() => {
+        setSurface("");
+        setLightPoints("");
+        setGeneralSockets("");
+        setWetSockets("");
+      }}
       notice={
         forecast ? (
           <Notice title="Datos traídos de la previsión de cargas">

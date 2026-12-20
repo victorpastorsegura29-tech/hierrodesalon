@@ -30,8 +30,11 @@ async function check(browser, width) {
     await page.getByRole("link", { name: /Caída de tensión REBT/ }).first().click();
     const length = page.getByLabel("Longitud", { exact: true });
     await length.waitFor();
+    const bar = page.locator("[data-result-bar]");
+    await bar.getByText("Ejemplo", { exact: true }).waitFor();
     assert.equal((await history()).length, 0);
     await length.fill("100");
+    assert.equal(await bar.getByText("Ejemplo", { exact: true }).count(), 0);
     await page.getByText("9,45", { exact: true }).first().waitFor();
     // Navegación interna antes de que transcurran los 2,5 s de autoguardado.
     if (width < 1024) {
@@ -48,7 +51,9 @@ async function check(browser, width) {
     await page.getByRole("link", { name: "Abrir Caída de tensión", exact: true }).click();
     await length.waitFor();
     await page.waitForFunction(() => [...document.querySelectorAll("label")].some(label => label.textContent.trim() === "Longitud" && document.getElementById(label.htmlFor)?.value === "100"));
+    await bar.getByText("Guardado", { exact: true }).waitFor();
     await length.fill("25,5");
+    assert.equal(await bar.getByText("Guardado", { exact: true }).count(), 0);
     await page.getByText("2,41", { exact: true }).first().waitFor();
     // Salida mediante navegación de documento (pagehide).
     await page.goto("/guardados");

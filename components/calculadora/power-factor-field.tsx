@@ -30,9 +30,9 @@ const powerFactorSuggestions = ["1", "0,9", "0,85", "0,8"];
  * típico en el campo; escribir otro número a mano no borra el tipo, porque
  * sigue siendo ese aparato (y sus reglas de la norma siguen valiendo).
  */
-export function usePowerFactorField(initialText = "0,9") {
+export function usePowerFactorField(initialText = "0,9", initialChoice?: string | null) {
   const [text, setText] = useState(initialText);
-  const [choice, setChoice] = useState<LoadTypeChoice>("");
+  const [choice, setChoice] = useState<LoadTypeChoice>(() => LOAD_TYPE_ORDER.find(id => id === initialChoice) ?? "");
   const choose = (next: LoadTypeChoice) => {
     setChoice(next);
     if (next !== "") setText(formatCompact(LOAD_TYPES[next].powerFactor));

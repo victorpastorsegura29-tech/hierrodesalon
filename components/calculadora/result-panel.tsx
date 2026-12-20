@@ -1,6 +1,7 @@
 "use client";
 
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
+import { InputOrigin } from "./calculator-workspace";
 import { ChevronUp, Copy, FileDown, FolderPlus, Lightbulb, Share2, TriangleAlert } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Disclaimer } from "@/components/confianza/disclaimer";
@@ -125,6 +126,7 @@ export function ResultPanel({
   reopenQuery,
 }: ResultPanelProps) {
   const screenId = useId();
+  const origin = useContext(InputOrigin);
   const actionsId = useId();
   const toast = useToast();
   const isDesktop = useIsDesktop();
@@ -311,11 +313,14 @@ export function ResultPanel({
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5 lg:pb-1">
-                <StatusStamp
-                  key={gesture.stampRun}
-                  status={result ? result.status : null}
-                  landing={gesture.stampRun > 0}
-                />
+                <div className="flex flex-col items-center gap-1">
+                  {origin && <span className="text-xs font-bold text-on-display">{origin}</span>}
+                  <StatusStamp
+                    key={gesture.stampRun}
+                    status={result ? result.status : null}
+                    landing={gesture.stampRun > 0}
+                  />
+                </div>
                 <ChevronUp
                   aria-hidden
                   className={cn(
@@ -338,6 +343,7 @@ export function ResultPanel({
 
             {/* Anuncio para lectores de pantalla cada vez que cambia el resultado */}
             <p className="sr-only" role="status">
+              {origin && origin + ". "}
               {result && meta
                 ? `${result.label}: ${finalValueText} ${result.unit}. ${result.status === "informativo" ? "" : meta.label}`
                 : emptyMessage}

@@ -218,6 +218,7 @@ export function SelfConsumptionCalculator() {
 
   return (
     <CalculatorWorkspace
+      inputs={[view, energyParsed.data, inverterParsed.data]}
       form={
         <>
           <SegmentedField label="Qué quieres calcular" options={viewOptions} value={view} onChange={setView} />

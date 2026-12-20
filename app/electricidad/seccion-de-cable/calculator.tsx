@@ -17,7 +17,8 @@ import {
   INSTALLATION_METHODS,
   type CableSectionResult,
 } from "@/lib/calc/seccion-cable";
-import { lineFromQuery, lineToQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
+import { lineFromQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
+import { savedLineOptions, savedLineQuery, type SavedLineOptions } from "@/lib/enlaces/linea-guardada";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import { INSTALLATION_METHOD_NAMES, type AmpacityData, type InstallationMethod } from "@/lib/normativa/intensidades";
 import {
@@ -72,34 +73,35 @@ interface CableSectionCalculatorProps {
   demo: boolean;
   /** Datos traídos de otra calculadora por la dirección. */
   prefill?: LinePrefill | null;
+  saved?: SavedLineOptions;
 }
 
 /** Calculadora E2 con los datos que traiga la dirección (circuitos de la vivienda, previsión de cargas). */
 export function CableSectionTool(props: Omit<CableSectionCalculatorProps, "prefill">) {
   return (
     <FromQuery fallback={<CableSectionCalculator {...props} />}>
-      {(params) => <CableSectionCalculator {...props} prefill={lineFromQuery(params)} />}
+      {(params) => <CableSectionCalculator {...props} prefill={lineFromQuery(params)} saved={savedLineOptions(params)} />}
     </FromQuery>
   );
 }
 
 /** Calculadora E2 · Sección de cable. El resultado se recalcula al escribir. */
-export function CableSectionCalculator({ data, demo, prefill = null }: CableSectionCalculatorProps) {
+export function CableSectionCalculator({ data, demo, prefill = null, saved }: CableSectionCalculatorProps) {
   // Si los datos vienen de otra calculadora, la longitud queda vacía: solo la sabe quien está en la obra.
   const [lineType, setLineType] = useState<LineType>(prefill?.lineType ?? "singlePhase");
-  const [loadKind, setLoadKind] = useState<LoadKind>("power");
-  const power = usePowerField(prefill?.powerW !== undefined ? toFieldText(prefill.powerW) : "3680");
-  const [current, setCurrent] = useState("16");
-  const [powerFactor, setPowerFactor] = useState("1");
+  const [loadKind, setLoadKind] = useState<LoadKind>(saved?.current ? "current" : "power");
+  const power = usePowerField(saved?.power ?? (prefill?.powerW !== undefined ? toFieldText(prefill.powerW) : saved ? "" : "3680"), saved?.unit);
+  const [current, setCurrent] = useState(saved?.current ?? "16");
+  const [powerFactor, setPowerFactor] = useState(saved?.factor ?? "1");
   const [length, setLength] = useState(
-    prefill?.lengthM !== undefined ? toFieldText(prefill.lengthM) : prefill ? "" : "25",
+    saved?.length ?? (prefill?.lengthM !== undefined ? toFieldText(prefill.lengthM) : prefill ? "" : "25"),
   );
-  const [material, setMaterial] = useState<ConductorMaterial>("copper");
-  const [insulation, setInsulation] = useState<Insulation>("PVC");
+  const [material, setMaterial] = useState<ConductorMaterial>(saved?.material ?? "copper");
+  const [insulation, setInsulation] = useState<Insulation>(saved?.insulation ?? "PVC");
   const [stretch, setStretch] = useState<InstallationStretch>(prefill?.stretch ?? "dwelling");
-  const [method, setMethod] = useState<InstallationMethod>("B1");
-  const [ambient, setAmbient] = useState(REFERENCE);
-  const [grouped, setGrouped] = useState("1");
+  const [method, setMethod] = useState<InstallationMethod>(INSTALLATION_METHODS.find(item => item === saved?.method) ?? "B1");
+  const [ambient, setAmbient] = useState(saved?.ambient ?? REFERENCE);
+  const [grouped, setGrouped] = useState(saved?.grouped ?? "1");
 
   // Solo se ofrecen los materiales y los métodos que tienen tabla cargada.
   // Si al cambiar otro dato la opción elegida deja de existir, se toma la primera que quede.
@@ -203,6 +205,13 @@ export function CableSectionCalculator({ data, demo, prefill = null }: CableSect
 
   return (
     <CalculatorWorkspace
+      inputs={parsed.data}
+      origin={saved ? "Guardado" : prefill ? "Datos recibidos" : "Ejemplo"}
+      clearExample={() => {
+        power.setText("");
+        setCurrent("");
+        setLength("");
+      }}
       notice={
         prefill && !demo ? (
           <PrefillNotice prefill={{ ...prefill, sectionMm2: undefined }} missingLength={length.trim() === ""} />
@@ -322,12 +331,15 @@ export function CableSectionCalculator({ data, demo, prefill = null }: CableSect
         <ResultPanel
           result={result}
           recommendation={recommendation}
-          reopenQuery={lineToQuery({
+          reopenQuery={savedLineQuery({
             lineType,
             powerW: loadKind === "power" ? (power.watts ?? undefined) : undefined,
             lengthM: lengthM ?? undefined,
             stretch,
-            origin: "Cálculo guardado",
+          }, {
+            amp: loadKind === "current" ? current : "", pot: loadKind === "power" ? power.text : "",
+            unidad: power.unit, cos: powerFactor, mat: materialValue, ais: insulation,
+            met: methodValue, temp: ambientValue, grupo: grouped,
           })}
           secondary={
             result
