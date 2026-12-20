@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import { useRouter } from "next/navigation";
 import { ClipboardCheck, FileDown, Plus, Trash2 } from "lucide-react";
 import { TextAreaField, TextField } from "@/components/agenda/campos";
@@ -109,20 +110,16 @@ function ActaEditor() {
   const branding = usePdfBranding(sync.inPaidProject(report));
   const { changed: syncChanged } = sync;
 
-  // Se guarda solo, un momento después de cada cambio
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      // Un acta nueva sin tocar no se guarda: no hay nada en ella
-      if (isoAt(report.updatedAt) <= NEVER) return;
-      const next = upsertReport(loadReports(), report);
-      const problem = saveLocal(REPORTS_STORAGE_KEY, JSON.stringify(next));
-      setSaveError(problem);
-      if (problem !== null) return;
-      setReports(next);
-      syncChanged(report);
-    }, 400);
-    return () => window.clearTimeout(timer);
+  const save = useCallback(() => {
+    const next = upsertReport(loadReports(), report);
+    const problem = saveLocal(REPORTS_STORAGE_KEY, JSON.stringify(next));
+    setSaveError(problem);
+    if (problem !== null) return false;
+    setReports(next);
+    syncChanged(report);
+    return true;
   }, [report, syncChanged]);
+  const { flush, discard } = usePendingSave(!reports.includes(report) && isoAt(report.updatedAt) > NEVER ? save : null);
 
   // Lo que llega de la cuenta (otro dispositivo): se vuelve a leer la lista y, si toca al acta abierta, se cambia
   const openId = useRef(report.id);
@@ -134,6 +131,7 @@ function ActaEditor() {
       const detail = (event as CustomEvent<ListSyncDetail>).detail;
       if (detail?.kind !== "acta") return;
       const next = loadReports();
+      if (detail.removed.includes(openId.current)) discard();
       setReports(next);
       setReport((current) => {
         if (detail.removed.includes(current.id)) return next[0] ?? emptyReport(todayIso());
@@ -145,7 +143,7 @@ function ActaEditor() {
     };
     window.addEventListener(LIST_SYNC_EVENT, onSync);
     return () => window.removeEventListener(LIST_SYNC_EVENT, onSync);
-  }, []);
+  }, [discard]);
 
   const change = (recipe: (draft: TestReport) => void) =>
     setReport((current) => {
@@ -169,8 +167,9 @@ function ActaEditor() {
   const pending = evaluation.checks.filter((check) => check.status === "pendiente").length;
   const failing = evaluation.checks.filter((check) => check.status === "no-cumple");
 
-  const newReport = () => setReport(emptyReport(todayIso()));
+  const newReport = () => { if (flush()) setReport(emptyReport(todayIso())); };
   const deleteReport = () => {
+    discard();
     const next = loadReports().filter((item) => item.id !== report.id);
     try {
       window.localStorage.setItem(REPORTS_STORAGE_KEY, JSON.stringify(next));
@@ -250,7 +249,7 @@ function ActaEditor() {
                 value={report.id}
                 onChange={(event) => {
                   const found = reports.find((item) => item.id === event.target.value);
-                  if (found) setReport(found);
+                  if (found && flush()) setReport(found);
                 }}
                 className="h-[3.25rem] rounded-control border-[1.5px] border-input bg-card px-3 text-base"
               >
