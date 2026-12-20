@@ -94,6 +94,7 @@ export function PowerCalculator() {
 
   return (
     <CalculatorWorkspace
+      inputs={parsed.data}
       form={
         <>
           <SegmentedField label="Qué quieres calcular" options={unknownOptions} value={solveFor} onChange={setSolveFor} />

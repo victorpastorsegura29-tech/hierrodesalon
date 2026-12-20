@@ -170,6 +170,7 @@ export function SignalLevelsCalculator() {
 
   return (
     <CalculatorWorkspace
+      inputs={parsed.data}
       form={
         <>
           <fieldset className="min-w-0" data-report-heading="Cabecera y cable">

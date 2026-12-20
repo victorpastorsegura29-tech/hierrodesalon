@@ -53,6 +53,7 @@ export function SignalUnitsCalculator() {
 
   return (
     <CalculatorWorkspace
+      inputs={parsed.data}
       form={
         <>
           <NumberField

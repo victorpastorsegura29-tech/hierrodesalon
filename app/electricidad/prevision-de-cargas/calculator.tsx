@@ -170,6 +170,7 @@ export function LoadForecastCalculator() {
 
   return (
     <CalculatorWorkspace
+      inputs={parsed.data}
       detailTitle="Siguiente paso"
       detail={
         nextSteps.length > 0 ? (

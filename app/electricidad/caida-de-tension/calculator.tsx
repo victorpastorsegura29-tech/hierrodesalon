@@ -23,7 +23,8 @@ import {
 } from "@/lib/calc/caida-tension";
 import type { SecondaryValue } from "@/components/calculadora/result-panel";
 import { dischargeMaxLampPower, dischargeMinimumCurrent, dischargeMinimumVA } from "@/lib/cargas/tipos-de-carga";
-import { lineFromQuery, lineToQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
+import { lineFromQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
+import { savedLineOptions, savedLineQuery, type SavedLineOptions } from "@/lib/enlaces/linea-guardada";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import { DISCHARGE_LAMP_VA_PER_W } from "@/lib/normativa/receptores";
 import {
@@ -119,7 +120,7 @@ const MUST_BE_POSITIVE = "Tiene que ser mayor que cero.";
 export function VoltageDropTool() {
   return (
     <FromQuery fallback={<VoltageDropCalculator />}>
-      {(params) => <VoltageDropCalculator prefill={lineFromQuery(params)} question={questionFromParams(params)} />}
+      {(params) => <VoltageDropCalculator prefill={lineFromQuery(params)} question={questionFromParams(params)} saved={savedLineOptions(params)} />}
     </FromQuery>
   );
 }
@@ -128,7 +129,9 @@ export function VoltageDropTool() {
 export function VoltageDropCalculator({
   prefill = null,
   question: initialQuestion = "drop",
+  saved,
 }: {
+  saved?: SavedLineOptions;
   prefill?: LinePrefill | null;
   question?: DropQuestion;
 }) {
@@ -136,16 +139,16 @@ export function VoltageDropCalculator({
   // Valores por defecto: los más habituales, para que haya resultado al abrir.
   // Si vienen de otra calculadora, la longitud queda vacía: solo la sabe quien está en la obra.
   const [lineType, setLineType] = useState<LineType>(prefill?.lineType ?? "singlePhase");
-  const [loadKind, setLoadKind] = useState<LoadKind>("power");
-  const power = usePowerField(prefill?.powerW !== undefined ? toFieldText(prefill.powerW) : "3000");
-  const [current, setCurrent] = useState("16");
-  const powerFactor = usePowerFactorField("0,9");
+  const [loadKind, setLoadKind] = useState<LoadKind>(saved?.current ? "current" : "power");
+  const power = usePowerField(saved?.power ?? (prefill?.powerW !== undefined ? toFieldText(prefill.powerW) : saved ? "" : "3000"), saved?.unit);
+  const [current, setCurrent] = useState(saved?.current ?? "16");
+  const powerFactor = usePowerFactorField(saved?.factor ?? "0,9", saved?.appliance);
   const [length, setLength] = useState(
-    prefill?.lengthM !== undefined ? toFieldText(prefill.lengthM) : prefill ? "" : "25",
+    saved?.length ?? (prefill?.lengthM !== undefined ? toFieldText(prefill.lengthM) : prefill ? "" : "25"),
   );
-  const [section, setSection] = useState(prefill?.sectionMm2 !== undefined ? toFieldText(prefill.sectionMm2) : "2,5");
-  const [material, setMaterial] = useState<ConductorMaterial>("copper");
-  const [insulation, setInsulation] = useState<Insulation>("PVC");
+  const [section, setSection] = useState(saved?.section ?? (prefill?.sectionMm2 !== undefined ? toFieldText(prefill.sectionMm2) : "2,5"));
+  const [material, setMaterial] = useState<ConductorMaterial>(saved?.material ?? "copper");
+  const [insulation, setInsulation] = useState<Insulation>(saved?.insulation ?? "PVC");
   const [stretch, setStretch] = useState<InstallationStretch>(prefill?.stretch ?? "dwelling");
 
   const currentA = parseDecimal(current);
@@ -230,13 +233,16 @@ export function VoltageDropCalculator({
 
   // Para volver a abrir el cálculo desde «Guardados» con los mismos datos
   const reopenQuery = [
-    lineToQuery({
+    savedLineQuery({
       lineType,
       powerW: loadKind === "power" && question !== "power" ? (power.watts ?? undefined) : undefined,
       lengthM: question !== "length" ? (lengthM ?? undefined) : undefined,
       sectionMm2: sectionMm2 ?? undefined,
       stretch,
-      origin: "Cálculo guardado",
+    }, {
+      amp: loadKind === "current" && question !== "power" ? current : "",
+      pot: loadKind === "power" && question !== "power" ? power.text : "",
+      unidad: power.unit, cos: powerFactor.text, aparato: powerFactor.choice, mat: material, ais: insulation,
     }),
     question === "length" ? "q=longitud" : question === "power" ? "q=potencia" : "",
   ]
@@ -278,6 +284,14 @@ export function VoltageDropCalculator({
 
   return (
     <CalculatorWorkspace
+      inputs={reopenQuery}
+      origin={saved ? "Guardado" : prefill ? "Datos recibidos" : "Ejemplo"}
+      clearExample={() => {
+        power.setText("");
+        setCurrent("");
+        setLength("");
+        setSection("");
+      }}
       notice={
         prefill ? (
           <PrefillNotice prefill={prefill} missingLength={question !== "length" && length.trim() === ""} />

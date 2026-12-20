@@ -49,6 +49,7 @@ function SavedCalcCard({ entry, editable = false }: SavedCalcCardProps) {
             {entry.valueText} <span className="text-base font-medium text-muted-foreground">{entry.unit}</span>
           </p>
           <p className="text-sm text-muted-foreground">{entry.label}</p>
+          {!entry.query && <p className="mt-1 text-xs text-muted-foreground">Solo se guardó el resultado. La calculadora se abrirá con el ejemplo.</p>}
         </div>
         {entry.status !== "informativo" ? (
           <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold", meta.softClass, meta.textClass)}>
@@ -92,7 +93,7 @@ function SavedCalcCard({ entry, editable = false }: SavedCalcCardProps) {
             href={reopenHref(entry)}
             className="inline-flex min-h-10 items-center gap-1.5 rounded-control border-[1.5px] border-input px-3 text-sm font-semibold text-foreground hover:bg-muted"
           >
-            Abrir
+            {entry.query ? "Abrir" : "Nuevo"}
             <span className="sr-only"> {entry.name}</span>
             <ArrowRight aria-hidden className="size-4" />
           </Link>

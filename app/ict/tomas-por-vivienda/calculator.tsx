@@ -110,6 +110,7 @@ export function OutletsCalculator() {
 
   return (
     <CalculatorWorkspace
+      inputs={parsed.data}
       form={
         <>
           <SegmentedField label="Tipo de inmueble" options={propertyOptions} value={propertyType} onChange={setPropertyType} />
