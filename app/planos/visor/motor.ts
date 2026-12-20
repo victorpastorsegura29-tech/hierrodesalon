@@ -1493,13 +1493,19 @@ export class Engine {
       else this.slowFrames = Math.max(0, this.slowFrames - 1);
     }
     const mobile = this.quality?.name === "movil" || this.quality?.name === "ligera";
-    if (!this.lowRes && (mobile || this.slowFrames >= 1)) {
+    if (!this.lowRes && (mobile || this.slowFrames >= 2)) {
       this.lowRes = true;
-      renderer.setPixelRatio(Math.max(0.5, this.pixelRatio * 0.5));
-      this.shared.uPixelRatio.value = renderer.getPixelRatio();
       if (this.dom) this.dom.root.dataset.resolution = "baja";
     }
     if (!this.lowRes) return;
+    // Conserva al menos un píxel por píxel CSS para las líneas finas.
+    // Si hay varios fotogramas lentos, baja un escalón más hasta soltar.
+    const scale = this.slowFrames >= 4 ? 0.6 : 0.75;
+    const target = Math.max(1, this.pixelRatio * scale);
+    if (target < renderer.getPixelRatio()) {
+      renderer.setPixelRatio(target);
+      this.shared.uPixelRatio.value = target;
+    }
     if (this.settleTimer) window.clearTimeout(this.settleTimer);
     const restore = () => {
       this.settleTimer = 0;

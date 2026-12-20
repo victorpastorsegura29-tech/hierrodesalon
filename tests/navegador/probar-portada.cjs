@@ -51,6 +51,12 @@ async function check(browser, width) {
     await ready();
     console.log(width, "Edificio sin red, ms", Date.now() - start);
     await capture("edificio");
+    await button("Separar plantas").click();
+    const stage = await page.locator("figure canvas").boundingBox();
+    const join = await button("Juntar plantas").boundingBox();
+    assert.ok(join.y >= stage.y + stage.height - 1);
+    await capture("separadas");
+    await button("Juntar plantas").click();
     for (const name of ["Piso", "Edificio"]) {
       await button(name).click();
       await page.getByRole("application", { name: new RegExp(name) }).waitFor();
@@ -152,6 +158,7 @@ async function checkMobileMotion(browser) {
       await touch("touchMove", gesture.move);
       await waitResolution("baja");
       assert.ok(await canvasWidth() < fullWidth);
+      assert.ok(await canvasWidth() >= Math.floor(fullWidth * 0.6));
       assert.equal(await viewer.getAttribute("data-detalle"), "lejos+sin-piezas");
       await page.waitForTimeout(600);
       await touch("touchEnd", []);

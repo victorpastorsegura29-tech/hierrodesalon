@@ -17,7 +17,7 @@ const controls = [
   { label: "Restablecer vista", icon: RotateCcw, run: (api: ViewerApi) => api.reset() },
 ];
 
-export default function Preview3D({ id, title }: { id: "piso" | "edificio"; title: string }) {
+export default function Preview3D({ id, title, separated }: { id: "piso" | "edificio"; title: string; separated: boolean }) {
   const apiRef = useRef<ViewerApi | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const files = useMemo(() => {
@@ -44,7 +44,7 @@ export default function Preview3D({ id, title }: { id: "piso" | "edificio"; titl
     // empieza sobre ellos también debe llegar al lienzo.
     <div className="relative size-full [&_[role=application]_button]:pointer-events-none!">
       <Visor3D
-        building={building} floorKeys={floorKeys} model="electric" separated={false}
+        building={building} floorKeys={floorKeys} model="electric" separated={separated}
         hidden={hidden} hiddenSymbols={hidden} filterBy={building.single ? "circuit" : "code"}
         highlight={null} selection={null} selectedUnit={null} coverLeft={0}
         onSelect={noop} onSelectUnit={noop} onModeChange={noop} onIsolateFloor={noop}

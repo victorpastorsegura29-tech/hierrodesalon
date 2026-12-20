@@ -282,9 +282,9 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
             </Button>
           ) : null}
           {showing3D && several ? (
-            <Button variant={separated ? "primary" : "outline"} size="compact" aria-pressed={separated} aria-label="Separar plantas" onClick={() => setSeparated((value) => !value)}>
+            <Button variant={separated ? "primary" : "outline"} className="border-primary font-semibold" size="compact" aria-pressed={separated} onClick={() => setSeparated((value) => !value)}>
               <Layers aria-hidden />
-              Separar<span className="max-sm:hidden"> plantas</span>
+              Separar plantas
             </Button>
           ) : null}
         </div>
