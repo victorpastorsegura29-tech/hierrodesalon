@@ -750,8 +750,11 @@ export class Engine {
     this.pixelRatio = Math.min(window.devicePixelRatio, this.quality?.maxPixelRatio ?? 2);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.lowRes = false;
+    this.slowFrames = 0;
+    this.lastFrameAt = 0;
     this.hud.clear();
     dom.root.dataset.quality = this.quality?.name ?? "normal";
+    dom.root.dataset.resolution = "normal";
     this.applyTheme();
     this.themeObserver = new MutationObserver(() => {
       this.applyTheme();
@@ -783,6 +786,8 @@ export class Engine {
     this.themeObserver?.disconnect();
     if (this.frame) cancelAnimationFrame(this.frame);
     if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+    if (this.settleTimer) window.clearTimeout(this.settleTimer);
+    this.settleTimer = 0;
     this.cancelPendingTap();
     this.frame = 0;
     this.keys.clear();
@@ -1472,13 +1477,13 @@ export class Engine {
   };
 
   /**
-   * Resolución adaptable: en cuanto una imagen tarda, mientras se mueve, más
-   * de lo que da para ir suave, se dibuja a la mitad de resolución hasta que se
-   * para (entonces vuelve a la nítida).
+   * En móviles se empieza el movimiento con menos píxeles para que el dedo
+   * no tenga que esperar a una primera imagen lenta. En ordenadores se baja
+   * la resolución si una imagen tarda. Al terminar el gesto se recupera.
    */
   private adaptResolution(now: number, moving: boolean) {
     const renderer = this.renderer!;
-    const interval = now - this.lastFrameAt;
+    const interval = this.lastFrameAt ? now - this.lastFrameAt : 0;
     this.lastFrameAt = now;
     if (!moving) return;
     this.interactionUntil = now + 180;
@@ -1487,27 +1492,33 @@ export class Engine {
       if (interval > SLOW_FRAME_MS) this.slowFrames++;
       else this.slowFrames = Math.max(0, this.slowFrames - 1);
     }
-    if (!this.lowRes && this.slowFrames >= 1) {
+    const mobile = this.quality?.name === "movil" || this.quality?.name === "ligera";
+    if (!this.lowRes && (mobile || this.slowFrames >= 1)) {
       this.lowRes = true;
       renderer.setPixelRatio(Math.max(0.5, this.pixelRatio * 0.5));
       this.shared.uPixelRatio.value = renderer.getPixelRatio();
       if (this.dom) this.dom.root.dataset.resolution = "baja";
     }
+    if (!this.lowRes) return;
     if (this.settleTimer) window.clearTimeout(this.settleTimer);
-    this.settleTimer = window.setTimeout(() => {
+    const restore = () => {
       this.settleTimer = 0;
-      if (!this.lowRes) return;
-      if (performance.now() < this.interactionUntil || this.drag || this.twoFinger) {
-        this.invalidate();
+      if (!this.lowRes || !this.dom) return;
+      if (performance.now() < this.interactionUntil || this.drag || this.twoFinger || this.frame) {
+        // Puede haber un dedo quieto durante varios segundos. No hay que
+        // repintar el edificio hasta que se vuelva a mover o se suelte.
+        this.settleTimer = window.setTimeout(restore, 220);
         return;
       }
       this.lowRes = false;
       this.slowFrames = 0;
+      this.lastFrameAt = 0;
       renderer.setPixelRatio(this.pixelRatio);
       this.shared.uPixelRatio.value = this.pixelRatio;
       if (this.dom) this.dom.root.dataset.resolution = "normal";
       this.invalidate();
-    }, 220);
+    };
+    this.settleTimer = window.setTimeout(restore, 220);
   }
 
   /**
@@ -1518,7 +1529,9 @@ export class Engine {
   private updateDetail() {
     const content = this.content;
     if (!content) return;
-    const heightPx = Math.max(1, this.rig.height) * this.pixelRatio;
+    // Los detalles que ocupan menos de un píxel durante el movimiento se
+    // recuperan al volver a la resolución nítida.
+    const heightPx = Math.max(1, this.rig.height) * (this.renderer?.getPixelRatio() ?? this.pixelRatio);
     const tan = Math.tan(THREE.MathUtils.degToRad(this.rig.fov) / 2);
     const inside = this.viewMode === "walk" || this.interior;
     const distance = this.rig.ortho || inside ? 0 : this.visibleBox().distanceToPoint(this.rig.position);

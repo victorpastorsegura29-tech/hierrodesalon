@@ -114,11 +114,61 @@ async function checkFallback(browser) {
   }
 }
 
+async function checkMobileMotion(browser) {
+  const context = await browser.newContext({
+    baseURL, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2,
+    isMobile: true, hasTouch: true, reducedMotion: "reduce",
+  });
+  try {
+    await context.addInitScript(() => localStorage.setItem("instalacalc-visor-calidad", "movil"));
+    const page = await context.newPage();
+    page.setDefaultTimeout(60000);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Edificio", exact: true }).click();
+    const viewer = page.getByRole("application", { name: /Edificio/ });
+    await viewer.and(page.locator('[data-ready="true"]')).waitFor();
+    await viewer.scrollIntoViewIfNeeded();
+    const box = await viewer.boundingBox();
+    const x = Math.round(box.x + box.width / 2);
+    const y = Math.round(box.y + box.height / 2);
+    const cdp = await context.newCDPSession(page);
+    const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", {
+      type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    });
+    const canvasWidth = () => viewer.locator("canvas").evaluate(canvas => canvas.width);
+    const fullWidth = await canvasWidth();
+    const waitResolution = resolution => viewer.and(page.locator('[data-resolution="' + resolution + '"]')).waitFor();
+    const camera = () => viewer.getAttribute("data-camera");
+    const gestures = [
+      { start: [[x - 100, y]], move: [[x - 30, y]] },
+      { start: [[x - 30, y], [x + 30, y]], move: [[x - 65, y], [x + 65, y]] },
+    ];
+    for (const gesture of gestures) {
+      await page.getByRole("button", { name: "Restablecer vista" }).click();
+      await waitResolution("normal");
+      const before = await camera();
+      await touch("touchStart", gesture.start);
+      await touch("touchMove", gesture.move);
+      await waitResolution("baja");
+      assert.ok(await canvasWidth() < fullWidth);
+      await page.waitForTimeout(600);
+      await touch("touchEnd", []);
+      await waitResolution("normal");
+      assert.equal(await canvasWidth(), fullWidth);
+      assert.notEqual(await camera(), before);
+    }
+    console.log("Giro y pellizco móviles: resolución adaptada y recuperada al soltar OK");
+  } finally {
+    await context.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
     for (const width of [390, 320, 1280]) await check(browser, width);
     await checkFallback(browser);
+    await checkMobileMotion(browser);
   } finally {
     await browser.close();
   }
