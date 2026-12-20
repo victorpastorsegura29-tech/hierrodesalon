@@ -140,23 +140,34 @@ async function checkMobileMotion(browser) {
     const waitResolution = resolution => viewer.and(page.locator('[data-resolution="' + resolution + '"]')).waitFor();
     const camera = () => viewer.getAttribute("data-camera");
     const gestures = [
-      { start: [[x - 100, y]], move: [[x - 30, y]] },
-      { start: [[x - 30, y], [x + 30, y]], move: [[x - 65, y], [x + 65, y]] },
+      { start: [[x - 100, y]], move: [[x - 30, y - 90]] },
+      { start: [[x - 30, y], [x + 30, y]], move: [[x - 110, y], [x + 110, y]] },
     ];
     for (const gesture of gestures) {
       await page.getByRole("button", { name: "Restablecer vista" }).click();
       await waitResolution("normal");
       const before = await camera();
+      const scroll = await page.evaluate(() => scrollY);
       await touch("touchStart", gesture.start);
       await touch("touchMove", gesture.move);
       await waitResolution("baja");
       assert.ok(await canvasWidth() < fullWidth);
+      assert.equal(await viewer.getAttribute("data-detalle"), "lejos+sin-piezas");
       await page.waitForTimeout(600);
       await touch("touchEnd", []);
       await waitResolution("normal");
       assert.equal(await canvasWidth(), fullWidth);
       assert.notEqual(await camera(), before);
+      assert.equal(await page.evaluate(() => scrollY), scroll);
     }
+    // El margen exterior del lienzo sigue dejando pasar la página.
+    const scroll = await page.evaluate(() => scrollY);
+    await touch("touchStart", [[x, box.y - 100]]);
+    for (let step = 1; step <= 8; step++) {
+      await touch("touchMove", [[x, box.y - 100 - 12 * step]]);
+    }
+    await touch("touchEnd", []);
+    await page.waitForFunction(previous => scrollY > previous, scroll);
     console.log("Giro y pellizco móviles: resolución adaptada y recuperada al soltar OK");
   } finally {
     await context.close();

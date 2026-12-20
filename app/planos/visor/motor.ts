@@ -1547,18 +1547,23 @@ export class Engine {
       if (this.rig.ortho) return (this.rig.orthoHalf * 2) / heightPx <= ((2 * radius) / px) * DETAIL_MARGIN;
       return distance <= ((radius * heightPx) / (px * tan)) * DETAIL_MARGIN;
     };
-    const near = reaches(content.maxConduitRadius, NEAR_CONDUIT_PX);
+    // Al acercar un bloque, la cámara roza su caja antes de llegar a los
+    // tubos. Evita activar de golpe el detalle de todas las plantas durante
+    // el gesto. Al recuperar resolución se evalúa la distancia real.
+    const movingBlock = this.lowRes && this.quality?.name !== "normal" &&
+      this.visibleFloors.size > 1 && !inside && !this.rig.ortho && (this.twoFinger !== null || this.drag !== null);
+    const near = !movingBlock && reaches(content.maxConduitRadius, NEAR_CONDUIT_PX);
     if (near !== this.nearConduits) {
       this.nearConduits = near;
       content.layers.conduits.setWanted(near);
       content.layers.conduitsFar.setWanted(!near);
     }
-    const wires = reaches(content.maxWireRadius, WIRE_REVEAL_PX);
+    const wires = !movingBlock && reaches(content.maxWireRadius, WIRE_REVEAL_PX);
     if (wires !== this.wiresShown) {
       this.wiresShown = wires;
       content.layers.wires.setWanted(wires);
     }
-    const parts = reaches(MECHANISM_PART_RADIUS_M, MECHANISM_PART_PX);
+    const parts = !movingBlock && reaches(MECHANISM_PART_RADIUS_M, MECHANISM_PART_PX);
     if (parts !== this.mechanismParts) {
       this.mechanismParts = parts;
       content.batches.litCylinder.setWanted(parts);

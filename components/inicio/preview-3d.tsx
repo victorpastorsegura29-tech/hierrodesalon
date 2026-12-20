@@ -40,8 +40,9 @@ export default function Preview3D({ id, title }: { id: "piso" | "edificio"; titl
   if (!building || busy) return null;
 
   return (
-    // Un dedo en vertical desplaza la página. El arrastre horizontal gira el modelo.
-    <div className="relative size-full [&_[role=application]]:touch-pan-y! [&_canvas]:touch-pan-y!">
+    // Los rótulos de planta son informativos en portada. Un gesto que
+    // empieza sobre ellos también debe llegar al lienzo.
+    <div className="relative size-full [&_[role=application]_button]:pointer-events-none!">
       <Visor3D
         building={building} floorKeys={floorKeys} model="electric" separated={false}
         hidden={hidden} hiddenSymbols={hidden} filterBy={building.single ? "circuit" : "code"}
