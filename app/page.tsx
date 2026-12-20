@@ -28,7 +28,7 @@ const trustPoints = [
   {
     icon: UserX,
     title: "Sin registro",
-    text: "Entras y trabajas. Sin cuenta y sin dar tu correo.",
+    text: "Usa las calculadoras y prueba los planos de ejemplo sin cuenta.",
   },
   {
     icon: EyeOff,

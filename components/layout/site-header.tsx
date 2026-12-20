@@ -120,7 +120,7 @@ export function SiteHeader() {
           </button>
         </div>
         <nav aria-label="Principal">
-          {[...mainNav, { href: "/proyectos", label: "Mis proyectos" }].map(item => (
+          {[...mainNav, { href: "/proyectos", label: "Mis proyectos" }, { href: "/guardados", label: "Cálculos guardados" }].map(item => (
             <Link key={item.href} href={item.href} aria-current={isNavItemActive(item, pathname) ? "page" : undefined}
               onClick={() => menuRef.current?.hidePopover()}
               className="flex min-h-12 items-center justify-between rounded-control px-3 font-medium hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground">

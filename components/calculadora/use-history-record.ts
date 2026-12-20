@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { calculatorPath, calculators } from "@/lib/calculadoras";
 import type { CalcResult } from "@/lib/calc/tipos";
@@ -35,6 +35,8 @@ export function useHistoryRecord({ result, valueText, details, reopenQuery = "" 
   // Se crea al apuntar por primera vez (nunca al generar la página en el servidor)
   const visitId = useRef<string | null>(null);
   const firstKey = useRef<string | null>(null);
+  const edited = useRef(false);
+  const pending = useRef<Omit<SavedCalc, "pinned"> | null>(null);
 
   const key = result ? `${result.label}|${valueText}|${result.status}|${reopenQuery}|${details.join("|")}` : "";
 
@@ -55,17 +57,38 @@ export function useHistoryRecord({ result, valueText, details, reopenQuery = "" 
     };
   };
 
+  // Guarda una sola entrada por visita, también si se abandona la página
+  // antes de que venza el plazo de autoguardado.
+  const flush = useCallback(() => {
+    const current = pending.current;
+    if (current && updateHistory((list) => recordCalc(list, current))) {
+      pending.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      flush();
+    };
+  }, [flush]);
+
   useEffect(() => {
     if (!key) return;
     if (firstKey.current === null) {
       firstKey.current = key;
       return;
     }
-    if (key === firstKey.current) return;
-    const timer = window.setTimeout(() => {
-      const current = entry();
-      if (current) updateHistory((list) => recordCalc(list, current));
-    }, SETTLE_MS);
+    if (key === firstKey.current && !edited.current) return;
+    edited.current = true;
+    pending.current = entry();
+    const timer = window.setTimeout(flush, SETTLE_MS);
     return () => window.clearTimeout(timer);
     // `entry` se recrea en cada pintado; basta con la clave
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -73,7 +96,9 @@ export function useHistoryRecord({ result, valueText, details, reopenQuery = "" 
 
   const pin = (): boolean => {
     const current = entry();
-    return current ? updateHistory((list) => recordCalc(list, current, true)) : false;
+    if (!current || !updateHistory((list) => recordCalc(list, current, true))) return false;
+    pending.current = null;
+    return true;
   };
 
   return { pin };

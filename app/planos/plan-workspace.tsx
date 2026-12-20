@@ -691,6 +691,14 @@ export function PlanWorkspace() {
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               El plano se lee en tu dispositivo: no se envía a ningún servidor. Vale el DXF o el PDF que sale del programa de CAD (no uno escaneado). Si es un edificio y cada planta va en su archivo, súbelos todos juntos.
             </p>
+            {limitsActive() && !fullPlans && files.length === 0 && (
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                <strong className="text-foreground">Con una cuenta gratuita puedes visualizar tu primer plano propio de una planta en 3D.</strong>{" "}
+                La medición completa de cable y tubo, los edificios y las correcciones están incluidos en Pro con planos.{" "}
+                <Link href="/precios" className="font-medium text-primary-text underline underline-offset-4">Ver planes</Link>.
+                Los ejemplos se pueden probar completos sin cuenta.
+              </p>
+            )}
           </div>
           <input
             ref={replaceRef}

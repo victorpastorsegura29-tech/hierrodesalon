@@ -22,9 +22,8 @@ const promises = [
 ];
 
 /**
- * Apartado Calculadoras (uno solo en el menú): primero se elige entre los
- * cálculos eléctricos y los de teleco; debajo, el buscador, una demostración
- * y la lista entera por si se prefiere verlas todas.
+ * El buscador permite llegar rápido a una herramienta de uso habitual.
+ * Después están las categorías, una demostración y la lista completa.
  */
 export default function CalculadorasPage() {
   return (
@@ -32,18 +31,20 @@ export default function CalculadorasPage() {
       <PageHeader
         eyebrow="Calculadoras gratis"
         title="Calculadoras de electricidad y telecomunicaciones"
-        intro="Elige si vas a calcular algo eléctrico o de teleco. Cada calculadora da el resultado, dice si cumple con la norma y enseña el cálculo paso a paso."
+        intro="Busca lo que necesitas o elige una categoría. Los cálculos incluyen la norma y el resultado paso a paso."
       />
 
+      <div className="mt-6 max-w-2xl">
+        <CalculatorSearch />
+      </div>
       <div className="mt-8 sm:mt-10">
         <CategoryChooser />
       </div>
 
-      <h2 className="mt-14 text-xl font-extrabold tracking-[-0.02em] text-foreground sm:mt-16">¿Buscas una en concreto?</h2>
+      <h2 className="mt-14 text-xl font-extrabold tracking-[-0.02em] text-foreground sm:mt-16">Cómo funcionan las calculadoras</h2>
       <div className="mt-4 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12">
         <Reveal className="lg:pt-2">
-          <CalculatorSearch />
-          <ul className="mt-6 grid gap-3">
+          <ul className="grid gap-3">
             {promises.map((item) => (
               <li key={item} className="flex items-start gap-3 text-base leading-snug text-foreground">
                 <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-tag border border-input bg-card">

@@ -2,8 +2,16 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Upload, Zap } from "lucide-react";
+import { ArrowRight, Calculator, Check, FileText, HardHat, Receipt, Upload, Zap } from "lucide-react";
+import { features } from "@/config/sitio";
 import { HeroShowcase, previews } from "./hero-showcase";
+
+const quickLinks = [
+  { href: "/calculadoras", label: "Calcular", icon: Calculator },
+  { href: "/presupuesto", label: "Presupuesto", icon: Receipt },
+  { href: "/documentos", label: "Memoria y boletín", icon: FileText },
+  { href: "/en-la-obra", label: "En la obra", icon: HardHat },
+];
 
 export function Hero() {
   const [selected, setSelected] = useState(0);
@@ -33,10 +41,21 @@ export function Hero() {
             </Link>
           </div>
           <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            {["Gratis y sin registro", "REBT e ICT"].map(text => (
+            {["Ejemplos y cálculos gratis sin cuenta", "REBT e ICT"].map(text => (
               <span key={text} className="flex items-center gap-1.5"><Check aria-hidden className="size-4 text-[#45600a] dark:text-accent" />{text}</span>
             ))}
           </p>
+          {features.payments ? (
+            <p className="mt-2 text-sm text-muted-foreground">Tu primer plano propio en 3D con cuenta gratuita.</p>
+          ) : null}
+          <nav aria-label="Accesos rápidos" className="mt-5 grid grid-cols-2 gap-2">
+            {quickLinks.map(({ href, label, icon: Icon }) => (
+              <Link key={href} href={href} className="flex min-h-11 items-center gap-2 rounded-control border border-border bg-card px-3 text-sm font-medium hover:border-foreground">
+                <Icon aria-hidden className="size-4 shrink-0" />
+                {label}
+              </Link>
+            ))}
+          </nav>
         </div>
         <HeroShowcase selected={selected} onSelect={setSelected} href={exampleHref} />
       </div>
