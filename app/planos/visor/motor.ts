@@ -1504,15 +1504,19 @@ export class Engine {
     const restore = () => {
       this.settleTimer = 0;
       if (!this.lowRes || !this.dom) return;
-      if (performance.now() < this.interactionUntil || this.drag || this.twoFinger || this.frame) {
-        // Puede haber un dedo quieto durante varios segundos. No hay que
-        // repintar el edificio hasta que se vuelva a mover o se suelte.
-        this.settleTimer = window.setTimeout(restore, 220);
+      if (performance.now() < this.interactionUntil || this.drag || this.twoFinger || (mobile && this.frame)) {
+        if (mobile) {
+          // Puede haber un dedo quieto durante varios segundos. No hay que
+          // repintar el edificio hasta que se vuelva a mover o se suelte.
+          this.settleTimer = window.setTimeout(restore, 220);
+        } else {
+          this.invalidate();
+        }
         return;
       }
       this.lowRes = false;
       this.slowFrames = 0;
-      this.lastFrameAt = 0;
+      if (mobile) this.lastFrameAt = 0;
       renderer.setPixelRatio(this.pixelRatio);
       this.shared.uPixelRatio.value = this.pixelRatio;
       if (this.dom) this.dom.root.dataset.resolution = "normal";
@@ -1529,9 +1533,10 @@ export class Engine {
   private updateDetail() {
     const content = this.content;
     if (!content) return;
-    // Los detalles que ocupan menos de un píxel durante el movimiento se
-    // recuperan al volver a la resolución nítida.
-    const heightPx = Math.max(1, this.rig.height) * (this.renderer?.getPixelRatio() ?? this.pixelRatio);
+    // En móviles, el detalle sigue la resolución del movimiento y se
+    // recupera al volver a la imagen nítida. En escritorio se conserva.
+    const ratio = this.quality?.name === "normal" ? this.pixelRatio : (this.renderer?.getPixelRatio() ?? this.pixelRatio);
+    const heightPx = Math.max(1, this.rig.height) * ratio;
     const tan = Math.tan(THREE.MathUtils.degToRad(this.rig.fov) / 2);
     const inside = this.viewMode === "walk" || this.interior;
     const distance = this.rig.ortho || inside ? 0 : this.visibleBox().distanceToPoint(this.rig.position);
