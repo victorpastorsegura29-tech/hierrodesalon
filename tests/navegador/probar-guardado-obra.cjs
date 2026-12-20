@@ -96,13 +96,13 @@ async function documents(page, width) {
   await alert.waitFor({ state: "hidden" });
   assert.equal((await read(page, draft)).holder.name, "Pendiente");
   await button(page, "Ejemplo: vivienda").click();
-  await result.getByText("Datos de ejemplo").waitFor();
+  await page.getByRole("note").getByText("Datos de ejemplo").waitFor();
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).holder.name !== "Pendiente", draft);
   await page.locator('input[type="file"][accept*="json"]').setInputFiles(path);
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k))?.holder.name === "Pendiente", draft);
   await result.getByText(/Expediente incompleto/).waitFor();
   await button(page, "Ejemplo: vivienda").click();
-  await result.getByText("Datos de ejemplo").waitFor();
+  await page.getByRole("note").getByText("Datos de ejemplo").waitFor();
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).holder.name !== "Pendiente", draft);
   const example = await read(page, draft);
   example.holder.name = "Prueba completa";

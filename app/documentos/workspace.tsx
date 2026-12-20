@@ -713,7 +713,7 @@ function Editor({ assetBase }: { assetBase: string }) {
         {/* Resultado y documentos */}
         <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100dvh-6rem)] lg:flex-col lg:gap-4 lg:space-y-0">
           <section id="resultado" aria-label="Resultado" className="scroll-mt-24 rounded-card border border-border bg-card p-4 shadow-card lg:max-h-[38dvh] lg:shrink-0 lg:overflow-y-auto">
-            {isExample ? <p className="mb-2 font-semibold">Datos de ejemplo</p> : missing.length > 0 && (
+            {!isExample && missing.length > 0 && (
               <button type="button" className="mb-2 min-h-11 text-left font-semibold underline underline-offset-4" onClick={() => scrollTo("papeleo-titulo")}>
                 Expediente incompleto · {missingText}
               </button>
