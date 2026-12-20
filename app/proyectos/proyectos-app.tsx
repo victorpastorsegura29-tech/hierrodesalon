@@ -86,16 +86,17 @@ function HangingRow({ title, items, tool, projectId, newLabel }: { title: string
         {items.length > 0 ? ` (${items.length})` : ""}
       </dt>
       <dd className="flex min-w-0 flex-wrap gap-1.5">
+        {/* Los editores leen la URL al montarse. Una navegación completa les da la ficha elegida desde el primer render. */}
         {items.slice(0, SHOWN).map((item) => (
-          <Link key={item.id} href={`${tool}?abrir=${encodeURIComponent(item.id)}`} className={cn(chip, "max-w-full")}>
+          <a key={item.id} href={`${tool}?abrir=${encodeURIComponent(item.id)}`} className={cn(chip, "max-w-full")}>
             <span className="truncate">{item.label}</span>
-          </Link>
+          </a>
         ))}
         {items.length > SHOWN ? <span className="inline-flex min-h-8 items-center px-1 text-xs text-muted-foreground">y {items.length - SHOWN} más</span> : null}
-        <Link href={`${tool}?proyecto=${encodeURIComponent(projectId)}`} className={cn(chip, "border-dashed text-muted-foreground")}>
+        <a href={`${tool}?proyecto=${encodeURIComponent(projectId)}`} className={cn(chip, "border-dashed text-muted-foreground")}>
           <Plus aria-hidden className="mr-1 size-3.5" />
           {newLabel}
-        </Link>
+        </a>
       </dd>
     </div>
   );

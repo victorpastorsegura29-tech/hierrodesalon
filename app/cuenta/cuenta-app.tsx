@@ -124,6 +124,24 @@ function Card({ title, intro, children }: { title: string; intro?: ReactNode; ch
   );
 }
 
+// El correo solo lleva el nombre de la herramienta, nunca archivos ni datos de la obra.
+function workDestination() {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  if (params.has("pago")) return null;
+  const next = params.get("siguiente");
+  switch (next) {
+    case "planos":
+      return { next, label: "Volver a Planos", hint: "Vuelve a elegir el DXF o PDF en tu dispositivo." };
+    case "documentos":
+      return { next, label: "Volver al expediente", hint: "Para recuperar el borrador local, usa el mismo navegador y dispositivo donde lo guardaste." };
+    case "proyectos":
+      return { next, label: "Volver a Mis proyectos", hint: "Abre la obra que quieras continuar en tu cuenta." };
+    default:
+      return null;
+  }
+}
+
 /** Dirección a la que vuelve el enlace del correo (la web publicada o la vista previa). */
 function returnUrl(): string {
   return `${window.location.origin}/cuenta`;
@@ -173,10 +191,11 @@ function AuthForms({ supabase, view, setView }: { supabase: SupabaseClient; view
         const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
         if (error) throw error;
       } else if (view === "registro") {
+        const destination = workDestination();
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
-          options: { emailRedirectTo: returnUrl() },
+          options: { emailRedirectTo: destination ? `${returnUrl()}?siguiente=${destination.next}` : returnUrl() },
         });
         if (error) throw error;
         // Si el correo ya existía, Supabase no da error (para no revelarlo) pero no crea identidad.
@@ -185,7 +204,7 @@ function AuthForms({ supabase, view, setView }: { supabase: SupabaseClient; view
         } else if (!data.session) {
           setNotice({
             kind: "ok",
-            text: `Te hemos enviado un correo a ${cleanEmail}. Pulsa el enlace que lleva para activar tu cuenta (mira también en spam).`,
+            text: `Te hemos enviado un correo a ${cleanEmail}. Pulsa el enlace que lleva para activar tu cuenta (mira también en spam).${destination ? " Si se abre en otro navegador, vuelve aquí y entra con tu cuenta." : ""}`,
           });
           setPassword("");
         }
@@ -597,6 +616,7 @@ export function CuentaApp() {
   }, []);
 
   const changePassword = useCallback(() => setView("nueva"), []);
+  const destination = ready && session && view !== "nueva" ? workDestination() : null;
 
   return (
     <>
@@ -610,6 +630,14 @@ export function CuentaApp() {
         </h1>
       </header>
 
+      {destination && (
+        <div className="mb-6 rounded-card border border-border bg-card p-4">
+          <p className="mb-3 text-sm">{destination.hint}</p>
+          <Link href={`/${destination.next}`} className={buttonVariants({ variant: "primary", block: true })}>
+            {destination.label}
+          </Link>
+        </div>
+      )}
       {loadError ? (
         <NoticeBox notice={{ kind: "error", text: "No se ha podido cargar. Comprueba la conexión y recarga la página." }} />
       ) : !ready || !supabase ? (

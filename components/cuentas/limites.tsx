@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Lock, UserRound } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { FREE_MONTHLY_DOCUMENTS, FREE_PROJECT_LIMIT, PACK_PROJECT_LIMIT } from "@/config/planes";
@@ -41,7 +42,7 @@ const COPY: Record<LimitKind, Record<Blocked, { title: string; text: string }>> 
   project: {
     guest: {
       title: "Crea tu cuenta para guardar proyectos",
-      text: `Estás como invitado. Con una cuenta gratis guardas ${FREE_PROJECT_LIMIT} proyectos en tu cuenta y los abres desde cualquier dispositivo. Mientras, tu expediente sigue guardado en este.`,
+      text: `Estás como invitado. Con una cuenta gratis guardas ${FREE_PROJECT_LIMIT} proyectos en tu cuenta y los abres desde cualquier dispositivo. Para retomar un borrador local, vuelve desde este navegador.`,
     },
     limit: {
       title: "Ya tienes todos los proyectos de tu plan",
@@ -68,7 +69,7 @@ const COPY: Record<LimitKind, Record<Blocked, { title: string; text: string }>> 
   plan: {
     guest: {
       title: "Crea tu cuenta para abrir tu plano",
-      text: "Estás como invitado. Con una cuenta gratis puedes ver un plano tuyo en 3D; los planos de ejemplo se ven sin cuenta.",
+      text: "Con una cuenta gratis puedes ver un plano tuyo en 3D. Al volver tendrás que elegir el archivo otra vez. Los ejemplos se ven sin cuenta.",
     },
     limit: {
       title: "Tu plan incluye un plano",
@@ -82,6 +83,8 @@ const COPY: Record<LimitKind, Record<Blocked, { title: string; text: string }>> 
 /** Aviso cuando el plan no deja hacer algo, con el siguiente paso. */
 export function LimitNotice({ reason, kind, className }: { reason: Blocked; kind: LimitKind; className?: string }) {
   const copy = COPY[kind][reason];
+  const path = usePathname();
+  const next = kind === "plan" ? "planos" : path === "/proyectos" ? "proyectos" : "documentos";
   return (
     <div role="alert" className={cn("rounded-control border border-border bg-muted p-3 text-sm leading-snug text-foreground", className)}>
       <p className="flex gap-2 font-semibold">
@@ -91,10 +94,10 @@ export function LimitNotice({ reason, kind, className }: { reason: Blocked; kind
       <p className="mt-1">{copy.text}</p>
       {reason === "guest" ? (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <Link href="/cuenta?vista=registro" className={cn(buttonVariants({ variant: "primary", block: true, size: "compact" }))}>
+          <Link href={`/cuenta?vista=registro&siguiente=${next}`} className={cn(buttonVariants({ variant: "primary", block: true, size: "compact" }))}>
             Crear cuenta
           </Link>
-          <Link href="/cuenta" className={cn(buttonVariants({ variant: "outline", block: true, size: "compact" }))}>
+          <Link href={`/cuenta?siguiente=${next}`} className={cn(buttonVariants({ variant: "outline", block: true, size: "compact" }))}>
             Entrar
           </Link>
         </div>

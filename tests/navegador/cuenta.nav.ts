@@ -266,6 +266,84 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     expect(phone.errors).toEqual([]);
   });
 
+  async function enter(target: Device, user: TestUser, register = false) {
+    const form = target.page.locator("form").filter({ has: target.page.locator('input[type="email"]') }).first();
+    await form.getByLabel("Correo", { exact: true }).fill(user.email);
+    await form.locator('input[type="password"]').fill("Ejemplo-local-123");
+    if (register) await form.getByRole("checkbox").check();
+    await form.locator('button[type="submit"]').click();
+  }
+
+  it("B06: registro desde un plano, confirmación simulada y vuelta sin enviar el archivo", async () => {
+    const user = await newUser("free");
+    const phone = await device(null, { width: 390, height: 844, mobile: true });
+    const { page } = phone;
+    await phone.open("/planos");
+    await page.getByLabel("Archivos DXF o PDF del plano").setInputFiles({
+      name: "obra-local.dxf", mimeType: "application/dxf", buffer: Buffer.from(exampleDxf(EXAMPLE_PLANS[0])),
+    });
+    const notice = page.getByRole("alert").filter({ hasText: "Crea tu cuenta para abrir tu plano" });
+    await notice.getByRole("link", { name: "Crear cuenta" }).click();
+    await page.getByRole("tab", { name: "Crear cuenta", selected: true }).waitFor();
+    const signup = page.waitForRequest(req => req.method() === "POST" && req.url().includes("/auth/v1/signup"));
+    await enter(phone, user, true);
+    const url = new URL((await signup).url()).searchParams.get("redirect_to");
+    expect(url).toBe(NAV_URL + "/cuenta?siguiente=planos");
+    await page.getByText(/Te hemos enviado un correo/).waitFor();
+    expect(await page.getByRole("link", { name: "Volver a Planos" }).count()).toBe(0);
+    const confirmed = await device(user, { width: 390, height: 844, mobile: true });
+    await confirmed.open(url!.slice(NAV_URL.length));
+    await confirmed.page.getByRole("link", { name: "Volver a Planos" }).click();
+    await confirmed.page.waitForURL("**/planos");
+    expect(await confirmed.page.getByLabel("Archivos DXF o PDF del plano").inputValue()).toBe("");
+    await confirmed.open("/cuenta?siguiente=otro");
+    expect(await confirmed.page.getByRole("link", { name: /^Volver a/ }).count()).toBe(0);
+    expect(phone.errors.concat(confirmed.errors)).toEqual([]);
+  });
+
+  it("B06: volver al expediente, abrir el primero de dos presupuestos y cambiar de cuenta", async () => {
+    const ana = await newUser("pro");
+    const luis = await newUser("free");
+    const shared = await device(null);
+    const { page } = shared;
+    await shared.open("/documentos");
+    await page.getByRole("button", { name: "Nombre del titular", exact: true }).first().click();
+    await page.getByLabel("Apellidos y nombre o razón social").fill("Titular local");
+    await page.getByRole("button", { name: "Guardar como proyecto" }).click();
+    await page.getByRole("alert").getByRole("link", { name: "Entrar" }).click();
+    await enter(shared, ana);
+    await page.getByRole("link", { name: "Volver al expediente" }).click();
+    await page.waitForURL("**/documentos");
+    await page.getByRole("button", { name: "Guardar como proyecto" }).click();
+    await page.getByLabel("Nombre del proyecto").fill("Obra de Ana");
+    await page.getByRole("button", { name: "Guardar en mi cuenta" }).click();
+    await expect.poll(async () => (await docs<{ dossier: { holder: { name: string } } }>(ana, "proyecto"))[0]?.data.dossier.holder.name, SOON).toBe("Titular local");
+    for (const client of ["Primero", "Segundo"]) {
+      await shared.open("/proyectos");
+      await page.locator('a[href^="/presupuesto?proyecto="]').first().click();
+      await page.getByLabel("Cliente", { exact: true }).fill(client);
+      await expect.poll(async () => (await docs<{ settings: { client: string } }>(ana, "presupuesto")).map(row => row.data.settings.client), SOON).toContain(client);
+    }
+    await shared.open("/proyectos");
+    await page.getByRole("link", { name: /Primero/ }).click();
+    await page.waitForURL("**/presupuesto?abrir=*");
+    expect(await page.getByLabel("Cliente", { exact: true }).inputValue()).toBe("Primero");
+    await shared.open("/cuenta");
+    await page.getByRole("button", { name: "Cerrar sesión" }).click();
+    await page.getByRole("tab", { name: "Entrar" }).waitFor();
+    await shared.open("/proyectos");
+    await page.getByRole("alert").getByRole("link", { name: "Entrar" }).click();
+    await enter(shared, luis);
+    await page.getByRole("link", { name: "Volver a Mis proyectos" }).click();
+    await page.getByText("Aún no has guardado ningún proyecto").waitFor();
+    expect(await page.getByText(/Obra de Ana|Primero|Segundo/).count()).toBe(0);
+    await shared.open("/en-la-obra");
+    await page.waitForTimeout(600);
+    expect(await page.locator("#continuar").getByText(/Obra de Ana|Primero|Segundo|Titular local/).count()).toBe(0);
+    expect(await docs(luis, "presupuesto")).toHaveLength(0);
+    expect(shared.errors).toEqual([]);
+  });
+
   it("proyectos: se guarda desde Memorias, aparece en «Mis proyectos» del otro dispositivo y el plan Gratis para en 3", async () => {
     const user = await newUser("free");
     const laptop = await device(user);

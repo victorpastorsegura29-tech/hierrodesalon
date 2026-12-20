@@ -80,6 +80,13 @@ export function fakeSupabase(database: TestDatabase, users: () => ReadonlyArray<
     const userId = userIdFrom(route);
 
     if (url.pathname.startsWith("/auth/v1/")) {
+      // Solo usuarios de la base efímera. El alta simula confirmación por correo.
+      if (request.method() === "POST" && (url.pathname === "/auth/v1/signup" || url.pathname === "/auth/v1/token")) {
+        const account = users().find(item => item.email === request.postDataJSON().email);
+        if (!account) return json(route, 400, { message: "Invalid login credentials" });
+        const session = sessionFor(account);
+        return json(route, 200, url.pathname === "/auth/v1/signup" ? { ...session.user, identities: [{}] } : session);
+      }
       const user = users().find((item) => item.id === userId) ?? null;
       if (url.pathname === "/auth/v1/user") return user ? json(route, 200, sessionFor(user).user) : json(route, 401, { message: "sin sesión" });
       if (url.pathname === "/auth/v1/logout") return route.fulfill({ status: 204, headers: CORS });
