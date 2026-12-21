@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ClipboardCheck, FileText, HardHat, Receipt, Search, Upload, CalendarDays, Pin } from "lucide-react";
+import { ArrowRight, ClipboardCheck, FileText, HardHat, LayoutGrid, Receipt, Search, Upload, CalendarDays, Pin } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { calculatorPath, calculators, normalizeSearch, searchCalculators } from "@/lib/calculadoras";
 import { CalculatorIcon } from "./calculator-icon";
@@ -11,6 +11,7 @@ const MAX_RESULTS = 5;
 const tools = [
   { href: "/documentos", name: "Memoria y boletín", detail: "Documentos", icon: FileText, keywords: "hacer preparar descargar memoria tecnica diseño mtd boletin cie certificado instalacion papeleo" },
   { href: "/planos", name: "Medir plano", detail: "Planos", icon: Upload, keywords: "subir abrir medir plano dxf dwg pdf medicion metros" },
+  { href: "/cuadro", name: "Cuadro eléctrico", detail: "Cuadro", icon: LayoutGrid, keywords: "montar cablear cuadro electrico diferencial magnetotermico pia iga telerruptor minutero automatico escalera rele contactor unifilar esquema simulador" },
   { href: "/presupuesto", name: "Presupuesto", detail: "Presupuestos", icon: Receipt, keywords: "hacer preparar presupuesto presupuestar partidas precios oferta" },
   { href: "/acta-pruebas", name: "Acta de pruebas", detail: "En la obra", icon: ClipboardCheck, keywords: "acta pruebas medir aislamiento continuidad tierra diferencial mediciones" },
   { href: "/partes", name: "Parte de trabajo", detail: "En la obra", icon: HardHat, keywords: "parte partes trabajo horas firma cliente" },

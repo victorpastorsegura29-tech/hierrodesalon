@@ -19,6 +19,7 @@ const footerLinks = [
       { href: "/documentos", label: "Memoria y boletín" },
       { href: "/proyectos", label: "Mis proyectos" },
       { href: "/presupuesto", label: "Presupuesto" },
+      { href: "/cuadro", label: "Cuadro eléctrico" },
       { href: "/acta-pruebas", label: "Acta de pruebas" },
       { href: "/partes", label: "Partes de trabajo" },
       { href: "/agenda", label: "Agenda" },

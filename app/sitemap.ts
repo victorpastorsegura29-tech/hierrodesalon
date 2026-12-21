@@ -19,6 +19,7 @@ const STATIC_PAGES = [
   "/planos/bloques",
   "/documentos",
   "/presupuesto",
+  "/cuadro",
   "/en-la-obra",
   "/acta-pruebas",
   "/partes",

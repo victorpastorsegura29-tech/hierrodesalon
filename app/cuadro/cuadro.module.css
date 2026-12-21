@@ -1,0 +1,236 @@
+/* Dibujo del cuadro y del unifilar (SVG). Los aparatos son de plástico claro en los dos temas, como los de verdad. */
+
+.board {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: var(--font-sans);
+}
+
+.real {
+  width: auto;
+  max-width: none;
+}
+
+.box {
+  fill: var(--card);
+  stroke: var(--border);
+  stroke-width: 2;
+}
+
+.group {
+  fill: var(--foreground);
+  opacity: 0.06;
+}
+
+.groupAlt {
+  opacity: 0.03;
+}
+
+.devText {
+  font: 700 11px var(--font-sans);
+  fill: #141824;
+  text-anchor: middle;
+}
+
+.devSmall {
+  font: 500 10px var(--font-sans);
+  fill: #4a5163;
+  text-anchor: middle;
+}
+
+.pinLabel {
+  font: 600 9.5px var(--font-sans);
+  fill: #4f5768;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.label {
+  font: 600 12px var(--font-sans);
+  fill: var(--foreground);
+}
+
+.labelSmall {
+  font: 500 10.5px var(--font-sans);
+  fill: var(--muted-foreground);
+}
+
+.center {
+  text-anchor: middle;
+}
+
+.pressable {
+  cursor: pointer;
+}
+
+.pressable:focus {
+  outline: none;
+}
+
+.pressable:focus-visible .hit,
+.pressable:focus-visible .leverHit {
+  fill: color-mix(in srgb, var(--accent) 45%, transparent);
+  stroke: var(--foreground);
+  stroke-width: 2;
+}
+
+.hit,
+.leverHit {
+  fill: transparent;
+}
+
+.testText {
+  font: 700 9px var(--font-sans);
+  fill: #3a2f00;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.terminalSelected .hit {
+  fill: color-mix(in srgb, var(--accent) 60%, transparent);
+  stroke: var(--foreground);
+  stroke-width: 2.5;
+}
+
+.terminal:hover .hit {
+  fill: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.wire {
+  cursor: pointer;
+}
+
+.wire path {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.wireHit {
+  stroke: transparent;
+  stroke-width: 14;
+}
+
+.casing {
+  stroke: var(--card);
+  stroke-width: 8.5;
+}
+
+/* En el tema oscuro el borde es gris: el cable negro no se pierde en el fondo */
+:global([data-theme="dark"]) .casing {
+  stroke: #5b6275;
+}
+
+.color {
+  stroke-width: 4.8;
+}
+
+.earth {
+  stroke: #f2cf00;
+  stroke-width: 4.8;
+  stroke-dasharray: 7 7;
+  stroke-linecap: butt !important;
+}
+
+.shine {
+  stroke: #fff;
+  stroke-width: 1.3;
+  opacity: 0.32;
+}
+
+.glow {
+  stroke: #ff2a1a;
+  stroke-width: 14;
+  opacity: 0.2;
+}
+
+.wireSelected .casing,
+.focusing .wireLit .casing {
+  stroke: var(--accent);
+  stroke-width: 11;
+}
+
+.focusing .wire:not(.wireLit) {
+  opacity: 0.09;
+}
+
+.board:not(.focusing):has(.wire:hover) .wire:not(:hover) {
+  opacity: 0.3;
+}
+
+.flash path.color {
+  animation: flash 0.5s steps(2) infinite;
+}
+
+@keyframes flash {
+  50% {
+    stroke: #ff2a1a;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash path.color {
+    animation: none;
+    stroke: #ff2a1a;
+  }
+}
+
+.tag rect {
+  fill: var(--foreground);
+}
+
+.tag text {
+  fill: var(--background);
+  font: 600 11.5px var(--font-sans);
+  text-anchor: middle;
+}
+
+.load {
+  stroke: #5e667a;
+  stroke-width: 1.4;
+  fill: var(--card);
+}
+
+.loadOn {
+  fill: #ffd23f;
+  stroke: #8a6d00;
+}
+
+/* Unifilar */
+
+.line {
+  stroke: var(--foreground);
+  stroke-width: 1.8;
+  fill: none;
+}
+
+.lineLive {
+  stroke: #e0261b;
+}
+
+.uniText {
+  font: 500 11px var(--font-sans);
+  fill: var(--foreground);
+}
+
+.bold {
+  font-weight: 700;
+}
+
+.muted {
+  fill: var(--muted-foreground);
+}
+
+.bulb {
+  fill: none;
+  stroke: var(--foreground);
+  stroke-width: 1.4;
+}
+
+.bulbOn {
+  fill: #ffd23f;
+}

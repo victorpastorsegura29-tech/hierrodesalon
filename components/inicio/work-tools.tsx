@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Boxes, CalendarClock, ClipboardCheck, ClipboardList, Tags, WifiOff } from "lucide-react";
+import { ArrowRight, Boxes, CalendarClock, ClipboardCheck, ClipboardList, LayoutGrid, Tags, WifiOff } from "lucide-react";
 import { Reveal } from "@/components/ui/reveal";
 
 /** Herramientas para el día a día de la obra, con el texto de su propia página. */
@@ -21,6 +21,12 @@ export const workTools = [
     title: "Agenda",
     text: "Clientes, citas y el aviso de la inspección periódica de cada instalación (ITC-BT-05).",
     href: "/agenda",
+  },
+  {
+    icon: LayoutGrid,
+    title: "Cuadro eléctrico",
+    text: "Diferenciales y magnetotérmicos según el REBT, telerruptores y minuteros. Cablea borna a borna y pruébalo.",
+    href: "/cuadro",
   },
   {
     icon: Tags,
