@@ -3,9 +3,8 @@
 import { useCallback, useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Plus, X } from "lucide-react";
-import { BREAKER_CHOICES_A, EXTRA_NAMES, MAIN_BREAKER_CHOICES_A, RCD_CHOICES_A, SECTION_CHOICES_MM2, TIMER_CHOICES_S, type ExtraKind } from "@/lib/cuadro/aparatos";
-import { KITS, kitKindOf, type KitKind } from "@/lib/cuadro/cablear";
-import type { CuadroDesign, SourceKind } from "@/lib/cuadro/diseno";
+import { BREAKER_CHOICES_A, MAIN_BREAKER_CHOICES_A, RCD_CHOICES_A, SECTION_CHOICES_MM2 } from "@/lib/cuadro/aparatos";
+import { LIMITS, switchSource, withPlan, type CuadroDesign, type SourceKind } from "@/lib/cuadro/diseno";
 import type { EditorAction, EditorMessage } from "@/lib/cuadro/editor";
 import type { Panel, PanelSetup } from "@/lib/cuadro/modelo";
 import { dwellingMinimums, snapshotFromExtract, type Overrides } from "@/lib/cuadro/origen";
@@ -22,7 +21,7 @@ interface ConfigProps {
   dispatch: (action: EditorAction) => void;
 }
 
-const control = "h-12 w-full min-w-0 rounded-control border-[1.5px] border-input bg-card px-3 text-base text-foreground focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none";
+export const control = "h-12 w-full min-w-0 rounded-control border-[1.5px] border-input bg-card px-3 text-base text-foreground focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none";
 const decimal = (value: number) => String(value).replace(".", ",");
 const parseNumber = (text: string): number | null => {
   const value = Number.parseFloat(text.replace(",", "."));
@@ -66,7 +65,7 @@ function NumberInput({ id, value, onValue, placeholder, label }: { id?: string; 
   );
 }
 
-function Select<T extends string | number>({ id, value, options, onChange, label, disabled }: { id?: string; value: T; options: ReadonlyArray<{ value: T; label: string }>; onChange: (value: T) => void; label?: string; disabled?: boolean }) {
+export function Select<T extends string | number>({ id, value, options, onChange, label, disabled }: { id?: string; value: T; options: ReadonlyArray<{ value: T; label: string }>; onChange: (value: T) => void; label?: string; disabled?: boolean }) {
   return (
     <select
       id={id}
@@ -97,7 +96,7 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="border-t border-border pt-4">
       <h3 className="mb-3 text-base font-bold text-foreground">{title}</h3>
@@ -131,19 +130,24 @@ export function Configuration({ design, setup, panel, extract, dispatch }: Confi
       ...current,
       overrides: { ...current.overrides, [current.source]: { ...current.overrides[current.source], [circuitId]: { ...current.overrides[current.source][circuitId], ...patch } } },
     }));
+  // Los diferenciales que hay y, si aún caben más, uno nuevo
+  const rcdsNow = Math.max(setup.rcdCount, panel.rcdCount);
+  const rcdOptions = Array.from({ length: Math.min(LIMITS.rcds, rcdsNow + 1) }, (_, index) => ({ value: index + 1, label: index === rcdsNow ? `ID${index + 1} (nuevo)` : `ID${index + 1}` }));
   const newerPlan = extract !== null && extract.circuits.length > 0 && extract.createdAt !== design.plan?.createdAt;
   const usePlan = () => {
     if (!extract) return;
-    change(
-      (current) => ({ ...current, source: "plan", plan: snapshotFromExtract(extract), planMainBreakerA: null, planRcdRatingA: null, overrides: { ...current.overrides, plan: {} } }),
-      { tone: "ok", text: `Circuitos de «${extract.unitName}» traídos del plano. Pulsa «Cablear todo» o cablea tú borna a borna.` },
-    );
+    // Con otro plano ya puesto es una medición nueva del mismo trabajo: se quedan los cables que sigan teniendo sitio
+    change((current) => withPlan(current, snapshotFromExtract(extract)), {
+      tone: "ok",
+      text: `Circuitos de «${extract.unitName}» traídos del plano. Pulsa «Cablear todo» o «Completar lo que falta».`,
+    });
   };
 
   return (
     <div className="grid gap-4">
       <div>
         <h2 className="text-lg font-bold text-foreground">Tu instalación</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Cada origen guarda sus cables: puedes pasar de uno a otro sin perder nada.</p>
         <div role="radiogroup" aria-label="De dónde salen los circuitos" className="mt-2 grid grid-cols-3 rounded-control border-[1.5px] border-input bg-card p-[3px]">
           {SOURCES.map((option) => (
             <button
@@ -155,7 +159,7 @@ export function Configuration({ design, setup, panel, extract, dispatch }: Confi
                 "min-h-11 rounded-[6px] px-2 text-[0.9375rem] font-semibold transition-colors",
                 design.source === option.value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
               )}
-              onClick={() => change((current) => ({ ...current, source: option.value }))}
+              onClick={() => change((current) => switchSource(current, option.value))}
             >
               {option.label}
             </button>
@@ -253,7 +257,7 @@ export function Configuration({ design, setup, panel, extract, dispatch }: Confi
                     <Select
                       label={`Diferencial de ${circuit.name}`}
                       value={typeof circuit.rcd === "number" ? circuit.rcd : 1}
-                      options={Array.from({ length: Math.max(setup.rcdCount, panel.rcdCount) + 1 }, (_, index) => ({ value: index + 1, label: index === Math.max(setup.rcdCount, panel.rcdCount) ? `ID${index + 1} (nuevo)` : `ID${index + 1}` }))}
+                      options={rcdOptions}
                       onChange={(value) => setOverride(circuit.id, { rcd: value })}
                     />
                   )}
@@ -264,8 +268,6 @@ export function Configuration({ design, setup, panel, extract, dispatch }: Confi
         </div>
         <p className="mt-3 text-sm text-muted-foreground">Cambia un PIA, una sección o un diferencial y mira qué dice la comprobación.</p>
       </Section>
-
-      <AddBox design={design} panel={panel} dispatch={dispatch} />
     </div>
   );
 }
@@ -279,7 +281,7 @@ function DwellingForm({ design, setup, change, idPrefix }: { design: CuadroDesig
       <Section title="Estancias">
         <div className="grid gap-2.5">
           {input.rooms.map((room, index) => (
-            <div key={index} className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_3rem] items-end gap-2">
+            <div key={index} className="grid grid-cols-[minmax(0,1fr)_5.25rem_2.75rem] items-end gap-2">
               <div>
                 <Label htmlFor={`${idPrefix}-room-${index}`}>Estancia {index + 1}</Label>
                 <Select
@@ -309,12 +311,14 @@ function DwellingForm({ design, setup, change, idPrefix }: { design: CuadroDesig
           ))}
           <button
             type="button"
-            className="flex min-h-12 items-center justify-center gap-2 rounded-control border-[1.5px] border-dashed border-input px-4 font-semibold text-foreground hover:bg-muted"
+            disabled={input.rooms.length >= LIMITS.rooms}
+            className="flex min-h-12 items-center justify-center gap-2 rounded-control border-[1.5px] border-dashed border-input px-4 font-semibold text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
             onClick={() => set({ rooms: [...input.rooms, { kind: "bedroom", size: 10 }] })}
           >
             <Plus aria-hidden className="size-5" />
             Añadir estancia
           </button>
+          {input.rooms.length >= LIMITS.rooms ? <p className="text-sm text-muted-foreground">Un cuadro admite {LIMITS.rooms} estancias como mucho.</p> : null}
         </div>
         <p className="mt-3 text-sm text-muted-foreground">
           Mínimo de la tabla 2 de la ITC-BT-25 para tus estancias: {min.light} puntos de luz, {min.general} tomas de uso general y {min.wet} de baño y cocina.
@@ -368,6 +372,7 @@ function DwellingForm({ design, setup, change, idPrefix }: { design: CuadroDesig
 
 function PremisesForm({ design, change, idPrefix }: { design: CuadroDesign; change: (update: (design: CuadroDesign) => CuadroDesign) => void; idPrefix: string }) {
   const circuits = design.premises.circuits;
+  const full = circuits.length >= LIMITS.premisesCircuits;
   const setCircuits = (next: CuadroDesign["premises"]["circuits"]) => change((current) => ({ ...current, premises: { ...current.premises, circuits: next } }));
   const nextId = () => {
     let index = circuits.length + 1;
@@ -405,71 +410,19 @@ function PremisesForm({ design, change, idPrefix }: { design: CuadroDesign; chan
         ))}
         <button
           type="button"
-          className="flex min-h-12 items-center justify-center gap-2 rounded-control border-[1.5px] border-dashed border-input px-4 font-semibold text-foreground hover:bg-muted"
+          disabled={full}
+          className="flex min-h-12 items-center justify-center gap-2 rounded-control border-[1.5px] border-dashed border-input px-4 font-semibold text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
           onClick={() => setCircuits([...circuits, { id: nextId(), use: "Tomas de corriente", breakerA: 16, sectionMm2: 2.5 }])}
         >
           <Plus aria-hidden className="size-5" />
           Añadir circuito
         </button>
+        {full ? (
+          <p className="rounded-control bg-muted px-3 py-2.5 text-sm leading-relaxed text-foreground">
+            Un cuadro admite {LIMITS.premisesCircuits} circuitos. Para más, reparte en subcuadros: pulsa «Nuevo» arriba y monta cada uno en su cuadro.
+          </p>
+        ) : null}
         <p className="text-sm text-muted-foreground">Se reparten en diferenciales de cinco en cinco, como en la memoria (criterio: en locales la tabla de viviendas no obliga).</p>
-      </div>
-    </Section>
-  );
-}
-
-const ADDABLE: ExtraKind[] = ["tele", "mint", "rele", "cont", "pia", "id", "push", "lamp"];
-
-function AddBox({ design, panel, dispatch }: { design: CuadroDesign; panel: Panel; dispatch: (action: EditorAction) => void }) {
-  const items = [...panel.devices.filter((device) => device.extra), ...panel.field];
-  const order = design.extras.map((item) => item.id);
-  items.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  let lastKit: string | null = null;
-  return (
-    <Section title="Añadir al cuadro">
-      <div className="flex flex-wrap gap-2">
-        {ADDABLE.map((kind) => (
-          <button key={kind} type="button" className="min-h-11 rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] font-medium text-foreground hover:bg-muted" onClick={() => dispatch({ type: "addExtra", kind, now: Date.now() })}>
-            {EXTRA_NAMES[kind]}
-          </button>
-        ))}
-      </div>
-      <p className="mt-3 text-sm text-muted-foreground">O un ejemplo ya cableado, con sus pulsadores y luces:</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {(Object.keys(KITS) as KitKind[]).map((kind) => (
-          <button key={kind} type="button" className="min-h-11 rounded-control bg-primary px-3 text-[0.9375rem] font-semibold text-primary-foreground hover:bg-primary-hover" onClick={() => dispatch({ type: "addKit", kind, now: Date.now() })}>
-            {KITS[kind].name}
-          </button>
-        ))}
-      </div>
-      <div className="mt-3">
-        {items.length === 0 ? <p className="text-sm text-muted-foreground">Aún no has añadido nada.</p> : null}
-        {items.map((item) => {
-          const extra = design.extras.find((entry) => entry.id === item.id);
-          const kit = extra?.kit ?? null;
-          const heading = kit && kit !== lastKit ? <p className="mt-3 mb-1 text-sm font-semibold text-foreground">{KITS[kitKindOf(kit) ?? "esc"].name}</p> : null;
-          lastKit = kit;
-          const kind = extra?.kind ?? "pia";
-          return (
-            <div key={item.id}>
-              {heading}
-              <div className="grid grid-cols-[minmax(0,1fr)_6rem_3rem] items-center gap-2 border-t border-border py-1.5 text-[0.9375rem]">
-                <span className="min-w-0 truncate">
-                  <b>{item.name}</b> {EXTRA_NAMES[kind]}
-                </span>
-                {kind === "pia" ? (
-                  <Select label={`Calibre de ${item.name}`} value={extra?.ratingA ?? 10} options={BREAKER_CHOICES_A.map((value) => ({ value, label: `${value} A` }))} onChange={(ratingA) => dispatch({ type: "changeExtra", id: item.id, ratingA, now: Date.now() })} />
-                ) : kind === "mint" ? (
-                  <Select label={`Tiempo de ${item.name}`} value={extra?.seconds ?? 20} options={TIMER_CHOICES_S.map((value) => ({ value, label: `${value} s` }))} onChange={(seconds) => dispatch({ type: "changeExtra", id: item.id, seconds, now: Date.now() })} />
-                ) : (
-                  <span />
-                )}
-                <button type="button" aria-label={`Quitar ${item.name}`} className="flex h-11 items-center justify-center rounded-control hover:bg-muted" onClick={() => dispatch({ type: "removeExtra", id: item.id, now: Date.now() })}>
-                  <X aria-hidden className="size-5" />
-                </button>
-              </div>
-            </div>
-          );
-        })}
       </div>
     </Section>
   );

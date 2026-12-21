@@ -1,4 +1,11 @@
-/* Dibujo del cuadro y del unifilar (SVG). Los aparatos son de plástico claro en los dos temas, como los de verdad. */
+/*
+ * Dibujo del cuadro y del unifilar (SVG) con la marca: tinta, papel y flúor.
+ *
+ * - Los aparatos son de plástico claro en los dos temas, como los de verdad.
+ * - Los cables llevan su color de norma. Con tensión se ven enteros; sin
+ *   tensión, apagados. El rojo queda solo para lo que falla.
+ * - La tensión se marca en cada borna con el punto flúor del logotipo.
+ */
 
 .board {
   display: block;
@@ -10,58 +17,84 @@
   font-family: var(--font-sans);
 }
 
-.real {
+.zoomed {
   width: auto;
   max-width: none;
 }
 
+/* Caja del cuadro: marco de tinta sobre papel cuadriculado */
+
 .box {
   fill: var(--card);
-  stroke: var(--border);
+  stroke: var(--foreground);
   stroke-width: 2;
+}
+
+.gridLine {
+  fill: none;
+  stroke: var(--grid-line);
+  stroke-width: 1;
 }
 
 .group {
   fill: var(--foreground);
-  opacity: 0.06;
+  opacity: 0.055;
 }
 
 .groupAlt {
-  opacity: 0.03;
+  opacity: 0.025;
 }
 
+/* Rótulos */
+
 .devText {
-  font: 700 11px var(--font-sans);
-  fill: #141824;
+  font: 700 11.5px var(--font-display);
+  font-stretch: 88%;
+  fill: #0e1110;
   text-anchor: middle;
 }
 
 .devSmall {
-  font: 500 10px var(--font-sans);
-  fill: #4a5163;
+  font: 500 9.5px var(--font-mono);
+  fill: #4f5650;
   text-anchor: middle;
 }
 
+.devAlert {
+  fill: #b4211a;
+  font-weight: 700;
+}
+
 .pinLabel {
-  font: 600 9.5px var(--font-sans);
-  fill: #4f5768;
+  font: 600 9px var(--font-mono);
+  fill: #4f5650;
   text-anchor: middle;
   pointer-events: none;
 }
 
 .label {
-  font: 600 12px var(--font-sans);
+  font: 700 12.5px var(--font-display);
+  font-stretch: 88%;
   fill: var(--foreground);
 }
 
 .labelSmall {
-  font: 500 10.5px var(--font-sans);
+  font: 500 10px var(--font-sans);
+  fill: var(--muted-foreground);
+}
+
+.labelMono {
+  font: 500 9.5px var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
   fill: var(--muted-foreground);
 }
 
 .center {
   text-anchor: middle;
 }
+
+/* Lo que se puede tocar */
 
 .pressable {
   cursor: pointer;
@@ -83,25 +116,40 @@
   fill: transparent;
 }
 
+/* Palanca: sube y baja con un pequeño rebote, como al rearmar */
+
+.lever {
+  transition: transform var(--dur-2) var(--ease-snap);
+}
+
 .testText {
-  font: 700 9px var(--font-sans);
-  fill: #3a2f00;
+  font: 700 9.5px var(--font-mono);
+  fill: #0e1110;
   text-anchor: middle;
   pointer-events: none;
 }
 
+/* Bornas */
+
+.terminal:hover .hit {
+  fill: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
 .terminalSelected .hit {
-  fill: color-mix(in srgb, var(--accent) 60%, transparent);
-  stroke: var(--foreground);
+  fill: var(--accent);
+  stroke: #0e1110;
   stroke-width: 2.5;
 }
 
-.terminal:hover .hit {
-  fill: color-mix(in srgb, var(--accent) 35%, transparent);
+.liveDot {
+  fill: var(--accent);
 }
+
+/* Cables */
 
 .wire {
   cursor: pointer;
+  transition: opacity var(--dur-2) var(--ease-out);
 }
 
 .wire path {
@@ -115,6 +163,12 @@
   stroke-width: 14;
 }
 
+/* Canto de tinta: solo se ve en el cable elegido o resaltado */
+.edge {
+  stroke: transparent;
+  stroke-width: 14;
+}
+
 .casing {
   stroke: var(--card);
   stroke-width: 8.5;
@@ -122,7 +176,7 @@
 
 /* En el tema oscuro el borde es gris: el cable negro no se pierde en el fondo */
 :global([data-theme="dark"]) .casing {
-  stroke: #5b6275;
+  stroke: #59605b;
 }
 
 .color {
@@ -139,86 +193,226 @@
 .shine {
   stroke: #fff;
   stroke-width: 1.3;
-  opacity: 0.32;
+  opacity: 0.3;
 }
 
-.glow {
-  stroke: #ff2a1a;
-  stroke-width: 14;
-  opacity: 0.2;
+/* Sin tensión: el cable se apaga, pero su color se sigue distinguiendo */
+.wireIdle .color,
+.wireIdle .earth {
+  opacity: 0.5;
+}
+
+.wireIdle .shine {
+  opacity: 0;
+}
+
+.wireSelected .edge,
+.focusing .wireLit .edge {
+  stroke: var(--foreground);
 }
 
 .wireSelected .casing,
 .focusing .wireLit .casing {
   stroke: var(--accent);
-  stroke-width: 11;
+  stroke-width: 10.5;
 }
 
 .focusing .wire:not(.wireLit) {
-  opacity: 0.09;
+  opacity: 0.1;
 }
 
-.board:not(.focusing):has(.wire:hover) .wire:not(:hover) {
-  opacity: 0.3;
+@media (hover: hover) {
+  .board:not(.focusing):has(.wire:hover) .wire:not(:hover) {
+    opacity: 0.3;
+  }
 }
 
+/* Cable recién puesto: se dibuja de una punta a la otra */
+.wireNew .casing,
+.wireNew .color,
+.wireNew .shine {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: wire-draw var(--dur-3) var(--ease-out) var(--wire-delay, 0ms) forwards;
+}
+
+.wireNew .earth {
+  opacity: 0;
+  animation: wire-appear var(--dur-1) linear calc(var(--wire-delay, 0ms) + 240ms) forwards;
+}
+
+@keyframes wire-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes wire-appear {
+  to {
+    opacity: 1;
+  }
+}
+
+.wireNew.wireIdle .earth {
+  animation-name: wire-appear-idle;
+}
+
+@keyframes wire-appear-idle {
+  to {
+    opacity: 0.5;
+  }
+}
+
+/* Fallo: el cable culpable parpadea en rojo */
 .flash path.color {
   animation: flash 0.5s steps(2) infinite;
+  opacity: 1;
 }
 
 @keyframes flash {
   50% {
-    stroke: #ff2a1a;
+    stroke: #e5362c;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .flash path.color {
-    animation: none;
-    stroke: #ff2a1a;
+/* Cable que propone la guía: aún no está puesto */
+.ghost path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.ghostEdge {
+  stroke: var(--foreground);
+  stroke-width: 8;
+}
+
+.ghostCore {
+  stroke: var(--accent);
+  stroke-width: 4.5;
+  stroke-dasharray: 9 8;
+  animation: ghost-march 0.9s linear infinite;
+}
+
+@keyframes ghost-march {
+  to {
+    stroke-dashoffset: -17;
   }
 }
 
+.ghostEnd {
+  fill: none;
+  stroke: var(--foreground);
+  stroke-width: 2.5;
+  pointer-events: none;
+}
+
+.ghostPulse {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ghost-pulse 1.2s var(--ease-out) infinite;
+  pointer-events: none;
+}
+
+@keyframes ghost-pulse {
+  from {
+    opacity: 0.9;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+/* Etiquetas de las puntas del cable elegido */
 .tag rect {
   fill: var(--foreground);
 }
 
 .tag text {
   fill: var(--background);
-  font: 600 11.5px var(--font-sans);
+  font: 600 11px var(--font-mono);
   text-anchor: middle;
 }
 
+/* Lo que se alimenta: lámparas y tomas */
+
 .load {
-  stroke: #5e667a;
-  stroke-width: 1.4;
-  fill: var(--card);
-}
-
-.loadOn {
-  fill: #ffd23f;
-  stroke: #8a6d00;
-}
-
-/* Unifilar */
-
-.line {
   stroke: var(--foreground);
-  stroke-width: 1.8;
-  fill: none;
+  stroke-width: 1.5;
+  fill: var(--card);
+  transition: fill var(--dur-2) var(--ease-out);
 }
 
-.lineLive {
-  stroke: #e0261b;
-}
-
-.uniText {
-  font: 500 11px var(--font-sans);
+.loadMark {
+  stroke: var(--foreground);
   fill: var(--foreground);
 }
 
-.bold {
-  font-weight: 700;
+.loadOn .load {
+  fill: var(--accent);
+  stroke: #0e1110;
+}
+
+.loadOn .loadMark {
+  stroke: #0e1110;
+  fill: #0e1110;
+}
+
+.loadRing {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+
+.loadOn .loadRing {
+  opacity: 0.55;
+}
+
+/* Esquema unifilar: una hoja de tinta. Lo que no tiene tensión, más claro. */
+
+.sheet {
+  display: block;
+  font-family: var(--font-sans);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.line {
+  stroke: var(--foreground);
+  stroke-width: 1.7;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke var(--dur-2) var(--ease-out);
+}
+
+.lineIdle {
+  stroke: var(--muted-foreground);
+  stroke-width: 1.2;
+  opacity: 0.6;
+}
+
+.lineDashed {
+  stroke-dasharray: 3 3;
+}
+
+.uniText {
+  font: 500 10.5px var(--font-mono);
+  fill: var(--foreground);
+}
+
+.uniName {
+  font: 700 11.5px var(--font-display);
+  font-stretch: 88%;
+  fill: var(--foreground);
 }
 
 .muted {
@@ -226,11 +420,65 @@
 }
 
 .bulb {
-  fill: none;
+  fill: var(--card);
   stroke: var(--foreground);
-  stroke-width: 1.4;
+  stroke-width: 1.5;
+  transition: fill var(--dur-2) var(--ease-out);
 }
 
 .bulbOn {
-  fill: #ffd23f;
+  fill: var(--accent);
+  stroke: #0e1110;
+}
+
+.leafHit {
+  fill: transparent;
+}
+
+.pressable:hover .leafHit,
+.pressable:focus-visible .leafHit {
+  fill: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lever,
+  .wire,
+  .load,
+  .loadRing,
+  .line,
+  .bulb {
+    transition: none;
+  }
+
+  .wireNew .casing,
+  .wireNew .color,
+  .wireNew .shine {
+    animation: none;
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+  }
+
+  .wireNew .earth {
+    animation: none;
+    opacity: 1;
+  }
+
+  .wireNew.wireIdle .earth {
+    opacity: 0.5;
+  }
+
+  .flash path.color {
+    animation: none;
+    stroke: #e5362c;
+  }
+
+  .ghostCore,
+  .ghostPulse {
+    animation: none;
+  }
+
+  .ghostPulse {
+    opacity: 0.6;
+    transform: scale(1.2);
+  }
 }

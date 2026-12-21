@@ -1,28 +1,54 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react";
-import { Copy, Maximize2, Minimize2, Plug, Trash2, Undo2, Unplug } from "lucide-react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { ListChecks, Maximize2, Minus, Plug, Plus, Redo2, Route, Trash2, Undo2, Unplug, Wrench } from "lucide-react";
+import { Notice } from "@/components/calculadora/notice";
 import { LocalSaveNotice } from "@/components/nube/local-save-notice";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  addCuadro,
+  cuadroName,
+  CUADROS_BACKUP_KEY,
+  CUADROS_STORAGE_KEY,
+  currentCuadro,
+  duplicateCuadro,
+  findPlanCuadro,
+  MAX_CUADROS,
+  putDesign,
+  readStore,
+  removeCuadro,
+  renameCuadro,
+  selectCuadro,
+  serializeStore,
+  type CuadroStore,
+  type StoreProblem,
+} from "@/lib/cuadro/almacen";
 import { WIRE_COLORS, type WireColor } from "@/lib/cuadro/aparatos";
-import { runChecks, sortChecks, type CheckLevel } from "@/lib/cuadro/comprobar";
-import { CUADRO_STORAGE_KEY, defaultDesign, parseDesign, setupOf, type CuadroDesign } from "@/lib/cuadro/diseno";
-import { focusWires, layoutPanel, routeWires } from "@/lib/cuadro/disposicion";
-import { editorReducer, hintText, initialEditor, timersRunning, type EditorAction } from "@/lib/cuadro/editor";
-import { materialLines, moduleCount } from "@/lib/cuadro/material";
+import { runChecks, sortChecks } from "@/lib/cuadro/comprobar";
+import { CUADRO_STORAGE_KEY, defaultDesign, setupOf, switchSource, withPlan, type CuadroDesign } from "@/lib/cuadro/diseno";
+import { focusWires, GEOMETRY, layoutPanel, roundedPath, routeWires, type Focus } from "@/lib/cuadro/disposicion";
+import { editorReducer, hintText, initialEditor, timersRunning, type EditorAction, type EditorMessage } from "@/lib/cuadro/editor";
+import { planGuide } from "@/lib/cuadro/guia";
 import { buildPanel } from "@/lib/cuadro/modelo";
 import { snapshotFromExtract } from "@/lib/cuadro/origen";
 import { buildFeedTree } from "@/lib/cuadro/red";
 import { isPowered, settle } from "@/lib/cuadro/simular";
+import { tallyChecks, type Verdict } from "@/lib/cuadro/veredicto";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import { browserStorage } from "@/lib/obras/agenda-obras";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY, type PlanExtract } from "@/lib/planos/extracto";
 import { cn } from "@/lib/utils";
+import { AddTray } from "./anadir";
+import { CuadroBar } from "./barra-cuadros";
 import { Configuration } from "./configuracion";
+import { Delivery } from "./entrega";
+import { ChecksCard, StatusDisplay } from "./estado";
+import { toolButton, toolButtonPrimary } from "./estilos";
 import { Board } from "./tablero";
 import { SingleLine } from "./unifilar";
+import { useElementWidth } from "./use-ancho";
 
 const subscribeNothing = () => () => {};
 
@@ -51,54 +77,121 @@ function arrivedFromPlan(): boolean {
   return new URLSearchParams(window.location.search).get("desde") === "plano";
 }
 
-/** Lo guardado; y si se llega desde «Montar el cuadro» de /planos, el plano medido. */
-function initialDesign(extract: PlanExtract | null): { design: CuadroDesign; fromPlan: boolean } {
-  const saved = parseDesign(browserStorage()?.getItem(CUADRO_STORAGE_KEY) ?? null) ?? defaultDesign();
-  const fromPlan = arrivedFromPlan();
-  if (fromPlan && extract && extract.circuits.length > 0) {
-    const fresh = saved.plan?.createdAt !== extract.createdAt;
-    return {
-      design: fresh
-        ? { ...saved, source: "plan", plan: snapshotFromExtract(extract), planMainBreakerA: null, planRcdRatingA: null, overrides: { ...saved.overrides, plan: {} } }
-        : { ...saved, source: "plan" },
-      fromPlan: true,
-    };
-  }
-  return { design: saved, fromPlan: false };
+interface Start {
+  store: CuadroStore;
+  problem: StoreProblem | null;
+  /** Lo guardado que no se ha podido leer: se aparta antes de escribir nada. */
+  backup: string | null;
+  extract: PlanExtract | null;
+  message: EditorMessage | null;
 }
 
-const COLOR_CHOICES: ReadonlyArray<{ value: "auto" | WireColor; label: string }> = [
-  { value: "auto", label: "Color auto" },
-  { value: "L", label: "Fase marrón" },
-  { value: "L2", label: "Fase negro" },
-  { value: "N", label: "Neutro" },
-  { value: "PE", label: "Tierra" },
+/**
+ * Lo que hay al abrir la página. Solo lee. Si se llega desde «Montar el
+ * cuadro» de /planos, el plano entra en un cuadro nuevo (o se abre el que ya
+ * tenía): nunca se pone encima de otro cuadro.
+ */
+function loadStart(): Start {
+  const storage = browserStorage();
+  const now = new Date();
+  const raw = storage?.getItem(CUADROS_STORAGE_KEY) ?? null;
+  const read = readStore(raw, storage?.getItem(CUADRO_STORAGE_KEY) ?? null, now);
+  const extract = parsePlanExtract(storage?.getItem(PLAN_EXTRACT_STORAGE_KEY) ?? null);
+  let { store } = read;
+  let message: EditorMessage | null = null;
+  if (arrivedFromPlan() && extract && extract.circuits.length > 0) {
+    const found = findPlanCuadro(store, extract.createdAt);
+    if (found) {
+      store = selectCuadro(store, found.id);
+      if (found.design.source !== "plan") store = putDesign(store, switchSource(found.design, "plan"), now);
+      message = { tone: "ok", text: `El plano «${extract.unitName}» ya tenía su cuadro: sigue donde lo dejaste.` };
+    } else {
+      const design = withPlan(defaultDesign(), snapshotFromExtract(extract));
+      // Si solo estaba el piso de ejemplo sin tocar, el plano ocupa su sitio
+      const untouched = raw === null && !read.migrated;
+      const next = untouched ? putDesign(store, design, now) : addCuadro(store, design, "", now);
+      if (next) {
+        store = next;
+        message = { tone: "ok", text: `Circuitos de «${extract.unitName}» traídos del plano${untouched ? "" : " a un cuadro nuevo"}. Pulsa «Cablear todo» o cablea tú borna a borna.` };
+      } else {
+        message = { tone: "err", text: `Ya hay ${MAX_CUADROS} cuadros guardados. Borra alguno y pulsa «Nuevo» para traer el plano «${extract.unitName}».` };
+      }
+    }
+  }
+  return { store, problem: read.problem, backup: read.backup, extract, message };
+}
+
+/** Colores del próximo cable: el punto enseña el color y el texto dice para qué es. */
+const COLOR_CHOICES: ReadonlyArray<{ value: "auto" | WireColor; label: string; short: string }> = [
+  { value: "auto", label: "Color auto", short: "Color auto" },
+  { value: "L", label: "Fase marrón", short: "Fase" },
+  { value: "L2", label: "Fase negro", short: "Fase" },
+  { value: "N", label: "Neutro", short: "Neutro" },
+  { value: "PE", label: "Tierra", short: "Tierra" },
 ];
 
-const CHECK_DOT: Record<CheckLevel, string> = { err: "bg-bad", warn: "bg-warn rounded-[2px]", ok: "bg-ok" };
+type Step = "instalacion" | "cuadro" | "esquema" | "entrega";
 
-const toolButton =
-  "inline-flex min-h-11 items-center gap-1.5 rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] font-medium text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4";
+const STEPS: ReadonlyArray<{ id: Step; label: string }> = [
+  { id: "instalacion", label: "Instalación" },
+  { id: "cuadro", label: "Cuadro" },
+  { id: "esquema", label: "Esquema" },
+  { id: "entrega", label: "Entrega" },
+];
+
+/** Punto de estado en el paso «Cuadro» de la barra del móvil. */
+const VERDICT_DOT: Record<Verdict, string> = {
+  "sin-cablear": "border-[1.5px] border-muted-foreground",
+  "faltan-cables": "border-[1.5px] border-muted-foreground",
+  "con-fallos": "bg-bad",
+  "con-avisos": "bg-warn",
+  "sin-fallos": "bg-ok",
+};
+
+/** Escalas que recorren los botones de más y menos. */
+const ZOOM_STEPS = [0.5, 0.65, 0.8, 1, 1.25, 1.5, 2] as const;
+/** Ancho de carril en una pantalla estrecha: cada diferencial con sus cinco PIA cabe en una fila. */
+const NARROW_RAIL = 460;
+const NARROW_BOARD = 640;
+
+const decimal = (value: number) => String(value).replace(".", ",");
+const scrollBehavior = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
 function CuadroEditor() {
-  const [extract] = useState<PlanExtract | null>(() => parsePlanExtract(browserStorage()?.getItem(PLAN_EXTRACT_STORAGE_KEY) ?? null));
-  const [state, dispatch] = useReducer(editorReducer, extract, (plan) => {
-    const { design, fromPlan } = initialDesign(plan);
-    const first = initialEditor(design, Date.now());
-    return fromPlan && plan ? { ...first, message: { tone: "ok" as const, text: `Circuitos de «${plan.unitName}» traídos del plano. Pulsa «Cablear todo» o cablea tú borna a borna.` } } : first;
-  });
-  const [real, setReal] = useState(() => window.matchMedia("(max-width: 700px)").matches);
+  const [start] = useState(loadStart);
+  const [store, setStore] = useState(start.store);
+  const [state, dispatch] = useReducer(editorReducer, start, (loaded) => ({ ...initialEditor(currentCuadro(loaded.store).design, Date.now()), message: loaded.message }));
+  const [step, setStep] = useState<Step>("cuadro");
+  const [adding, setAdding] = useState(false);
+  /** Escala elegida a mano; «auto» es tamaño real en el móvil y ajustado al ancho en el ordenador. */
+  const [zoomChoice, setZoomChoice] = useState<number | null | "auto">("auto");
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [unsavable, setUnsavable] = useState(false);
+  const backupPending = useRef(start.backup);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const [firstWidth] = useState(() => Math.min(window.innerWidth - 56, 900));
+  const boardWidth = useElementWidth(boardRef, firstWidth);
+  const sheetWidth = useElementWidth(sheetRef, firstWidth);
   const { design, now } = state;
 
+  const narrow = boardWidth < NARROW_BOARD;
   const setup = useMemo(() => setupOf(design), [design]);
   const panel = useMemo(() => buildPanel(setup, design.extras), [setup, design.extras]);
-  const layout = useMemo(() => layoutPanel(panel), [panel]);
-  const paths = useMemo(() => routeWires(layout, design.wires), [layout, design.wires]);
+  const layout = useMemo(() => layoutPanel(panel, narrow ? NARROW_RAIL : GEOMETRY.maxWidth), [panel, narrow]);
+  const guideWire = state.guide?.wire ?? null;
+  // El cable que propone la guía se traza como si ya estuviera puesto, detrás de los demás
+  const routed = useMemo(() => routeWires(layout, guideWire ? [...design.wires, guideWire] : design.wires).map((d) => roundedPath(d)), [layout, design.wires, guideWire]);
+  const paths = guideWire ? routed.slice(0, -1) : routed;
+  const guide = guideWire ? { wire: guideWire, d: routed[routed.length - 1] ?? "" } : null;
   const tree = useMemo(() => buildFeedTree(panel, design.wires), [panel, design.wires]);
   const result = useMemo(() => settle(panel, design.wires, design.states, now), [panel, design.wires, design.states, now]);
   const checks = useMemo(() => sortChecks(runChecks(panel, design.wires)), [panel, design.wires]);
+  const tally = useMemo(() => tallyChecks(checks, design.wires.length), [checks, design.wires.length]);
+  const missing = useMemo(() => {
+    const plan = planGuide(panel, design.wires, design.extras);
+    return plan.wires.length + plan.blocked;
+  }, [panel, design.wires, design.extras]);
   const lit = useMemo(() => {
     if (state.selectedWire >= 0) return new Set([state.selectedWire]);
     return state.focus ? focusWires(panel, design.wires, state.focus) : null;
@@ -107,17 +200,33 @@ function CuadroEditor() {
   const sim = result.sim;
   const running = timersRunning(panel, result.states);
 
+  // Los cuadros guardados con el que está abierto al día
+  const live = useMemo(() => putDesign(store, design, new Date()), [store, design]);
+  const open = currentCuadro(live);
+  const name = cuadroName(open);
+
   // Guarda en el dispositivo (al rato de cada cambio y al salir de la página)
   const save = useCallback(() => {
-    const { states, ...rest } = design;
-    const calm = Object.fromEntries(Object.entries(states).map(([id, value]) => [id, { ...value, pressed: undefined }]));
-    const problem = saveLocal(CUADRO_STORAGE_KEY, JSON.stringify({ ...rest, states: calm }));
+    if (backupPending.current !== null) {
+      // Lo que no se pudo leer se aparta antes de escribir: si no cabe la copia, no se pisa
+      const problem = saveLocal(CUADROS_BACKUP_KEY, backupPending.current);
+      if (problem !== null) {
+        setSaveError(problem);
+        return false;
+      }
+      backupPending.current = null;
+    }
+    const text = serializeStore(live);
+    setUnsavable(text === null);
+    // Nunca se escribe algo que luego no se pueda leer: lo último guardado bien sigue ahí
+    if (text === null) return true;
+    const problem = saveLocal(CUADROS_STORAGE_KEY, text);
     setSaveError(problem);
     return problem === null;
-  }, [design]);
+  }, [live]);
   usePendingSave(save);
 
-  // Quita el aviso y «?desde=plano»: recargar no vuelve a traer el plano encima de lo cableado
+  // Quita el aviso y «?desde=plano»: recargar no vuelve a traer el plano
   useEffect(() => {
     try {
       window.sessionStorage.removeItem(PLAN_IMPORT_PENDING_KEY);
@@ -141,7 +250,7 @@ function CuadroEditor() {
     return () => window.clearInterval(timer);
   }, [running]);
 
-  // Teclado: Supr quita el cable elegido; Esc suelta lo cogido
+  // Teclado: Supr quita el cable elegido, Esc suelta lo cogido, Ctrl+Z deshace y Ctrl+Y o Ctrl+Mayús+Z rehace
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const typing = /INPUT|SELECT|TEXTAREA/.test((event.target as HTMLElement | null)?.tagName ?? "");
@@ -150,10 +259,23 @@ function CuadroEditor() {
         dispatch({ type: "removeWire", now: Date.now() });
       }
       if (event.key === "Escape") dispatch({ type: "background" });
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !typing) {
+        const key = event.key.toLowerCase();
+        if (key === "z" || key === "y") {
+          event.preventDefault();
+          dispatch({ type: key === "y" || event.shiftKey ? "redo" : "undo", now: Date.now() });
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [state.selectedWire]);
+
+  // El cable que propone la guía se trae a la vista si el cuadro está movido a un lado
+  useEffect(() => {
+    if (!guideWire) return;
+    document.querySelector("[data-guide-end]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: scrollBehavior() });
+  }, [guideWire]);
 
   const act: (action: EditorAction) => void = dispatch;
   const press = (id: string) => {
@@ -161,210 +283,320 @@ function CuadroEditor() {
     window.setTimeout(() => dispatch({ type: "press", id, pressed: false, now: Date.now() }), 420);
   };
   const powered = setup.circuits.filter((circuit) => isPowered(sim, { L: `O-${circuit.id}.L`, N: `O-${circuit.id}.N` })).length;
-  const counts = { err: 0, warn: 0, ok: 0 } as Record<CheckLevel, number>;
-  for (const check of checks) counts[check.level]++;
-  const material = materialLines(panel);
-  const copyList = async () => {
-    const text = [
-      setup.title,
-      "",
-      ...material,
-      "",
-      ...setup.circuits.map(
-        (circuit) => `${circuit.name} ${circuit.use}: PIA ${circuit.breakerA} A, 2×${String(circuit.sectionMm2).replace(".", ",")}+TT mm²${circuit.conduitMm ? `, tubo ${circuit.conduitMm} mm` : ""}`,
-      ),
-    ].join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied("Copiada");
-    } catch {
-      setCopied("No se pudo copiar");
-    }
-    window.setTimeout(() => setCopied(null), 1800);
+
+  /** Cambia de paso en el móvil y deja el principio del paso a la vista. */
+  const goTo = (next: Step, anchor = `cuadro-${next}`) => {
+    setStep(next);
+    window.requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView({ block: "start", behavior: "auto" }));
+  };
+  /** Resalta en el cuadro el recorrido que se ha tocado en el esquema. */
+  const showOnBoard = (focus: Focus) => {
+    act({ type: "focus", focus });
+    setStep("cuadro");
+    window.requestAnimationFrame(() => document.getElementById("cuadro-tablero")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" }));
   };
 
+  // ----- Los cuadros guardados -----
+  const openStore = (next: CuadroStore, message?: EditorMessage) => {
+    setStore(next);
+    dispatch({ type: "load", design: currentCuadro(next).design, now: Date.now(), message });
+    setAdding(false);
+  };
+  const addNew = (fresh: CuadroDesign, message: EditorMessage) => {
+    const next = addCuadro(live, fresh, "", new Date());
+    if (!next) return;
+    openStore(next, message);
+    setStep("cuadro");
+  };
+  const duplicate = () => {
+    const next = duplicateCuadro(live, live.current, new Date());
+    if (next && next !== live) openStore(next, { tone: "ok", text: "Copia hecha con todos sus cables. Estás en la copia: el original se queda como estaba." });
+  };
+
+  // ----- Tamaño del dibujo -----
+  const zoom = zoomChoice === "auto" ? (narrow ? 1 : null) : zoomChoice;
+  const fitScale = boardWidth / layout.width;
+  const scale = zoom ?? fitScale;
+  const zoomIn = ZOOM_STEPS.find((value) => value > scale + 0.01);
+  const zoomOut = [...ZOOM_STEPS].reverse().find((value) => value < scale - 0.01);
+
+  const rcds = panel.devices.filter((device) => device.kind === "id");
+  const hidden = (name: Step) => step !== name && "max-lg:hidden";
+
+  // Van en la barra en el móvil y sobre la esquina del dibujo en el ordenador
+  const zoomButton = "flex size-[2.375rem] items-center justify-center rounded-[6px] text-foreground hover:bg-muted disabled:opacity-40";
+  const zoomControl = (compact: boolean) => (
+    <div role="group" aria-label="Tamaño del dibujo" className="flex shrink-0 items-center rounded-control border-[1.5px] border-input bg-card p-[3px]">
+      <button type="button" aria-label="Más pequeño" title="Más pequeño" className={zoomButton} disabled={zoomOut === undefined} onClick={() => zoomOut !== undefined && setZoomChoice(zoomOut)}>
+        <Minus aria-hidden className="size-4" />
+      </button>
+      <span className="min-w-[3.25rem] text-center font-mono text-[0.8125rem] text-foreground">{Math.round(scale * 100)} %</span>
+      <button type="button" aria-label="Más grande" title="Más grande" className={zoomButton} disabled={zoomIn === undefined} onClick={() => zoomIn !== undefined && setZoomChoice(zoomIn)}>
+        <Plus aria-hidden className="size-4" />
+      </button>
+      <button
+        type="button"
+        aria-pressed={zoom === null}
+        aria-label={compact ? "Ajustar" : undefined}
+        title="Ajustar el dibujo al ancho"
+        className={cn(
+          "inline-flex min-h-[2.375rem] items-center justify-center gap-1.5 rounded-[6px] text-sm font-medium whitespace-nowrap",
+          compact ? "w-[2.375rem]" : "px-2.5",
+          zoom === null ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
+        )}
+        onClick={() => setZoomChoice(null)}
+      >
+        <Maximize2 aria-hidden className="size-3.5" />
+        {compact ? null : "Ajustar"}
+      </button>
+    </div>
+  );
+  const addButton = (
+    <button type="button" className={cn(toolButton, adding && "border-foreground bg-muted")} aria-expanded={adding} aria-controls="cuadro-anadir" onClick={() => setAdding((value) => !value)}>
+      <Wrench aria-hidden />
+      Añadir aparato
+    </button>
+  );
+
   return (
-    <div className="mt-8 grid items-start gap-5 lg:grid-cols-[22rem_minmax(0,1fr)]">
-      <Card className="p-4 sm:p-5 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
-        <Configuration design={design} setup={setup} panel={panel} extract={extract} dispatch={act} />
-      </Card>
+    <>
+      <CuadroBar
+        store={live}
+        extract={start.extract}
+        onSelect={(id) => {
+          if (id !== live.current) openStore(selectCuadro(live, id));
+        }}
+        onAdd={addNew}
+        onDuplicate={duplicate}
+        onRename={(value) => setStore(renameCuadro(live, live.current, value))}
+        onRemove={() => openStore(removeCuadro(live, live.current, new Date()), { tone: "info", text: "Cuadro borrado." })}
+      />
 
-      <div className="grid min-w-0 gap-5">
-        <LocalSaveNotice problem={saveError} />
-        <Card className="min-w-0 p-4 sm:p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h2 className="text-xl font-bold text-foreground">{setup.title}</h2>
-            <p className="text-sm text-muted-foreground">
-              {design.wires.length} cables · {powered} de {setup.circuits.length} circuitos con tensión
-            </p>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <div role="radiogroup" aria-label="Color del próximo cable" className="flex flex-wrap rounded-control border-[1.5px] border-input bg-card p-[3px]">
-              {COLOR_CHOICES.map((choice) => (
+      {/* En el móvil cada paso ocupa la pantalla: así el cuadro queda arriba y nada lo tapa */}
+      <nav aria-label="Pasos del cuadro" className="sticky top-14 z-30 -mx-4 mt-4 border-b border-border bg-background/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:hidden">
+        <ol className="grid grid-cols-4 gap-1.5">
+          {STEPS.map((item, index) => {
+            const current = step === item.id;
+            return (
+              <li key={item.id}>
                 <button
-                  key={choice.value}
                   type="button"
-                  role="radio"
-                  aria-checked={design.color === choice.value}
-                  className={cn("inline-flex min-h-10 items-center gap-1.5 rounded-[6px] px-2.5 text-sm font-medium", design.color === choice.value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}
-                  onClick={() => act({ type: "color", color: choice.value })}
+                  aria-current={current ? "step" : undefined}
+                  className={cn(
+                    "flex min-h-12 w-full flex-col items-center justify-center rounded-control border-[1.5px] px-1 text-[0.8125rem] leading-tight font-semibold transition-colors duration-[120ms]",
+                    current ? "border-foreground bg-primary text-primary-foreground" : "border-transparent text-foreground hover:bg-muted",
+                  )}
+                  onClick={() => goTo(item.id, "cuadro-pasos")}
                 >
-                  {choice.value !== "auto" ? <span aria-hidden className="size-3 rounded-full border border-black/20 dark:border-white/60" style={{ background: WIRE_COLORS[choice.value].hex }} /> : null}
-                  {choice.label}
+                  <span className={cn("flex items-center gap-1 font-mono text-[0.625rem] tracking-[0.1em]", current ? "text-primary-foreground/75" : "text-muted-foreground")}>
+                    {index + 1}
+                    {item.id === "cuadro" ? <span aria-hidden className={cn("size-2 rounded-full", VERDICT_DOT[tally.verdict])} /> : null}
+                  </span>
+                  {item.label}
                 </button>
-              ))}
-            </div>
-            <button type="button" className={toolButton} disabled={state.undo.length === 0} onClick={() => act({ type: "undo", now: Date.now() })}>
-              <Undo2 aria-hidden />
-              Deshacer
-            </button>
-            <button type="button" className={toolButton} disabled={state.selectedWire < 0} onClick={() => act({ type: "removeWire", now: Date.now() })}>
-              <Trash2 aria-hidden />
-              Quitar cable
-            </button>
-            <button type="button" className={cn(toolButton, "border-foreground bg-primary text-primary-foreground hover:bg-primary-hover")} onClick={() => act({ type: "autoWire", now: Date.now() })}>
-              <Plug aria-hidden />
-              Cablear todo
-            </button>
-            <button type="button" className={toolButton} onClick={() => act({ type: "clearWires", now: Date.now() })}>
-              <Unplug aria-hidden />
-              Quitar todos
-            </button>
-            <button type="button" className={toolButton} aria-pressed={real} onClick={() => setReal((value) => !value)}>
-              {real ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
-              {real ? "Ajustar al ancho" : "Tamaño real"}
-            </button>
-          </div>
-          <p aria-live="polite" className="mt-3 rounded-control bg-muted px-3.5 py-2.5 text-[0.9375rem] leading-relaxed text-foreground">
-            {hintText(panel, state, sim)}
-          </p>
-          <div id="cuadro-tablero" className={cn("mt-3 scroll-mt-24 rounded-card bg-muted p-1.5", real && "overflow-x-auto")}>
-            <Board
-              panel={panel}
-              layout={layout}
-              paths={paths}
-              wires={design.wires}
-              sim={sim}
-              states={result.states}
-              now={now}
-              selected={state.selected}
-              selectedWire={state.selectedWire}
-              lit={lit}
-              flash={flash}
-              real={real}
-              onTerminal={(id) => act({ type: "terminal", id, now: Date.now() })}
-              onWire={(index) => act({ type: "wire", index, now: Date.now() })}
-              onFocus={(focus) => act({ type: "focus", focus })}
-              onLever={(id) => act({ type: "lever", id, now: Date.now() })}
-              onTest={(id) => act({ type: "test", id, now: Date.now() })}
-              onPush={press}
-              onBackground={() => act({ type: "background" })}
-            />
-          </div>
-          {state.message ? (
-            <p
-              role="status"
-              className={cn(
-                "mt-3 rounded-control px-3.5 py-2.5 text-[0.9375rem] leading-relaxed",
-                state.message.tone === "err" ? "bg-bad-soft text-bad-text" : state.message.tone === "ok" ? "bg-ok-soft text-ok-text" : "border border-border bg-card text-foreground",
-              )}
-            >
-              {state.message.text}
-            </p>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      <div id="cuadro-pasos" className="mt-4 scroll-mt-32 lg:mt-5">
+        <div className="grid gap-3 empty:hidden">
+          <LocalSaveNotice problem={saveError} />
+          {start.problem === "ilegible" ? (
+            <Notice tone="warn" title="No se ha podido leer lo que había guardado">
+              Se ha apartado una copia en este dispositivo, sin borrar nada, y se empieza con el piso de ejemplo.
+            </Notice>
           ) : null}
-        </Card>
+          {start.problem === "recortado" ? (
+            <Notice tone="warn">Algún cuadro guardado tenía más circuitos, aparatos o cables de los que admite un cuadro y se ha recortado a lo que cabe.</Notice>
+          ) : null}
+          {unsavable ? <Notice tone="warn">Este cuadro no se puede guardar tal como está. Lo último que se guardó bien sigue en el dispositivo.</Notice> : null}
+        </div>
 
-        <Card className="min-w-0 p-4 sm:p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h2 className="text-xl font-bold text-foreground">Esquema unifilar</h2>
-            <p className="text-sm text-muted-foreground">Se dibuja con tus cables. Rojo con tensión. Toca un circuito para verlo en el cuadro.</p>
-          </div>
-          <div className={cn("mt-3", real && "overflow-x-auto")}>
-            <SingleLine
-              panel={panel}
-              tree={tree}
-              sim={sim}
-              states={result.states}
-              real={real}
-              onFocus={(focus) => {
-                act({ type: "focus", focus });
-                document.getElementById("cuadro-tablero")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
-              }}
-              onLever={(id) => act({ type: "lever", id, now: Date.now() })}
-            />
-          </div>
-        </Card>
+        <div className="mt-3 grid items-start gap-5 lg:grid-cols-[24rem_minmax(0,1fr)]">
+          <Card id="cuadro-instalacion" className={cn("p-4 sm:p-5 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto", hidden("instalacion"))}>
+            <Configuration design={design} setup={setup} panel={panel} extract={start.extract} dispatch={act} />
+          </Card>
 
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-          <Card className="min-w-0 p-4 sm:p-5">
-            <h2 className="text-xl font-bold text-foreground">Comprobación</h2>
-            <p className="mt-1 flex gap-4 text-[0.9375rem]">
-              <span className="text-bad-text">
-                <b className="text-lg">{counts.err}</b> {counts.err === 1 ? "fallo" : "fallos"}
-              </span>
-              <span className="text-warn-text">
-                <b className="text-lg">{counts.warn}</b> {counts.warn === 1 ? "aviso" : "avisos"}
-              </span>
-              <span className="text-ok-text">
-                <b className="text-lg">{counts.ok}</b> bien
-              </span>
-            </p>
-            <ul className="mt-2">
-              {checks.map((check, index) => (
-                <li key={index} className="grid grid-cols-[1rem_minmax(0,1fr)] gap-2 border-t border-border py-2 text-[0.9375rem]">
-                  <span aria-hidden className={cn("mt-1.5 size-2.5 rounded-full", CHECK_DOT[check.level])} />
-                  <div>
-                    <span className="sr-only">{check.level === "err" ? "Fallo: " : check.level === "warn" ? "Aviso: " : "Bien: "}</span>
-                    <b className="font-semibold text-foreground">{check.title}</b>
-                    <span className="block text-sm text-muted-foreground">{check.text}</span>
+          <div className="grid min-w-0 gap-5">
+            <section aria-label="Cuadro" className={cn("grid min-w-0 gap-3", hidden("cuadro"))}>
+              <StatusDisplay name={name} title={setup.title} wireCount={design.wires.length} powered={powered} circuits={setup.circuits.length} missing={missing} tally={tally} hint={hintText(panel, state, sim)} message={state.message} />
+              <Card className="min-w-0 p-3 sm:p-4">
+                <div role="toolbar" aria-label="Cablear" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:flex-wrap lg:overflow-visible">
+                  <button type="button" className={cn(toolButton, toolButtonPrimary)} onClick={() => act({ type: "autoWire", now: Date.now() })}>
+                    <Plug aria-hidden />
+                    Cablear todo
+                  </button>
+                  <button
+                    type="button"
+                    className={cn(toolButton, guide && "border-accent-foreground bg-accent font-semibold text-accent-foreground hover:bg-accent-hover")}
+                    disabled={missing === 0 && !guide}
+                    onClick={() => act({ type: "nextWire", now: Date.now() })}
+                  >
+                    <Route aria-hidden />
+                    {guide ? "Poner este cable" : "Siguiente cable"}
+                  </button>
+                  <button type="button" className={toolButton} disabled={missing === 0} onClick={() => act({ type: "completeWires", now: Date.now() })}>
+                    <ListChecks aria-hidden />
+                    Completar lo que falta
+                  </button>
+                  <span aria-hidden className="mx-0.5 w-px shrink-0 self-stretch bg-border" />
+                  <button type="button" aria-label="Deshacer" title="Deshacer (Ctrl+Z)" className={cn(toolButton, "w-11 px-0")} disabled={state.undo.length === 0} onClick={() => act({ type: "undo", now: Date.now() })}>
+                    <Undo2 aria-hidden />
+                  </button>
+                  <button type="button" aria-label="Rehacer" title="Rehacer (Ctrl+Y)" className={cn(toolButton, "w-11 px-0")} disabled={state.redo.length === 0} onClick={() => act({ type: "redo", now: Date.now() })}>
+                    <Redo2 aria-hidden />
+                  </button>
+                </div>
+                <div className="-mx-1 mt-2 flex items-center gap-2 overflow-x-auto px-1 pb-1 lg:flex-wrap lg:overflow-visible">
+                  {/* En el móvil van primero el tamaño y «Añadir aparato»: lo demás se alcanza deslizando */}
+                  <div className="order-1 shrink-0 lg:hidden">{zoomControl(true)}</div>
+                  <div className="order-2 shrink-0 lg:hidden">{addButton}</div>
+                  <button type="button" className={cn(toolButton, "max-lg:order-4")} disabled={state.selectedWire < 0} onClick={() => act({ type: "removeWire", now: Date.now() })}>
+                    <Trash2 aria-hidden />
+                    Quitar cable
+                  </button>
+                  <button type="button" className={cn(toolButton, "max-lg:order-5")} disabled={design.wires.length === 0} onClick={() => act({ type: "clearWires", now: Date.now() })}>
+                    <Unplug aria-hidden />
+                    Quitar todos
+                  </button>
+                  <div role="radiogroup" aria-label="Color del próximo cable" className="flex shrink-0 rounded-control border-[1.5px] border-input bg-card p-[3px] max-lg:order-3">
+                    {COLOR_CHOICES.map((choice) => (
+                      <button
+                        key={choice.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={design.color === choice.value}
+                        aria-label={choice.label}
+                        title={choice.value === "auto" ? "Cada cable sale del color de su borna" : `Próximo cable: ${choice.label.toLowerCase()}`}
+                        className={cn(
+                          "inline-flex min-h-[2.375rem] items-center gap-1.5 rounded-[6px] px-2.5 text-sm font-medium whitespace-nowrap",
+                          design.color === choice.value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
+                        )}
+                        onClick={() => act({ type: "color", color: choice.value })}
+                      >
+                        {choice.value !== "auto" ? (
+                          <span
+                            aria-hidden
+                            className="size-3.5 rounded-full border border-black/25 dark:border-white/60"
+                            style={{ background: choice.value === "PE" ? `linear-gradient(90deg, ${WIRE_COLORS.PE.hex} 50%, #f2cf00 50%)` : WIRE_COLORS[choice.value].hex }}
+                          />
+                        ) : null}
+                        {choice.short}
+                      </button>
+                    ))}
                   </div>
-                </li>
-              ))}
-            </ul>
-          </Card>
-          <Card className="min-w-0 p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-xl font-bold text-foreground">Material del cuadro</h2>
-              <button type="button" className={toolButton} onClick={copyList}>
-                <Copy aria-hidden />
-                {copied ?? "Copiar lista"}
-              </button>
-            </div>
-            <ul className="mt-3 list-disc pl-5 text-[0.9375rem] leading-relaxed">
-              {material.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Ocupan {moduleCount(panel)} módulos de carril (PIA 1P+N, telerruptor, minutero y relé contados como uno; hay modelos de dos). Deja hueco de reserva en la caja.
-            </p>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="text-muted-foreground">
-                    <th className="py-1.5 pr-2 font-medium">Circuito</th>
-                    <th className="py-1.5 pr-2 font-medium">Uso</th>
-                    <th className="py-1.5 pr-2 font-medium">PIA</th>
-                    <th className="py-1.5 pr-2 font-medium">Cable (mm²)</th>
-                    <th className="py-1.5 font-medium">Tubo</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {setup.circuits.map((circuit) => (
-                    <tr key={circuit.id} className="border-t border-border">
-                      <td className="py-1.5 pr-2 font-semibold">{circuit.name}</td>
-                      <td className="py-1.5 pr-2">{circuit.use}</td>
-                      <td className="py-1.5 pr-2 whitespace-nowrap">{circuit.breakerA} A</td>
-                      <td className="py-1.5 pr-2 whitespace-nowrap">2×{String(circuit.sectionMm2).replace(".", ",")}+TT</td>
-                      <td className="py-1.5 whitespace-nowrap">{circuit.conduitMm ? `${circuit.conduitMm} mm` : "–"}</td>
-                    </tr>
+                </div>
+                {adding ? (
+                  <div id="cuadro-anadir" className="mt-3 border-t border-border pt-3">
+                    <AddTray design={design} panel={panel} dispatch={act} />
+                  </div>
+                ) : null}
+                <div className="relative mt-3">
+                  <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-2 max-lg:hidden">
+                    {addButton}
+                    {zoomControl(false)}
+                  </div>
+                  <div id="cuadro-tablero" ref={boardRef} className="scroll-mt-32 overflow-auto">
+                  <Board
+                    panel={panel}
+                    layout={layout}
+                    paths={paths}
+                    wires={design.wires}
+                    sim={sim}
+                    states={result.states}
+                    now={now}
+                    selected={state.selected}
+                    selectedWire={state.selectedWire}
+                    lit={lit}
+                    flash={flash}
+                    zoom={zoom}
+                    burst={state.burst}
+                    guide={guide}
+                    onTerminal={(id) => act({ type: "terminal", id, now: Date.now() })}
+                    onWire={(index) => act({ type: "wire", index, now: Date.now() })}
+                    onFocus={(focus) => act({ type: "focus", focus })}
+                    onLever={(id) => act({ type: "lever", id, now: Date.now() })}
+                    onTest={(id) => act({ type: "test", id, now: Date.now() })}
+                    onPush={press}
+                    onBackground={() => act({ type: "background" })}
+                  />
+                  </div>
+                </div>
+              </Card>
+              <ChecksCard checks={checks} tally={tally} />
+            </section>
+
+            <Card id="cuadro-esquema" className={cn("min-w-0 scroll-mt-32 p-4 sm:p-5", hidden("esquema"))}>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <h2 className="text-xl font-bold text-foreground">Esquema unifilar</h2>
+                <p className="text-sm text-muted-foreground">Se dibuja con tus cables. En tinta, lo que tiene tensión. Toca un circuito para verlo en el cuadro.</p>
+              </div>
+              {/* La hoja: marco de tinta, papel cuadriculado y cajetín */}
+              <div className="mt-3 overflow-hidden rounded-[6px] border-[1.5px] border-foreground bg-card">
+                <div ref={sheetRef} className="bg-grid overflow-x-auto px-2 py-3">
+                  <SingleLine panel={panel} tree={tree} sim={sim} states={result.states} maxWidth={sheetWidth - 16} onFocus={showOnBoard} onLever={(id) => act({ type: "lever", id, now: Date.now() })} />
+                </div>
+                <dl className="grid grid-cols-2 border-t-[1.5px] border-foreground text-sm sm:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]">
+                  {(
+                    [
+                      ["Cuadro", name],
+                      ["General", `IGA 2P ${setup.mainBreakerA} A`],
+                      ["Diferenciales", `${rcds.length} × ${setup.rcdRatingA} A, 30 mA`],
+                      ["Circuitos", String(setup.circuits.length)],
+                    ] as const
+                  ).map(([label, value], index) => (
+                    <div key={label} className={cn("min-w-0 border-foreground px-3 py-2", index % 2 === 1 && "border-l-[1.5px]", index >= 2 && "max-sm:border-t-[1.5px]", index > 0 && "sm:border-l-[1.5px]")}>
+                      <dt className="label-instrument text-muted-foreground">{label}</dt>
+                      <dd className="mt-0.5 truncate font-semibold text-foreground">{value}</dd>
+                    </div>
                   ))}
-                </tbody>
-              </table>
+                </dl>
+              </div>
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="text-muted-foreground">
+                      <th className="py-1.5 pr-2 font-medium">Circuito</th>
+                      <th className="py-1.5 pr-2 font-medium">Uso</th>
+                      <th className="py-1.5 pr-2 font-medium">PIA</th>
+                      <th className="py-1.5 pr-2 font-medium">Cable (mm²)</th>
+                      <th className="py-1.5 pr-2 font-medium">Tubo</th>
+                      <th className="py-1.5 font-medium">Dif.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {setup.circuits.map((circuit) => (
+                      <tr key={circuit.id} className="border-t border-border">
+                        <td className="py-1.5 pr-2 font-semibold">{circuit.name}</td>
+                        <td className="py-1.5 pr-2">{circuit.use}</td>
+                        <td className="py-1.5 pr-2 whitespace-nowrap">{circuit.breakerA} A</td>
+                        <td className="py-1.5 pr-2 whitespace-nowrap">2×{decimal(circuit.sectionMm2)}+TT</td>
+                        <td className="py-1.5 pr-2 whitespace-nowrap">{circuit.conduitMm ? `${circuit.conduitMm} mm` : "–"}</td>
+                        <td className="py-1.5 whitespace-nowrap">{circuit.rcd === "VE" ? "ID VE" : `ID${circuit.rcd}`}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+
+            <div id="cuadro-entrega" className={cn("min-w-0 scroll-mt-32", hidden("entrega"))}>
+              <Delivery
+                name={name}
+                ownName={open.name}
+                panel={panel}
+                wires={design.wires}
+                checks={checks}
+                tally={tally}
+                breakerModules={design.breakerModules}
+                onBreakerModules={(modules) => act({ type: "design", change: (current) => (current.breakerModules === modules ? current : { ...current, breakerModules: modules }), now: Date.now() })}
+              />
             </div>
-          </Card>
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }

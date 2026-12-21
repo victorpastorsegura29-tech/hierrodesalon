@@ -37,7 +37,12 @@ import {
   DEFAULT_ROW_MODULES,
   type LabelCircuit,
 } from "@/lib/etiquetas/cuadro";
-import { DEFAULT_DWELLING, dwellingFromQuery } from "@/lib/etiquetas/enlace";
+import {
+  DEFAULT_DWELLING,
+  dwellingFromQuery,
+  panelFromQuery,
+  type PanelLink,
+} from "@/lib/etiquetas/enlace";
 import { formatCompact, parseDecimal } from "@/lib/formato";
 import {
   PANEL_MARKING,
@@ -51,7 +56,11 @@ export function PanelLabelsTool() {
   return (
     <Suspense
       fallback={
-        <PanelLabelsGenerator dwelling={DEFAULT_DWELLING} fromLink={false} />
+        <PanelLabelsGenerator
+          dwelling={DEFAULT_DWELLING}
+          fromLink={false}
+          panel={null}
+        />
       }
     >
       <FromSearchParams />
@@ -63,12 +72,15 @@ function FromSearchParams() {
   const params = useSearchParams();
   const fromLink = dwellingFromQuery(params);
   const dwelling = fromLink ?? DEFAULT_DWELLING;
+  // Desde el simulador de cuadros llega el cuadro entero, ya repartido
+  const panel = panelFromQuery(params);
   // La clave vuelve a montar el generador si cambia la vivienda de la dirección.
   return (
     <PanelLabelsGenerator
       key={params.toString()}
       dwelling={dwelling}
       fromLink={fromLink !== null}
+      panel={panel}
     />
   );
 }
@@ -113,24 +125,52 @@ function describeDwelling(input: DwellingCircuitsInput): string {
 function PanelLabelsGenerator({
   dwelling,
   fromLink,
+  panel,
 }: {
   dwelling: DwellingCircuitsInput;
   fromLink: boolean;
+  /** Cuadro traído del simulador de cuadros, si se llega desde allí. */
+  panel: PanelLink | null;
 }) {
-  const source = useMemo(() => calculateDwellingCircuits(dwelling), [dwelling]);
+  const calculated = useMemo(
+    () => calculateDwellingCircuits(dwelling),
+    [dwelling],
+  );
+  // De partida: el cuadro del simulador o, si no, los circuitos de la vivienda
+  const source = useMemo(
+    () =>
+      panel
+        ? {
+            ...calculated,
+            mainBreakerA: panel.mainBreakerA,
+            rcdCount: panel.groupSizes.length,
+          }
+        : calculated,
+    [calculated, panel],
+  );
   const initialCircuits = useMemo(
-    () => circuitsFromDwellingTable(source.circuits),
-    [source],
+    () => panel?.circuits ?? circuitsFromDwellingTable(calculated.circuits),
+    [calculated, panel],
   );
   const isClient = useIsClient();
   const nextId = useRef(1);
 
   const [circuits, setCircuits] = useState<LabelCircuit[]>(initialCircuits);
   const [mainBreaker, setMainBreaker] = useState(String(source.mainBreakerA));
-  const [rcdCount, setRcdCount] = useState(String(source.rcdCount));
-  const [rcdRating, setRcdRating] = useState(String(DEFAULT_RCD_RATING_A));
+  const [rcdCount, setRcdCountText] = useState(String(source.rcdCount));
+  // Reparto por diferencial que trae el simulador: vale mientras no se cambien los circuitos ni el número de diferenciales
+  const [linkedSplit, setLinkedSplit] = useState<number[] | null>(
+    panel?.groupSizes ?? null,
+  );
+  const setRcdCount = (value: string) => {
+    setRcdCountText(value);
+    setLinkedSplit(null);
+  };
+  const [rcdRating, setRcdRating] = useState(
+    String(panel?.rcdRatingA ?? DEFAULT_RCD_RATING_A),
+  );
   const [breakerModules, setBreakerModules] = useState<"1" | "2">(
-    String(DEFAULT_DEVICE_MODULES.breaker) as "1",
+    String(panel?.breakerModules ?? DEFAULT_DEVICE_MODULES.breaker) as "1",
   );
   const [rowModules, setRowModules] = useState(String(DEFAULT_ROW_MODULES));
   const [moduleWidth, setModuleWidth] = useState(
@@ -176,6 +216,7 @@ function PanelLabelsGenerator({
         rcdSensitivityMa: source.rcdSensitivityMa,
         modules: { ...DEFAULT_DEVICE_MODULES, breaker: Number(breakerModules) },
         rowModules: rowModulesValue!,
+        groupSizes: linkedSplit ?? undefined,
       })
     : null;
   const plate = buildInstallerPlate({
@@ -197,9 +238,12 @@ function PanelLabelsGenerator({
         circuit.id === id ? { ...circuit, ...change } : circuit,
       ),
     );
-  const removeCircuit = (id: string) =>
+  const removeCircuit = (id: string) => {
+    setLinkedSplit(null);
     setCircuits((list) => list.filter((circuit) => circuit.id !== id));
-  const addCircuit = () =>
+  };
+  const addCircuit = () => {
+    setLinkedSplit(null);
     setCircuits((list) => [
       ...list,
       {
@@ -210,9 +254,11 @@ function PanelLabelsGenerator({
         sectionMm2: 2.5,
       },
     ]);
+  };
   const resetCircuits = () => {
     setCircuits(initialCircuits);
-    setRcdCount(String(source.rcdCount));
+    setRcdCountText(String(source.rcdCount));
+    setLinkedSplit(panel?.groupSizes ?? null);
     setMainBreaker(String(source.mainBreakerA));
   };
 
@@ -269,7 +315,20 @@ function PanelLabelsGenerator({
 
   return (
     <div className="grid gap-6">
-      {fromLink ? (
+      {panel ? (
+        <Notice title="Circuitos del simulador de cuadros">
+          Salen del cuadro que has montado en{" "}
+          <Link
+            href="/cuadro"
+            className="font-semibold text-primary-text underline-offset-2 hover:underline"
+          >
+            Cuadro
+          </Link>
+          , con el mismo reparto por diferencial. Puedes cambiar los nombres y
+          los calibres; si añades o quitas circuitos, se reparten otra vez a
+          partes iguales.
+        </Notice>
+      ) : fromLink ? (
         <Notice title="Circuitos de la calculadora de circuitos">
           Salen de la {describeDwelling(dwelling)}. Puedes cambiar los nombres,
           los calibres y añadir o quitar circuitos.

@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   // Menos de 60 caracteres con el nombre del sitio
   title: "Cuadro eléctrico: cablea y prueba el tuyo",
   description:
-    "Monta el cuadro de una vivienda, un local o tu plano: diferenciales y magnetotérmicos según el REBT, telerruptores, minuteros y relés. Cablea borna a borna y el unifilar se dibuja solo.",
+    "Monta el cuadro de una vivienda, un local o tu plano con sus diferenciales y PIA según el REBT. Cablea borna a borna y llévate el unifilar en PDF, el presupuesto y las etiquetas.",
   alternates: { canonical: "/cuadro" },
 };
 
@@ -18,12 +18,11 @@ export default function CuadroPage() {
         <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">
           Monta y cablea el cuadro eléctrico
         </h1>
-        <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">
-          Elige una vivienda, un local o el plano que hayas medido y salen el IGA, los diferenciales y los magnetotérmicos que pide
-          la norma. Añade telerruptores, automáticos de escalera o relés, cablea tocando las bornas y comprueba que funciona: el
-          esquema unifilar se dibuja con tus cables.
+        <p className="mt-3 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
+          Elige una vivienda, un local o tu plano medido y salen el IGA, los diferenciales y los magnetotérmicos que pide la norma.
+          Cablea tocando las bornas, comprueba que funciona y llévate el unifilar en PDF, el presupuesto y las etiquetas.
         </p>
-        <NormTag className="mt-4">REBT · ITC-BT-25 · ITC-BT-10 · ITC-BT-19 · ITC-BT-52</NormTag>
+        <NormTag className="mt-4">REBT · ITC-BT-25 · ITC-BT-10 · ITC-BT-17 · ITC-BT-19 · ITC-BT-52</NormTag>
       </header>
       <CuadroApp />
     </div>
