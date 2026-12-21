@@ -7,7 +7,7 @@ const path = "/presupuesto";
 const description = "Presupuesto de la instalación eléctrica con tus precios y listo en PDF: escribe las partidas a mano o saca los metros, mecanismos y cuadro del plano medido.";
 
 export const metadata: Metadata = {
-  title: "Presupuesto de instalación eléctrica, a mano o desde el plano",
+  title: "Presupuesto de instalación eléctrica en PDF",
   description,
   alternates: { canonical: path },
 };

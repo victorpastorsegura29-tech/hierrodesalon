@@ -8,7 +8,7 @@ export const siteConfig = {
   /** Titular de la portada. */
   headline: "Del plano a la memoria técnica, sin pelearte con el papeleo",
   description:
-    "Medición de cable sobre plano, memoria técnica y boletín, presupuestos y calculadoras gratuitas para instaladores eléctricos y de telecomunicaciones en España, con la referencia al REBT y al reglamento de ICT.",
+    "Mide el cable sobre el plano y saca la memoria técnica, el boletín y el presupuesto. Calculadoras REBT e ICT gratis para instaladores de toda España.",
   /** Dirección pública de la web, sin barra final. */
   url: "https://instalacalc.es",
   locale: "es-ES",
