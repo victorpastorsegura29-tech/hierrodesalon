@@ -107,6 +107,12 @@ export interface PanelInput {
   modules: { main: number; rcd: number; breaker: number };
   /** Módulos útiles de cada fila del cuadro. */
   rowModules: number;
+  /**
+   * Circuitos de cada diferencial, en orden, cuando el reparto ya viene hecho
+   * (del simulador de cuadros). Si no cuadra con los circuitos, se reparte a
+   * partes iguales como siempre.
+   */
+  groupSizes?: ReadonlyArray<number>;
 }
 
 export interface PanelLayout {
@@ -165,7 +171,16 @@ export function minimumRcdCount(circuitCount: number): number {
 export function splitIntoRcdGroups(
   circuits: ReadonlyArray<LabelCircuit>,
   rcdCount: number,
+  sizes?: ReadonlyArray<number>,
 ): RcdGroup[] {
+  if (sizes && validGroupSizes(sizes, circuits.length)) {
+    let from = 0;
+    return sizes.map((size, index) => {
+      const group = { number: index + 1, circuits: circuits.slice(from, from + size) };
+      from += size;
+      return group;
+    });
+  }
   const count = Math.max(1, Math.floor(rcdCount));
   const base = Math.floor(circuits.length / count);
   const extra = circuits.length % count;
@@ -177,6 +192,18 @@ export function splitIntoRcdGroups(
     start += size;
   }
   return groups;
+}
+
+/** El reparto dado vale: tamaños enteros, ninguno negativo y entre todos suman los circuitos. */
+export function validGroupSizes(
+  sizes: ReadonlyArray<number>,
+  circuitCount: number,
+): boolean {
+  return (
+    sizes.length > 0 &&
+    sizes.every((size) => Number.isInteger(size) && size >= 0) &&
+    sizes.reduce((sum, size) => sum + size, 0) === circuitCount
+  );
 }
 
 /** "C1 a C5", "C1, C2", "C3" o "Sin circuitos". */
@@ -215,8 +242,16 @@ export function splitIntoRows(
 /** Ordena el cuadro: IGA, y detrás cada diferencial seguido de sus magnetotérmicos. */
 export function buildPanelLayout(input: PanelInput): PanelLayout {
   const minRcdCount = minimumRcdCount(input.circuits.length);
-  const rcdCount = Math.max(minRcdCount, Math.floor(input.rcdCount));
-  const groups = splitIntoRcdGroups(input.circuits, rcdCount);
+  // Con el reparto ya hecho (del simulador de cuadros) se respeta tal cual
+  const given =
+    input.groupSizes &&
+    validGroupSizes(input.groupSizes, input.circuits.length)
+      ? input.groupSizes
+      : undefined;
+  const rcdCount = given
+    ? given.length
+    : Math.max(minRcdCount, Math.floor(input.rcdCount));
+  const groups = splitIntoRcdGroups(input.circuits, rcdCount, given);
   const warnings: CalcWarning[] = [];
 
   const devices: PanelDevice[] = [
@@ -262,7 +297,7 @@ export function buildPanelLayout(input: PanelInput): PanelLayout {
       message: "No hay circuitos: solo se imprimen el IGA y el diferencial.",
     });
   }
-  if (Math.floor(input.rcdCount) < minRcdCount) {
+  if (!given && Math.floor(input.rcdCount) < minRcdCount) {
     warnings.push({
       code: "rcd-raised",
       message: `Con ${input.circuits.length} circuitos hacen falta al menos ${minRcdCount} diferenciales (uno por cada ${DWELLING_RCD.circuitsPerRcd}, ITC-BT-25). Se han puesto ${minRcdCount}.`,

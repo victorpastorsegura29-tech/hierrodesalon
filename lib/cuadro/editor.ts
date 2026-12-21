@@ -4,10 +4,12 @@
 // Es un reductor puro (la hora llega en cada acción) para poder probarlo sin
 // navegador y para que la simulación quede siempre al día después de cada cambio.
 
-import { DEVICES, EXTRA_NAMES, isFieldKind, type ExtraKind, type WireColor } from "./aparatos";
+import { DEVICES, EXTRA_NAMES, isFieldKind, WIRE_COLORS, type ExtraKind, type WireColor } from "./aparatos";
 import { addKit, autoWire, terminalCapacity, KITS, type KitKind } from "./cablear";
-import { setupOf, type CuadroDesign } from "./diseno";
+import { runChecks } from "./comprobar";
+import { clampDesign, LIMITS, setupOf, type CuadroDesign } from "./diseno";
 import type { Focus } from "./disposicion";
+import { planGuide } from "./guia";
 import { buildPanel, findDevice, itemName, type Panel } from "./modelo";
 import { isOn, type DeviceStates, type Wire } from "./red";
 import { isPowered, settle, type Simulation, type TripEvent } from "./simular";
@@ -26,8 +28,18 @@ export interface EditorState {
   message: EditorMessage | null;
   /** Cables que parpadean (los que provocan un fallo). */
   flash: Wire[];
-  /** Estados anteriores para «Deshacer» (cables, aparatos añadidos y estado). */
+  /**
+   * Estados anteriores para «Deshacer». Cada uno guarda lo que cambió: el banco
+   * (cables, aparatos añadidos y estado) o, si el cambio fue de la instalación
+   * y se llevó cables por delante, el diseño entero.
+   */
   undo: string[];
+  /** Lo deshecho, para «Rehacer». Se vacía al hacer algo nuevo. */
+  redo: string[];
+  /** Guía de cableado a la vista: el cable que toca y cuántos faltan. */
+  guide: { wire: Wire; left: number } | null;
+  /** Posición del primer cable de la última tanda puesta de golpe (se dibujan uno tras otro). */
+  burst: number;
   now: number;
 }
 
@@ -41,6 +53,10 @@ export type EditorAction =
   | { type: "autoWire"; now: number }
   | { type: "clearWires"; now: number }
   | { type: "undo"; now: number }
+  | { type: "redo"; now: number }
+  | { type: "nextWire"; now: number }
+  | { type: "completeWires"; now: number }
+  | { type: "load"; design: CuadroDesign; now: number; message?: EditorMessage }
   | { type: "focus"; focus: Focus }
   | { type: "background" }
   | { type: "color"; color: "auto" | WireColor }
@@ -54,13 +70,28 @@ export type EditorAction =
 const UNDO_LIMIT = 60;
 
 export function initialEditor(design: CuadroDesign, now: number): EditorState {
-  return settleState({ design, selected: null, selectedWire: -1, focus: null, message: null, flash: [], undo: [], now }, design, now, null).state;
+  const fitted = clampDesign(design).design;
+  // Al abrir no hay ningún cable recién puesto: los que ya estaban no se vuelven a dibujar
+  return settleState({ design: fitted, selected: null, selectedWire: -1, focus: null, message: null, flash: [], undo: [], redo: [], guide: null, burst: fitted.wires.length, now }, fitted, now, null).state;
 }
 
-function snapshot(state: EditorState): string[] {
+/**
+ * Apunta el estado de ahora para poder deshacer lo que viene. `full` guarda el
+ * diseño entero (cambios de la instalación); si no, solo el banco.
+ */
+function remember(state: EditorState, full = false): Pick<EditorState, "undo" | "redo"> {
   const { wires, states, extras, seq } = state.design;
-  return [...state.undo, JSON.stringify({ wires, states, extras, seq })].slice(-UNDO_LIMIT);
+  return { undo: [...state.undo, JSON.stringify(full ? state.design : { wires, states, extras, seq })].slice(-UNDO_LIMIT), redo: [] };
 }
+
+/** Vuelve a un estado apuntado y devuelve el de ahora con la misma forma, para poder volver. */
+function restore(design: CuadroDesign, saved: string): { design: CuadroDesign; mirror: string } {
+  const past = JSON.parse(saved) as Partial<CuadroDesign>;
+  const present = Object.fromEntries(Object.keys(past).map((key) => [key, design[key as keyof CuadroDesign]]));
+  return { design: { ...design, ...past }, mirror: JSON.stringify(present) };
+}
+
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many.replace("%", String(count)));
 
 /** Quita los cables a bornas que ya no existen y el estado de aparatos que ya no están. */
 function tidy(panel: Panel, design: CuadroDesign): CuadroDesign {
@@ -90,6 +121,7 @@ function settleState(state: EditorState, design: CuadroDesign, now: number, mess
   const clean = tidy(panel, design);
   const result = settle(panel, clean.wires, clean.states, now);
   let next: EditorState = { ...state, design: { ...clean, states: result.states }, now, message, flash: [] };
+  if (next.burst > clean.wires.length) next = { ...next, burst: clean.wires.length };
   if (result.events.length) {
     const last = result.events[result.events.length - 1];
     next = { ...next, flash: result.events.flatMap((event) => event.culprits), message: { tone: "err", text: eventText(last) } };
@@ -103,10 +135,25 @@ function settleState(state: EditorState, design: CuadroDesign, now: number, mess
   }
   if (next.selected && !panel.terminals[next.selected]) next = { ...next, selected: null };
   if (next.selectedWire >= next.design.wires.length) next = { ...next, selectedWire: -1 };
-  return { state: next, panel, result };
+  // Con la guía a la vista, el cable que toca se vuelve a calcular con cada cambio
+  if (next.guide) {
+    const plan = planGuide(panel, next.design.wires, next.design.extras);
+    next = { ...next, guide: plan.wires.length ? { wire: plan.wires[0], left: plan.wires.length } : null };
+  }
+  return { state: next, panel, result, dropped: design.wires.length - clean.wires.length };
 }
 
 const clearSelection = { selected: null, selectedWire: -1, focus: null } as const;
+
+const limitMessage = (text: string): EditorMessage => ({ tone: "err", text });
+
+/** Lo que se dice cuando la guía no encuentra nada más que poner. */
+function guideDone(blocked: number): EditorMessage {
+  if (blocked > 0) {
+    return { tone: "info", text: `${plural(blocked, "Falta 1 cable que no cabe", "Faltan % cables que no caben")}: sus bornas ya llevan dos. Quita alguno o pulsa «Cablear todo» para rehacerlo entero.` };
+  }
+  return { tone: "ok", text: "No falta ningún cable: el cuadro está cableado entero." };
+}
 
 export function editorReducer(state: EditorState, action: EditorAction): EditorState {
   const { design } = state;
@@ -128,10 +175,11 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
           return { ...base, message: { tone: "err", text } };
         }
       }
+      if (design.wires.length >= LIMITS.wires) return { ...base, message: limitMessage(`Un cuadro admite ${LIMITS.wires} cables como mucho.`) };
       const role = panel.terminals[a]?.role ?? "L";
       const color: WireColor = design.color === "auto" ? role : design.color;
       const next = { ...design, wires: [...design.wires, { a, b: id, color }] };
-      return settleState({ ...base, undo: snapshot(state) }, next, action.now, null).state;
+      return settleState({ ...base, ...remember(state), burst: design.wires.length }, next, action.now, null).state;
     }
     case "wire": {
       if (state.selectedWire === action.index) return removeWire(state, action.now);
@@ -167,7 +215,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         text = `Has subido ${device.name}.`;
         tone = "ok";
       }
-      const settled = settleState({ ...state, flash: [], undo: snapshot(state) }, { ...design, states }, action.now, { tone, text });
+      const settled = settleState({ ...state, flash: [], ...remember(state) }, { ...design, states }, action.now, { tone, text });
       const tripped = settled.result.events.some((event) => event.device.id === device.id) && !isOn(device, settled.state.design.states[device.id]);
       if (DEVICES[device.kind].protective && tripped && settled.state.message) {
         return { ...settled.state, message: { tone: "err", text: `Vuelve a saltar: el fallo sigue ahí. ${settled.state.message.text}` } };
@@ -181,7 +229,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       if (!isOn(device, design.states[device.id])) return { ...state, message: { tone: "info", text: `${device.name} ya está bajado.` } };
       const before = settle(panel, design.wires, design.states, action.now).sim;
       if (before.L === null || before.nets.find(`${device.id}.Lt`) !== before.L) return { ...state, message: { tone: "info", text: `${device.name} no tiene tensión: sin tensión el botón de prueba no hace nada.` } };
-      const settled = settleState({ ...state, undo: snapshot(state) }, { ...design, states: { ...design.states, [device.id]: { on: false, trip: "TEST" } } }, action.now, null);
+      const settled = settleState({ ...state, ...remember(state) }, { ...design, states: { ...design.states, [device.id]: { on: false, trip: "TEST" } } }, action.now, null);
       const dead = panel.setup.circuits.filter((circuit) => !isPowered(settled.result.sim, { L: `O-${circuit.id}.L`, N: `O-${circuit.id}.N` })).map((circuit) => circuit.name);
       return { ...settled.state, message: { tone: "ok", text: `Botón de prueba: ${device.name} ha saltado.${dead.length ? ` Sin tensión: ${dead.join(", ")}.` : ""} Sube la palanca para rearmarlo.` } };
     }
@@ -197,31 +245,82 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const panel = buildPanel(setupOf(design), design.extras);
       const manual = panel.devices.some((device) => device.extra && !device.kit) || panel.field.some((item) => !item.kit);
       const text = `Cuadro cableado entero.${manual ? " Los aparatos que añadiste sueltos los cableas tú." : " Toca un circuito para ver su recorrido."}`;
-      return settleState({ ...state, ...clearSelection, undo: snapshot(state) }, { ...design, wires: autoWire(panel, design.extras), states: {} }, action.now, { tone: "ok", text }).state;
+      return settleState({ ...state, ...clearSelection, guide: null, ...remember(state), burst: 0 }, { ...design, wires: autoWire(panel, design.extras), states: {} }, action.now, { tone: "ok", text }).state;
     }
     case "clearWires":
-      return settleState({ ...state, ...clearSelection, undo: snapshot(state) }, { ...design, wires: [], states: {} }, action.now, { tone: "info", text: "Cables quitados. «Deshacer» los vuelve a poner." }).state;
+      return settleState({ ...state, ...clearSelection, guide: null, ...remember(state) }, { ...design, wires: [], states: {} }, action.now, { tone: "info", text: "Cables quitados. «Deshacer» los vuelve a poner." }).state;
     case "undo": {
       const last = state.undo[state.undo.length - 1];
       if (!last) return state;
-      const saved = JSON.parse(last) as Pick<CuadroDesign, "wires" | "states" | "extras" | "seq">;
-      return settleState({ ...state, ...clearSelection, undo: state.undo.slice(0, -1) }, { ...design, ...saved }, action.now, { tone: "info", text: "Deshecho." }).state;
+      const back = restore(design, last);
+      const base = { ...state, ...clearSelection, undo: state.undo.slice(0, -1), redo: [...state.redo, back.mirror].slice(-UNDO_LIMIT), burst: back.design.wires.length };
+      return settleState(base, back.design, action.now, { tone: "info", text: "Deshecho." }).state;
     }
+    case "redo": {
+      const last = state.redo[state.redo.length - 1];
+      if (!last) return state;
+      const forward = restore(design, last);
+      const base = { ...state, ...clearSelection, redo: state.redo.slice(0, -1), undo: [...state.undo, forward.mirror].slice(-UNDO_LIMIT), burst: design.wires.length };
+      return settleState(base, forward.design, action.now, { tone: "info", text: "Rehecho." }).state;
+    }
+    case "nextWire": {
+      const panel = buildPanel(setupOf(design), design.extras);
+      const plan = planGuide(panel, design.wires, design.extras);
+      const next = plan.wires[0];
+      if (!next) return { ...state, ...clearSelection, guide: null, message: guideDone(plan.blocked) };
+      const shown = state.guide?.wire;
+      if (!shown || shown.a !== next.a || shown.b !== next.b) return { ...state, ...clearSelection, guide: { wire: next, left: plan.wires.length }, message: null };
+      if (design.wires.length >= LIMITS.wires) return { ...state, message: limitMessage(`Un cuadro admite ${LIMITS.wires} cables como mucho.`) };
+      const settled = settleState({ ...state, ...clearSelection, ...remember(state), burst: design.wires.length }, { ...design, wires: [...design.wires, next] }, action.now, null);
+      if (settled.state.guide || settled.state.message) return settled.state;
+      return { ...settled.state, message: guideDone(plan.blocked) };
+    }
+    case "completeWires": {
+      const panel = buildPanel(setupOf(design), design.extras);
+      const plan = planGuide(panel, design.wires, design.extras);
+      const added = plan.wires.slice(0, Math.max(0, LIMITS.wires - design.wires.length));
+      if (added.length === 0) return { ...state, ...clearSelection, guide: null, message: plan.wires.length ? limitMessage(`Un cuadro admite ${LIMITS.wires} cables como mucho.`) : guideDone(plan.blocked) };
+      const settled = settleState({ ...state, ...clearSelection, guide: null, ...remember(state), burst: design.wires.length }, { ...design, wires: [...design.wires, ...added] }, action.now, null);
+      const failures = runChecks(settled.panel, settled.state.design.wires).filter((check) => check.level === "err").length;
+      const parts = [
+        `${plural(added.length, "Puesto el cable que faltaba", "Puestos los % cables que faltaban")}; los tuyos siguen donde estaban.`,
+        plan.blocked ? `${plural(plan.blocked, "Uno no cabe: sus bornas", "% no caben: sus bornas")} ya llevan dos cables.` : "",
+        settled.state.message?.text ?? "",
+        !settled.state.message && failures ? `${plural(failures, "Queda 1 fallo", "Quedan % fallos")}: mira la comprobación.` : "",
+      ];
+      const tone: EditorMessage["tone"] = settled.state.message ? "err" : failures || plan.blocked ? "info" : "ok";
+      return { ...settled.state, message: { tone, text: parts.filter(Boolean).join(" ") } };
+    }
+    case "load":
+      return { ...initialEditor(action.design, action.now), message: action.message ?? null };
     case "focus":
       return { ...state, selected: null, selectedWire: -1, focus: state.focus && state.focus.type === action.focus.type && state.focus.id === action.focus.id ? null : action.focus };
     case "background":
-      return state.selected || state.selectedWire >= 0 || state.focus ? { ...state, ...clearSelection } : state;
+      return state.selected || state.selectedWire >= 0 || state.focus || state.guide ? { ...state, ...clearSelection, guide: null } : state;
     case "color":
       return { ...state, design: { ...design, color: action.color } };
     case "design": {
-      const next = action.change(design);
-      return settleState({ ...state, selected: null, selectedWire: -1 }, next, action.now, action.message ?? null).state;
+      const changed = action.change(design);
+      if (changed === design && !action.message) return state;
+      const { design: next, notes } = clampDesign(changed);
+      const settled = settleState({ ...state, selected: null, selectedWire: -1 }, next, action.now, action.message ?? null);
+      // Cambiar de origen o perder cables se puede deshacer entero
+      const undoable = next.source !== design.source || settled.dropped > 0;
+      const tripped = settled.state.flash.length > 0;
+      const extra = [
+        settled.dropped > 0 ? `${plural(settled.dropped, "Se ha quitado 1 cable que iba", "Se han quitado % cables que iban")} a bornas que ya no están. «Deshacer» lo deja como estaba.` : "",
+        ...notes,
+      ].filter(Boolean);
+      let message = settled.state.message;
+      if (extra.length) message = { tone: tripped ? "err" : notes.length ? "err" : (message?.tone ?? "info"), text: [message?.text ?? "", ...extra].filter(Boolean).join(" ") };
+      return { ...settled.state, message, ...(undoable ? remember(state, true) : {}) };
     }
     case "addExtra": {
+      if (design.extras.length >= LIMITS.extras || design.seq >= LIMITS.seq) return { ...state, message: limitMessage(`Se pueden añadir ${LIMITS.extras} aparatos como mucho. Quita alguno que no uses.`) };
       const id = `X${design.seq + 1}`;
       const extra = { id, kind: action.kind, ...(action.kind === "pia" ? { ratingA: 10 } : action.kind === "mint" ? { seconds: 20 } : {}) };
       const next = { ...design, seq: design.seq + 1, extras: [...design.extras, extra] };
-      const settled = settleState({ ...state, ...clearSelection, undo: snapshot(state) }, next, action.now, null);
+      const settled = settleState({ ...state, ...clearSelection, ...remember(state) }, next, action.now, null);
       const name = itemName(settled.panel, id);
       const how = isFieldKind(action.kind) ? "Está en la obra, abajo." : DEVICES[action.kind].howTo;
       return {
@@ -231,6 +330,10 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       };
     }
     case "addKit": {
+      // Un ejemplo trae sus aparatos y, si no hay hueco, un diferencial propio
+      if (design.extras.length + KITS[action.kind].items.length + 1 > LIMITS.extras || design.seq + KITS[action.kind].items.length + 1 > LIMITS.seq) {
+        return { ...state, message: limitMessage(`Se pueden añadir ${LIMITS.extras} aparatos como mucho y este ejemplo ya no cabe. Quita alguno que no uses.`) };
+      }
       const panel = buildPanel(setupOf(design), design.extras);
       const result = addKit(panel, design.extras, design.wires, action.kind, design.seq);
       const kit = KITS[action.kind];
@@ -242,12 +345,12 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const text = result.hung
         ? `Añadido «${kit.name}» ya cableado${full}. Toca un pulsador de abajo para probarlo.`
         : `Añadido «${kit.name}». No había hueco para colgarlo de un diferencial: cabléalo tú o pulsa «Cablear todo».`;
-      const next = { ...design, extras: result.extras, seq: result.seq, wires: result.wires };
-      return settleState({ ...state, ...clearSelection, undo: snapshot(state) }, next, action.now, { tone: result.hung ? "ok" : "info", text }).state;
+      const next = { ...design, extras: result.extras, seq: result.seq, wires: result.wires.slice(0, LIMITS.wires) };
+      return settleState({ ...state, ...clearSelection, ...remember(state), burst: design.wires.length }, next, action.now, { tone: result.hung ? "ok" : "info", text }).state;
     }
     case "removeExtra": {
       const next = { ...design, extras: design.extras.filter((item) => item.id !== action.id) };
-      return settleState({ ...state, ...clearSelection, undo: snapshot(state) }, next, action.now, { tone: "info", text: "Quitado. «Deshacer» lo vuelve a poner." }).state;
+      return settleState({ ...state, ...clearSelection, ...remember(state) }, next, action.now, { tone: "info", text: "Quitado. «Deshacer» lo vuelve a poner." }).state;
     }
     case "changeExtra": {
       const extras = design.extras.map((item) =>
@@ -266,7 +369,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
 
 function removeWire(state: EditorState, now: number): EditorState {
   const wires = state.design.wires.filter((_, index) => index !== state.selectedWire);
-  return settleState({ ...state, ...clearSelection, undo: snapshot(state) }, { ...state.design, wires }, now, { tone: "info", text: "Cable quitado." }).state;
+  return settleState({ ...state, ...clearSelection, ...remember(state) }, { ...state.design, wires }, now, { tone: "info", text: "Cable quitado." }).state;
 }
 
 /** Algún automático de escalera está contando (para refrescar la cuenta atrás). */
@@ -281,11 +384,16 @@ export function hintText(panel: Panel, state: EditorState, sim: Simulation): str
   if (state.selected) return `Has cogido «${panel.terminals[state.selected]?.long}». Toca ahora la otra borna del cable, o la misma para soltarla.`;
   if (state.selectedWire >= 0) return "Cable resaltado: las etiquetas dicen adónde va cada punta. Tócalo otra vez para quitarlo, o toca el fondo para soltarlo.";
   if (state.focus) return "Recorrido resaltado. Toca el fondo para ver todos los cables.";
+  if (state.guide) {
+    const { wire, left } = state.guide;
+    const rest = left > 1 ? ` Después quedan ${left - 1}.` : " Es el último.";
+    return `Siguiente cable: de «${panel.terminals[wire.a]?.long}» a «${panel.terminals[wire.b]?.long}», ${WIRE_COLORS[wire.color].name}. Pulsa «Poner este cable» o toca tú las dos bornas.${rest}`;
+  }
   if (!sim.nets.same("IGA.Lt", "S.L")) return "Empieza por la llegada: toca su borna L y luego la L de arriba del IGA.";
   const off = panel.devices.filter((device) => DEVICES[device.kind].protective && !isOn(device, design.states[device.id]));
   if (off.length) return `Palanca bajada en ${off.map((device) => device.name).join(", ")}. Tócala para subirla.`;
   const dead = panel.setup.circuits.filter((circuit) => !isPowered(sim, { L: `O-${circuit.id}.L`, N: `O-${circuit.id}.N` }));
-  if (dead.length) return `Sin tensión todavía: ${dead.map((circuit) => circuit.name).join(", ")}. Sigue cableando o pulsa «Cablear todo».`;
+  if (dead.length) return `Sin tensión todavía: ${dead.map((circuit) => circuit.name).join(", ")}. Sigue cableando, pide el «Siguiente cable» o pulsa «Cablear todo».`;
   if (panel.field.some((item) => item.kind === "push")) return "Todo tiene tensión. Toca un pulsador de abajo para encender las luces del telerruptor o del automático de escalera.";
   return "Todo tiene tensión. Toca un circuito o un aparato para ver su recorrido, o pulsa la T de un diferencial.";
 }

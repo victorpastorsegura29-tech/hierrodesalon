@@ -169,7 +169,7 @@ export async function budgetPdf({ budget: full, settings, extract, date, issuer,
  * public/logo-simbolo.svg en su rejilla de 64. (x, y) es la esquina de abajo a
  * la izquierda y `size` el lado del cuadrado, en puntos.
  */
-function drawSymbol(page: PDFPage, x: number, y: number, size: number) {
+export function drawSymbol(page: PDFPage, x: number, y: number, size: number) {
   const scale = size / 64;
   const at = (gx: number, gy: number) => ({ x: x + gx * scale, y: y + (64 - gy) * scale });
   const stroke = { thickness: 9 * scale, color: INK, lineCap: LineCapStyle.Round };

@@ -2,11 +2,13 @@
 
 import { DEVICES, type DeviceKind } from "./aparatos";
 import type { Panel } from "./modelo";
+import { PANEL_ENCLOSURE } from "@/lib/normativa/rebt";
 
 const countBy = <T>(items: readonly T[], key: (item: T) => string) =>
   items.reduce((map, item) => map.set(key(item), (map.get(key(item)) ?? 0) + 1), new Map<string, number>());
 
-const CONTROL_NAMES: Partial<Record<DeviceKind, string>> = {
+/** Nombre comercial de los aparatos de mando, para pedirlos. */
+export const CONTROL_NAMES: Partial<Record<DeviceKind, string>> = {
   tele: "Telerruptor",
   mint: "Automático de escalera (minutero)",
   rele: "Relé auxiliar 1 NA",
@@ -41,7 +43,47 @@ export function materialLines(panel: Panel): string[] {
   return lines;
 }
 
-/** Módulos de carril (contando el PIA 1P+N, el telerruptor, el minutero y el relé como uno). */
-export function moduleCount(panel: Panel): number {
-  return panel.devices.reduce((sum, device) => sum + DEVICES[device.kind].modules, 0);
+/**
+ * Módulos de carril. El telerruptor, el minutero y el relé cuentan uno; el PIA
+ * de 1P+N, uno si es estrecho o dos si es de los anchos (`breakerModules`).
+ */
+export function moduleCount(panel: Panel, breakerModules: 1 | 2 = 1): number {
+  return panel.devices.reduce((sum, device) => sum + (device.kind === "pia" ? breakerModules : DEVICES[device.kind].modules), 0);
+}
+
+/**
+ * Cajas de distribución habituales, en módulos (tamaños comerciales, no los
+ * fija la norma): de una a cuatro filas de 12 y la de cuatro filas de 18.
+ */
+export const ENCLOSURE_SIZES = [
+  { modules: 12, rows: 1, perRow: 12 },
+  { modules: 24, rows: 2, perRow: 12 },
+  { modules: 36, rows: 3, perRow: 12 },
+  { modules: 48, rows: 4, perRow: 12 },
+  { modules: 72, rows: 4, perRow: 18 },
+] as const;
+
+/** Hueco de reserva que se deja en la caja para ampliar (criterio de la herramienta: una quinta parte más). */
+export const ENCLOSURE_SPARE = 0.2;
+
+export interface EnclosureAdvice {
+  /** Módulos que ocupan los aparatos. */
+  used: number;
+  /** Módulos con la reserva. */
+  needed: number;
+  /** Caja más pequeña en la que caben con la reserva; `null` si no caben en una caja habitual. */
+  box: (typeof ENCLOSURE_SIZES)[number] | null;
+}
+
+export function recommendEnclosure(panel: Panel, breakerModules: 1 | 2 = 1): EnclosureAdvice {
+  const used = moduleCount(panel, breakerModules);
+  const needed = Math.ceil(used * (1 + ENCLOSURE_SPARE));
+  return { used, needed, box: ENCLOSURE_SIZES.find((size) => size.modules >= needed) ?? null };
+}
+
+/** Línea de la caja para la lista de material. */
+export function enclosureLine(advice: EnclosureAdvice): string {
+  const protection = `${PANEL_ENCLOSURE.minIp} e ${PANEL_ENCLOSURE.minIk} como mínimo (ITC-BT-17, apdo. 1.2)`;
+  if (!advice.box) return `Caja o armario para ${advice.needed} módulos o más, en varias filas, ${protection}`;
+  return `1 × Caja de distribución de ${advice.box.modules} módulos (${advice.box.rows} ${advice.box.rows > 1 ? "filas" : "fila"} de ${advice.box.perRow}), ${protection}`;
 }

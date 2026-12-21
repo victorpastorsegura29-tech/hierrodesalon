@@ -22,6 +22,11 @@ export interface Check {
   level: CheckLevel;
   title: string;
   text: string;
+  /**
+   * Lo único que pasa es que falta un cable por poner (la borna está al aire,
+   * no unida a donde no debe): no es un error, es trabajo por hacer.
+   */
+  pending?: boolean;
 }
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -29,9 +34,9 @@ const formatW = (watts: number) => watts.toLocaleString("es-ES");
 
 export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
   const checks: Check[] = [];
-  const add = (level: CheckLevel, title: string, text: string) => checks.push({ level, title, text });
+  const add = (level: CheckLevel, title: string, text: string, pending = false) => checks.push({ level, title, text, ...(pending ? { pending } : {}) });
   if (wires.length === 0) {
-    add("warn", "Aún no hay cables", "Toca una borna y después otra, o pulsa «Cablear todo».");
+    add("warn", "Aún no hay cables", "Toca una borna y después otra, o pulsa «Cablear todo».", true);
     return checks;
   }
   const { terminals, setup } = panel;
@@ -40,6 +45,11 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
   const L = closed.find(SOURCE_TERMINALS.L);
   const N = closed.find(SOURCE_TERMINALS.N);
   const PE = closed.find(SOURCE_TERMINALS.PE);
+  /** La borna no está unida a ninguna de las tres redes de la llegada: le falta el cable, no lo tiene mal puesto. */
+  const floating = (terminal: string) => {
+    const net = closed.find(terminal);
+    return net !== L && net !== N && net !== PE;
+  };
   const listWires = (list: readonly Wire[]) => list.map((wire) => `${terminals[wire.a]?.short} → ${terminals[wire.b]?.short}`).join("; ");
 
   // ----- Cortocircuitos -----
@@ -60,7 +70,13 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
   const main = panel.devices[0];
   const mainWired = byWire.same("IGA.Lt", SOURCE_TERMINALS.L) && byWire.same("IGA.Nt", SOURCE_TERMINALS.N);
   if (!mainWired) {
-    add("err", "El IGA no está conectado a la llegada", "Su entrada de fase y la de neutro van a la L y la N de la llegada, para cortar las dos (corte omnipolar).");
+    const loose = (terminal: string, reference: string) => byWire.same(terminal, reference) || floating(terminal);
+    add(
+      "err",
+      "El IGA no está conectado a la llegada",
+      "Su entrada de fase y la de neutro van a la L y la N de la llegada, para cortar las dos (corte omnipolar).",
+      loose("IGA.Lt", SOURCE_TERMINALS.L) && loose("IGA.Nt", SOURCE_TERMINALS.N),
+    );
   } else if (!short) {
     const opened = buildNets(panel, wires, {}, "closed", { open: new Set(["IGA"]) });
     const live = opened.find(SOURCE_TERMINALS.L);
@@ -109,6 +125,8 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
     const circuit = leaf.circuit;
     const errors: string[] = [];
     const warnings: string[] = [];
+    /** Cuántos de los fallos son solo un cable que falta. */
+    let missing = 0;
     const own = circuit ? panel.devices.find((device) => device.circuit?.id === circuit.id) : undefined;
     let breakerId: string | null = null;
     if (short) errors.push("primero arregla el cortocircuito");
@@ -118,8 +136,14 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
       const fedN = closed.find(leaf.N) === N;
       if (swapped) errors.push("fase y neutro cambiados");
       else {
-        if (!fedL) errors.push("no le llega la fase");
-        if (!fedN) errors.push("no le llega el neutro");
+        if (!fedL) {
+          errors.push("no le llega la fase");
+          if (floating(leaf.L)) missing++;
+        }
+        if (!fedN) {
+          errors.push("no le llega el neutro");
+          if (floating(leaf.N)) missing++;
+        }
       }
       if (fedL || swapped) {
         const phase = swapped ? leaf.N : leaf.L;
@@ -141,7 +165,10 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
         else for (const device of both) protectedBy.set(device.id, [...(protectedBy.get(device.id) ?? []), { leaf, breaker: breakerId }]);
       }
     }
-    if (!byWire.same(leaf.PE, SOURCE_TERMINALS.PE)) errors.push("sin conductor de protección");
+    if (!byWire.same(leaf.PE, SOURCE_TERMINALS.PE)) {
+      errors.push("sin conductor de protección");
+      if (floating(leaf.PE)) missing++;
+    }
     if (setup.kind === "dwelling" && circuit && own && circuit.tableBreakerA !== null && circuit.tableSectionMm2 !== null) {
       if (own.ratingA > circuit.tableBreakerA) errors.push(`PIA de ${own.ratingA} A: la tabla 1 pide ${circuit.tableBreakerA} A`);
       else if (own.ratingA < circuit.tableBreakerA) warnings.push(`PIA de ${own.ratingA} A, menos que los ${circuit.tableBreakerA} A de la tabla 1`);
@@ -151,7 +178,7 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
     const okText = circuit
       ? `Por su PIA de ${own?.ratingA ?? circuit.breakerA} A y su diferencial, con tierra.${circuit.base === "C13" ? " El calibre del PIA lo fija la ITC-BT-52 según el punto de recarga." : ""}`
       : "Con PIA, diferencial y tierra.";
-    add(level, `${leaf.name} · ${leaf.use}`, capitalize([...errors, ...warnings].join("; ")) || okText);
+    add(level, `${leaf.name} · ${leaf.use}`, capitalize([...errors, ...warnings].join("; ")) || okText, errors.length > 0 && missing === errors.length);
   }
   for (const [breakerId, leaves] of byBreaker) {
     const circuits = leaves.filter((leaf) => leaf.circuit);
@@ -290,9 +317,10 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
   return checks;
 }
 
-const ORDER: Record<CheckLevel, number> = { err: 0, warn: 1, ok: 2 };
+const ORDER: Record<CheckLevel, number> = { err: 0, warn: 2, ok: 3 };
+const orderOf = (check: Check) => (check.pending ? 1 : ORDER[check.level]);
 
-/** Fallos primero, luego avisos y al final lo que está bien. */
+/** Fallos primero, luego lo que falta por cablear, los avisos y al final lo que está bien. */
 export function sortChecks(checks: readonly Check[]): Check[] {
-  return [...checks].sort((a, b) => ORDER[a.level] - ORDER[b.level]);
+  return [...checks].sort((a, b) => orderOf(a) - orderOf(b));
 }

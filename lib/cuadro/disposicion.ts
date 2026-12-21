@@ -64,8 +64,17 @@ export interface PanelLayout {
   points: Record<string, TerminalPoint>;
 }
 
-export function layoutPanel(panel: Panel): PanelLayout {
-  const { module, gap, groupGap, left, deviceHeight, fieldHeight, maxWidth } = GEOMETRY;
+/** Ancho de carril más estrecho que se admite: caben el IGA y un diferencial con un PIA. */
+export const MIN_RAIL_WIDTH = 340;
+
+/**
+ * Coloca los aparatos y las bornas. `railWidth` es el ancho de cada fila de
+ * carril: en una pantalla estrecha se pasa uno menor para que el cuadro tenga
+ * más filas y haya que moverlo menos a los lados.
+ */
+export function layoutPanel(panel: Panel, railWidth: number = GEOMETRY.maxWidth): PanelLayout {
+  const { module, gap, groupGap, left, deviceHeight, fieldHeight } = GEOMETRY;
+  const maxWidth = Math.max(MIN_RAIL_WIDTH, Math.min(GEOMETRY.maxWidth, Math.round(railWidth)));
   type Draft = { type: "dev"; items: Array<Omit<PlacedDevice, "y">> } | { type: "field"; items: Array<Omit<FieldSlot, "y">> };
   const drafts: Draft[] = [];
   let x = left;
@@ -207,6 +216,42 @@ export function routeWires(layout: PanelLayout, wires: readonly Wire[]): string[
     const y2 = lane(q.band, riser, q.x);
     return `M${p.x} ${p.y}V${y1}H${riser}V${y2}H${q.x}V${q.y}`;
   });
+}
+
+/**
+ * El mismo trazado con los codos redondeados, como un cable de verdad. Solo
+ * entiende lo que escribe `routeWires`: un punto de salida y tramos rectos en
+ * vertical y en horizontal.
+ */
+export function roundedPath(d: string, radius = 5): string {
+  const tokens = d.match(/[MVH]|-?\d+(?:\.\d+)?/g);
+  if (!tokens || tokens[0] !== "M") return d;
+  const points: Array<[number, number]> = [[Number(tokens[1]), Number(tokens[2])]];
+  for (let index = 3; index + 1 < tokens.length; index += 2) {
+    const [x, y] = points[points.length - 1];
+    const value = Number(tokens[index + 1]);
+    const next: [number, number] = tokens[index] === "V" ? [x, value] : [value, y];
+    // Un tramo sin largo no hace codo
+    if (next[0] !== x || next[1] !== y) points.push(next);
+  }
+  if (points.length < 3) return d;
+  const round = (value: number) => Math.round(value * 10) / 10;
+  let out = `M${points[0][0]} ${points[0][1]}`;
+  for (let index = 1; index < points.length - 1; index++) {
+    const [px, py] = points[index - 1];
+    const [x, y] = points[index];
+    const [nx, ny] = points[index + 1];
+    const before = Math.hypot(x - px, y - py);
+    const after = Math.hypot(nx - x, ny - y);
+    const r = Math.min(radius, before / 2, after / 2);
+    const ax = x - ((x - px) / before) * r;
+    const ay = y - ((y - py) / before) * r;
+    const bx = x + ((nx - x) / after) * r;
+    const by = y + ((ny - y) / after) * r;
+    out += `L${round(ax)} ${round(ay)}Q${x} ${y} ${round(bx)} ${round(by)}`;
+  }
+  const last = points[points.length - 1];
+  return `${out}L${last[0]} ${last[1]}`;
 }
 
 /** Lo que se resalta: un aparato con todos sus cables, o el recorrido de una salida o de un punto de luz. */

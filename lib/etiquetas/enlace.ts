@@ -6,6 +6,7 @@ import {
   dwellingCircuitsInputSchema,
   type DwellingCircuitsInput,
 } from "@/lib/calc/circuitos-vivienda";
+import { validGroupSizes, type LabelCircuit } from "./cuadro";
 
 /** Vivienda de partida si la dirección no trae datos: la misma que abre E5. */
 export const DEFAULT_DWELLING: DwellingCircuitsInput = {
@@ -77,4 +78,107 @@ export function dwellingFromQuery(
   };
   const parsed = dwellingCircuitsInputSchema.safeParse(candidate);
   return parsed.success ? parsed.data : null;
+}
+
+// ---------------------------------------------------------------------------
+// Del simulador de cuadros (/cuadro) a las etiquetas
+// ---------------------------------------------------------------------------
+
+/** Cuadro que llega del simulador: sus circuitos ya repartidos por diferencial. */
+export interface PanelLink {
+  /** Circuitos en el orden del carril: los del primer diferencial, los del segundo... */
+  circuits: LabelCircuit[];
+  /** Cuántos circuitos lleva cada diferencial, en orden. */
+  groupSizes: number[];
+  mainBreakerA: number;
+  rcdRatingA: number;
+  /** Módulos de cada magnetotérmico. */
+  breakerModules: 1 | 2;
+}
+
+/** Tamaños máximos de lo que viaja en la dirección. */
+const PANEL_LINK_LIMITS = { circuits: 100, groups: 30, code: 12, label: 60 };
+const SEPARATOR = "|";
+
+/** Parte de la dirección (sin "?") con el cuadro del simulador. */
+export function panelToQuery(link: PanelLink): string {
+  const params = new URLSearchParams({
+    cuadro: "1",
+    iga: String(link.mainBreakerA),
+    id: String(link.rcdRatingA),
+    mod: String(link.breakerModules),
+    g: link.groupSizes.join("."),
+  });
+  const clean = (text: string) => text.replaceAll(SEPARATOR, "/").trim();
+  for (const circuit of link.circuits) {
+    params.append(
+      "c",
+      [
+        clean(circuit.code),
+        clean(circuit.label),
+        circuit.breakerA,
+        circuit.sectionMm2,
+      ].join(SEPARATOR),
+    );
+  }
+  return params.toString();
+}
+
+/**
+ * Lee el cuadro del simulador de la dirección. Si no viene o algún dato no
+ * vale, devuelve `null` y la página sigue como si no hubiera enlace.
+ */
+export function panelFromQuery(
+  search: string | URLSearchParams,
+): PanelLink | null {
+  const params =
+    typeof search === "string" ? new URLSearchParams(search) : search;
+  if (params.get("cuadro") !== "1") return null;
+  const rating = (key: string) => {
+    const value = Number(params.get(key));
+    return Number.isFinite(value) && value > 0 && value <= 1000 ? value : null;
+  };
+  const mainBreakerA = rating("iga");
+  const rcdRatingA = rating("id");
+  const entries = params.getAll("c");
+  if (
+    mainBreakerA === null ||
+    rcdRatingA === null ||
+    entries.length === 0 ||
+    entries.length > PANEL_LINK_LIMITS.circuits
+  )
+    return null;
+  const circuits: LabelCircuit[] = [];
+  for (const [index, entry] of entries.entries()) {
+    const [code, label, breaker, section, ...rest] = entry.split(SEPARATOR);
+    const breakerA = Number(breaker);
+    const sectionMm2 = Number(section);
+    if (
+      rest.length > 0 ||
+      !code ||
+      code.length > PANEL_LINK_LIMITS.code ||
+      label === undefined ||
+      label.length > PANEL_LINK_LIMITS.label ||
+      !(breakerA > 0 && breakerA <= 1000) ||
+      !(sectionMm2 > 0 && sectionMm2 <= 1000)
+    )
+      return null;
+    circuits.push({ id: `cuadro-${index + 1}`, code, label, breakerA, sectionMm2 });
+  }
+  const groupSizes = (params.get("g") ?? "")
+    .split(".")
+    .filter((part) => part !== "")
+    .map(Number);
+  if (
+    groupSizes.length > PANEL_LINK_LIMITS.groups ||
+    !validGroupSizes(groupSizes, circuits.length)
+  )
+    return null;
+  return {
+    circuits,
+    groupSizes,
+    mainBreakerA,
+    rcdRatingA,
+    breakerModules: params.get("mod") === "2" ? 2 : 1,
+  };
 }

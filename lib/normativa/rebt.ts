@@ -335,6 +335,24 @@ export const DWELLING_MAIN_BREAKER_MIN_A = 25;
 export const MAIN_BREAKER_MIN_BREAKING_CAPACITY_A = 4500;
 
 /**
+ * Dónde va el cuadro y cómo es su caja. ITC-BT-17 (comprobado en boe.es,
+ * texto consolidado, el 21-12-2026):
+ *   - apdo. 1.1: la altura de los dispositivos de mando y protección, medida
+ *     desde el suelo, «estará comprendida entre 1,4 y 2 m, para viviendas. En
+ *     locales comerciales, la altura mínima será de 1 m».
+ *   - apdo. 1.2: los dispositivos van en posición vertical y las envolventes
+ *     tienen «un grado de protección mínimo IP 30 según UNE 20.324 e IK07
+ *     según UNE-EN 50.102».
+ */
+export const PANEL_ENCLOSURE = {
+  dwellingHeightM: { min: 1.4, max: 2 },
+  commercialMinHeightM: 1,
+  minIp: "IP30",
+  minIk: "IK07",
+  reference: "ITC-BT-17, apdos. 1.1 y 1.2",
+} as const;
+
+/**
  * Cálculo simplificado de la intensidad de cortocircuito máxima: Icc = 0,8 · U / R.
  * Guía Técnica de Aplicación del REBT, Anexo 3 (Guía-BT-Anexo 3, ed. sep 03,
  * rev. 1; comprobado el 17/12/2026 en industria.gob.es):
