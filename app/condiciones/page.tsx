@@ -19,7 +19,7 @@ export default function CondicionesPage() {
       label="Condiciones de compra"
       title="Cómo funcionan los pagos"
       intro="Sin permanencia y sin letra pequeña: lo que pagas, qué recibes, cómo cancelar y cuándo te devolvemos el dinero."
-      updated="17 de diciembre de 2026"
+      updated="21 de diciembre de 2026"
     >
       <LegalSection title="Quién te vende">
         <p>
@@ -96,13 +96,14 @@ export default function CondicionesPage() {
           abajo). Te devolvemos el dinero en 14 días como mucho, por el mismo medio con el que pagaste y sin ningún coste.
         </p>
         <p>
-          <Strong>Suscripciones:</Strong> como el servicio empieza en cuanto pagas porque así lo pides, si desistes dentro del
-          plazo te devolvemos el importe menos la parte de los días que ya has usado.
+          <Strong>Suscripciones:</Strong> al pagar pides que el servicio empiece ya, dentro del plazo de desistimiento. Si
+          desistes dentro del plazo te devolvemos el importe menos la parte de los días que ya has usado (artículo 108.3 del
+          texto refundido de la Ley General para la Defensa de los Consumidores y Usuarios).
         </p>
         <p>
-          <Strong>Documentos sueltos:</Strong> te devolvemos los documentos que no hayas usado. Los documentos ya descargados
-          son contenido digital que pediste recibir al momento, por eso no se devuelven (artículo 103.m del texto refundido de
-          la Ley General para la Defensa de los Consumidores y Usuarios).
+          <Strong>Documentos sueltos:</Strong> te devolvemos los documentos que no hayas usado. Al pagar aceptas recibirlos al
+          momento y sabes que, por eso, pierdes el derecho a desistir de cada documento en cuanto lo descargas: los ya
+          descargados no se devuelven (artículo 103.m del mismo texto refundido).
         </p>
         <p>
           <Strong>Si compras como autónomo o empresa</Strong> para tu actividad, la ley no te da derecho de desistimiento,

@@ -1,5 +1,5 @@
 // Preguntas frecuentes de la portada y de la página de precios.
-// BORRADOR: textos pendientes de revisión por el titular.
+// Cotejadas con Precios, las condiciones y el código el 21-dic-2026.
 
 import { PRO_MONTHLY_DOCUMENT_LIMIT } from "@/config/planes";
 import { features, siteConfig } from "@/config/sitio";
@@ -31,7 +31,7 @@ export const faqs: Faq[] = [
   {
     question: "¿Qué normativa se usa?",
     answer:
-      "En electricidad, el Reglamento Electrotécnico para Baja Tensión (RD 842/2002) y sus instrucciones técnicas (ITC-BT). En telecomunicaciones, el reglamento de ICT (RD 346/2011) y la Orden ITC/1644/2011. Cada calculadora muestra a la vista la norma y el artículo en que se basa.",
+      "En electricidad, el Reglamento Electrotécnico para Baja Tensión (RD 842/2002) y sus instrucciones técnicas (ITC-BT). En telecomunicaciones, el reglamento de ICT (RD 346/2011) y la Orden ITC/1644/2011, con sus modificaciones posteriores. Cada calculadora muestra a la vista la norma y el artículo en que se basa.",
   },
   {
     id: "norma",
@@ -54,6 +54,6 @@ export const faqs: Faq[] = [
   {
     question: "¿Qué pasa con mis datos?",
     answer:
-      "Para usar las calculadoras no tienes que dar ningún dato: el cálculo se hace en tu propio navegador. Solo si descargas el informe PDF de un cálculo se guarda un resumen técnico (sin el cliente ni la dirección de la obra) para que se pueda comprobar con su código. No hay publicidad ni se venden datos a nadie. Para saber cuántas visitas tiene cada página usamos Cloudflare Web Analytics, que no usa cookies ni sigue a nadie de una web a otra.",
+      "Para usar las calculadoras no tienes que dar ningún dato: el cálculo se hace en tu propio navegador. Sin cuenta, lo que guardas se queda en tu dispositivo. Si creas una cuenta, guardamos lo que tú guardes en ella para que lo tengas en todos tus dispositivos. Si descargas el informe PDF de un cálculo se guarda un resumen técnico (sin el cliente ni la dirección de la obra) para que se pueda comprobar con su código. Todo está explicado en la página de privacidad. No hay publicidad ni se venden datos a nadie. Para saber cuántas visitas tiene cada página usamos Cloudflare Web Analytics, que no usa cookies ni sigue a nadie de una web a otra.",
   },
 ];

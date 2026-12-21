@@ -9,8 +9,8 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacidad" },
 };
 
-// BORRADOR: lo tiene que revisar un profesional antes de cobrar. Describe solo
-// lo que la web hace HOY; al añadir algo que guarde o mande datos hay que
+// Cotejado con el código y los proveedores el 21-dic-2026. Falta la revisión de
+// un profesional. Describe solo lo que la web hace HOY; al añadir algo que guarde o mande datos hay que
 // ampliarlo (lo que se guarda en la cuenta sale de supabase/migrations/).
 
 /** Dato del titular o un aviso bien visible si aún falta. */
@@ -47,7 +47,7 @@ export default function PrivacidadPage() {
         <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           Las calculadoras funcionan sin registro. Sin cuenta, lo que calculas y guardas se queda en tu dispositivo: no nos
           llega. Solo guardamos datos tuyos si te creas una cuenta (y entonces, lo que tú guardes en ella), si descargas un
-          informe PDF con código de verificación o si te apuntas a la lista de aviso, y solo los necesarios.
+          informe PDF con código de verificación o si te apuntaste a la lista de aviso, y solo los necesarios.
         </p>
       </header>
 
@@ -117,7 +117,8 @@ export default function PrivacidadPage() {
             Europea (París). Supabase (Supabase Pte. Ltd., de Singapur, con el apoyo técnico de Supabase, Inc., de Estados
             Unidos) actúa como encargado del tratamiento; si para el soporte técnico algún dato sale de la Unión Europea, es
             con las cláusulas contractuales tipo de la Comisión Europea. Los correos los envía Resend (Resend, Inc., de
-            Estados Unidos), también como encargado y con esas mismas cláusulas.
+            Estados Unidos) desde su región de la Unión Europea (Irlanda), también como encargado y con esas mismas
+            cláusulas.
           </p>
         </Section>
 
@@ -209,6 +210,10 @@ export default function PrivacidadPage() {
 
         <Section id="lista-de-aviso" title="La lista «Avísame cuando salga Pro»">
           <p>
+            Esta lista estuvo abierta antes de que se pudieran contratar los planes de pago. Ya está cerrada: no se apunta
+            nadie nuevo. Si te apuntaste, esto es lo que guardamos.
+          </p>
+          <p>
             <strong className="font-semibold text-foreground">Qué guardamos:</strong> tu correo, el plan que te interesa, la
             fecha en que te apuntaste y el texto que aceptaste.
           </p>
@@ -230,11 +235,8 @@ export default function PrivacidadPage() {
             la Comisión Europea reconoce como protección adecuada.
           </p>
           <p>
-            <strong className="font-semibold text-foreground">Cómo borrarte:</strong> en la{" "}
-            <Link href="/precios#avisame" className="text-foreground underline underline-offset-4">
-              página de precios
-            </Link>
-            , con «¿Ya estás apuntado y quieres borrarte?», o escribiendo a {contact}.
+            <strong className="font-semibold text-foreground">Cómo borrarte:</strong> escríbenos a {contact} desde ese
+            correo y te borramos.
           </p>
         </Section>
 

@@ -92,7 +92,6 @@ export default function PreciosPage() {
         <PricingComparison className="mt-5" />
       </section>
 
-      {/* BORRADOR: estas condiciones las tiene que confirmar el titular antes de publicar. */}
       <section aria-labelledby="condiciones" className="mt-14 max-w-3xl">
         <h2 id="condiciones" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
           Condiciones claras
