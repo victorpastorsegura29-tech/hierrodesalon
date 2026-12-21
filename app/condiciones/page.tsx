@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ContactLink, LegalPage, LegalSection, OwnerField, Strong, TextLink } from "@/components/legal/legal";
 import { DISCLAIMER, owner, siteConfig } from "@/config/sitio";
-import { launchOffer } from "@/config/planes";
+import { launchOffer, PRO_MONTHLY_DOCUMENT_LIMIT } from "@/config/planes";
 
 export const metadata: Metadata = {
   title: "Condiciones de compra",
@@ -33,7 +33,8 @@ export default function CondicionesPage() {
       <LegalSection title="Qué puedes comprar">
         <p>
           <Strong>Planes Pro y Pro con planos:</Strong> suscripción mensual o anual que da acceso a las funciones de pago
-          mientras esté activa.
+          mientras esté activa. Incluyen hasta {PRO_MONTHLY_DOCUMENT_LIMIT} obras nuevas al mes con boletín o memoria (uso
+          razonable); volver a descargar una obra ya hecha no cuenta. Si necesitas más, escríbenos y lo ampliamos.
         </p>
         <p>
           <Strong>Documentos sueltos:</Strong> packs de 1, 3 o 5 boletines o memorias, de pago único. No caducan y quedan en

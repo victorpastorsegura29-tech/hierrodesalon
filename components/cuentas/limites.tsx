@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Lock, UserRound } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
-import { FREE_MONTHLY_DOCUMENTS, FREE_PROJECT_LIMIT, PACK_PROJECT_LIMIT } from "@/config/planes";
+import { FREE_MONTHLY_DOCUMENTS, FREE_PROJECT_LIMIT, PACK_PROJECT_LIMIT, PRO_MONTHLY_DOCUMENT_LIMIT } from "@/config/planes";
 import { limitsActive, loadEntitlement, OPEN_ENTITLEMENT, type Entitlement, type LimitResult } from "@/lib/cuentas/limites";
 import { SESSION_CHANGE_EVENT } from "@/lib/cuentas/sesion-local";
 import { cn } from "@/lib/utils";
@@ -62,7 +62,7 @@ const COPY: Record<LimitKind, Record<Blocked, { title: string; text: string }>> 
     },
     "fair-use": {
       title: "Has llegado al uso razonable de este mes",
-      text: "Pro incluye hasta 200 expedientes nuevos al mes. Escríbenos a dudas@instalacalc.es y lo ampliamos.",
+      text: `Pro incluye hasta ${PRO_MONTHLY_DOCUMENT_LIMIT} obras nuevas al mes. Escríbenos a dudas@instalacalc.es y lo ampliamos.`,
     },
     error: { title: "No se ha podido comprobar tu plan", text: "Comprueba la conexión y vuelve a intentarlo." },
   },

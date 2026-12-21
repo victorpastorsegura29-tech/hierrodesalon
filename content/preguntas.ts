@@ -1,6 +1,7 @@
 // Preguntas frecuentes de la portada y de la página de precios.
 // BORRADOR: textos pendientes de revisión por el titular.
 
+import { PRO_MONTHLY_DOCUMENT_LIMIT } from "@/config/planes";
 import { features, siteConfig } from "@/config/sitio";
 
 export interface Faq {
@@ -40,7 +41,7 @@ export const faqs: Faq[] = [
   },
   {
     question: "¿Cuánto cuesta?",
-    answer: `Las calculadoras son gratis y no hace falta registrarse. Lo que se paga es ahorrar tiempo: boletines y memorias sin límite, tu logo, tus presupuestos, actas y partes guardados en tu cuenta y, en Pro con planos, leer planos DXF y PDF con los metros de cable. Tienes los precios en la página de precios de ${siteConfig.name}.`,
+    answer: `Las calculadoras son gratis y no hace falta registrarse. Lo que se paga es ahorrar tiempo: boletines y memorias (hasta ${PRO_MONTHLY_DOCUMENT_LIMIT} obras nuevas al mes; volver a descargar una no cuenta), tu logo, tus presupuestos, actas y partes guardados en tu cuenta y, en Pro con planos, leer planos DXF y PDF con los metros de cable. Tienes los precios en la página de precios de ${siteConfig.name}.`,
   },
   {
     question: "¿Cómo se paga?",
