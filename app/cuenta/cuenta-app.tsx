@@ -161,8 +161,11 @@ function AuthForms({ supabase, view, setView }: { supabase: SupabaseClient; view
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(guestNotice);
+  const [pendingEmail, setPendingEmail] = useState("");
+  const destination = workDestination();
 
   function go(next: View) {
+    setPendingEmail("");
     setNotice(null);
     setPassword("");
     setView(next);
@@ -191,7 +194,6 @@ function AuthForms({ supabase, view, setView }: { supabase: SupabaseClient; view
         const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
         if (error) throw error;
       } else if (view === "registro") {
-        const destination = workDestination();
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
@@ -202,10 +204,9 @@ function AuthForms({ supabase, view, setView }: { supabase: SupabaseClient; view
         if (data.user && data.user.identities && data.user.identities.length === 0) {
           setNotice({ kind: "error", text: "Ya hay una cuenta con ese correo. Prueba a entrar o a recuperar la contraseña." });
         } else if (!data.session) {
-          setNotice({
-            kind: "ok",
-            text: `Te hemos enviado un correo a ${cleanEmail}. Pulsa el enlace que lleva para activar tu cuenta (mira también en spam).${destination ? " Si se abre en otro navegador, vuelve aquí y entra con tu cuenta." : ""}`,
-          });
+          setPendingEmail(cleanEmail);
+          setEmail(cleanEmail);
+          setAccepted(false);
           setPassword("");
         }
       } else if (view === "olvido") {
@@ -229,11 +230,36 @@ function AuthForms({ supabase, view, setView }: { supabase: SupabaseClient; view
     }
   }
 
+  if (pendingEmail && view === "registro") {
+    return (
+      <Card title="Confirma tu correo">
+        <div className="grid gap-4 text-[0.9375rem] leading-relaxed">
+          <p tabIndex={-1} ref={(node) => node?.focus()}>
+            Te hemos enviado un correo a <strong className="break-all">{pendingEmail}</strong>.
+            Abre el enlace del mensaje para activar tu cuenta.
+          </p>
+          <p className="text-muted-foreground">
+            Si no lo encuentras, revisa la carpeta de spam. Si lo confirmas en otro dispositivo o navegador,
+            vuelve aquí para iniciar sesión.
+          </p>
+          <button type="button" onClick={() => go("entrar")} className={buttonVariants({ variant: "primary", block: true })}>
+            Ya he confirmado el correo · Entrar
+          </button>
+          <button type="button" onClick={() => go("registro")} className={cn(LINK, "min-h-11")}>
+            Corregir el correo
+          </button>
+        </div>
+      </Card>
+    );
+  }
+
   const titles: Record<View, { title: string; intro: ReactNode; submit: string }> = {
     entrar: { title: "Entra en tu cuenta", intro: "Con tu correo y tu contraseña.", submit: "Entrar" },
     registro: {
       title: "Crea tu cuenta gratis",
-      intro: "Para guardar tu plan y tus datos y tenerlos en el móvil y en el ordenador. Las calculadoras siguen siendo gratis y sin registro.",
+      intro: destination?.next === "planos"
+        ? "Te enviaremos un enlace para confirmar tu correo. Después podrás volver a Planos y elegir de nuevo tu DXF o PDF."
+        : "Te enviaremos un enlace para confirmar tu correo. Las calculadoras se pueden usar sin cuenta.",
       submit: "Crear cuenta",
     },
     olvido: {
@@ -255,6 +281,7 @@ function AuthForms({ supabase, view, setView }: { supabase: SupabaseClient; view
               type="button"
               role="tab"
               aria-selected={view === tab}
+              disabled={busy}
               onClick={() => go(tab)}
               className={cn(
                 "min-h-10 rounded-[calc(var(--radius-control)-2px)] text-sm font-semibold transition-colors",
