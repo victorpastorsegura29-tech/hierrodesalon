@@ -274,6 +274,41 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     await form.locator('button[type="submit"]').click();
   }
 
+  it("C07: la vuelta no confirma el pago ni confunde créditos previos con la compra", async () => {
+    const user = await newUser("free");
+    const phone = await device(user, { width: 390, height: 844, mobile: true });
+    const { page } = phone;
+    await database.admin("update public.profiles set document_credits = 2 where id = $1", [user.id]);
+    await phone.open("/cuenta?pago=ok");
+    const balance = page.locator("dl > div").filter({ hasText: "Documentos sueltos disponibles" }).locator("dd");
+    await expect.poll(() => balance.innerText()).toBe("2");
+    expect(await page.getByText(/Pago hecho/).count()).toBe(0);
+    await database.admin("update public.profiles set document_credits = 5 where id = $1", [user.id]);
+    await page.getByRole("button", { name: "Actualizar cuenta" }).click();
+    await expect.poll(() => balance.innerText()).toBe("5");
+    expect(await page.getByText(/Pago hecho/).count()).toBe(0);
+    expect(phone.errors).toEqual([]);
+  });
+
+  it("C08: diferencia la salida de la compra de una renovación impagada", async () => {
+    const user = await newUser("pro");
+    await database.admin("update public.profiles set plan_status = 'past_due', stripe_customer_id = 'cus_test', plan_period_end = now() where id = $1", [user.id]);
+    const laptop = await device(user);
+    const { page } = laptop;
+    await laptop.open("/precios?pago=cancelado");
+    await page.getByText("Has salido del proceso de compra.").waitFor();
+    expect(await page.getByRole("link", { name: "Volver a elegir plan o documentos" }).getAttribute("href")).toBe("#planes");
+    await page.getByRole("link", { name: "Revisar mi cuenta" }).click();
+    await page.getByText(/Renovación pendiente de pago/).waitFor();
+    expect(await page.getByText("Próxima renovación").count()).toBe(0);
+    await page.getByRole("link", { name: "Ir a mis recibos" }).click();
+    await page.waitForURL("**/cuenta#gestion-pago");
+    expect(await page.locator("button#gestion-pago").innerText()).toContain("Gestionar mi plan y recibos");
+    await laptop.open("/precios");
+    expect(await page.getByText("Has salido del proceso de compra.").count()).toBe(0);
+    expect(laptop.errors).toEqual([]);
+  });
+
   it("B06: registro desde un plano, confirmación simulada y vuelta sin enviar el archivo", async () => {
     const user = await newUser("free");
     const phone = await device(null, { width: 390, height: 844, mobile: true });
