@@ -359,7 +359,7 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
       items.push(label(centre + 5, rcdTop + rowHeight * 0.42 + small + 1, truncateText(sanitizeText(detail), room + pitch * 0.4, small), small));
     } else {
       items.push(vline(centre, rcdTop, groupBusY));
-      items.push(label(centre + 4, rcdTop + rowHeight * 0.5, "Sin diferencial", small, { color: GREY }));
+      items.push(label(centre + 4, rcdTop + rowHeight * 0.5, board.mainRcd.present ? "Solo ID general" : "Sin diferencial", small, { color: GREY }));
     }
     if (centers.length > 1) items.push(hline(centers[0], centers[centers.length - 1], groupBusY, 1));
 

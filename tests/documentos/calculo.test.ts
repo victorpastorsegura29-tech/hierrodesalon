@@ -65,6 +65,77 @@ describe("piezas sueltas", () => {
   });
 });
 
+describe("controles de la instalación de vivienda", () => {
+  it.each([["copper", 6, 10], ["aluminium", 10, 16]] as const)("C01: sección mínima de LGA en %s", (material, small, minimum) => {
+    const d = dwelling();
+    expect(find(calculateDossier(d), "lga-min-section")).toBeUndefined();
+    Object.assign(d.link.lga, { present: true, material, sectionMm2: small, lengthM: 5, powerW: 10000 });
+    d.link.cgp.fuseA = 25;
+    expect(find(calculateDossier(d), "lga-min-section")?.status).toBe("no-cumple");
+    d.link.lga.sectionMm2 = minimum;
+    const result = calculateDossier(d);
+    expect(find(result, "lga-min-section")?.status).toBe("cumple");
+    expect(result.lga?.checks.some(check => check.code === "voltage-drop")).toBe(true);
+    d.link.lga.sectionMm2 = null;
+    expect(find(calculateDossier(d), "lga-min-section")?.status).toBe("limite");
+  });
+
+  it("C02: un diferencial vacío no cuenta y una salida sin protección falla", () => {
+    const d = dwelling();
+    for (const circuit of d.circuits) circuit.rcdId = d.board.rcds[0].id;
+    expect(find(calculateDossier(d), "rcd-count")?.status).toBe("no-cumple");
+    d.board.rcds = [];
+    expect(find(calculateDossier(d), "rcd-missing")?.status).toBe("no-cumple");
+    d.circuits = d.circuits.slice(0, 5);
+    d.board.mainRcd = { present: true, ratedA: 40, sensitivityMa: 30 };
+    expect(find(calculateDossier(d), "rcd-missing")).toBeUndefined();
+    expect(find(calculateDossier(d), "rcd-count")?.status).toBe("cumple");
+    d.board.mainRcd.sensitivityMa = 300;
+    expect(find(calculateDossier(d), "rcd-count")?.status).toBe("no-cumple");
+  });
+
+  it("C02: pide revisar el posible desdoblamiento de C4 antes de exigir otro diferencial", () => {
+    const d = dwelling();
+    d.circuits = d.circuits.slice(0, 5);
+    const c4 = d.circuits.find(circuit => circuit.dwellingCode === "C4")!;
+    c4.points = 1;
+    c4.protectionA = 16;
+    d.circuits.push({ ...c4, id: "c4b" }, { ...c4, id: "c4c" });
+    for (const circuit of d.circuits) circuit.rcdId = d.board.rcds[0].id;
+    expect(find(calculateDossier(d), "rcd-count")?.status).toBe("limite");
+  });
+
+  it.each([["basic", 5750], ["high", 9200]] as const)("C03: potencia declarada en vivienda nueva %s", (grade, minimum) => {
+    const d = dwelling();
+    d.supply.grade = grade;
+    d.supply.plannedPowerW = minimum - 1;
+    const result = calculateDossier(d);
+    expect(find(result, "main-grade-power")?.status).toBe("cumple");
+    expect(find(result, "planned-min-power")?.status).toBe("no-cumple");
+    d.supply.plannedPowerW = minimum;
+    expect(find(calculateDossier(d), "planned-min-power")?.status).toBe("cumple");
+    d.supply.plannedPowerW = null;
+    expect(find(calculateDossier(d), "planned-min-power")?.status).toBe("limite");
+    d.work = "modification";
+    d.supply.plannedPowerW = 3000;
+    expect(find(calculateDossier(d), "planned-min-power")).toBeUndefined();
+  });
+
+  it("C04: con Icc desconocida deja pendiente la comparación sin omitir el mínimo", () => {
+    const d = dwelling();
+    d.link.di.lengthM = null;
+    d.board.mainBreakingKa = null;
+    expect(find(calculateDossier(d), "main-breaking")?.status).toBe("limite");
+    d.board.mainBreakingKa = 4.5;
+    expect(find(calculateDossier(d), "main-breaking")?.status).toBe("limite");
+    d.board.mainBreakingKa = 3;
+    expect(find(calculateDossier(d), "main-breaking")?.status).toBe("no-cumple");
+    d.link.di.lengthM = 10;
+    d.board.mainBreakingKa = calculateDossier(d).shortCircuit.boardA! / 1000;
+    expect(find(calculateDossier(d), "main-breaking")?.status).toBe("cumple");
+  });
+});
+
 describe("ejemplo de vivienda (electrificación elevada, monofásica)", () => {
   const result = calculateDossier(dwelling());
 
@@ -261,7 +332,7 @@ describe("casos que no cumplen", () => {
     expect(find(result, "rcd-count")?.status).toBe("no-cumple");
     expect(find(result, "rcd-sensitivity")?.status).toBe("no-cumple");
     // Los circuitos que colgaban del diferencial quitado se quedan sin él
-    expect(find(result, "rcd-missing", "c4")?.status).toBe("limite");
+    expect(find(result, "rcd-missing", "c4")?.status).toBe("no-cumple");
     // Con 300 mA la tierra máxima baja a 50 / 0,3 = 166,7 Ω
     expect(result.earth.maxResistanceOhm).toBeCloseTo(166.667, 3);
   });

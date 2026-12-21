@@ -19,7 +19,7 @@ import { NEAR_LIMIT_RATIO } from "@/lib/calc/caida-tension";
 import { LIMIT_TOLERANCE, SQRT3 } from "@/lib/calc/comun";
 import type { ComplianceStatus } from "@/lib/calc/tipos";
 import { formatCompact, formatNumber } from "@/lib/formato";
-import { INDIVIDUAL_LINE } from "@/lib/normativa/edificios";
+import { INDIVIDUAL_LINE, LGA_MIN_SECTION_MM2 } from "@/lib/normativa/edificios";
 import { BT19_INSULATION_MIN_MEGAOHM_LV, BT19_METHODS, bt19Ampacity } from "@/lib/normativa/itc-bt-19";
 import { minimumConduitDiameter } from "@/lib/normativa/itc-bt-21";
 import {
@@ -440,6 +440,19 @@ export function calculateDossier(dossier: Dossier): DossierResult {
   const installedPowerW = plannedPowerW ?? receiversPowerW;
   const maxAdmissiblePowerW = board.mainBreakerA !== null ? powerFromCurrent(board.mainBreakerA, supplyType) : null;
   const diPowerW = plannedPowerW ?? maxAdmissiblePowerW;
+  if (dwelling && dossier.work === "new") {
+    const minimum = ELECTRIFICATION_MIN_POWER_W[dossier.supply.grade];
+    checks.push({
+      code: "planned-min-power",
+      status: plannedPowerW === null ? "limite" : plannedPowerW < minimum ? "no-cumple" : "cumple",
+      subject: "Potencia prevista",
+      message: plannedPowerW === null
+        ? `Indica la potencia prevista. El mínimo para este grado de electrificación es ${formatCompact(minimum)} W.`
+        : `Potencia prevista de ${formatCompact(plannedPowerW)} W. El mínimo para este grado de electrificación es ${formatCompact(minimum)} W.`,
+      reference: "ITC-BT-10, apdo. 2.2 e ITC-BT-15, apdo. 3",
+      section: "tipo",
+    });
+  }
 
   // ----- Línea general de alimentación -----
   let lga: LineResult | null = null;
@@ -451,6 +464,20 @@ export function calculateDossier(dossier: Dossier): DossierResult {
       dropWithProtection: false,
       protection: { ratedA: link.cgp.fuseA, name: "fusible de la CGP" },
     });
+    const minimum = LGA_MIN_SECTION_MM2[link.lga.material];
+    const material = link.lga.material === "copper" ? "cobre" : "aluminio";
+    const section = link.lga.sectionMm2;
+    lga.checks.push({
+      code: "lga-min-section",
+      status: section === null ? "limite" : section < minimum ? "no-cumple" : "cumple",
+      subject: "Línea general de alimentación",
+      message: section === null
+        ? `Indica la sección de fase de la LGA. El mínimo en ${material} es ${minimum} mm².`
+        : `Sección de fase de ${formatCompact(section)} mm². El mínimo en ${material} es ${minimum} mm².`,
+      reference: "ITC-BT-14, apdo. 3",
+      section: "enlace",
+    });
+    if (lga.suggestedSectionMm2 !== null) lga.suggestedSectionMm2 = Math.max(minimum, lga.suggestedSectionMm2);
     closeLine(lga, { subject: "Línea general de alimentación", section: "enlace" });
     checks.push(...lga.checks);
   }
@@ -532,22 +559,23 @@ export function calculateDossier(dossier: Dossier): DossierResult {
       `${SHORT_CIRCUIT_SIMPLIFIED.reference}; ITC-BT-17, apdo. 1.3`,
     );
   }
-  if (board.mainBreakingKa !== null) {
+  if (board.mainBreakingKa === null) {
+    addBoard("main-breaking", "limite", "Indica el poder de corte del interruptor general para comprobar el mínimo de 4,5 kA y la Icc del cuadro.", "ITC-BT-17, apdo. 1.3");
+  } else {
     const breakingA = board.mainBreakingKa * 1000;
     const minimumOk = breakingA >= MAIN_BREAKER_MIN_BREAKING_CAPACITY_A;
-    const shortCircuitOk = boardShortCircuitA === null || breakingA >= boardShortCircuitA;
-    const ok = minimumOk && shortCircuitOk;
+    const insufficient = boardShortCircuitA !== null && breakingA < boardShortCircuitA;
     const breaking = `${formatCompact(board.mainBreakingKa)} kA`;
     addBoard(
       "main-breaking",
-      ok ? "cumple" : "no-cumple",
+      !minimumOk || insufficient ? "no-cumple" : boardShortCircuitA === null ? "limite" : "cumple",
       !minimumOk
         ? `El poder de corte del interruptor general (${breaking}) es menor que los 4.500 A mínimos.`
-        : !shortCircuitOk && boardShortCircuitA !== null
+        : insufficient
           ? `El poder de corte del interruptor general (${breaking}) es menor que la intensidad de cortocircuito máxima en el cuadro (${kiloamps(boardShortCircuitA)}).`
           : boardShortCircuitA !== null
             ? `Poder de corte del interruptor general ${breaking} ≥ 4,5 kA y ≥ ${kiloamps(boardShortCircuitA)} de cortocircuito en el cuadro.`
-            : `Poder de corte del interruptor general ${breaking} ≥ 4,5 kA.`,
+            : `El interruptor general alcanza el mínimo de 4,5 kA (${breaking}). Falta comparar con la Icc del cuadro. Revisa longitud y sección de la derivación y de la LGA si existe.`,
       "ITC-BT-17, apdo. 1.3",
     );
   }
@@ -577,16 +605,33 @@ export function calculateDossier(dossier: Dossier): DossierResult {
   }
 
   const rcds = board.rcds;
+  const general = board.mainRcd;
+  const generalCovers = general.present && general.sensitivityMa !== null && general.sensitivityMa > 0 &&
+    general.sensitivityMa <= DWELLING_RCD.sensitivityMa && general.ratedA !== null &&
+    board.mainBreakerA !== null && general.ratedA >= board.mainBreakerA;
   if (dwelling && dossier.circuits.length > 0) {
-    const needed = Math.ceil(dossier.circuits.length / DWELLING_RCD.circuitsPerRcd);
-    const ok = rcds.length >= needed;
+    const assigned = new Set(dossier.circuits.map((circuit) => circuit.rcdId));
+    const used = new Set(rcds.filter((rcd) => assigned.has(rcd.id)).map((rcd) => rcd.id));
+    const loose = dossier.circuits.some((circuit) => !used.has(circuit.rcdId));
+    const count = used.size + (loose && generalCovers ? 1 : 0);
+    // Tabla 1, nota 8. El expediente no identifica qué aparato alimenta cada C4.
+    const split = dossier.circuits.filter((c) => c.dwellingCode === "C4" && c.protectionA === 16 && c.points === 1);
+    const per = DWELLING_RCD.circuitsPerRcd;
+    const needed = Math.ceil(dossier.circuits.length / per);
+    const possibleSplit = split.length >= 2 && split.length <= 3 &&
+      count >= Math.ceil((dossier.circuits.length - split.length + 1) / per);
+    const uncovered = loose && !generalCovers;
+    const reviewSplit = count < needed && possibleSplit;
+    const insufficient = uncovered || (count < needed && !reviewSplit);
     addBoard(
       "rcd-count",
-      ok ? "cumple" : "no-cumple",
-      ok
-        ? `${rcds.length} ${rcds.length === 1 ? "diferencial" : "diferenciales"} para ${dossier.circuits.length} circuitos (mínimo ${needed}).`
-        : `Hacen falta ${needed} diferenciales como mínimo para ${dossier.circuits.length} circuitos (uno por cada cinco) y hay ${rcds.length}.`,
-      "ITC-BT-25, apdo. 2.3",
+      insufficient ? "no-cumple" : reviewSplit ? "limite" : "cumple",
+      uncovered
+        ? "Hay circuitos sin protección diferencial acreditada. Revisa las asignaciones y el diferencial general."
+        : reviewSplit
+          ? "Comprueba si los C4 de 16 A alimentan aparatos independientes y se aplica la excepción de la tabla 1, nota 8."
+          : `Diferenciales con circuitos asignados: ${count}. Mínimo para ${dossier.circuits.length} circuitos: ${needed}.`,
+      "ITC-BT-25, apdos. 2.1 y 2.3.2 y tabla 1, nota 8",
     );
   }
   rcds.forEach((rcd, index) => {
@@ -664,7 +709,9 @@ export function calculateDossier(dossier: Dossier): DossierResult {
 
     // Diferencial del que cuelga
     const rcd = rcds.find((candidate) => candidate.id === circuit.rcdId);
-    if (!rcd && rcds.length > 0) {
+    if (!rcd && dwelling && !generalCovers) {
+      add("rcd-missing", "no-cumple", "Asigna un diferencial o verifica que el general protege este circuito con la sensibilidad y el calibre exigidos.", "ITC-BT-25, apdo. 2.1");
+    } else if (!rcd && !dwelling && rcds.length > 0) {
       add("rcd-missing", "limite", "No tiene asignado un diferencial del cuadro.", "ITC-BT-24");
     }
 

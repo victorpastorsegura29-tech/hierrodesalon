@@ -182,6 +182,11 @@ describe("esquema unifilar", () => {
     const groups = unifilarGroups(dossier);
     expect(groups[groups.length - 1]).toMatchObject({ rcd: null, rcdNumber: null });
     expect(groups[groups.length - 1].circuits.map((circuit) => circuit.id)).toEqual(["c11"]);
+    expect(texts(buildDocuments(dossier).unifilar)).toContain("Sin diferencial");
+    dossier.board.mainRcd = { present: true, ratedA: 40, sensitivityMa: 30 };
+    const labels = texts(buildDocuments(dossier).unifilar);
+    expect(labels).toContain("Solo ID general");
+    expect(labels).not.toContain("Sin diferencial");
   });
 
   it("reparte en hojas sin perder ni repetir circuitos", () => {
