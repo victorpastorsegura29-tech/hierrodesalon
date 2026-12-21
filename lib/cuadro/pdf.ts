@@ -2,8 +2,7 @@
 // tabla de circuitos, el material con la caja y lo que dice la comprobación.
 // Funciona en el navegador y en Node.
 //
-// Norma que se cita (REBT, comprobada en boe.es el 21-12-2026): art. 19
-// (esquema unifilar para el titular), ITC-BT-17, apdos. 1.1 y 1.2 (altura y
+// Norma que se cita (REBT, comprobada en boe.es el 21-12-2026): ITC-BT-17, apdos. 1.1 y 1.2 (altura y
 // caja del cuadro) e ITC-BT-26, apdo. 5 (placa del instalador).
 
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
@@ -131,7 +130,7 @@ async function compose({ name, panel, wires, checks, breakerModules, date, brand
 
   // ----- Cabecera -----
   y = await drawLetterhead(pdf, page, { regular, bold, symbol }, branding, { left: MARGIN, right: A4.width - MARGIN, top: y });
-  text("CUADRO GENERAL DE MANDO Y PROTECCIÓN", MARGIN, 14, bold);
+  text("HOJA DEL CUADRO ELÉCTRICO", MARGIN, 14, bold);
   y -= 15;
   text(date.toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }), A4.width - MARGIN, 10, regular, GREY, "right");
   for (const piece of wrap(name, WIDTH - 130, 11, bold)) {
@@ -290,7 +289,7 @@ async function compose({ name, panel, wires, checks, breakerModules, date, brand
       ? `En viviendas el cuadro se coloca con sus aparatos entre ${decimal(PANEL_ENCLOSURE.dwellingHeightM.min)} y ${PANEL_ENCLOSURE.dwellingHeightM.max} m del suelo`
       : `En locales comerciales el cuadro se coloca a ${PANEL_ENCLOSURE.commercialMinHeightM} m del suelo como mínimo`;
   paragraph(
-    `${height} (ITC-BT-17, apdo. 1.1), con los aparatos en vertical. El artículo 19 del REBT pide entregar al titular un esquema unifilar de la instalación con las características de los equipos: este es el del cuadro.`,
+    `${height} (ITC-BT-17, apdo. 1.1), con los aparatos en vertical. El esquema de esta hoja sale del cableado del cuadro; el esquema unifilar de la memoria técnica va aparte.`,
     8,
     GREY,
   );

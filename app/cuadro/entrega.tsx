@@ -76,7 +76,7 @@ function storeBudget(budget: SavedBudget): string | null {
   return null;
 }
 
-/** Lo que sale del cuadro: el PDF, las partidas del presupuesto, las etiquetas y la lista de material. */
+/** Lo que sale del cuadro: las partidas del presupuesto, las etiquetas, la hoja del cuadro en PDF y la lista de material. */
 export function Delivery({ name, ownName, panel, wires, checks, tally, breakerModules, onBreakerModules, className }: DeliveryProps) {
   const router = useRouter();
   const branding = usePdfBranding();
@@ -146,17 +146,7 @@ export function Delivery({ name, ownName, panel, wires, checks, tally, breakerMo
       ) : null}
       <div className="mt-4 grid gap-3 md:grid-cols-3">
         <div>
-          <Button variant="accent" block loading={busy} onClick={downloadPdf}>
-            <FileDown aria-hidden />
-            Descargar PDF
-          </Button>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            El esquema unifilar, la tabla de circuitos, el material y la comprobación, para el cliente o el expediente.{" "}
-            {branding.own ? "Sale con tu logo y tus datos de empresa." : "Sale con la marca de InstalaCalc al pie; con Pro, con tu logo."}
-          </p>
-        </div>
-        <div>
-          <Button variant="outline" block onClick={toBudget}>
+          <Button variant="accent" block onClick={toBudget}>
             <Calculator aria-hidden />
             Llevar al presupuesto
           </Button>
@@ -169,7 +159,24 @@ export function Delivery({ name, ownName, panel, wires, checks, tally, breakerMo
           </Link>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Los circuitos en el orden del carril y con su reparto por diferencial, listos para imprimir y pegar.</p>
         </div>
+        <div>
+          <Button variant="outline" block loading={busy} onClick={downloadPdf}>
+            <FileDown aria-hidden />
+            Hoja del cuadro (PDF)
+          </Button>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            Circuitos, material, comprobación y esquema tal como lo has cableado, para dejárselo al cliente.{" "}
+            {branding.own ? "Sale con tu logo y tus datos de empresa." : "Sale con la marca de InstalaCalc al pie; con Pro, con tu logo."}
+          </p>
+        </div>
       </div>
+      <p className="mt-4 rounded-control bg-muted px-3.5 py-2.5 text-sm leading-relaxed text-foreground">
+        ¿Necesitas el unifilar de la memoria técnica? Ese se hace en{" "}
+        <Link href="/documentos" className="font-semibold underline underline-offset-4">
+          Memorias
+        </Link>
+        , con los datos del expediente o del plano. La hoja del cuadro no lo sustituye.
+      </p>
       {error ? (
         <p role="alert" className="mt-3 rounded-control bg-bad-soft px-3.5 py-2.5 text-[0.9375rem] text-bad-text">
           {error}

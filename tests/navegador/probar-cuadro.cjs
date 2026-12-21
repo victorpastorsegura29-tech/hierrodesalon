@@ -332,11 +332,11 @@ const openDesign = (store) => store?.items?.find((item) => item.id === store.cur
   await delivery.scrollIntoViewIfNeeded();
   check("La entrega recomienda una caja", /Caja .+ de \d+ módulos|Caja o armario/.test(await delivery.innerText()));
   await shot(page, "8-entrega");
-  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), delivery.getByRole("button", { name: "Descargar PDF" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), delivery.getByRole("button", { name: "Hoja del cuadro (PDF)" }).click()]);
   const pdfPath = path.join(SHOTS || fs.mkdtempSync(path.join(require("node:os").tmpdir(), "cuadro-")), `${TAG}-${download.suggestedFilename()}`);
   await download.saveAs(pdfPath);
   const pdf = fs.readFileSync(pdfPath);
-  check("«Descargar PDF» baja el PDF con el nombre del cuadro", download.suggestedFilename() === "cuadro-reforma-de-prueba.pdf" && pdf.subarray(0, 5).toString() === "%PDF-" && pdf.length > 4000, `${download.suggestedFilename()}, ${pdf.length} bytes`);
+  check("«Hoja del cuadro (PDF)» baja el PDF con el nombre del cuadro", download.suggestedFilename() === "cuadro-reforma-de-prueba.pdf" && pdf.subarray(0, 5).toString() === "%PDF-" && pdf.length > 4000, `${download.suggestedFilename()}, ${pdf.length} bytes`);
   await delivery.getByRole("link", { name: "Hacer las etiquetas" }).click();
   await page.waitForURL(/\/electricidad\/etiquetas-cuadro\?/, { timeout: 120000 });
   await page.getByText("Circuitos del simulador de cuadros").waitFor({ timeout: 60000 });
