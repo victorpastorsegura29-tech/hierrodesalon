@@ -346,7 +346,7 @@ function DwellingForm({ design, setup, change, idPrefix }: { design: CuadroDesig
         </div>
       </Section>
       <Section title="Además tendrá">
-        <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2 xl:grid-cols-1">
           <Check label="Calefacción eléctrica" checked={input.heating} onChange={(heating) => set({ heating })} />
           <Check label="Aire acondicionado" checked={input.airConditioning} onChange={(airConditioning) => set({ airConditioning })} />
           <Check label="Secadora aparte" checked={input.dryer} onChange={(dryer) => set({ dryer })} />

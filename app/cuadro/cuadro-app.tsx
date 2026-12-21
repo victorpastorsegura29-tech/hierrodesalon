@@ -321,7 +321,7 @@ function CuadroEditor() {
   const zoomOut = [...ZOOM_STEPS].reverse().find((value) => value < scale - 0.01);
 
   const rcds = panel.devices.filter((device) => device.kind === "id");
-  const hidden = (name: Step) => step !== name && "max-lg:hidden";
+  const hidden = (name: Step) => step !== name && "max-xl:hidden";
 
   // Van en la barra en el móvil y sobre la esquina del dibujo en el ordenador
   const zoomButton = "flex size-[2.375rem] items-center justify-center rounded-[6px] text-foreground hover:bg-muted disabled:opacity-40";
@@ -372,8 +372,8 @@ function CuadroEditor() {
         onRemove={() => openStore(removeCuadro(live, live.current, new Date()), { tone: "info", text: "Cuadro borrado." })}
       />
 
-      {/* En el móvil cada paso ocupa la pantalla: así el cuadro queda arriba y nada lo tapa */}
-      <nav aria-label="Pasos del cuadro" className="sticky top-14 z-30 -mx-4 mt-4 border-b border-border bg-background/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:hidden">
+      {/* En el móvil, la tableta y las pantallas estrechas cada paso ocupa la pantalla: el cuadro queda arriba, a todo el ancho, y nada lo tapa */}
+      <nav aria-label="Pasos del cuadro" className="sticky top-14 z-30 -mx-4 mt-4 border-b border-border bg-background/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:top-16 xl:hidden">
         <ol className="grid grid-cols-4 gap-1.5">
           {STEPS.map((item, index) => {
             const current = step === item.id;
@@ -400,7 +400,7 @@ function CuadroEditor() {
         </ol>
       </nav>
 
-      <div id="cuadro-pasos" className="mt-4 scroll-mt-32 lg:mt-5">
+      <div id="cuadro-pasos" className="mt-4 scroll-mt-32 xl:mt-5">
         <div className="grid gap-3 empty:hidden">
           <LocalSaveNotice problem={saveError} />
           {start.problem === "ilegible" ? (
@@ -414,8 +414,8 @@ function CuadroEditor() {
           {unsavable ? <Notice tone="warn">Este cuadro no se puede guardar tal como está. Lo último que se guardó bien sigue en el dispositivo.</Notice> : null}
         </div>
 
-        <div className="mt-3 grid items-start gap-5 lg:grid-cols-[24rem_minmax(0,1fr)]">
-          <Card id="cuadro-instalacion" className={cn("p-4 sm:p-5 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto", hidden("instalacion"))}>
+        <div className="mt-3 grid items-start gap-5 xl:grid-cols-[24rem_minmax(0,1fr)]">
+          <Card id="cuadro-instalacion" className={cn("w-full p-4 sm:p-5 max-xl:max-w-2xl max-xl:justify-self-center xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto", hidden("instalacion"))}>
             <Configuration design={design} setup={setup} panel={panel} extract={start.extract} dispatch={act} />
           </Card>
 
@@ -450,7 +450,7 @@ function CuadroEditor() {
                   </button>
                 </div>
                 <div className="-mx-1 mt-2 flex items-center gap-2 overflow-x-auto px-1 pb-1 lg:flex-wrap lg:overflow-visible">
-                  {/* En el móvil van primero el tamaño y «Añadir aparato»: lo demás se alcanza deslizando */}
+                  {/* En el móvil van primero el tamaño y «Añadir aparato»: lo demás se alcanza deslizando. En pantallas anchas van sobre la esquina del dibujo */}
                   <div className="order-1 shrink-0 lg:hidden">{zoomControl(true)}</div>
                   <div className="order-2 shrink-0 lg:hidden">{addButton}</div>
                   <button type="button" className={cn(toolButton, "max-lg:order-4")} disabled={state.selectedWire < 0} onClick={() => act({ type: "removeWire", now: Date.now() })}>
@@ -494,7 +494,7 @@ function CuadroEditor() {
                   </div>
                 ) : null}
                 <div className="relative mt-3">
-                  <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-2 max-lg:hidden">
+                  <div className="absolute top-2 right-2 z-10 flex items-center gap-2 max-lg:hidden">
                     {addButton}
                     {zoomControl(false)}
                   </div>

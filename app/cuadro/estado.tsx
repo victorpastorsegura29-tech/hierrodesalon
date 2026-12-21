@@ -103,7 +103,7 @@ export function StatusDisplay({ name, title, wireCount, powered, circuits, missi
         </span>
       </div>
       <p className="mt-2.5 font-mono text-[0.8125rem] tracking-wide text-on-display">
-        {wireCount} cables · {powered} de {circuits} circuitos con tensión
+        {wireCount} {wireCount === 1 ? "cable" : "cables"} · {powered} de {circuits} {circuits === 1 ? "circuito" : "circuitos"} con tensión
         {missing > 0 ? <span className="text-on-display-muted"> · {missing === 1 ? "falta 1 cable" : `faltan ${missing} cables`}</span> : null}
       </p>
       <p aria-live="polite" className="mt-2.5 border-t border-display-line pt-2.5 text-[0.9375rem] leading-relaxed text-on-display">

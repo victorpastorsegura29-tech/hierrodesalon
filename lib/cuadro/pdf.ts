@@ -244,10 +244,13 @@ async function compose({ name, panel, wires, checks, breakerModules, date, brand
   }
 
   // ----- Material -----
-  heading("Material del cuadro", 70);
   const advice = recommendEnclosure(panel, breakerModules);
-  for (const line of [...materialLines(panel), enclosureLine(advice)]) {
-    const pieces = wrap(line, WIDTH - 10, 9);
+  const material = [...materialLines(panel), enclosureLine(advice)].map((line) => wrap(line, WIDTH - 10, 9));
+  const modulesNote = `Los aparatos ocupan ${advice.used} módulos de carril (PIA de 1P+N contado como ${breakerModules === 1 ? "uno" : "dos"}); con una quinta parte de reserva hacen falta ${advice.needed}.`;
+  // La lista no se parte entre dos hojas si cabe entera en una
+  const materialHeight = 26 + material.reduce((sum, pieces) => sum + pieces.length * 12, 0) + 2 + wrap(modulesNote, WIDTH, 8.5).length * 11.5;
+  heading("Material del cuadro", Math.max(70, Math.min(materialHeight, A4.height - MARGIN - bottom)));
+  for (const pieces of material) {
     ensure(pieces.length * 12);
     text("·", MARGIN, 9, bold);
     for (const piece of pieces) {
@@ -256,11 +259,7 @@ async function compose({ name, panel, wires, checks, breakerModules, date, brand
     }
   }
   y -= 2;
-  paragraph(
-    `Los aparatos ocupan ${advice.used} módulos de carril (PIA de 1P+N contado como ${breakerModules === 1 ? "uno" : "dos"}); con una quinta parte de reserva hacen falta ${advice.needed}.`,
-    8.5,
-    GREY,
-  );
+  paragraph(modulesNote, 8.5, GREY);
 
   // ----- Comprobación -----
   heading("Comprobación del simulador", 60);

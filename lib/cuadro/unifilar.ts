@@ -232,8 +232,9 @@ export function symbolShape(kind: DeviceKind, x: number, y: number, closed: bool
   };
 }
 
-/** Dónde empiezan los rótulos, a la derecha del eje del símbolo: el del diferencial deja sitio a su toroidal. */
+/** Dónde empiezan los rótulos, a la derecha del eje del símbolo: dejan sitio al toroidal del diferencial y a la caja del automático de escalera. */
 export function symbolLabelOffset(kind: DeviceKind): number {
+  if (kind === "mint") return 16;
   return kind === "id" ? 13 : 8;
 }
 
