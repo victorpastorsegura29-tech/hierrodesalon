@@ -107,7 +107,7 @@ export const plans: Plan[] = [
     period: "al mes",
     summary: "Para el autónomo que documenta todas sus obras.",
     includes: [
-      "Boletines y memorias sin límite",
+      `Boletines y memorias: hasta ${PRO_MONTHLY_DOCUMENT_LIMIT} obras nuevas al mes`,
       "Tu logo y sin marca de InstalaCalc",
       "Presupuestos, actas de pruebas y partes",
       "Agenda con avisos de inspección por correo",
@@ -180,8 +180,8 @@ export const featureGroups: FeatureGroup[] = [
         values: {
           free: `${FREE_MONTHLY_DOCUMENTS} al mes`,
           packs: "1, 3 o 5, sin caducidad",
-          pro: "Sin límite",
-          proPlanos: "Sin límite",
+          pro: `Hasta ${PRO_MONTHLY_DOCUMENT_LIMIT} al mes`,
+          proPlanos: `Hasta ${PRO_MONTHLY_DOCUMENT_LIMIT} al mes`,
         },
       },
       {
