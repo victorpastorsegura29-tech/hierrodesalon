@@ -271,6 +271,16 @@ describe("piezas", () => {
     expect(quoteFromPreview({ amount_due: 100, lines: { data: [line(-495), line(845)] } }, subscription, 1690, HALF)?.dueCents).toBe(100);
   });
 
+  it("entiende el recibo de muestra de verdad (entorno de prueba de Stripe, 22-dic-2026)", () => {
+    // Pro a 9,90 € pagado por 31 días, cambio al décimo; el IVA del 21 % va dentro de cada línea
+    const at = 1798798900;
+    const real: UpgradeableSubscription = { ...subscription, periodStart: 1797934900, periodEnd: 1800613300 };
+    const preview = { amount_due: 474, lines: { data: [line(-671), line(1145)] } };
+    expect(quoteFromPreview(preview, real, 1690, at)).toEqual({ dueCents: 474, chargeCents: 1145, creditCents: 671, renewalCents: 1690, interval: "month", periodEnd: 1800613300, ends: false, at });
+    const left = (real.periodEnd - at) / (real.periodEnd - real.periodStart);
+    expect([Math.round(990 * left), Math.round(1690 * left)]).toEqual([671, 1145]);
+  });
+
   it("el importe vale media hora y dentro del periodo pagado", () => {
     expect(quoteIsFresh(HALF, subscription, HALF + 1800)).toBe(true);
     expect(quoteIsFresh(HALF, subscription, HALF + 1801)).toBe(false);
