@@ -14,6 +14,31 @@ interface ChunkRange {
   count: number;
   floorIndex: number;
   model: string | null;
+  /** Tramos del trozo con lo que pasa a otra planta (montantes): principio y final de cada uno. */
+  links: number[];
+}
+
+/** Qué se dibuja de un trozo: todo, nada, solo sus montantes o todo menos los montantes. */
+export type ChunkPart = boolean | "links" | "rest";
+type ChunkFilter = (floorIndex: number, model: string | null) => ChunkPart;
+
+/** Los tramos separados por menos índices que estos se juntan: cada tramo es una llamada de dibujo. */
+const LINK_GAP = 3000;
+
+/** Tramos de índices (triángulos enteros) con tubos que van de una planta a otra, a partir de `offset`. */
+export function linkRanges(chunk: MeshChunk, offset: number): number[] {
+  const floors = chunk.attributes.aFloors;
+  const index = chunk.index;
+  const ranges: number[] = [];
+  if (!floors || !index) return ranges;
+  for (let i = 0; i < index.length; i += 3) {
+    const pair = floors[index[i]];
+    if (pair % 1024 === Math.floor(pair / 1024)) continue;
+    const start = offset + i;
+    if (ranges.length > 0 && start - ranges[ranges.length - 1] <= LINK_GAP) ranges[ranges.length - 1] = start + 3;
+    else ranges.push(start, start + 3);
+  }
+  return ranges;
 }
 
 /**
@@ -30,7 +55,7 @@ export class MergedLayer {
   private arrays = new Map<string, { array: Float32Array; size: number }>();
   private index: Uint32Array | null;
   private chunks: ChunkRange[] = [];
-  private filter: ((floorIndex: number, model: string | null) => boolean) | null = null;
+  private filter: ChunkFilter | null = null;
   /** Si se quiere la pieza entera y cada una de sus pasadas. */
   private wanted = true;
   private passWanted: boolean[];
@@ -88,16 +113,27 @@ export class MergedLayer {
       drawn += runEnd - runStart;
       runStart = -1;
     };
+    const add = (start: number, end: number) => {
+      if (end <= start) return;
+      if (runStart < 0 || start !== runEnd) {
+        close();
+        runStart = start;
+      }
+      runEnd = end;
+    };
     for (const chunk of this.chunks) {
-      if (this.filter && !this.filter(chunk.floorIndex, chunk.model)) {
-        close();
-        continue;
+      const part = this.filter ? this.filter(chunk.floorIndex, chunk.model) : true;
+      const end = chunk.start + chunk.count;
+      if (part === true) add(chunk.start, end);
+      else if (part === "links") for (let i = 0; i < chunk.links.length; i += 2) add(chunk.links[i], chunk.links[i + 1]);
+      else if (part === "rest") {
+        let from = chunk.start;
+        for (let i = 0; i < chunk.links.length; i += 2) {
+          add(from, chunk.links[i]);
+          from = chunk.links[i + 1];
+        }
+        add(from, end);
       }
-      if (runStart < 0 || chunk.start !== runEnd) {
-        close();
-        runStart = chunk.start;
-      }
-      runEnd = chunk.start + chunk.count;
     }
     close();
     this.objects.forEach((object, index) => {
@@ -120,7 +156,7 @@ export class MergedLayer {
   }
 
   /** Qué trozos se dibujan: los de las plantas y el modelo que deje pasar el filtro. */
-  setFilter(filter: (floorIndex: number, model: string | null) => boolean) {
+  setFilter(filter: ChunkFilter) {
     this.filter = filter;
     this.updateRange();
   }
@@ -158,9 +194,9 @@ export class MergedLayer {
       attribute.addUpdateRange(start, chunk.index.length);
       attribute.needsUpdate = true;
       this.indexCount += chunk.index.length;
-      this.chunks.push({ start, count: chunk.index.length, floorIndex, model });
+      this.chunks.push({ start, count: chunk.index.length, floorIndex, model, links: linkRanges(chunk, start) });
     } else if (!this.index) {
-      this.chunks.push({ start: this.vertexCount, count: chunk.count, floorIndex, model });
+      this.chunks.push({ start: this.vertexCount, count: chunk.count, floorIndex, model, links: [] });
     }
     this.vertexCount = neededVertices;
     this.updateRange();
