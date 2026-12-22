@@ -87,6 +87,7 @@ const hint = (page) => page.locator("p[aria-live=polite]").first().innerText();
 const message = (page) =>
   page
     .getByRole("status")
+    .filter({ hasNotText: /en este dispositivo/ })
     .first()
     .innerText()
     .catch(() => "");
