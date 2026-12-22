@@ -315,14 +315,16 @@ describe("casos que no cumplen", () => {
     expect(find(result, "dwelling-max-power", "c9")?.status).toBe("no-cumple");
   });
 
-  it("fusibles de seguridad no mayores que el interruptor general", () => {
-    // El local de ejemplo lleva 63 A detrás del contador y un general de 25 A
-    expect(find(calculateDossier(premises()), "di-fuse-selectivity")?.status).toBe("informativo");
+  it.each([63, 25, 16])("orienta sobre selectividad sin predecir el disparo con fusibles de %i A", (fuse) => {
     const dossier = premises();
-    dossier.link.di.protectionA = 25;
+    dossier.link.di.protectionA = fuse;
     const check = find(calculateDossier(dossier), "di-fuse-selectivity");
-    expect(check?.status).toBe("limite");
-    expect(check?.message).toContain("no son mayores");
+    expect(check?.status).toBe(fuse > 25 ? "informativo" : "limite");
+    expect(check?.message).toContain("antes del contador");
+    expect(check?.message).toContain("curvas o tablas del fabricante");
+    expect(check?.message).not.toMatch(/salta antes|se fundirían antes/);
+    dossier.link.di.protectionA = null;
+    expect(find(calculateDossier(dossier), "di-fuse-selectivity")).toBeUndefined();
   });
 
   it("pocos diferenciales y uno de sensibilidad excesiva", () => {
