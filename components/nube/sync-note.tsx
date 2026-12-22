@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Cloud, CloudOff, HardDrive, RefreshCw } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { Button } from "@/components/ui/button";
+import { DeviceSaveStatus } from "./device-save-status";
 import type { ListSync } from "./use-list-sync";
 
 /** Cómo se nombra lo que se guarda, para que las frases concuerden («esta acta», «este parte»). */
@@ -42,16 +43,19 @@ export function SyncNote<T>({
 }) {
   const { state } = sync;
   const base = "flex items-start gap-2 text-xs leading-snug text-muted-foreground";
-  const line = (icon: React.ReactNode, text: React.ReactNode) => (
-    <p className={`${base} ${className ?? ""}`} role="status">
+  // Solo se anuncia lo que pide atención: el guardado normal cambia con cada edición
+  const line = (icon: React.ReactNode, text: React.ReactNode, announce = false) => (
+    <p className={`${base} ${className ?? ""}`} role={announce ? "status" : undefined}>
       <span className="mt-px shrink-0">{icon}</span>
       <span className="min-w-0">{text}</span>
     </p>
   );
   const device = <HardDrive aria-hidden className="size-3.5" />;
 
-  if (state === "guest") return line(device, <>Se guarda {words.alone} en este dispositivo.</>);
-  if (state === "other-account") return null;
+  // El último cambio todavía no ha llegado a la lista local. El estado de la
+  // cuenta en este punto describe la versión anterior.
+  if (unsaved) return <DeviceSaveStatus state="saving" className={className} />;
+  if (state === "guest" || state === "other-account") return <DeviceSaveStatus state="saved" className={className} />;
 
   if (!sync.canStore(item)) {
     return line(
@@ -66,25 +70,31 @@ export function SyncNote<T>({
     );
   }
   if (sync.wasRefused(item)) {
-    return line(device, <>{words.thisOne} pesa demasiado para tu cuenta: sigue {words.saved} en este dispositivo.</>);
+    return line(device, <>{words.thisOne} no se ha podido subir a tu cuenta. Sigue {words.saved} en este dispositivo.</>, true);
   }
   if (state === "offline") {
-    return line(<CloudOff aria-hidden className="size-3.5" />, <>Sin conexión: está {words.saved} en este dispositivo y se subirá a tu cuenta cuando vuelva.</>);
+    return line(<CloudOff aria-hidden className="size-3.5" />, <>Sin conexión. {words.thisOne} está {words.saved} en este dispositivo. Sincronización pendiente.</>, true);
   }
   if (state === "error") {
     return line(
       <CloudOff aria-hidden className="size-3.5" />,
       <>
-        No se ha podido guardar en tu cuenta; sigue {words.saved} en este dispositivo.{" "}
+        No se ha podido guardar en tu cuenta. Sigue {words.saved} en este dispositivo.{" "}
         <button type="button" onClick={sync.retry} className="inline-flex items-center gap-1 font-semibold text-foreground underline underline-offset-2">
           <RefreshCw aria-hidden className="size-3" />
           Reintentar
         </button>
       </>,
+      true,
     );
   }
   // Mientras no esté de verdad en la cuenta no se dice que lo está
-  if (state === "syncing" || unsaved) return line(<Cloud aria-hidden className="size-3.5" />, <>Guardando en tu cuenta…</>);
+  if (state === "syncing") {
+    return line(
+      <RefreshCw aria-hidden className="size-3.5 motion-safe:animate-spin" />,
+      <>{words.thisOne} está {words.saved} en este dispositivo. Sincronizando con tu cuenta…</>,
+    );
+  }
   return line(
     <Cloud aria-hidden className="size-3.5" />,
     <>

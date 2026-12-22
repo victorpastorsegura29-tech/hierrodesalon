@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { CancelledCheckout } from "./cancelled-checkout";
 import { Check } from "lucide-react";
 import { AvisamePro } from "@/components/inicio/avisame-pro";
 import { FaqList } from "@/components/inicio/faq-list";
@@ -43,7 +45,10 @@ export default function PreciosPage() {
         </p>
       </header>
 
-      <PricingCards className="mt-10" />
+      {features.payments && <Suspense fallback={null}><CancelledCheckout /></Suspense>}
+      <div id="planes" className="scroll-mt-24">
+        <PricingCards className="mt-10" />
+      </div>
 
       {/* Mientras no se pueda pagar, se apuntan a la lista de aviso */}
       {features.payments ? null : <AvisamePro className="mt-10" />}

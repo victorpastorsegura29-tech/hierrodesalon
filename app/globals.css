@@ -918,7 +918,7 @@ html[data-obra] {
   --foreground: #000000;
   --muted: #e6e8e1;
   --muted-foreground: #262a27;
-  --border: #7c837d;
+  --border: #595f59;
   --input: #000000;
   --primary-soft: #e6e8e1;
   --warn-text: #6b3d00;
@@ -932,7 +932,7 @@ html[data-obra][data-theme="dark"] {
   --card: #0b0d0c;
   --muted: #1f2421;
   --muted-foreground: #dde2de;
-  --border: #6a736d;
+  --border: #8e978f;
   --input: #ffffff;
   --primary-soft: #1f2421;
   --warn-text: #ffd27a;
@@ -945,4 +945,22 @@ html[data-obra] input[inputmode="none"] {
   height: 3.75rem;
   font-size: 1.375rem;
   border-width: 2px;
+}
+
+/* Los campos de los formularios también se usan con guantes. Respetar los
+   tamaños específicos de checkbox, radio, firmas y herramientas del visor. */
+html[data-obra] :is(input[type="text"], input[type="number"], input[type="search"], input[type="email"], input[type="tel"], input[type="date"], select):not([inputmode="decimal"]):not([inputmode="none"]) {
+  min-height: 3rem;
+  font-size: 1rem;
+  border-width: 2px;
+}
+
+/* Con la letra ampliada, el nombre de la cuenta puede ocupar media cabecera. */
+@media (max-width: 479px) {
+  html[data-obra] .obra-mobile-account > span {
+    padding-inline: 0;
+  }
+  html[data-obra] .obra-mobile-account > span > span {
+    display: none;
+  }
 }

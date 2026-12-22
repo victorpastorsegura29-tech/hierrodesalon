@@ -3,15 +3,31 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Calculator, Menu, X, ArrowUpRight } from "lucide-react";
+import { Calculator, Menu, X, ArrowUpRight, ClipboardCheck, ClipboardList, Pin, FileText, HardHat, CalendarDays, LayoutGrid, Receipt, Ruler } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AccountLink } from "./account-link";
 import { LoadLine } from "./load-line";
 import { Logo } from "./logo";
 import { pulseLogoContact } from "./logo-contact";
 import { isNavItemActive, mainNav } from "./nav";
+import { useObraMode } from "./obra-mode";
 import { ObraToggle } from "./obra-toggle";
 import { ThemeToggle } from "./theme-toggle";
+
+const fieldTools = [
+  { href: "/en-la-obra", label: "En la obra", icon: HardHat },
+  { href: "/calculadoras", label: "Calculadoras", icon: Calculator, alsoActiveOn: ["/electricidad", "/ict"] },
+  { href: "/planos", label: "Planos", icon: Ruler },
+  { href: "/cuadro", label: "Cuadros", icon: LayoutGrid },
+  { href: "/documentos", label: "Memorias", icon: FileText },
+  { href: "/presupuesto", label: "Presupuestos", icon: Receipt },
+  { href: "/acta-pruebas", label: "Actas", icon: ClipboardCheck },
+  { href: "/partes", label: "Partes", icon: ClipboardList },
+  { href: "/agenda", label: "Agenda", icon: CalendarDays },
+  { href: "/guardados", label: "Guardados", icon: Pin },
+];
+
+const mobileNav = [...mainNav, { href: "/proyectos", label: "Mis proyectos" }, { href: "/guardados", label: "Cálculos guardados" }];
 
 /**
  * Cabecera fija con fondo translúcido desenfocado.
@@ -22,6 +38,7 @@ import { ThemeToggle } from "./theme-toggle";
  *
  */
 export function SiteHeader() {
+  const obra = useObraMode();
   const pathname = usePathname();
   const [compact, setCompact] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -104,8 +121,8 @@ export function SiteHeader() {
 
         <div className="-mr-2 flex items-center lg:hidden">
           <ThemeToggle />
-          <AccountLink />
-          <button type="button" popoverTarget="menu-movil" aria-label="Abrir menú" className="grid size-12 place-items-center rounded-control hover:bg-muted">
+          <AccountLink className="obra-mobile-account" />
+          <button type="button" popoverTarget="menu-movil" aria-label="Abrir menú" title={obra ? "Modo obra activado" : undefined} className={cn("grid size-12 place-items-center rounded-control hover:bg-muted", obra && "bg-accent text-accent-foreground hover:bg-accent-hover")}>
             <Menu aria-hidden />
           </button>
         </div>
@@ -114,13 +131,30 @@ export function SiteHeader() {
       <div ref={menuRef} popover="auto" id="menu-movil"
         className="fixed inset-auto top-2 right-2 m-0 max-h-[calc(100dvh-1rem)] w-[min(22rem,calc(100vw-1rem))] overflow-auto rounded-2xl border border-border bg-card p-4 text-foreground shadow-raised backdrop:bg-black/50 lg:hidden">
         <div className="flex items-center justify-between">
-          <span className="label-instrument text-muted-foreground">Menú</span>
+          <span className="label-instrument mr-auto text-muted-foreground">Menú</span>
           <button type="button" popoverTarget="menu-movil" popoverTargetAction="hide" aria-label="Cerrar menú" className="grid size-12 place-items-center rounded-control hover:bg-muted">
             <X aria-hidden />
           </button>
         </div>
+        <ObraToggle labeled className="mb-3" />
+        {obra && (
+          <nav aria-label="Accesos rápidos de obra" className="mb-4">
+            <ul className="grid grid-cols-2 gap-2">
+              {fieldTools.map(({ icon: Icon, ...item }) => (
+                <li key={item.href}>
+                  <Link href={item.href} aria-current={isNavItemActive(item, pathname) ? "page" : undefined}
+                    onClick={() => menuRef.current?.hidePopover()}
+                    className="flex min-h-14 min-w-0 items-center gap-2 rounded-control border border-border px-2 py-2 text-sm leading-tight font-semibold hover:bg-muted aria-[current=page]:border-foreground aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground">
+                    <Icon aria-hidden className="size-5 shrink-0" />
+                    <span className="min-w-0 break-words">{item.label}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
         <nav aria-label="Principal">
-          {[...mainNav, { href: "/proyectos", label: "Mis proyectos" }, { href: "/guardados", label: "Cálculos guardados" }].map(item => (
+          {mobileNav.filter(item => !obra || !fieldTools.some(tool => tool.href === item.href)).map(item => (
             <Link key={item.href} href={item.href} aria-current={isNavItemActive(item, pathname) ? "page" : undefined}
               onClick={() => menuRef.current?.hidePopover()}
               className="flex min-h-12 items-center justify-between rounded-control px-3 font-medium hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground">
@@ -128,9 +162,6 @@ export function SiteHeader() {
             </Link>
           ))}
         </nav>
-        <div className="mt-3 flex items-center justify-between border-t border-border pt-3 pl-3">
-          Modo obra <ObraToggle />
-        </div>
       </div>
       <LoadLine compact={compact} />
     </header>

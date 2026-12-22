@@ -40,6 +40,7 @@ import {
   type TestReport,
 } from "@/lib/acta/acta";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
+import { DeviceSaveStatus } from "@/components/nube/device-save-status";
 import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import { currentBrand } from "@/lib/marca/almacen";
 import { fillInstaller } from "@/lib/marca/marca";
@@ -440,14 +441,17 @@ function Editor({ assetBase }: { assetBase: string }) {
 
   // Borrador en el dispositivo
   const [draftError, setDraftError] = useState<LocalSaveProblem | null>(null);
+  const [savedDraft, setSavedDraft] = useState<Dossier | null>(null);
   const saveDraft = useCallback(() => {
     // Si es de una obra de la agenda, se guarda también con ella (para abrirla desde su ficha)
     const problem = saveLocal(STORAGE_KEY, JSON.stringify(dossier)) ?? saveObraDossier(dossier, readLink());
     setDraftError(problem);
+    if (problem === null) setSavedDraft(dossier);
     return problem === null;
   }, [dossier]);
   // Leer un borrador no es editarlo. Otra pestaña puede haberlo cambiado al salir.
-  const { flush } = usePendingSave(dossier === initial.dossier && !initial.planImport ? null : saveDraft);
+  const untouched = dossier === initial.dossier && !initial.planImport;
+  const { flush } = usePendingSave(untouched ? null : saveDraft);
 
   // El acta ya se ha aplicado: se borra para que recargar no la vuelva a traer
   useEffect(() => {
@@ -666,17 +670,29 @@ function Editor({ assetBase }: { assetBase: string }) {
     else setFileError("Ese archivo no es una copia de un expediente de InstalaCalc.");
   };
 
+  // Con la derivación aún vacía solo queda pendiente comparar la Icc.
+  // El informe y los avisos por poder de corte insuficiente conservan su resultado.
+  const { di, lga } = deferred.link;
+  const waitingForLine = di.lengthM === null && di.sectionMm2 === null && !lga.present
+    && deferred.circuits.length === 0 && deferred.board.mainBreakingKa !== null
+    && result.checks.some(check => check.code === "main-breaking" && check.status === "limite");
+  const visibleChecks = waitingForLine
+    ? result.checks.filter(check => check.code !== "main-breaking")
+    : result.checks;
+
   const sectionStatus = (id: SectionId): ComplianceStatus | null => {
-    const statuses = result.checks.filter((check) => check.section === id).map((check) => check.status);
-    return statuses.length > 0 ? worstStatus(statuses) : null;
+    const statuses = visibleChecks.filter((check) => check.section === id).map((check) => check.status);
+    const status = statuses.length > 0 ? worstStatus(statuses) : null;
+    if (waitingForLine && (id === "enlace" || id === "cuadro") && status === "cumple") return null;
+    return status;
   };
 
-  const failing = result.checks.filter((check) => check.status === "no-cumple");
-  const tight = result.checks.filter((check) => check.status === "limite");
-  const passed = result.checks.filter((check) => check.status === "cumple");
+  const failing = visibleChecks.filter((check) => check.status === "no-cumple");
+  const tight = visibleChecks.filter((check) => check.status === "limite");
+  const passed = visibleChecks.filter((check) => check.status === "cumple");
   const isExample = dossier.holder.name === EXAMPLE_HOLDER;
-  const showTechnicalStatus = missing.length === 0 || failing.length + tight.length > 0;
-  const technicalStatus = result.checks.length > 0 ? result.status : null;
+  const showTechnicalStatus = (!waitingForLine && missing.length === 0) || failing.length + tight.length > 0;
+  const technicalStatus = visibleChecks.length > 0 ? worstStatus(visibleChecks.map(check => check.status)) : null;
   const worstCircuit = result.circuits.reduce<number | null>((worst, entry) => (entry.line.dropPercent !== null && (worst === null || entry.line.dropPercent > worst) ? entry.line.dropPercent : worst), null);
 
   const sectionBody = (id: SectionId) => {
@@ -757,6 +773,9 @@ function Editor({ assetBase }: { assetBase: string }) {
           </button>
         ) : null}
       </div>
+      {!draftError && (
+        <DeviceSaveStatus className="mb-4" state={untouched ? "automatic" : savedDraft === dossier ? "saved" : "saving"} />
+      )}
       {draftError && (
         <div role="alert" className="sticky top-16 z-20 mb-4 rounded-card border border-border bg-card p-3 text-sm shadow-raised">
           <strong>No se ha guardado el último cambio en este dispositivo.</strong>{" "}
@@ -891,9 +910,6 @@ function Editor({ assetBase }: { assetBase: string }) {
             </FormSection>
           ))}
           <p className="px-1 text-xs leading-snug text-muted-foreground">
-            {!draftError && (project.link
-              ? "El expediente se guarda en este dispositivo y, como proyecto, en tu cuenta."
-              : "El expediente se guarda solo en este dispositivo y no se envía a ningún sitio.")}{" "}
             {DISCLAIMER}
           </p>
         </div>
@@ -910,17 +926,31 @@ function Editor({ assetBase }: { assetBase: string }) {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               {showTechnicalStatus && <StatusLight status={technicalStatus} />}
               <p className="min-w-0 flex-1 text-sm leading-snug text-muted-foreground">
-                {result.checks.length === 0
-                  ? "Rellena el cuadro y los circuitos para ver las comprobaciones."
-                  : [
-                      failing.length > 0 ? `${failing.length} no ${failing.length === 1 ? "cumple" : "cumplen"}` : "",
-                      tight.length > 0 ? `${tight.length} al límite` : "",
-                      `${passed.length} ${passed.length === 1 ? "cumple" : "cumplen"}`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                {waitingForLine && !showTechnicalStatus
+                  ? "Faltan datos para comprobar el cuadro."
+                  : result.checks.length === 0
+                    ? "Rellena el cuadro y los circuitos para ver las comprobaciones."
+                    : [
+                        failing.length > 0 ? `${failing.length} no ${failing.length === 1 ? "cumple" : "cumplen"}` : "",
+                        tight.length > 0 ? `${tight.length} al límite` : "",
+                        `${passed.length} ${passed.length === 1 ? "cumple" : "cumplen"}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
               </p>
             </div>
+            {waitingForLine && (
+              <button
+                type="button"
+                className="mt-1 min-h-11 text-left text-sm font-medium text-primary-text underline underline-offset-4"
+                onClick={() => {
+                  setOpenSections(current => new Set(current).add("enlace"));
+                  window.setTimeout(() => scrollTo("enlace"), 60);
+                }}
+              >
+                Empieza por la longitud y la sección de la derivación individual para comprobar la Icc.
+              </button>
+            )}
             <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
               <Figure label="Documento" value={documentation.document === "project" ? "Proyecto" : "Memoria"} />
               <Figure label="Potencia" value={result.installedPowerW > 0 ? formatCompact(result.installedPowerW / 1000, 2) : "—"} unit="kW" />

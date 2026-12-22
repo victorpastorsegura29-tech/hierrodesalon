@@ -4,7 +4,7 @@
 // Con NAV_CAPTURAS=/carpeta guarda capturas de las pantallas.
 
 import { mkdirSync } from "node:fs";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addDays, addYears, todayIso } from "@/lib/agenda/fechas";
 import type { AgendaData } from "@/lib/agenda/tipos";
@@ -15,6 +15,15 @@ import { fakeSupabase, launchBrowser, NAV_URL, openDevice, type Device, type Fak
 const SHOTS = process.env.NAV_CAPTURAS ?? "";
 /** Margen para que la web hable con la cuenta (espera 2,5 s tras el último cambio). */
 const SOON = { timeout: 20_000 };
+
+/** Con el expediente vacío, la lista de datos que faltan sale plegada. */
+async function goToHolder(page: Page) {
+  const list = page.getByRole("button", { name: /^Ver los \d+ datos que faltan$/ });
+  const target = page.getByRole("button", { name: "Nombre del titular", exact: true }).first();
+  await list.or(target).first().waitFor();
+  if (await list.isVisible()) await list.click();
+  await target.click();
+}
 
 describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
   let database: TestDatabase;
@@ -59,6 +68,67 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
 
   afterAll(async () => {
     await browser?.close();
+  });
+
+  it("UX18: el indicador local espera a la escritura y se oculta si falla", async () => {
+    const guest = await device(null, { width: 320, height: 844, mobile: true });
+    const { page } = guest;
+    const saved = page.getByText("Guardado en este dispositivo", { exact: true });
+    for (const [path, label] of [
+      ["/partes", "Cliente"],
+      ["/acta-pruebas", "Obra o titular"],
+      ["/presupuesto", "Cliente"],
+      ["/documentos", "Apellidos y nombre o razón social"],
+    ]) {
+      await guest.open(path);
+      if (path === "/documentos") await goToHolder(page);
+      const field = page.getByLabel(label, { exact: true }).first();
+      await field.fill("Obra de prueba");
+      await saved.waitFor({ timeout: 8000 });
+      // Se ve, pero no se lee en voz alta con cada cambio
+      expect(await page.getByRole("status").filter({ hasText: "en este dispositivo" }).count()).toBe(0);
+      expect(await guest.overflow()).toBeLessThanOrEqual(0);
+    }
+    await page.evaluate(() => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "instalacalc:documentos:borrador:v1") throw new DOMException("Prueba", "QuotaExceededError");
+        return original.call(this, key, value);
+      };
+    });
+    await page.getByLabel("Apellidos y nombre o razón social", { exact: true }).first().fill("Cambio pendiente");
+    await page.getByText(/No se ha guardado el último cambio/).waitFor({ timeout: 8000 });
+    expect(await saved.count()).toBe(0);
+    await guest.open("/cuadro");
+    await saved.waitFor({ timeout: 8000 });
+    // En los partes, un fallo al guardar sí se anuncia
+    await guest.open("/partes");
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("Prueba", "QuotaExceededError");
+      };
+    });
+    await page.getByLabel("Cliente", { exact: true }).first().fill("Sin sitio");
+    await page.getByRole("alert").filter({ hasText: "No queda sitio en este dispositivo" }).waitFor({ timeout: 8000 });
+    expect(await saved.count()).toBe(0);
+    expect(guest.errors).toEqual([]);
+  });
+
+  it("UX18: un parte sin cobertura queda local hasta que la cuenta confirma la sincronización", async () => {
+    const user = await newUser("pro");
+    const phone = await device(user, { width: 390, height: 844, mobile: true });
+    await phone.open("/partes");
+    supabase.setOnline(false);
+    await phone.page.getByLabel("Cliente", { exact: true }).fill("Cambio sin cobertura");
+    await phone.page.getByText(/Sincronizando con tu cuenta/).waitFor({ timeout: 8000 });
+    await phone.page.getByText(/Sincronización pendiente/).waitFor({ timeout: 20000 });
+    expect(await docs(user, "parte")).toEqual([]);
+    const confirmed = phone.page.getByText("Este parte está guardado en tu cuenta");
+    expect(await confirmed.count()).toBe(0);
+    supabase.setOnline(true);
+    await phone.resync();
+    await confirmed.waitFor({ timeout: 20000 });
+    expect((await docs<{ client: string }>(user, "parte"))[0]?.data.client).toBe("Cambio sin cobertura");
   });
 
   it("invitado: la agenda se queda en el dispositivo y no se habla con ninguna cuenta", async () => {
@@ -274,6 +344,41 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     await form.locator('button[type="submit"]').click();
   }
 
+  it("C07: la vuelta no confirma el pago ni confunde créditos previos con la compra", async () => {
+    const user = await newUser("free");
+    const phone = await device(user, { width: 390, height: 844, mobile: true });
+    const { page } = phone;
+    await database.admin("update public.profiles set document_credits = 2 where id = $1", [user.id]);
+    await phone.open("/cuenta?pago=ok");
+    const balance = page.locator("dl > div").filter({ hasText: "Documentos sueltos disponibles" }).locator("dd");
+    await expect.poll(() => balance.innerText()).toBe("2");
+    expect(await page.getByText(/Pago hecho/).count()).toBe(0);
+    await database.admin("update public.profiles set document_credits = 5 where id = $1", [user.id]);
+    await page.getByRole("button", { name: "Actualizar cuenta" }).click();
+    await expect.poll(() => balance.innerText()).toBe("5");
+    expect(await page.getByText(/Pago hecho/).count()).toBe(0);
+    expect(phone.errors).toEqual([]);
+  });
+
+  it("C08: diferencia la salida de la compra de una renovación impagada", async () => {
+    const user = await newUser("pro");
+    await database.admin("update public.profiles set plan_status = 'past_due', stripe_customer_id = 'cus_test', plan_period_end = now() where id = $1", [user.id]);
+    const laptop = await device(user);
+    const { page } = laptop;
+    await laptop.open("/precios?pago=cancelado");
+    await page.getByText("Has salido del proceso de compra.").waitFor();
+    expect(await page.getByRole("link", { name: "Volver a elegir plan o documentos" }).getAttribute("href")).toBe("#planes");
+    await page.getByRole("link", { name: "Revisar mi cuenta" }).click();
+    await page.getByText(/Renovación pendiente de pago/).waitFor();
+    expect(await page.getByText("Próxima renovación").count()).toBe(0);
+    await page.getByRole("link", { name: "Ir a mis recibos" }).click();
+    await page.waitForURL("**/cuenta#gestion-pago");
+    expect(await page.locator("button#gestion-pago").innerText()).toContain("Gestionar mi plan y recibos");
+    await laptop.open("/precios");
+    expect(await page.getByText("Has salido del proceso de compra.").count()).toBe(0);
+    expect(laptop.errors).toEqual([]);
+  });
+
   it("B06: registro desde un plano, confirmación simulada y vuelta sin enviar el archivo", async () => {
     const user = await newUser("free");
     const phone = await device(null, { width: 390, height: 844, mobile: true });
@@ -316,7 +421,7 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     const shared = await device(null);
     const { page } = shared;
     await shared.open("/documentos");
-    await page.getByRole("button", { name: "Nombre del titular", exact: true }).first().click();
+    await goToHolder(page);
     await page.getByLabel("Apellidos y nombre o razón social").fill("Titular local");
     await page.getByRole("button", { name: "Guardar como proyecto" }).click();
     await page.getByRole("alert").getByRole("link", { name: "Entrar" }).click();

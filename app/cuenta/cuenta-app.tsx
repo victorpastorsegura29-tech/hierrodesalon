@@ -7,7 +7,7 @@ import { CreditCard, Eye, EyeOff, LogOut, Trash2, UserRound } from "lucide-react
 import { buttonVariants } from "@/components/ui/button";
 import { MIN_PASSWORD_LENGTH } from "@/config/cuentas";
 import { FREE_MONTHLY_DOCUMENTS, plans } from "@/config/planes";
-import { features } from "@/config/sitio";
+import { features, owner } from "@/config/sitio";
 import { authErrorMessage } from "@/lib/cuentas/errores";
 import { getSupabase, type Profile } from "@/lib/cuentas/supabase";
 import { notifySessionChange } from "@/lib/cuentas/sesion-local";
@@ -357,13 +357,11 @@ function initialView(): View {
   return new URLSearchParams(window.location.search).get("vista") === "registro" ? "registro" : "entrar";
 }
 
-/** Aviso al volver de la página de pago de Stripe o de «Elegir plan» sin sesión. */
+/** Aviso al volver de «Elegir plan» sin sesión. */
 function returnNotice(): Notice {
   if (typeof window === "undefined") return null;
   const params = new URLSearchParams(window.location.search);
-  if (params.get("pago") === "ok") {
-    return { kind: "ok", text: "Pago hecho. Tu plan o tus documentos aparecen aquí en unos segundos (si no, recarga la página)." };
-  }
+  if (params.has("pago")) return null;
   if (params.get("siguiente") === "precios") return { kind: "ok", text: "Ya has entrado. Vuelve a Precios para elegir tu plan." };
   return null;
 }
@@ -387,6 +385,10 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
   }
 
   const [profileVersion, setProfileVersion] = useState(0);
+  const [reading, setReading] = useState(true);
+  const [readError, setReadError] = useState(false);
+  const returned = features.payments && new URLSearchParams(window.location.search).get("pago") === "ok";
+  const overdue = features.payments && profile?.plan_status === "past_due";
   const [isAdmin, setIsAdmin] = useState(false);
   // Lo que permite el plan (logo, proyectos...); se vuelve a preguntar cuando cambia el plan
   const { account } = useAccount();
@@ -416,8 +418,9 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
       .maybeSingle()
       .then(({ data, error }) => {
         if (cancelled) return;
-        if (error) setNotice({ kind: "error", text: authErrorMessage(error) });
-        else setProfile(data as Profile | null);
+        setReading(false);
+        setReadError(Boolean(error || !data));
+        setProfile(error ? null : data as Profile | null);
       });
     return () => {
       cancelled = true;
@@ -466,6 +469,28 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
     <div className="grid gap-6">
       <Card title="Tu cuenta">
         <NoticeBox notice={notice} />
+        {(returned || readError || overdue) && (
+          <div className="mb-5 grid gap-3 rounded-control border border-border bg-muted p-4 text-sm">
+            <p role="status">
+              {reading ? "Actualizando tu cuenta…" : readError
+                ? "No hemos podido consultar tu cuenta. Comprueba la conexión y vuelve a intentarlo."
+                : overdue
+                  ? "Renovación pendiente de pago. Revisa el método de pago y los recibos de tu suscripción."
+                  : "Comprueba tu plan y el saldo de documentos. Si falta la compra, espera unos segundos y actualiza la cuenta."}
+            </p>
+            {returned && <p>Antes de repetir la compra, comprueba el recibo de Stripe o consulta con soporte.</p>}
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className={buttonVariants({ variant: "outline" })} disabled={reading || busy}
+                onClick={() => { setReading(true); setProfileVersion(version => version + 1); }}>
+                Actualizar cuenta
+              </button>
+              {profile?.stripe_customer_id && !readError && (
+                <a href="#gestion-pago" className={cn(LINK, "self-center")}>Ir a mis recibos</a>
+              )}
+              {owner.contactEmail && <a href={`mailto:${owner.contactEmail}`} className={cn(LINK, "self-center")}>Contactar con soporte</a>}
+            </div>
+          </div>
+        )}
         <dl className="grid gap-4 text-[0.9375rem]">
           <div>
             <dt className={LABEL}>Correo</dt>
@@ -486,7 +511,7 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
               ) : null}
             </dd>
           </div>
-          {profile && profile.plan !== "free" && profile.plan_period_end ? (
+          {profile && !overdue && profile.plan !== "free" && profile.plan_period_end ? (
             <div>
               <dt className={LABEL}>{profile.plan_status === "cancela_al_final" ? "Se acaba el" : "Próxima renovación"}</dt>
               <dd className="text-foreground">{formatDate(profile.plan_period_end)}</dd>
@@ -506,7 +531,7 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
               <dd className="font-medium text-foreground">{usage.plans_used > 0 ? "Ya has abierto tu plano (lo puedes volver a abrir)" : "Te queda 1 por abrir"}</dd>
             </div>
           ) : null}
-          {profile && profile.document_credits > 0 ? (
+          {profile && (returned || profile.document_credits > 0) ? (
             <div>
               <dt className={LABEL}>Documentos sueltos disponibles</dt>
               <dd className="font-medium text-foreground">{profile.document_credits}</dd>
@@ -533,7 +558,7 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
         </dl>
         <div className="mt-6 flex flex-wrap gap-3">
           {features.payments && profile?.stripe_customer_id ? (
-            <button type="button" onClick={manageBilling} disabled={busy} className={buttonVariants({ variant: "primary" })}>
+            <button id="gestion-pago" type="button" onClick={manageBilling} disabled={busy} className={buttonVariants({ variant: "primary" })}>
               <CreditCard aria-hidden className="size-4" />
               Gestionar mi plan y recibos
             </button>
@@ -670,7 +695,7 @@ export function CuentaApp() {
       ) : !ready || !supabase ? (
         <div aria-busy className="h-72 animate-pulse rounded-card border border-border bg-card" />
       ) : session && view !== "nueva" ? (
-        <AccountPanel supabase={supabase} session={session} onChangePassword={changePassword} />
+        <AccountPanel key={session.user.id} supabase={supabase} session={session} onChangePassword={changePassword} />
       ) : (
         <AuthForms supabase={supabase} view={view} setView={setView} />
       )}
