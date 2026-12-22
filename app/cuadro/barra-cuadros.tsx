@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { CopyPlus, Pencil, Plus, Trash2 } from "lucide-react";
+import { CopyPlus, Ellipsis, Pencil, Plus, Trash2 } from "lucide-react";
 import { cuadroName, MAX_CUADROS, type CuadroStore } from "@/lib/cuadro/almacen";
 import { defaultDesign, withPlan, type CuadroDesign } from "@/lib/cuadro/diseno";
 import type { EditorMessage } from "@/lib/cuadro/editor";
@@ -50,6 +50,8 @@ export function CuadroBar({ store, extract, onSelect, onAdd, onDuplicate, onRena
   const [mode, setMode] = useState<Mode>(null);
   const open = store.items.find((item) => item.id === store.current) ?? store.items[0];
   const [draft, setDraft] = useState("");
+  // En el móvil, duplicar, renombrar y borrar van plegados para que el cuadro quede arriba
+  const [more, setMore] = useState(false);
   const names = listNames(store);
   const openName = names.get(open.id) ?? cuadroName(open);
   const full = store.items.length >= MAX_CUADROS;
@@ -63,9 +65,9 @@ export function CuadroBar({ store, extract, onSelect, onAdd, onDuplicate, onRena
   };
 
   return (
-    <section aria-label="Tus cuadros" className="mt-8 rounded-card border border-border bg-card p-3 sm:p-4">
+    <section aria-label="Tus cuadros" className="mt-3 rounded-card border border-border bg-card p-3 sm:mt-8 sm:p-4">
       <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-0 flex-1 basis-60">
+        <div className="min-w-0 flex-1 sm:basis-60">
           <label htmlFor={`${id}-open`} className="label-instrument mb-1.5 block text-muted-foreground">
             Cuadro abierto
             {store.items.length > 1 ? ` · tienes ${store.items.length} guardados` : ""}
@@ -78,11 +80,15 @@ export function CuadroBar({ store, extract, onSelect, onAdd, onDuplicate, onRena
             ))}
           </select>
         </div>
-        <div className="grid grid-cols-4 gap-1.5 max-sm:basis-full sm:flex sm:gap-2">
-          <button type="button" className={cn(barButton, toolButtonPrimary)} aria-expanded={mode === "new"} disabled={full} onClick={() => toggle("new")}>
-            <Plus aria-hidden />
-            Nuevo
-          </button>
+        <button type="button" className={cn(barButton, toolButtonPrimary)} aria-expanded={mode === "new"} disabled={full} onClick={() => toggle("new")}>
+          <Plus aria-hidden />
+          Nuevo
+        </button>
+        <button type="button" className={cn(barButton, "w-12 sm:hidden")} aria-expanded={more} onClick={() => setMore((open) => !open)}>
+          <Ellipsis aria-hidden />
+          Más
+        </button>
+        <div className={cn("grid basis-full grid-cols-3 gap-1.5 sm:flex sm:basis-auto sm:gap-2", !more && "max-sm:hidden")}>
           <button type="button" className={barButton} disabled={full} onClick={onDuplicate}>
             <CopyPlus aria-hidden />
             Duplicar
