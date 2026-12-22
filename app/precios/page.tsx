@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 
 // En la página de precios interesan las preguntas sobre el pago y los datos.
 const pricingFaqs = faqs.filter((faq) =>
-  ["¿Cuánto cuesta?", "¿Cómo se paga?", "¿Cómo se cancela?", "¿Qué pasa con mis datos?"].includes(faq.question),
+  ["¿Cuánto cuesta?", "¿Cómo se paga?", "¿Cómo se cancela?", "¿Puedo pasar de Pro a Pro con planos?", "¿Qué pasa con mis datos?"].includes(faq.question),
 );
 
 const reportContents = [

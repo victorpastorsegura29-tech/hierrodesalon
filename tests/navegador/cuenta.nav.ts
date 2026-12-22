@@ -432,6 +432,8 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     await page.getByLabel("Nombre del proyecto").fill("Obra de Ana");
     await page.getByRole("button", { name: "Guardar en mi cuenta" }).click();
     await expect.poll(async () => (await docs<{ dossier: { holder: { name: string } } }>(ana, "proyecto"))[0]?.data.dossier.holder.name, SOON).toBe("Titular local");
+    // La cuenta ya lo tiene, pero hay que esperar a que la página se entere y enlace el borrador
+    await expect.poll(() => shared.storage("instalacalc:documentos:proyecto:v1"), SOON).not.toBeNull();
     for (const client of ["Primero", "Segundo"]) {
       await shared.open("/proyectos");
       await page.locator('a[href^="/presupuesto?proyecto="]').first().click();
@@ -592,4 +594,73 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     const key = await probe.page.evaluate(() => Object.keys(window.localStorage).find((name) => name.startsWith("sb-") && name.endsWith("-auth-token")) ?? "");
     return JSON.parse((await probe.storage(key)) ?? "null");
   }
+
+  it("de Pro a Pro con planos: desde Precios, con el importe antes de pagar", async () => {
+    const user = await newUser("pro");
+    await database.admin("update public.profiles set plan_status = 'active', stripe_customer_id = 'cus_prueba', plan_period_end = '2027-01-06T10:00:00Z' where id = $1", [user.id]);
+    const phone = await device(user, { width: 360, height: 780, mobile: true });
+    const quote = { dueCents: 350, chargeCents: 845, creditCents: 495, renewalCents: 1690, interval: "month", periodEnd: Date.UTC(2027, 0, 6, 10) / 1000, ends: false, at: 1_798_000_000 };
+    const asked: unknown[] = [];
+    let bank = true;
+    // Aquí no hay funciones de Cloudflare ni Stripe: se contesta por ellos
+    await phone.page.route("**/api/pagos/cambiar", async (route) => {
+      const body = route.request().postDataJSON() as { action: string };
+      asked.push(body);
+      const reply = (value: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(value) });
+      if (body.action === "quote") return reply({ ok: true, status: "importe", quote });
+      if (bank) return reply({ ok: true, status: "pago-a-medias", url: "https://invoice.stripe.com/i/prueba" });
+      await database.admin("update public.profiles set plan = 'proPlanos' where id = $1", [user.id]);
+      return reply({ ok: true, status: "hecho" });
+    });
+
+    await phone.page.goto(`${NAV_URL}/precios`);
+    const link = phone.page.getByRole("link", { name: "Pasar a este plan" });
+    await link.waitFor(SOON);
+    // Pro con planos ya no se puede comprar aparte; los documentos sueltos, sí
+    expect(await phone.page.getByRole("button", { name: "Pagar al mes" }).count()).toBe(1);
+    await link.scrollIntoViewIfNeeded();
+    if (SHOTS) await phone.page.waitForTimeout(900).then(() => phone.page.screenshot({ path: `${SHOTS}/cambio-precios.png` }));
+    await link.click();
+
+    const pay = phone.page.getByRole("button", { name: /^Pagar 3,50\s€ y cambiar$/ });
+    await pay.waitFor(SOON);
+    const card = phone.page.locator("#cambiar-plan");
+    const text = (await card.innerText()).replace(/\s+/g, " ");
+    for (const expected of ["Pro con planos hasta el 6 de enero de 2027 8,45 €", "−4,95 €", "Pagas hoy, IVA incluido 3,50 €", "desde el 6 de enero de 2027 pagarás 16,90 € al mes"]) expect(text).toContain(expected);
+    expect(await phone.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await shot(phone, "cambio-importe");
+    expect(asked).toEqual([{ action: "quote" }]);
+
+    // El banco pide confirmar: sigue en Pro y se enlaza a Stripe
+    await pay.click();
+    const finish = phone.page.getByRole("link", { name: "Terminar el pago" });
+    await finish.waitFor(SOON);
+    expect(await finish.getAttribute("href")).toBe("https://invoice.stripe.com/i/prueba");
+    await phone.page.getByRole("button", { name: "Ya lo he pagado" }).click();
+    await phone.page.getByText("Lo estamos comprobando").waitFor();
+    await shot(phone, "cambio-banco");
+
+    // A la segunda, pasa: se manda el importe enseñado y el plan nuevo sale solo
+    bank = false;
+    await phone.page.reload();
+    await pay.click(SOON);
+    await phone.page.getByText("Ya tienes Pro con planos.").waitFor(SOON);
+    expect(asked.at(-1)).toEqual({ action: "confirm", at: quote.at, dueCents: 350 });
+    expect(await card.count()).toBe(0);
+    await shot(phone, "cambio-hecho");
+  });
+
+  it("el cambio de plan no sale con un Pro regalado ni con una renovación sin pagar", async () => {
+    for (const status of ["regalo", "past_due"]) {
+      const user = await newUser("pro");
+      await database.admin("update public.profiles set plan_status = $1, stripe_customer_id = $3 where id = $2", [status, user.id, `cus_${status}`]);
+      const phone = await device(user);
+      await phone.page.goto(`${NAV_URL}/cuenta?cambiar=plan`);
+      await phone.page.getByText("Cuenta creada").waitFor(SOON);
+      expect(await phone.page.locator("#cambiar-plan").count()).toBe(0);
+      // Con la renovación sin pagar, Precios lleva a Tu cuenta, que dice que primero hay que pagarla
+      await phone.open("/precios");
+      expect(await phone.page.getByRole("link", { name: "Pasar a este plan" }).count()).toBe(status === "regalo" ? 0 : 1);
+    }
+  });
 });

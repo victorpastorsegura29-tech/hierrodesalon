@@ -51,6 +51,16 @@ export const faqs: Faq[] = [
     question: "¿Cómo se cancela?",
     answer: cancelAnswer,
   },
+  ...(features.payments
+    ? [
+        {
+          id: "cambiar-plan",
+          question: "¿Puedo pasar de Pro a Pro con planos?",
+          answer:
+            "Sí, desde Tu cuenta y sin cancelar. Pagas solo la diferencia de los días que te quedan del periodo ya pagado: por ejemplo, si te queda medio mes, la mitad de la diferencia entre los dos planes. Ves el importe exacto antes de pagar y la fecha de renovación no cambia. Si tenías el precio de lanzamiento, lo mantienes.",
+        },
+      ]
+    : []),
   {
     question: "¿Qué pasa con mis datos?",
     answer:

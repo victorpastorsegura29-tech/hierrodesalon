@@ -92,6 +92,23 @@ export default function CondicionesPage() {
         </p>
       </LegalSection>
 
+      <LegalSection id="cambio-de-plan" title="Pasar de Pro a Pro con planos">
+        <p>
+          Con una suscripción a Pro en marcha puedes pasar a Pro con planos desde <TextLink href="/cuenta">Tu cuenta</TextLink>, sin cancelar.
+          Pagas solo la diferencia de los días que quedan del periodo que ya has pagado: el precio de Pro con planos por esos días,
+          menos lo que no has usado de Pro. Ves el importe exacto antes de pagar y se cobra en la tarjeta de tu suscripción.
+        </p>
+        <p>
+          La fecha de renovación y la forma de pago (al mes o al año) no cambian. Desde la siguiente renovación se cobra el precio de
+          Pro con planos; si tenías el precio de lanzamiento, lo mantienes también en el plan nuevo. Si habías cancelado, el plan
+          nuevo se acaba en la misma fecha y no se renueva.
+        </p>
+        <p>
+          El cambio empieza cuando se completa el pago. Si el pago no se completa, sigues en Pro y no se cobra nada. Para desistir del
+          cambio valen los plazos del apartado siguiente, contados desde el día en que lo haces.
+        </p>
+      </LegalSection>
+
       <LegalSection id="desistimiento" title="Desistimiento y devoluciones">
         <p>
           Si contratas como consumidor, tienes 14 días naturales desde la compra para desistir sin dar explicaciones.

@@ -14,6 +14,12 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-22",
+    title: "De Pro a Pro con planos, pagando solo la diferencia",
+    href: "/precios",
+    items: ["Si ya tienes Pro, pasas a Pro con planos desde Tu cuenta sin cancelar. Se descuentan los días de Pro que no has usado, ves el importe antes de pagar y tu fecha de renovación no cambia."],
+  },
+  {
+    date: "2026-12-22",
     title: "Desistir de una compra, en la propia web",
     href: "/desistir",
     items: ["Si te echas atrás con un plan o con documentos, lo dices en un minuto desde el pie de cualquier página, sin entrar en tu cuenta, y te llega un justificante con la fecha y la hora."],
