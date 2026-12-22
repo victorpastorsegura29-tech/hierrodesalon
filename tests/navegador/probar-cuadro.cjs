@@ -65,6 +65,12 @@ async function toStep(page, label) {
 /** «12 cables · 9 de 11 circuitos con tensión · faltan 3 cables» → { wires, powered, total, missing }. */
 async function status(page) {
   await toStep(page, "Cuadro");
+  // Recién abierto dice «5 circuitos por cablear», sin contar cables
+  const fresh = page.getByText(/\d+ circuitos? por cablear · la llegada/);
+  if (await fresh.count()) {
+    const text = await fresh.innerText();
+    return { wires: 5, powered: 0, total: Number(text.match(/(\d+) circuito/)?.[1]), missing: 0, fresh: true, text };
+  }
   const text = await page.getByText(/cables? · \d+ de \d+ circuitos? con tensión/).innerText();
   const [, wires, powered, total] = text.match(/(\d+) cables? · (\d+) de (\d+)/) ?? [];
   const missing = Number(text.match(/faltan? (\d+) cables?/)?.[1] ?? 0);
@@ -91,10 +97,10 @@ const message = (page) =>
     .innerText()
     .catch(() => "");
 
-/** «Cuadro abierto · 2 de 30» → 2. */
+/** «Cuadro abierto · tienes 2 guardados» → 2; con uno solo no se cuenta. */
 async function savedCount(page) {
   const text = await page.locator('section[aria-label="Tus cuadros"] label').first().innerText();
-  return Number(text.match(/(\d+) de \d+/i)?.[1] ?? NaN);
+  return /cuadro abierto/i.test(text) ? Number(text.match(/tienes (\d+)/i)?.[1] ?? 1) : NaN;
 }
 
 /** Elige vivienda, local o plano (en el móvil está en el paso «Instalación»). */
@@ -139,11 +145,11 @@ const openDesign = (store) => store?.items?.find((item) => item.id === store.cur
   let now = await status(page);
   check("Empieza con la llegada y el IGA cableados", now.wires === 5 && now.powered === 0, now.text);
   check("La vivienda de ejemplo trae sus circuitos", now.total >= 5, now.text);
-  check("La pantalla dice cuántos cables faltan", now.missing > 10, now.text);
-  check("El sello dice que faltan cables", (await stamp(page)) === "faltan cables", await stamp(page));
-  check("La comprobación no llama fallo a lo que solo está sin cablear", (await failures(page)) === 0);
-  check("La pista dice qué falta", /Sin tensión todavía|Palanca bajada/.test(await hint(page)));
-  check("Hay un cuadro guardado de 30", (await savedCount(page)) === 1);
+  check("Recién abierto dice cuánto hay por cablear, no lo que falta", now.fresh === true, now.text);
+  check("El sello dice «por empezar»", (await stamp(page)) === "por empezar", await stamp(page));
+  check("Recién abierto no hay fallos, avisos ni lista de lo que falta", !/fallo|\d+ aviso|No le llega/.test(await page.getByRole("heading", { name: "Comprobación" }).locator("xpath=..").innerText()));
+  check("La pista dice por dónde empezar", /Empieza por «Siguiente cable»/.test(await hint(page)));
+  check("Con un solo cuadro no se cuenta cuántos hay", (await savedCount(page)) === 1);
   check("No hay desplazamiento a lo ancho", (await overflow(page)) <= 1, `${await overflow(page)} px`);
   const wireAll = page.getByRole("button", { name: "Cablear todo" });
   if (STEPPED) {

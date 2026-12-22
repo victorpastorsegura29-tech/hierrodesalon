@@ -27,6 +27,8 @@
 // principal es vender un aparato, el plazo cuenta desde la entrega: la
 // pantalla lo dice y esta hoja no vale para eso.
 
+import type { Installer } from "@/lib/documentos/tipos";
+
 /** Enlace a la ley para quien quiera leerla. */
 export const CONSUMER_LAW_URL = "https://www.boe.es/buscar/act.php?id=BOE-A-2007-20555#a102";
 
@@ -76,6 +78,11 @@ export function mergeTrader(...sources: ReadonlyArray<Partial<TraderDetails> | n
   const trader = { ...EMPTY_TRADER };
   for (const field of TRADER_FIELDS) trader[field] = sources.map((source) => source?.[field]?.trim() ?? "").find(Boolean) ?? "";
   return trader;
+}
+
+/** La empresa instaladora de una memoria técnica, como emisora del presupuesto. */
+export function installerTrader(installer: Pick<Installer, "company" | "address" | "town" | "phone" | "email"> | null | undefined): TraderDetails {
+  return mergeTrader(installer && { name: installer.company, address: [installer.address.trim(), installer.town.trim()].filter(Boolean).join(", "), phone: installer.phone, email: installer.email });
 }
 
 /** Los datos de la empresa que faltan para que la hoja esté completa. */

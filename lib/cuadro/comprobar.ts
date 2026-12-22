@@ -206,7 +206,7 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
     if (hasEv && list.length > 1) errors.push("la recarga de coche necesita un diferencial solo para ella");
     if (hasEv && device.rcdClass !== "A") errors.push("el de la recarga de coche tiene que ser de clase A (ITC-BT-52)");
     const name = `${device.name} (${device.ratingA} A, 30 mA${device.rcdClass ? `, clase ${device.rcdClass}` : ""})`;
-    if (list.length === 0 && !short) add("warn", `${device.name} no protege nada`, "No le sale ningún circuito que pase entero por él.");
+    if (list.length === 0 && !short) add("warn", `${device.name} no protege nada`, "No le sale ningún circuito que pase entero por él.", panel.leaves.some((leaf) => floating(leaf.L)));
     else if (errors.length) {
       // En locales, el de cinco por diferencial es un criterio, no una norma
       const onlyCount = errors.length === 1 && units > perRcd;

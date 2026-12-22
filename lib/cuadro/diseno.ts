@@ -76,6 +76,12 @@ export function starterWires(): Wire[] {
   ];
 }
 
+/** ¿Están solo los cables de partida, sin que nadie haya puesto ni quitado ninguno? */
+export function isStarterWiring(wires: readonly Wire[]): boolean {
+  const starter = starterWires();
+  return wires.length === starter.length && starter.every((cable) => wires.some((wire) => wire.a === cable.a && wire.b === cable.b && wire.color === cable.color));
+}
+
 /** Banco recién estrenado: solo los cables de partida. */
 export function starterBench(): Bench {
   return { extras: [], seq: 0, wires: starterWires(), states: {} };

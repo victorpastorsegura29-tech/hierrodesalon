@@ -71,7 +71,7 @@ import {
   withTotal,
   type SavedBudget,
 } from "@/lib/presupuesto/guardados";
-import { mergeTrader, missingTraderFields, parseTrader } from "@/lib/presupuesto/desistimiento";
+import { installerTrader, mergeTrader, missingTraderFields, parseTrader } from "@/lib/presupuesto/desistimiento";
 import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
 import { baseArticle, canonicalPriceId, catalogStart, findArticle, isCostPriced, lineMaterial, MAX_OWN_ARTICLES, type CatalogData, type CatalogFamily } from "@/lib/presupuesto/catalogo";
 import type { CatalogEntry } from "@/lib/presupuesto/entradas";
@@ -245,8 +245,7 @@ function Editor() {
   const [copied, setCopied] = useState<{ id: string; from: string } | null>(null);
   /** La empresa de la memoria técnica, para quien no la tiene en su cuenta. */
   const [dossierTrader] = useState(() => {
-    const installer = parseDossier(readStorage(DOCUMENTS_DRAFT_KEY) ?? "")?.installer;
-    return mergeTrader(installer && { name: installer.company, address: [installer.address.trim(), installer.town.trim()].filter(Boolean).join(", "), phone: installer.phone, email: installer.email });
+    return installerTrader(parseDossier(readStorage(DOCUMENTS_DRAFT_KEY) ?? "")?.installer);
   });
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);

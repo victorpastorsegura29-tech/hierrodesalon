@@ -149,7 +149,9 @@ export function Delivery({ name, ownName, panel, wires, checks, tally, breakerMo
     <Card className={cn("min-w-0 p-4 sm:p-5", className)}>
       <h2 className="text-xl font-bold text-foreground">Entrega</h2>
       <p className="mt-1 text-[0.9375rem] text-muted-foreground">Lo que sale de este cuadro, sin volver a teclearlo.</p>
-      {unfinished || tally.verdict === "con-fallos" ? (
+      {tally.verdict === "por-empezar" ? (
+        <p className="mt-3 rounded-control bg-muted px-3.5 py-3 text-[0.9375rem] leading-relaxed text-foreground">El presupuesto, las etiquetas y la lista de material ya salen. La hoja del cuadro, mejor cuando lo tengas cableado.</p>
+      ) : unfinished || tally.verdict === "con-fallos" ? (
         <Notice tone="warn" className="mt-3">
           {unfinished ? "Al cuadro le faltan cables." : `El cuadro tiene ${tally.failures === 1 ? "1 fallo" : `${tally.failures} fallos`}.`} El PDF lo dirá tal cual en su apartado de comprobación: mejor termínalo antes de
           entregarlo.

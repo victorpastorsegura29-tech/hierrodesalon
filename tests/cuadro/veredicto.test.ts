@@ -7,7 +7,7 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { addKit, autoWire } from "@/lib/cuadro/cablear";
 import { runChecks, sortChecks } from "@/lib/cuadro/comprobar";
-import { defaultDesign, setupOf, starterWires } from "@/lib/cuadro/diseno";
+import { defaultDesign, isStarterWiring, setupOf, starterWires } from "@/lib/cuadro/diseno";
 import { GEOMETRY, layoutPanel, MIN_RAIL_WIDTH, roundedPath, routeWires } from "@/lib/cuadro/disposicion";
 import { budgetFromPanel } from "@/lib/cuadro/entrega";
 import { buildPanel } from "@/lib/cuadro/modelo";
@@ -38,6 +38,19 @@ describe("veredicto del cuadro", () => {
     expect(tally.pending).toBe(checks.filter((check) => check.pending).length);
     // Lo que falta se cuenta aparte de lo que está bien
     expect(tally.failures + tally.pending + tally.warnings + tally.fine).toBe(checks.length);
+  });
+
+  it("recién abierto está «por empezar»; en cuanto se toca un cable, ya no", () => {
+    const wires = starterWires();
+    const of = (list: typeof wires) => tallyChecks(sortChecks(runChecks(basic, list)), list.length, isStarterWiring(list)).verdict;
+    expect(isStarterWiring([...wires].reverse())).toBe(true);
+    expect(of(wires)).toBe("por-empezar");
+    expect(of(wires.slice(1))).toBe("faltan-cables");
+    expect(of([])).toBe("sin-cablear");
+    const next = autoWire(basic, []).find((wire) => !wires.some((item) => item.a === wire.a && item.b === wire.b))!;
+    expect(of([...wires, next])).toBe("faltan-cables");
+    // Un cable de partida cambiado por otro del mismo número no engaña
+    expect(isStarterWiring([...wires.slice(1), next])).toBe(false);
   });
 
   it("con todo cableado sale «sin fallos»", () => {

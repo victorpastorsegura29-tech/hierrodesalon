@@ -67,8 +67,8 @@ export function CuadroBar({ store, extract, onSelect, onAdd, onDuplicate, onRena
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-0 flex-1 basis-60">
           <label htmlFor={`${id}-open`} className="label-instrument mb-1.5 block text-muted-foreground">
-            Cuadro abierto · {store.items.length} de {MAX_CUADROS}
-            <span className="max-sm:hidden"> guardados en este dispositivo</span>
+            Cuadro abierto
+            {store.items.length > 1 ? ` · tienes ${store.items.length} guardados` : ""}
           </label>
           <select id={`${id}-open`} className={cn(control, "font-semibold")} value={open.id} onChange={(event) => onSelect(event.target.value)}>
             {store.items.map((item) => (

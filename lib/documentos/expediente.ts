@@ -13,7 +13,7 @@ import {
   type LineType,
 } from "@/lib/normativa/rebt";
 import { dwellingCircuitPower } from "./calculo";
-import type { Bathroom, Circuit, Dossier, Line, LinkLine, Rcd } from "./tipos";
+import type { Bathroom, Circuit, Dossier, Line, LinkLine, Rcd, RegionCode } from "./tipos";
 
 /** Identificador corto para circuitos y diferenciales nuevos. */
 export function makeId(prefix: string): string {
@@ -251,6 +251,38 @@ export function gradeDefaults(grade: ElectrificationGrade): { plannedPowerW: num
 export type ExampleName = "dwelling" | "premises";
 
 /** Expediente de ejemplo con datos inventados. Todos los nombres dicen «ejemplo». */
+/** Localidad de cada comunidad para el ejemplo. Los códigos postales acabados en 000 no son de ninguna calle. */
+const EXAMPLE_PLACES: Record<RegionCode, { town: string; province: string; postalCode: string }> = {
+  valencia: { town: "València", province: "Valencia", postalCode: "46000" },
+  andalucia: { town: "Sevilla", province: "Sevilla", postalCode: "41000" },
+  aragon: { town: "Zaragoza", province: "Zaragoza", postalCode: "50000" },
+  asturias: { town: "Oviedo", province: "Asturias", postalCode: "33000" },
+  baleares: { town: "Palma", province: "Illes Balears", postalCode: "07000" },
+  canarias: { town: "Las Palmas de Gran Canaria", province: "Las Palmas", postalCode: "35000" },
+  cantabria: { town: "Santander", province: "Cantabria", postalCode: "39000" },
+  "castilla-la-mancha": { town: "Toledo", province: "Toledo", postalCode: "45000" },
+  cataluna: { town: "Barcelona", province: "Barcelona", postalCode: "08000" },
+  euskadi: { town: "Bilbao", province: "Bizkaia", postalCode: "48000" },
+  galicia: { town: "A Coruña", province: "A Coruña", postalCode: "15000" },
+  "la-rioja": { town: "Logroño", province: "La Rioja", postalCode: "26000" },
+  madrid: { town: "Madrid", province: "Madrid", postalCode: "28000" },
+  murcia: { town: "Murcia", province: "Murcia", postalCode: "30000" },
+  navarra: { town: "Pamplona", province: "Navarra", postalCode: "31000" },
+  // Sin impreso propio: Castilla y León, Extremadura, Ceuta y Melilla
+  general: { town: "Badajoz", province: "Badajoz", postalCode: "06000" },
+};
+
+/** La vivienda de ejemplo como si estuviera en esa comunidad: solo para enseñar cómo sale su impreso. */
+export function regionExample(region: RegionCode, date: string = todayIso()): Dossier {
+  const dossier = { ...exampleDossier("dwelling", date), region };
+  const place = EXAMPLE_PLACES[region];
+  dossier.holder = { ...dossier.holder, ...place };
+  dossier.site = { ...dossier.site, ...place };
+  dossier.installer = { ...dossier.installer, town: place.town, phone: "900 000 000" };
+  dossier.signature = { place: place.town, date };
+  return dossier;
+}
+
 export function exampleDossier(name: ExampleName = "dwelling", date: string = todayIso()): Dossier {
   const dossier = emptyDossier(date);
   dossier.holder = {

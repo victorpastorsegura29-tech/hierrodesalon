@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CancelledCheckout } from "./cancelled-checkout";
 import { Check } from "lucide-react";
+import Link from "next/link";
+import { RegionExampleInline } from "@/components/documentos/ejemplo-diferido";
+import { buttonVariants } from "@/components/ui/button";
 import { AvisamePro } from "@/components/inicio/avisame-pro";
 import { FaqList } from "@/components/inicio/faq-list";
 import { PricingCards } from "@/components/inicio/pricing-cards";
@@ -87,6 +90,24 @@ export default function PreciosPage() {
                 : "La imagen es un ejemplo del diseño. Los informes PDF se activarán próximamente; las calculadoras son gratis desde el primer día."}
             </p>
           </Reveal>
+        </div>
+      </section>
+
+      {/* Lo que se paga por obra: la memoria y el certificado en el impreso de cada comunidad */}
+      <section id="ejemplo" aria-labelledby="ejemplo-titulo" className="mt-14 scroll-mt-24">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)] lg:gap-14">
+          <div className="lg:sticky lg:top-24 lg:self-start">
+            <h2 id="ejemplo-titulo" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+              Mira cómo sale la memoria en tu comunidad
+            </h2>
+            <p className="mt-2 max-w-xl text-lg leading-relaxed text-pretty text-muted-foreground">
+              Elige la tuya y pasa las páginas: es lo mismo que descargarías, con una vivienda inventada. En quince comunidades la memoria va sobre su impreso oficial; en las demás, sobre un modelo general.
+            </p>
+            <Link href="/documentos" className={buttonVariants({ variant: "outline", className: "mt-5" })}>
+              Hacer una memoria
+            </Link>
+          </div>
+          <RegionExampleInline />
         </div>
       </section>
 
