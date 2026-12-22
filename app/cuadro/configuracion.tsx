@@ -37,7 +37,7 @@ function Label({ children, htmlFor }: { children: ReactNode; htmlFor: string }) 
 }
 
 /** Número con coma decimal; vacío vale `null` (lo que diga la norma). */
-function NumberInput({ id, value, onValue, placeholder, label }: { id?: string; value: number | null; onValue: (value: number | null) => void; placeholder?: string; label?: string }) {
+function NumberInput({ id, value, onValue, placeholder, label, className }: { id?: string; value: number | null; onValue: (value: number | null) => void; placeholder?: string; label?: string; className?: string }) {
   const [text, setText] = useState(value === null ? "" : decimal(value));
   const [seen, setSeen] = useState(value);
   if (seen !== value) {
@@ -50,7 +50,7 @@ function NumberInput({ id, value, onValue, placeholder, label }: { id?: string; 
       id={id}
       inputMode="decimal"
       aria-label={label}
-      className={control}
+      className={cn(control, className)}
       value={text}
       placeholder={placeholder}
       onChange={(event) => {
@@ -280,24 +280,33 @@ function DwellingForm({ design, setup, change, idPrefix }: { design: CuadroDesig
     <div className="grid gap-4">
       <Section title="Estancias">
         <div className="grid gap-2.5">
+          {/* Una sola cabecera para todas las filas; cada campo lleva su nombre completo para el lector de pantalla */}
+          {input.rooms.length > 0 ? (
+            <div aria-hidden className="-mb-1 grid grid-cols-[minmax(0,1fr)_5.25rem_2.75rem] gap-2 text-sm font-medium text-foreground">
+              <span>Estancia</span>
+              <span>Medida</span>
+            </div>
+          ) : null}
           {input.rooms.map((room, index) => (
             <div key={index} className="grid grid-cols-[minmax(0,1fr)_5.25rem_2.75rem] items-end gap-2">
-              <div>
-                <Label htmlFor={`${idPrefix}-room-${index}`}>Estancia {index + 1}</Label>
-                <Select
-                  id={`${idPrefix}-room-${index}`}
-                  value={room.kind}
-                  options={ROOM_OPTIONS}
-                  onChange={(kind) => set({ rooms: input.rooms.map((item, position) => (position === index ? { ...item, kind } : item)) })}
-                />
-              </div>
-              <div>
-                <Label htmlFor={`${idPrefix}-size-${index}`}>{roomMeasuresLength(room.kind) ? "Largo (m)" : "Superficie (m²)"}</Label>
+              <Select
+                id={`${idPrefix}-room-${index}`}
+                label={`Estancia ${index + 1}`}
+                value={room.kind}
+                options={ROOM_OPTIONS}
+                onChange={(kind) => set({ rooms: input.rooms.map((item, position) => (position === index ? { ...item, kind } : item)) })}
+              />
+              <div className="relative">
                 <NumberInput
                   id={`${idPrefix}-size-${index}`}
+                  label={roomMeasuresLength(room.kind) ? `Largo de la estancia ${index + 1}, en metros` : `Superficie de la estancia ${index + 1}, en metros cuadrados`}
+                  className="pr-8"
                   value={room.size}
                   onValue={(size) => set({ rooms: input.rooms.map((item, position) => (position === index ? { ...item, size: size ?? 0 } : item)) })}
                 />
+                <span aria-hidden className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-sm text-muted-foreground">
+                  {roomMeasuresLength(room.kind) ? "m" : "m²"}
+                </span>
               </div>
               <button
                 type="button"

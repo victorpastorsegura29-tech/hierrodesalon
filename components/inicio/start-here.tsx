@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { ArrowRight, Calculator, HardHat, Receipt, Tag } from "lucide-react";
+import { ArrowRight, BookOpen, Calculator, HardHat, LayoutGrid, Receipt, Tag } from "lucide-react";
 import type { ReactNode } from "react";
 import { Reveal } from "@/components/ui/reveal";
+import { GUIDES_PATH, guidePath, guides } from "@/content/guias/guias";
 import { calculators } from "@/lib/calculadoras";
 import { homeImages } from "./home-images";
 
@@ -9,7 +10,6 @@ const calculatorCount = calculators.filter((entry) => entry.available).length;
 
 interface BigCardProps {
   href: string;
-  eyebrow: string;
   title: string;
   text: string;
   action: string;
@@ -20,7 +20,7 @@ interface BigCardProps {
 }
 
 /** Tarjeta grande con captura: para las dos herramientas principales. */
-function BigCard({ href, eyebrow, title, text, action, image, alt, imageBackground }: BigCardProps) {
+function BigCard({ href, title, text, action, image, alt, imageBackground }: BigCardProps) {
   return (
     <Link
       href={href}
@@ -39,8 +39,7 @@ function BigCard({ href, eyebrow, title, text, action, image, alt, imageBackgrou
         />
       </div>
       <div className="flex flex-1 flex-col p-3.5 sm:p-6">
-        <p className="label-instrument text-muted-foreground">{eyebrow}</p>
-        <h3 className="mt-1.5 text-[1.0625rem] leading-[1.15] font-extrabold tracking-[-0.02em] text-balance text-foreground sm:mt-2 sm:text-[1.5rem] sm:leading-[1.1]">{title}</h3>
+        <h3 className="text-[1.0625rem] leading-[1.15] font-extrabold tracking-[-0.02em] text-balance text-foreground sm:text-[1.5rem] sm:leading-[1.1]">{title}</h3>
         <p className="mt-1.5 text-[0.8125rem] leading-snug text-pretty text-muted-foreground sm:mt-2 sm:text-base sm:leading-relaxed">{text}</p>
         <span className="mt-auto inline-flex items-center gap-1.5 pt-3.5 text-sm font-semibold whitespace-nowrap text-foreground sm:pt-5 sm:text-[0.9375rem]">
           {action}
@@ -59,6 +58,12 @@ const smallCards: Array<{ href: string; icon: typeof Calculator; title: string; 
     text: `${calculatorCount} cálculos de electricidad y de teleco, gratis y con el paso a paso.`,
   },
   {
+    href: "/cuadro",
+    icon: LayoutGrid,
+    title: "Cuadro eléctrico",
+    text: "Monta y cablea el cuadro de una vivienda, un local o tu plano.",
+  },
+  {
     href: "/presupuesto",
     icon: Receipt,
     title: "Presupuesto",
@@ -71,12 +76,22 @@ const smallCards: Array<{ href: string; icon: typeof Calculator; title: string; 
     text: "Acta de pruebas, partes de trabajo, agenda y etiquetas del cuadro.",
   },
   {
+    href: GUIDES_PATH,
+    icon: BookOpen,
+    title: "Guías",
+    text: "Dudas de obra resueltas con la norma y un caso de ejemplo.",
+  },
+  {
     href: "/precios",
     icon: Tag,
     title: "Precios",
     text: "Gratis para empezar. Documentos sueltos o plan Pro, sin permanencia.",
   },
 ];
+
+/** Guías enlazadas desde la portada. */
+const FEATURED_GUIDES = ["circuitos-vivienda-electrificacion-basica-elevada", "caida-de-tension-cable-2-5-mm2", "inspeccion-periodica-instalacion-electrica"];
+const featuredGuides = FEATURED_GUIDES.flatMap((slug) => guides.filter((guide) => guide.slug === slug));
 
 /**
  * «Por dónde empezar»: la portada no repite cada apartado entero, solo enseña
@@ -91,7 +106,6 @@ export function StartHere() {
         <Reveal className="grid">
           <BigCard
             href="/planos"
-            eyebrow="Planos y proyectos"
             title="Sube el plano y saca los metros de tubo y de cable"
             text="DXF o PDF de una vivienda, un local o un edificio entero, en 3D y en planta. Lo medido pasa a la memoria y al presupuesto."
             action="Abrir planos"
@@ -103,7 +117,6 @@ export function StartHere() {
         <Reveal delay={80} className="grid">
           <BigCard
             href="/documentos"
-            eyebrow="Memorias y documentos"
             title="La memoria técnica y el boletín, listos en PDF"
             text="Memoria técnica de diseño con esquema unifilar y cálculos, y el certificado. En quince comunidades, la memoria va en su impreso oficial."
             action="Hacer una memoria"
@@ -114,7 +127,7 @@ export function StartHere() {
         </Reveal>
       </div>
 
-      <ul className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+      <ul className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
         {smallCards.map((card, index) => (
           <Reveal as="li" key={card.href} delay={160 + index * 50} className="grid">
             <Link
@@ -134,6 +147,24 @@ export function StartHere() {
           </Reveal>
         ))}
       </ul>
+
+      {/* Tres guías a mano: las dudas que más se repiten en la obra */}
+      <Reveal className="mt-4 rounded-card border border-border bg-card p-4 sm:mt-6 sm:p-6">
+        <h3 className="text-[1.0625rem] font-bold text-foreground sm:text-lg">Guías con casos resueltos</h3>
+        <ul className="mt-2 grid gap-x-6 sm:grid-cols-3">
+          {featuredGuides.map((guide) => (
+            <li key={guide.slug}>
+              <Link href={guidePath(guide)} className="flex min-h-11 items-center py-1.5 text-[0.9375rem] leading-snug text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
+                {guide.title}
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <Link href={GUIDES_PATH} className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-foreground">
+          Ver todas las guías
+          <ArrowRight aria-hidden className="size-4" />
+        </Link>
+      </Reveal>
     </div>
   );
 }

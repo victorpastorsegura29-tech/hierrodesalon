@@ -40,6 +40,10 @@ export default function PanelLabelsPage() {
       content={<PanelLabelsContent />}
       faqs={panelLabelsFaqs}
       related={related}
+      nextSteps={[
+        { href: "/cuadro", label: "Monta el cuadro", description: "Cablea el cuadro y desde su entrega salen las etiquetas en el orden del carril." },
+        { href: "/acta-pruebas", label: "Apunta las pruebas", description: "Aislamiento, tierra y diferenciales al terminar, comparados con la norma al escribirlos." },
+      ]}
     >
       <PanelLabelsTool />
     </CalculatorPage>

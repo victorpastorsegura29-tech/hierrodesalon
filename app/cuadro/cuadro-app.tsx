@@ -121,11 +121,11 @@ function loadStart(): Start {
   return { store, problem: read.problem, backup: read.backup, extract, message };
 }
 
-/** Colores del próximo cable: el punto enseña el color y el texto dice para qué es. */
+/** Colores del próximo cable: el punto enseña el color y el texto lo nombra (las dos fases, por su color). */
 const COLOR_CHOICES: ReadonlyArray<{ value: "auto" | WireColor; label: string; short: string }> = [
   { value: "auto", label: "Color auto", short: "Color auto" },
-  { value: "L", label: "Fase marrón", short: "Fase" },
-  { value: "L2", label: "Fase negro", short: "Fase" },
+  { value: "L", label: "Fase marrón", short: "Marrón" },
+  { value: "L2", label: "Fase negro", short: "Negro" },
   { value: "N", label: "Neutro", short: "Neutro" },
   { value: "PE", label: "Tierra", short: "Tierra" },
 ];
@@ -324,7 +324,8 @@ function CuadroEditor() {
   const hidden = (name: Step) => step !== name && "max-xl:hidden";
 
   // Van en la barra en el móvil y sobre la esquina del dibujo en el ordenador
-  const zoomButton = "flex size-[2.375rem] items-center justify-center rounded-[6px] text-foreground hover:bg-muted disabled:opacity-40";
+  // 44 px en pantallas táctiles (lo mínimo para el dedo); 38 px con ratón
+  const zoomButton = "flex size-11 items-center justify-center rounded-[6px] text-foreground hover:bg-muted disabled:opacity-40 pointer-fine:size-[2.375rem]";
   const zoomControl = (compact: boolean) => (
     <div role="group" aria-label="Tamaño del dibujo" className="flex shrink-0 items-center rounded-control border-[1.5px] border-input bg-card p-[3px]">
       <button type="button" aria-label="Más pequeño" title="Más pequeño" className={zoomButton} disabled={zoomOut === undefined} onClick={() => zoomOut !== undefined && setZoomChoice(zoomOut)}>
@@ -340,8 +341,8 @@ function CuadroEditor() {
         aria-label={compact ? "Ajustar" : undefined}
         title="Ajustar el dibujo al ancho"
         className={cn(
-          "inline-flex min-h-[2.375rem] items-center justify-center gap-1.5 rounded-[6px] text-sm font-medium whitespace-nowrap",
-          compact ? "w-[2.375rem]" : "px-2.5",
+          "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] text-sm font-medium whitespace-nowrap pointer-fine:min-h-[2.375rem]",
+          compact ? "w-11 pointer-fine:w-[2.375rem]" : "px-2.5",
           zoom === null ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
         )}
         onClick={() => setZoomChoice(null)}

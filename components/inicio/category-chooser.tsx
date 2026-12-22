@@ -63,8 +63,8 @@ export function CategoryChooser() {
               {/* Algunos nombres de lo que hay dentro (en el móvil no caben) */}
               <ul className="mt-4 hidden gap-1.5 sm:grid" aria-label={`Algunas calculadoras de ${choice.shortTitle.toLowerCase()}`}>
                 {entries.slice(0, 4).map((entry) => (
-                  <li key={entry.slug} className="flex items-baseline gap-2 text-[0.9375rem] text-foreground">
-                    <span className="label-instrument w-7 shrink-0 text-muted-foreground">{entry.code}</span>
+                  <li key={entry.slug} className="flex items-center gap-2.5 text-[0.9375rem] text-foreground">
+                    <span aria-hidden className="h-px w-3 shrink-0 bg-muted-foreground" />
                     {entry.name}
                   </li>
                 ))}

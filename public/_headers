@@ -9,6 +9,12 @@
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable
 
+# La dirección de Cloudflare (hierrodesalon.pages.dev) sirve la misma web que
+# instalacalc.es. Que los buscadores no la indexen: así no la toman por una
+# copia. Las vistas previas de cada rama ya llevan noindex por defecto.
+https://hierrodesalon.pages.dev/*
+  X-Robots-Tag: noindex
+
 # Seguridad en todas las páginas: nadie puede meter la web dentro de otra
 # (así no se puede engañar a nadie para que pulse «Borrar mi cuenta» o
 # «Pagar» sin verlo) y la página solo pide la ubicación (orientar la

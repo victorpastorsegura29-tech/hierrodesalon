@@ -91,7 +91,6 @@ export default function HomePage() {
 
       <Section
         id="por-donde-empezar"
-        eyebrow="Por dónde empezar"
         title="Elige lo que necesitas hoy"
         intro="Cada herramienta tiene su página. Empieza por el plano, por la memoria o por un solo cálculo."
       >

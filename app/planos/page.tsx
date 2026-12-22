@@ -7,7 +7,7 @@ import { PlanWorkspace } from "./plan-workspace";
 const path = "/planos";
 
 const description =
-  "Sube el DXF o el PDF de una vivienda, un local o un edificio entero y obtén el modelo 3D de la electricidad y las telecomunicaciones, con los metros de tubo y de cable.";
+  "Sube el DXF o el PDF de una vivienda, un local o un edificio y obtén el modelo 3D de la electricidad y la teleco con los metros de tubo y de cable.";
 
 export const metadata: Metadata = {
   // Menos de 60 caracteres con el nombre del sitio
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 };
 
 export default function PlanMeasurePage() {
-  const related = calculators.filter((calculator) => ["E1", "E2", "E5"].includes(calculator.code));
+  const related = calculators.filter((calculator) => ["E1", "E11", "E5"].includes(calculator.code));
 
   return (
     <CalculatorPage
@@ -29,6 +29,11 @@ export default function PlanMeasurePage() {
       content={<PlanMeasureContent />}
       faqs={planMeasureFaqs}
       related={related}
+      nextSteps={[
+        { href: "/cuadro", label: "Monta el cuadro", description: "Con «Montar el cuadro» los circuitos medidos entran en el simulador para cablearlos." },
+        { href: "/presupuesto", label: "Haz el presupuesto", description: "Los metros de tubo y cable, los mecanismos y el cuadro, como partidas con tus precios." },
+        { href: "/planos/bloques", label: "Descarga los bloques DXF", description: "Enchufes, luces y tomas de teleco que la medición reconoce siempre en tu plano." },
+      ]}
     >
       <PlanWorkspace />
     </CalculatorPage>

@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export default function PowerPage() {
-  const related = calculators.filter((calculator) => ["E1", "E2", "E4"].includes(calculator.code));
+  const related = calculators.filter((calculator) => ["E1", "E2", "E9"].includes(calculator.code));
 
   return (
     <CalculatorPage

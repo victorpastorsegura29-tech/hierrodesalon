@@ -29,7 +29,6 @@ export default function CalculadorasPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
       <PageHeader
-        eyebrow="Calculadoras gratis"
         title="Calculadoras de electricidad y telecomunicaciones"
         intro="Busca lo que necesitas o elige una categoría. Los cálculos incluyen la norma y el resultado paso a paso."
       />

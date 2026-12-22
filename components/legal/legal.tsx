@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { owner } from "@/config/sitio";
+import { EmailLink } from "./email-link";
 
 /** Dato del titular o un aviso bien visible si aún falta (no se publica así). */
 export function OwnerField({ value, missing }: { value: string | null; missing: string }) {
@@ -11,9 +12,7 @@ export function OwnerField({ value, missing }: { value: string | null; missing: 
 /** Correo de contacto como enlace. */
 export function ContactLink() {
   return owner.contactEmail ? (
-    <a href={`mailto:${owner.contactEmail}`} className="text-foreground underline underline-offset-4">
-      {owner.contactEmail}
-    </a>
+    <EmailLink address={owner.contactEmail} className="text-foreground underline underline-offset-4" />
   ) : (
     <OwnerField value={null} missing="Pendiente: correo de contacto" />
   );

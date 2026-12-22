@@ -30,6 +30,11 @@ export default function DwellingCircuitsPage() {
       content={<DwellingCircuitsContent />}
       faqs={dwellingCircuitsFaqs}
       related={related}
+      nextSteps={[
+        { href: "/cuadro", label: "Monta el cuadro", description: "Los mismos circuitos con su IGA, sus diferenciales y sus PIA, para cablearlos borna a borna." },
+        { href: "/electricidad/etiquetas-cuadro", label: "Imprime las etiquetas", description: "Una etiqueta por circuito y la leyenda del cuadro, a tamaño real." },
+        { href: "/documentos", label: "Haz la memoria técnica", description: "La memoria y el certificado de tu comunidad con el esquema unifilar." },
+      ]}
     >
       <DwellingCircuitsTool />
     </CalculatorPage>

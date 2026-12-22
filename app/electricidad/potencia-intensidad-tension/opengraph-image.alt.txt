@@ -1,0 +1,1 @@
+Calculadora de potencia, intensidad y tensión · InstalaCalc

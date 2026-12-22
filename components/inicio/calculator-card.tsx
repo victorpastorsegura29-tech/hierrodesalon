@@ -49,10 +49,6 @@ export function CalculatorCard({ entry, className }: { entry: CalculatorEntry; c
         {travel("title", <h3 className="w-fit pr-1 text-[0.9375rem] leading-snug font-bold text-foreground sm:text-lg">{entry.name}</h3>)}
         <p className="mt-1 text-[0.8125rem] leading-snug text-muted-foreground sm:mt-1.5 sm:text-sm sm:leading-relaxed">{entry.description}</p>
         <p className="mt-auto flex flex-wrap items-center gap-x-2.5 gap-y-1.5 pt-3 pr-6 sm:pt-4 sm:pr-8">
-          <span className="rounded-tag border border-input px-1.5 py-1 font-mono text-[0.6875rem] leading-none font-semibold tracking-[0.06em] text-foreground">
-            <span className="sr-only">Código </span>
-            {entry.code}
-          </span>
           {/* La norma solo se parte por los puntos: «ITC-BT-19» o «RD 346/2011»
               nunca quedan cortados. Un trozo sin cifras («Fórmulas generales»)
               sí se parte entre palabras, para que en las tarjetas estrechas del

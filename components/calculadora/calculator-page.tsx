@@ -1,21 +1,17 @@
 import { ViewTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { JsonLd } from "@/components/confianza/json-ld";
+import { NormSources } from "@/components/confianza/norm-sources";
 import { NormTag } from "@/components/confianza/norm-tag";
+import { ToolStructuredData, type Breadcrumb } from "@/components/confianza/tool-structured-data";
 import { CalculatorCard, calculatorTransitionName } from "@/components/inicio/calculator-card";
 import { CalculatorIcon } from "@/components/inicio/calculator-icon";
 import { GuideList } from "@/components/guias/guide-page";
 import { FaqList } from "@/components/inicio/faq-list";
-import { siteConfig } from "@/config/sitio";
+import { NextSteps, type NextStep } from "@/components/inicio/next-steps";
 import { guidesForTool } from "@/content/guias/guias";
 import type { Faq } from "@/content/preguntas";
 import { calculatorPath, calculators, type CalculatorEntry } from "@/lib/calculadoras";
-
-interface Breadcrumb {
-  href?: string;
-  label: string;
-}
 
 interface CalculatorPageProps {
   /** Título con la palabra clave: "Calculadora de caída de tensión". */
@@ -35,6 +31,8 @@ interface CalculatorPageProps {
   related?: CalculatorEntry[];
   /** Dirección de la página ("/electricidad/caida-de-tension"), para los datos estructurados. */
   path?: string;
+  /** Herramientas a las que suele ir el instalador después de esta («Siguiente paso»). */
+  nextSteps?: NextStep[];
 }
 
 /**
@@ -52,8 +50,8 @@ export function CalculatorPage({
   faqs = [],
   related = [],
   path,
+  nextSteps = [],
 }: CalculatorPageProps) {
-  const absolute = (href: string) => `${siteConfig.url}${href}`;
   // La calculadora de esta página en el catálogo: su icono y su título vienen
   // viajando desde la tarjeta en la que se pulsó.
   const entry = path ? calculators.find((candidate) => calculatorPath(candidate) === path) : undefined;
@@ -64,35 +62,7 @@ export function CalculatorPage({
     // El margen inferior extra en el móvil deja sitio a la barra de resultado.
     <div className="mx-auto max-w-6xl px-4 pt-6 pb-32 sm:px-6 lg:pt-10 lg:pb-20">
       {/* Datos estructurados: la calculadora como aplicación web gratuita y la ruta de navegación */}
-      {path ? (
-        <>
-          <JsonLd
-            data={{
-              "@context": "https://schema.org",
-              "@type": "SoftwareApplication",
-              name: title,
-              description,
-              url: absolute(path),
-              applicationCategory: "UtilitiesApplication",
-              operatingSystem: "Web",
-              inLanguage: "es",
-              offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
-            }}
-          />
-          <JsonLd
-            data={{
-              "@context": "https://schema.org",
-              "@type": "BreadcrumbList",
-              itemListElement: breadcrumbs.map((crumb, index) => ({
-                "@type": "ListItem",
-                position: index + 1,
-                name: crumb.label,
-                item: absolute(crumb.href ?? path),
-              })),
-            }}
-          />
-        </>
-      ) : null}
+      {path ? <ToolStructuredData name={title} description={description} path={path} breadcrumbs={breadcrumbs} /> : null}
 
       <nav aria-label="Ruta de navegación" className="-mx-1 overflow-x-auto">
         <ol className="flex items-center whitespace-nowrap text-sm text-muted-foreground">
@@ -128,6 +98,7 @@ export function CalculatorPage({
         </ViewTransition>
         <p className="mt-2 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">{description}</p>
         <NormTag className="mt-4">{norm}</NormTag>
+        <NormSources norm={norm} className="mt-2" />
       </header>
 
       {children}
@@ -142,6 +113,8 @@ export function CalculatorPage({
           <FaqList items={faqs} className="mt-4" />
         </section>
       ) : null}
+
+      {nextSteps.length > 0 ? <NextSteps steps={nextSteps} className="mt-12 lg:mt-16" /> : null}
 
       {guides.length > 0 ? (
         <section aria-labelledby="guias-calculadora" className="mt-12 lg:mt-16">

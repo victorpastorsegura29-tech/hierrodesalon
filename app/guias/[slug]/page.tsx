@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { siteConfig } from "@/config/sitio";
 import { GuidePage } from "@/components/guias/guide-page";
-import { guidePath, guides } from "@/content/guias/guias";
+import { guideImagePath, guidePath, guides } from "@/content/guias/guias";
 import { guideTexts } from "@/content/guias/textos";
 
 // Todas las guías se generan al compilar; cualquier otra dirección da 404.
@@ -28,8 +28,9 @@ export async function generateMetadata({ params }: PageProps<"/guias/[slug]">): 
       description: guide.description,
       url: guidePath(guide),
       modifiedTime: guide.updated,
-      // Al dar openGraph propio se pierde la imagen general (app/opengraph-image.png): se repite aquí.
-      images: [{ url: "/opengraph-image.png", width: 1200, height: 630, alt: siteConfig.tagline }],
+      // Imagen propia de la guía (scripts/og/generar-og.cjs). Al dar openGraph
+      // propio Next.js no pone la general: si faltara, se vería sin imagen.
+      images: [{ url: guideImagePath(guide), width: 1200, height: 630, alt: guide.title }],
     },
   };
 }

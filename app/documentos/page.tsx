@@ -29,6 +29,11 @@ export default function DocumentsPage() {
       content={<DocumentContent />}
       faqs={documentFaqs}
       related={related}
+      nextSteps={[
+        { href: "/acta-pruebas", label: "Apunta las pruebas", description: "Lo que midas en la obra pasa solo al certificado y a la memoria." },
+        { href: "/cuadro", label: "Monta el cuadro", description: "Cablea el cuadro de la vivienda o del local y comprueba que cumple." },
+        { href: "/presupuesto", label: "Haz el presupuesto", description: "Las mismas partidas de la obra con tus precios, en PDF para el cliente." },
+      ]}
     >
       <DocumentWorkspace />
     </CalculatorPage>
