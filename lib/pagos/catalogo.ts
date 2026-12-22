@@ -127,11 +127,11 @@ export function checkoutParams(
     params["invoice_creation[invoice_data][metadata][user_id]"] = options.userId;
   }
   // Junto al botón de pagar: condiciones y renuncia informada al desistimiento
-  // de lo que se use (artículos 103.m y 108.3 del TRLGDCU).
+  // de lo que se use (artículos 103.m y 108.4 del TRLGDCU), y dónde se desiste (artículo 97.1.j).
   params["custom_text[submit][message]"] =
     item.mode === "subscription"
-      ? `Al pagar aceptas las condiciones de compra (${options.origin}/condiciones) y pides que el plan empiece ya. Puedes cancelar cuando quieras. Desistimiento: 14 días si eres particular (se descuentan los días usados); 7 días y sin haberlo usado si compras como profesional.`
-      : `Al pagar aceptas las condiciones de compra (${options.origin}/condiciones) y pides recibir los documentos al momento, sabiendo que pierdes el derecho a desistir de cada uno al descargarlo. De los que no hayas usado puedes desistir en 14 días (7 si compras como profesional).`;
+      ? `Al pagar aceptas las condiciones de compra (${options.origin}/condiciones) y pides que el plan empiece ya. Puedes cancelar cuando quieras. Desistimiento: 14 días si eres particular (se descuentan los días usados); 7 días y sin haberlo usado si compras como profesional. Se hace en ${options.origin}/desistir.`
+      : `Al pagar aceptas las condiciones de compra (${options.origin}/condiciones) y pides recibir los documentos al momento, sabiendo que pierdes el derecho a desistir de cada uno al descargarlo. De los que no hayas usado puedes desistir en 14 días (7 si compras como profesional) en ${options.origin}/desistir.`;
   if (options.customerId) {
     params.customer = options.customerId;
     // Con un cliente ya creado, Stripe exige permiso para guardarle el nombre
