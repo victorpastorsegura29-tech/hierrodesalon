@@ -11,6 +11,7 @@
 // como presupuesto nuevo.
 
 import type { Signature } from "@/lib/partes/partes";
+import type { BudgetWithdrawal } from "./desistimiento";
 import type { BudgetStatus, SavedBudget } from "./guardados";
 import { withTotal } from "./guardados";
 import { buildBudget, deliverableBudget } from "./presupuesto";
@@ -52,9 +53,10 @@ export function missingForAcceptance(budget: SavedBudget): string[] {
 /**
  * El presupuesto aceptado y firmado. Las cantidades y los precios que salían
  * del plano o de los precios de partida se dejan escritos: lo firmado no puede
- * cambiar aunque después cambien esos precios.
+ * cambiar aunque después cambien esos precios. `withdrawal` es lo que leyó y
+ * pidió sobre el desistimiento, si le tocaba.
  */
-export function signBudget(budget: SavedBudget, signature: Signature): SavedBudget {
+export function signBudget(budget: SavedBudget, signature: Signature, withdrawal: BudgetWithdrawal | null = null): SavedBudget {
   const built = buildBudget(budget.extract, budget.settings);
   const own = new Set(budget.settings.extras.map((extra) => extra.id));
   const settings = { ...budget.settings };
@@ -64,7 +66,7 @@ export function signBudget(budget: SavedBudget, signature: Signature): SavedBudg
     settings.quantities = Object.fromEntries(fromPlan.map((line) => [line.id, line.quantity]));
     settings.quantitiesFor = budget.extract.createdAt;
   }
-  return withTotal({ ...budget, settings, status: "aceptado", statusAt: signature.signedAt, acceptance: { ...signature, total: built.total } });
+  return withTotal({ ...budget, settings, status: "aceptado", statusAt: signature.signedAt, acceptance: { ...signature, total: built.total, withdrawal } });
 }
 
 /** Quita la firma para corregirlo: vuelve a ser un borrador. */

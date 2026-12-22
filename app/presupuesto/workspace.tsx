@@ -43,6 +43,7 @@ import { budgetShareText } from "@/lib/compartir/textos";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { formatNumber } from "@/lib/formato";
+import { brandTrader } from "@/lib/marca/marca";
 import { hasLetterhead } from "@/lib/marca/pdf";
 import { stamp } from "@/lib/nube/api";
 import { isoAt } from "@/lib/nube/fusion";
@@ -70,6 +71,7 @@ import {
   withTotal,
   type SavedBudget,
 } from "@/lib/presupuesto/guardados";
+import { mergeTrader, missingTraderFields, parseTrader } from "@/lib/presupuesto/desistimiento";
 import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
 import { baseArticle, canonicalPriceId, catalogStart, findArticle, isCostPriced, lineMaterial, MAX_OWN_ARTICLES, type CatalogData, type CatalogFamily } from "@/lib/presupuesto/catalogo";
 import type { CatalogEntry } from "@/lib/presupuesto/entradas";
@@ -241,7 +243,11 @@ function Editor() {
   const [showTemplates, setShowTemplates] = useState(false);
   /** Copia recién hecha y de cuál: se avisa de que lleva los datos del otro cliente. */
   const [copied, setCopied] = useState<{ id: string; from: string } | null>(null);
-  const [issuer] = useState(() => parseDossier(readStorage(DOCUMENTS_DRAFT_KEY) ?? "")?.installer.company.trim() || undefined);
+  /** La empresa de la memoria técnica, para quien no la tiene en su cuenta. */
+  const [dossierTrader] = useState(() => {
+    const installer = parseDossier(readStorage(DOCUMENTS_DRAFT_KEY) ?? "")?.installer;
+    return mergeTrader(installer && { name: installer.company, address: [installer.address.trim(), installer.town.trim()].filter(Boolean).join(", "), phone: installer.phone, email: installer.email });
+  });
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
   const [saving, setSaving] = useState(false);
@@ -249,6 +255,11 @@ function Editor() {
   const sync = useListSync(savedBudgetsAdapter);
   const branding = usePdfBranding(sync.inPaidProject(budget));
   const { changed: syncChanged } = sync;
+  // Los datos de la empresa: los de la cuenta y, si falta alguno, el escrito aquí o el de la memoria técnica
+  const accountTrader = brandTrader(branding.brand);
+  const ownTrader = tariff.catalog.trader ?? dossierTrader;
+  const trader = mergeTrader(accountTrader, ownTrader);
+  const issuer = ownTrader.name.trim() || undefined;
   const { settings, extract } = budget;
   const manual = extract === null;
   const totals = useMemo(() => buildBudget(extract, settings), [extract, settings]);
@@ -581,7 +592,7 @@ function Editor() {
   // La librería de PDF pesa mucho: se descarga al pedir el PDF, no al abrir la página.
   const buildPdf = async () => {
     const { budgetPdf } = await import("@/lib/presupuesto/pdf");
-    return budgetPdf({ budget: totals, settings, extract, date: new Date(`${budget.date}T12:00:00`), issuer, branding, acceptance: budget.acceptance });
+    return budgetPdf({ budget: totals, settings, extract, date: new Date(`${budget.date}T12:00:00`), issuer, branding, acceptance: budget.acceptance, trader });
   };
 
   const downloadPdf = async () => {
@@ -974,9 +985,14 @@ function Editor() {
           today={todayIso()}
           orders={orders}
           onStatus={(status) => changeOwn((draft) => withStatus(draft, status, new Date().toISOString()))}
-          onSign={(signature) => {
+          trader={trader}
+          typedTrader={ownTrader}
+          editableTrader={missingTraderFields(accountTrader)}
+          onTrader={(changes) => tariff.saveCatalog({ ...tariff.catalog, trader: parseTrader({ ...ownTrader, ...changes }) })}
+          onWithdrawal={(days) => change((draft) => void (draft.settings.withdrawalDays = days))}
+          onSign={(signature, withdrawal) => {
             setPicker(null);
-            changeOwn((draft) => signBudget(draft, signature));
+            changeOwn((draft) => signBudget(draft, signature, withdrawal));
           }}
           onUnsign={() => changeOwn((draft) => unsignBudget(draft, new Date().toISOString()))}
         />
@@ -1008,7 +1024,7 @@ function Editor() {
         {hasLetterhead(branding)
           ? ` En el PDF salen los datos de tu empresa${branding.own && branding.brand?.logo ? " y tu logo" : ""}, guardados en tu cuenta.`
           : issuer
-            ? ` En el PDF figura la empresa «${issuer}», tomada de la memoria técnica.`
+            ? ` En el PDF figura la empresa «${issuer}»${tariff.catalog.trader ? "" : ", tomada de la memoria técnica"}.`
             : " Si guardas los datos de tu empresa en tu cuenta, saldrán también en el PDF."}
       </p>
     </div>

@@ -21,8 +21,8 @@ export function templateNamed(list: ReadonlyArray<SavedBudget>, name: string): S
   return list.find((item) => item.template !== null && sameName(item.template, name));
 }
 
-/** Datos que son de un cliente y una obra concretos, en blanco. */
-const NO_CLIENT = { client: "", clientIdNumber: "", clientAddress: "", clientPhone: "", clientEmail: "", site: "", reference: "" };
+/** Datos que son de un cliente y una obra concretos, en blanco. Si puede desistir depende de quién contrata. */
+const NO_CLIENT = { client: "", clientIdNumber: "", clientAddress: "", clientPhone: "", clientEmail: "", site: "", reference: "", withdrawalDays: null };
 
 /**
  * Hace una plantilla con las partidas, los precios, el IVA, la validez, las

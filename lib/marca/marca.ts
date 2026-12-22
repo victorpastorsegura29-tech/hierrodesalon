@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import type { Installer } from "@/lib/documentos/tipos";
+import { EMPTY_TRADER, type TraderDetails } from "@/lib/presupuesto/desistimiento";
 
 const text = (max: number) => z.string().max(max).default("");
 
@@ -173,6 +174,12 @@ export function issuerLines(brand: Brand | null): string[] {
     join([brand.address, brand.town]),
     join([brand.phone && `Tel. ${brand.phone.trim()}`, brand.email]),
   ].filter(Boolean);
+}
+
+/** Los datos de la empresa que pide la hoja de desistimiento; en blanco los que no estén. */
+export function brandTrader(brand: Brand | null): TraderDetails {
+  if (!brand) return { ...EMPTY_TRADER };
+  return { name: issuerName(brand), address: [brand.address.trim(), brand.town.trim()].filter(Boolean).join(", "), phone: brand.phone.trim(), email: brand.email.trim() };
 }
 
 /** Medidas del logo para que quepa en un hueco, sin deformarlo ni agrandarlo más de la cuenta. */

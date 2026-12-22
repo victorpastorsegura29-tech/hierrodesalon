@@ -188,11 +188,38 @@ const SHARE_MOCK = () => {
   const sheet = (await pdf("Hoja de cálculo")).toString("utf8");
   check("hoja de cálculo: no lleva costes", !/95,5|148,5|margen/i.test(sheet));
 
+  // ------------------------------------------------------ Quién contrata (derecho de desistimiento)
+  const DESISTIR = "Información sobre el derecho de desistimiento";
+  check("desistimiento: sin contestar quién contrata no se puede firmar aquí", (await button("Firmar en esta pantalla").isDisabled()) && (await status.getByText("Antes contesta arriba quién contrata").isVisible()) && !text.includes(DESISTIR));
+  await page.getByText("Una empresa o un autónomo para su negocio").click();
+  check("desistimiento: a una empresa no se le pide nada más", (await button("Firmar en esta pantalla").isEnabled()) && !(await page.getByText("Fuiste a su casa sin que te llamara").isVisible()));
+  await page.getByText("Un particular, fuera de tu local").click();
+  check("desistimiento: a un particular, pide los datos de la empresa que van en la hoja", (await button("Firmar en esta pantalla").isDisabled()) && (await status.getByText("falta el nombre, la dirección, el teléfono y el correo").isVisible()));
+  await shot(status, "desistimiento-sin-empresa");
+  await status.getByLabel("Nombre de tu empresa o el tuyo").pressSequentially("Instalaciones Prueba");
+  await status.getByLabel("Dirección completa").pressSequentially("Calle Falsa, 1, Madrid");
+  await status.getByLabel("Teléfono").fill("600 000 000");
+  await status.getByLabel("Correo").fill("hola@ejemplo.es");
+  check("desistimiento: con los datos ya se puede firmar", await button("Firmar en esta pantalla").isEnabled());
+  await page.getByText("Fuiste a su casa sin que te llamara").click();
+  text = pdfText(await pdf("Descargar PDF"));
+  check("desistimiento: si fue sin que lo llamaran, la hoja dice treinta días", text.includes(DESISTIR) && text.includes("en un plazo de treinta días naturales"));
+  await page.getByText("Fuiste a su casa sin que te llamara").click();
+  text = pdfText(await pdf("Descargar PDF"));
+  check("PDF: lleva la hoja oficial, la empresa, el formulario y la casilla de empezar ya", text.includes("en un plazo de catorce días naturales") && text.includes("Instalaciones Prueba, Calle Falsa, 1, Madrid") && text.includes("Modelo de formulario de desistimiento") && text.includes("Pido que el trabajo empiece antes"));
+  if (SHOTS) fs.writeFileSync(path.join(SHOTS, "presupuesto-para-firmar.pdf"), await pdf("Descargar PDF"));
+  await shot(status, "desistimiento");
+  await noOverflow("quién contrata");
+
   // ------------------------------------------------------ Firma del cliente
   await button("Firmar en esta pantalla").click();
+  check("firma: el cliente lee el texto oficial entero", await status.locator("[data-withdrawal-notice]").getByText("Tiene usted derecho a desistir del presente contrato en un plazo de catorce días naturales").isVisible());
+  check("firma: mientras firma, el cliente no ve los avisos para el instalador", !(await page.locator("[data-withdrawal]").isVisible()));
+  await noOverflow("firma con desistimiento");
   const accept = button("Aceptar y firmar");
   check("firma: enseña el total y las condiciones", await status.getByText("526,35 €").first().isVisible() && (await status.getByText("Garantía de la instalación: 3 años.", { exact: false }).isVisible()));
   check("firma: sin firmar no deja aceptar", await accept.isDisabled());
+  await page.getByText("Quiero que empecéis ya, sin esperar").click();
   await page.getByLabel("Nombre y DNI de quien firma").fill("Ana García, 00000000T");
   await sign();
   await shot(status, "firma");
@@ -202,9 +229,15 @@ const SHARE_MOCK = () => {
   check("firma: queda aceptado con el total", budget.status === "aceptado" && budget.acceptance.total === 526.35 && budget.acceptance.signer === "Ana García, 00000000T");
   check("firma: los campos quedan bloqueados", (await page.getByLabel("Cliente", { exact: true }).isDisabled()) && (await conditions.isDisabled()) && (await page.getByLabel(/^Precio/).last().isDisabled()));
   check("firma: lo dice arriba", await page.getByText("El cliente ya lo ha aceptado y no se puede cambiar.", { exact: false }).isVisible());
+  check("desistimiento: guarda los días, la empresa y que pidió empezar ya", budget.acceptance.withdrawal?.days === 14 && budget.acceptance.withdrawal.earlyStart === true && budget.acceptance.withdrawal.trader.name === "Instalaciones Prueba", JSON.stringify(budget.acceptance.withdrawal));
+  const until = new Date();
+  until.setDate(until.getDate() + 14);
+  const untilText = until.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric" });
+  check("desistimiento: firmado, dice hasta qué día puede echarse atrás", await status.getByText(`Puede echarse atrás hasta el ${untilText}.`).isVisible(), untilText);
   const signedPdf = await pdf("Descargar PDF");
   text = pdfText(signedPdf);
   check("PDF firmado: lleva la firma, el nombre y el total aceptado", text.includes("Acepta este presupuesto por 526,35") && text.includes("Ana García, 00000000T") && pdfImages(signedPdf) >= 1);
+  check("PDF firmado: lleva la hoja de desistimiento y lo que pidió", text.includes(DESISTIR) && text.includes("Pido que el trabajo empiece antes") && text.includes("le parece bien recibirlos en PDF"));
   if (SHOTS) fs.writeFileSync(path.join(SHOTS, "presupuesto-firmado.pdf"), signedPdf);
   await status.scrollIntoViewIfNeeded();
   await shot(status, "firmado");
@@ -227,6 +260,7 @@ const SHARE_MOCK = () => {
   await shot(page, "duplicado");
   await button("Es para otro cliente: quitar estos datos").click();
   check("duplicar: puede quitar el cliente", (await page.getByLabel("Cliente", { exact: true }).inputValue()) === "");
+  check("duplicar: sin cliente vuelve a preguntar quién contrata", (await page.locator("[data-withdrawal]").getAttribute("data-withdrawal")) === "sin contestar");
   let list = await saved(BUDGETS, (items) => items.length === 2 && items[0].settings.client === "");
   check("duplicar: el firmado sigue igual", list.find((item) => item.id === signedId)?.acceptance?.total === 526.35);
 

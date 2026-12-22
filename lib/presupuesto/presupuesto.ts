@@ -10,6 +10,7 @@
 import { STANDARD_BREAKER_RATINGS_A, NOMINAL_VOLTAGE } from "@/lib/normativa/rebt";
 import type { PlanExtract } from "@/lib/planos/extracto";
 import { DWELLING_RCD } from "@/lib/normativa/rebt";
+import { parseWithdrawalDays, type WithdrawalDays } from "./desistimiento";
 
 export type BudgetChapter = "wiring" | "mechanisms" | "board" | "link" | "labour" | "other";
 
@@ -106,6 +107,11 @@ export interface BudgetSettings {
   validityDays: number;
   /** Condiciones que salen en el PDF (forma de pago, plazo, garantía...). Vacío: solo la validez y lo que no incluye. */
   conditions: string;
+  /**
+   * Días que tiene el cliente para desistir (ver desistimiento.ts): 14 o 30 si es un
+   * particular que firma fuera del local, 0 si no le toca; null si no se ha contestado.
+   */
+  withdrawalDays: WithdrawalDays | 0 | null;
   /** Lo que le cuesta al instalador. Solo para él: nunca sale en el PDF ni en la hoja de cálculo. */
   costs: BudgetCosts;
 }
@@ -162,6 +168,7 @@ export const DEFAULT_BUDGET_SETTINGS: BudgetSettings = {
   reference: "",
   validityDays: 30,
   conditions: "",
+  withdrawalDays: null,
   costs: EMPTY_BUDGET_COSTS,
 };
 
@@ -441,6 +448,7 @@ export function parseBudgetSettings(raw: string | null): BudgetSettings {
       reference: text(value.reference),
       validityDays: typeof value.validityDays === "number" && value.validityDays > 0 ? Math.round(value.validityDays) : DEFAULT_BUDGET_SETTINGS.validityDays,
       conditions: text(value.conditions).slice(0, MAX_CONDITIONS),
+      withdrawalDays: parseWithdrawalDays(value.withdrawalDays),
       costs: parseBudgetCosts(value.costs),
     };
   } catch {

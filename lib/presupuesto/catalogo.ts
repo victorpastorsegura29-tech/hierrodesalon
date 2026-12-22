@@ -10,6 +10,7 @@
 // del plano. Los precios de partida NO salen de ningún catálogo comercial: son
 // orientativos (ver presupuesto.ts) y cada instalador pone los suyos.
 
+import { parseTrader, type TraderDetails } from "./desistimiento";
 import type { BudgetChapter, BudgetUnit } from "./presupuesto";
 import { defaultPrice, MAX_CONDITIONS } from "./presupuesto";
 
@@ -93,6 +94,11 @@ export interface CatalogData {
   conditions: string | null;
   /** Lo que le cuesta al instalador cada hora de trabajo, para las cuentas del margen; null si no lo ha escrito. */
   hourCost: number | null;
+  /**
+   * Datos de la empresa para la hoja de desistimiento, si no están en la cuenta ni
+   * en la memoria técnica; null si no se han escrito.
+   */
+  trader: TraderDetails | null;
 }
 
 export const DEFAULT_MARGIN_PERCENT = 0;
@@ -102,7 +108,7 @@ const MAX_REMOVED = 1000;
 /** Lo que se recuerda un borrado. */
 const REMOVED_KEEP_DAYS = 180;
 
-export const EMPTY_CATALOG: CatalogData = { marginPercent: DEFAULT_MARGIN_PERCENT, costs: {}, items: [], removed: {}, links: {}, conditions: null, hourCost: null };
+export const EMPTY_CATALOG: CatalogData = { marginPercent: DEFAULT_MARGIN_PERCENT, costs: {}, items: [], removed: {}, links: {}, conditions: null, hourCost: null, trader: null };
 const MAX_LINKS = 200;
 
 export function emptyCatalog(): CatalogData {
@@ -422,6 +428,7 @@ export function parseCatalog(value: unknown, now = Date.now()): CatalogData {
     links,
     conditions: typeof data.conditions === "string" ? data.conditions.slice(0, MAX_CONDITIONS) : null,
     hourCost: money(data.hourCost),
+    trader: parseTrader(data.trader),
   };
 }
 
@@ -434,14 +441,15 @@ export function hasCatalogContent(catalog: CatalogData): boolean {
     Object.keys(catalog.removed).length > 0 ||
     Object.keys(catalog.links).length > 0 ||
     catalog.conditions !== null ||
-    catalog.hourCost !== null
+    catalog.hourCost !== null ||
+    catalog.trader !== null
   );
 }
 
 /**
  * Junta dos catálogos cambiados por separado: el margen, los precios de
- * compra, las condiciones y el coste por hora de la más nueva; de los
- * artículos propios, la versión más reciente de cada uno, sin los que se hayan
+ * compra, las condiciones, el coste por hora y los datos de la empresa de la
+ * más nueva; de los artículos propios, la versión más reciente de cada uno, sin los que se hayan
  * borrado después.
  */
 export function mergeCatalogs(older: CatalogData, newer: CatalogData): CatalogData {
@@ -455,13 +463,13 @@ export function mergeCatalogs(older: CatalogData, newer: CatalogData): CatalogDa
   // Primero los de la más nueva, en su orden; después los que solo tenía la otra
   const order = [...newer.items, ...older.items].map((item) => item.id);
   const items = [...new Set(order)].map((id) => byId.get(id)!).filter((item) => removed[item.id] === undefined || removed[item.id] < item.updatedAt);
-  return parseCatalog({ marginPercent: newer.marginPercent, costs: { ...older.costs, ...newer.costs }, items, removed, links: { ...older.links, ...newer.links }, conditions: newer.conditions ?? older.conditions, hourCost: newer.hourCost ?? older.hourCost });
+  return parseCatalog({ marginPercent: newer.marginPercent, costs: { ...older.costs, ...newer.costs }, items, removed, links: { ...older.links, ...newer.links }, conditions: newer.conditions ?? older.conditions, hourCost: newer.hourCost ?? older.hourCost, trader: newer.trader ?? older.trader });
 }
 
 /** Texto estable de un catálogo, para saber si dos son iguales. */
 export function catalogKey(catalog: CatalogData): string {
   const sorted = (record: Record<string, unknown>) => Object.keys(record).sort().map((key) => [key, record[key]]);
-  return JSON.stringify([catalog.marginPercent, sorted(catalog.costs), [...catalog.items].sort((a, b) => (a.id < b.id ? -1 : 1)), sorted(catalog.removed), sorted(catalog.links), catalog.conditions, catalog.hourCost]);
+  return JSON.stringify([catalog.marginPercent, sorted(catalog.costs), [...catalog.items].sort((a, b) => (a.id < b.id ? -1 : 1)), sorted(catalog.removed), sorted(catalog.links), catalog.conditions, catalog.hourCost, catalog.trader]);
 }
 
 export function newOwnArticleId(): string {

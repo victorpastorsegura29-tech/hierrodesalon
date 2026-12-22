@@ -8,6 +8,7 @@ import { z } from "zod";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
 import { signatureSchema, type Signature } from "@/lib/partes/partes";
 import { parsePlanExtract, type PlanExtract } from "@/lib/planos/extracto";
+import { EMPTY_TRADER, parseTrader, type BudgetWithdrawal } from "./desistimiento";
 import { buildBudget, DEFAULT_BUDGET_SETTINGS, parseBudgetSettings, type BudgetMaterial, type BudgetSettings } from "./presupuesto";
 
 /** En qué punto está un presupuesto con el cliente. */
@@ -18,6 +19,8 @@ export type BudgetStatus = (typeof BUDGET_STATUSES)[number];
 export interface BudgetAcceptance extends Signature {
   /** Total con IVA que aceptó. */
   total: number;
+  /** Lo del desistimiento, si es un particular que podía desistir; null si no le tocaba. */
+  withdrawal: BudgetWithdrawal | null;
 }
 
 export interface SavedBudget {
@@ -56,6 +59,17 @@ export const MAX_TEMPLATE_NAME = 80;
 /** Partidas añadidas que caben en un presupuesto. */
 const MAX_EXTRAS = 500;
 
+/** Si llega mal, se pierde esta parte pero no la firma. */
+const withdrawalSchema = z
+  .object({
+    days: z.union([z.literal(14), z.literal(30)]),
+    earlyStart: z.boolean().default(false),
+    trader: z.unknown().transform((value) => parseTrader(value) ?? { ...EMPTY_TRADER }),
+  })
+  .nullable()
+  .default(null)
+  .catch(null);
+
 const envelopeSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_.:-]{1,80}$/),
   projectId: z.string().max(80).nullable().default(null),
@@ -67,7 +81,7 @@ const envelopeSchema = z.object({
   // Los de antes de haber estados no los llevan; si alguno llega mal, no se pierde el presupuesto por eso
   status: z.enum(BUDGET_STATUSES).default("borrador").catch("borrador"),
   statusAt: z.string().max(40).nullable().default(null).catch(null),
-  acceptance: signatureSchema.extend({ total: z.number().finite().nonnegative() }).nullable().default(null).catch(null),
+  acceptance: signatureSchema.extend({ total: z.number().finite().nonnegative(), withdrawal: withdrawalSchema }).nullable().default(null).catch(null),
   template: z.string().max(MAX_TEMPLATE_NAME).nullable().default(null).catch(null),
   updatedAt: z.string().max(40),
 });

@@ -1,6 +1,7 @@
 // PDF del presupuesto con pdf-lib: una o varias hojas A4 con la cabecera, las
 // partidas por capítulos, el total con IVA, las condiciones y la aceptación del
-// cliente. Los costes del instalador no se dibujan nunca. Funciona en el
+// cliente. Si es un particular que firma fuera del local, lleva además la hoja de
+// desistimiento (ver desistimiento.ts). Los costes del instalador no se dibujan nunca. Funciona en el
 // navegador y en Node.
 
 import { LineCapStyle, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
@@ -8,6 +9,7 @@ import { sanitizeText, textRuns } from "@/lib/documentos/texto";
 import { formatNumber } from "@/lib/formato";
 import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
 import type { PlanExtract } from "@/lib/planos/extracto";
+import { CONSUMER_LAW_URL, contractName, EARLY_START_TEXT, EMPTY_TRADER, GUARANTEE_REMINDER, withdrawalForm, withdrawalNotice, type TraderDetails } from "./desistimiento";
 import type { BudgetAcceptance } from "./guardados";
 import { budgetChapterName, deliverableBudget, unitLabel, type Budget, type BudgetSettings } from "./presupuesto";
 
@@ -36,9 +38,11 @@ export interface BudgetPdfInput {
   branding?: PdfBranding;
   /** Aceptación firmada por el cliente, si ya ha firmado. */
   acceptance?: BudgetAcceptance | null;
+  /** Datos de la empresa para la hoja de desistimiento; firmado, valen los que se guardaron con la firma. */
+  trader?: TraderDetails;
 }
 
-export async function budgetPdf({ budget: full, settings, extract, date, issuer, branding, acceptance }: BudgetPdfInput): Promise<Uint8Array> {
+export async function budgetPdf({ budget: full, settings, extract, date, issuer, branding, acceptance, trader = EMPTY_TRADER }: BudgetPdfInput): Promise<Uint8Array> {
   const budget = deliverableBudget(full);
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Presupuesto ${settings.reference || settings.site || extract?.unitName || settings.client}`.trim());
@@ -205,9 +209,31 @@ export async function budgetPdf({ budget: full, settings, extract, date, issuer,
   }
 
   // ----- Aceptación del cliente -----
+  // Lo que se entregó y pidió al firmar; sin firmar, lo que hay que entregar
+  const withdrawal = acceptance ? acceptance.withdrawal : settings.withdrawalDays ? { days: settings.withdrawalDays, earlyStart: false, trader } : null;
+  const body = (value: string, indent = 0, size = 9) => {
+    for (const piece of wrap(value, A4.width - 2 * MARGIN - indent, size)) {
+      ensure(size + 3);
+      text(piece, MARGIN + indent, size);
+      y -= size + 3;
+    }
+  };
   y -= 16;
-  ensure(128);
+  ensure(withdrawal ? 190 : 128);
   heading("Aceptación del cliente");
+  if (withdrawal) {
+    body(`El cliente ha recibido antes de firmar la información sobre el derecho de desistimiento y el formulario, que van al final de este presupuesto${acceptance ? ", y le parece bien recibirlos en PDF" : ""}.`);
+    if (!acceptance || withdrawal.earlyStart) {
+      y -= 3;
+      page.drawRectangle({ x: MARGIN, y: y - 1.5, width: 9, height: 9, borderColor: INK, borderWidth: 0.8 });
+      if (withdrawal.earlyStart) {
+        page.drawLine({ start: { x: MARGIN + 2, y: y + 3 }, end: { x: MARGIN + 4, y: y + 0.8 }, thickness: 1.2, color: INK });
+        page.drawLine({ start: { x: MARGIN + 4, y: y + 0.8 }, end: { x: MARGIN + 7.5, y: y + 5.8 }, thickness: 1.2, color: INK });
+      }
+      body(EARLY_START_TEXT, 16);
+    }
+    y -= 5;
+  }
   if (acceptance) {
     text(`Acepta este presupuesto por ${euros(acceptance.total)}, IVA incluido.`, MARGIN, 9);
     y -= 8;
@@ -225,6 +251,47 @@ export async function budgetPdf({ budget: full, settings, extract, date, issuer,
     page.drawLine({ start: { x: MARGIN, y }, end: { x: MARGIN + 230, y }, thickness: 0.5, color: GREY });
     page.drawLine({ start: { x: MARGIN + 270, y }, end: { x: A4.width - MARGIN, y }, thickness: 0.5, color: GREY });
     y -= 11;
+  }
+
+  // ----- Hoja de desistimiento (modelo oficial) -----
+  if (withdrawal) {
+    page = pdf.addPage([A4.width, A4.height]);
+    y = A4.height - MARGIN;
+    text("Información sobre el derecho de desistimiento", MARGIN, 14, bold);
+    y -= 24;
+    for (const block of withdrawalNotice(withdrawal.days, withdrawal.trader)) {
+      heading(block.title);
+      for (const paragraph of block.paragraphs) {
+        body(paragraph);
+        y -= 4;
+      }
+      y -= 6;
+    }
+    body(GUARANTEE_REMINDER);
+    y -= 14;
+    const form = withdrawalForm(withdrawal.trader, contractName(settings));
+    ensure(210);
+    page.drawLine({ start: { x: MARGIN, y: y + 6 }, end: { x: A4.width - MARGIN, y: y + 6 }, thickness: 0.8, color: GREY, dashArray: [4, 4] });
+    y -= 14;
+    heading(form.title);
+    body(form.note);
+    y -= 6;
+    for (const line of form.lines) {
+      body(line);
+      if (line.endsWith(":")) {
+        // Raya para escribir, desde donde acaba el texto hasta el margen
+        let from = MARGIN + widthOf(sanitizeText(wrap(line, A4.width - 2 * MARGIN, 9).at(-1) ?? ""), 9, regular) + 6;
+        if (A4.width - MARGIN - from < 160) {
+          // No queda sitio para escribir: la raya va debajo
+          from = MARGIN;
+          y -= 22;
+        }
+        page.drawLine({ start: { x: from, y: y + 10 }, end: { x: A4.width - MARGIN, y: y + 10 }, thickness: 0.5, color: GREY });
+      }
+      y -= 10;
+    }
+    small(form.foot);
+    small(`Textos del anexo I de la Ley General para la Defensa de los Consumidores y Usuarios (Real Decreto Legislativo 1/2007): ${CONSUMER_LAW_URL.replace("https://www.", "").replace(/#.*$/, "")}`);
   }
 
   // Plan gratuito: símbolo y marca de InstalaCalc al pie. Con marca propia, nada.

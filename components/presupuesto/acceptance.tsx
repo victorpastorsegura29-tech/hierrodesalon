@@ -8,12 +8,15 @@
 import { useId, useState } from "react";
 import { ClipboardList, PenLine, Unlock } from "lucide-react";
 import { TextInput } from "@/app/documentos/campos";
+import { ToggleField } from "@/components/calculadora/toggle-field";
 import { SignaturePad } from "@/components/partes/signature-pad";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { formatNumber } from "@/lib/formato";
 import type { Signature, WorkOrder } from "@/lib/partes/partes";
+import { missingTraderNames, WithdrawalNotice, WithdrawalQuestion, WithdrawalStatus } from "./withdrawal";
 import { lastValidDay, missingForAcceptance, STATUS_NAMES } from "@/lib/presupuesto/aceptacion";
+import { EARLY_START_TEXT, type BudgetWithdrawal, type TraderDetails, type WithdrawalDays } from "@/lib/presupuesto/desistimiento";
 import { BUDGET_STATUSES, type BudgetStatus, type SavedBudget } from "@/lib/presupuesto/guardados";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +32,13 @@ interface BudgetAcceptanceCardProps {
   /** Partes de trabajo que ya han salido de este presupuesto. */
   orders: ReadonlyArray<Pick<WorkOrder, "id" | "number">>;
   onStatus: (status: BudgetStatus) => void;
-  onSign: (signature: Signature) => void;
+  /** Datos de la empresa para la hoja de desistimiento, los escritos aquí y cuáles se pueden escribir. */
+  trader: TraderDetails;
+  typedTrader: TraderDetails;
+  editableTrader: ReadonlyArray<keyof TraderDetails>;
+  onTrader: (changes: Partial<TraderDetails>) => void;
+  onWithdrawal: (days: WithdrawalDays | 0) => void;
+  onSign: (signature: Signature, withdrawal: BudgetWithdrawal | null) => void;
   onUnsign: () => void;
 }
 
@@ -50,21 +59,27 @@ function statusDetail(budget: SavedBudget, today: string): string {
   }
 }
 
-export function BudgetAcceptanceCard({ budget, total, today, orders, onStatus, onSign, onUnsign }: BudgetAcceptanceCardProps) {
+export function BudgetAcceptanceCard({ budget, total, today, orders, trader, typedTrader, editableTrader, onStatus, onTrader, onWithdrawal, onSign, onUnsign }: BudgetAcceptanceCardProps) {
   const group = useId();
   const [signing, setSigning] = useState(false);
   const [image, setImage] = useState<string | null>(null);
   const [signer, setSigner] = useState("");
+  const [earlyStart, setEarlyStart] = useState(false);
   const { acceptance, status } = budget;
   const missing = missingForAcceptance(budget);
+  const { withdrawalDays } = budget.settings;
+  /** Qué falta para poder firmar en la pantalla, además de lo del presupuesto. */
+  const traderMissing = withdrawalDays ? missingTraderNames(trader) : "";
+  const blocked = withdrawalDays === null ? "Antes contesta arriba quién contrata y dónde firma." : traderMissing ? `Antes escribe arriba ${traderMissing} de tu empresa.` : "";
 
   const close = () => {
     setSigning(false);
     setImage(null);
+    setEarlyStart(false);
   };
   const sign = () => {
     if (!image) return;
-    onSign({ image, signer: signer.trim().slice(0, 200), signedAt: new Date().toISOString() });
+    onSign({ image, signer: signer.trim().slice(0, 200), signedAt: new Date().toISOString() }, withdrawalDays ? { days: withdrawalDays, earlyStart, trader } : null);
     setSigner("");
     close();
   };
@@ -82,6 +97,7 @@ export function BudgetAcceptanceCard({ budget, total, today, orders, onStatus, o
             <strong className="text-foreground">{acceptance.signer || "El cliente"}</strong> aceptó este presupuesto por <strong className="text-foreground">{euros(acceptance.total)}</strong> (IVA
             incluido) el {new Date(acceptance.signedAt).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}.
           </p>
+          {acceptance.withdrawal ? <WithdrawalStatus withdrawal={acceptance.withdrawal} signedAt={acceptance.signedAt} today={today} /> : null}
         </div>
       ) : (
         <>
@@ -130,6 +146,13 @@ export function BudgetAcceptanceCard({ budget, total, today, orders, onStatus, o
         </div>
       ) : null}
 
+      {/* Mientras firma el cliente no se ve: son avisos para el instalador */}
+      {acceptance || status === "rechazado" || (signing && !blocked) ? null : (
+        <div className="mt-4 border-t border-border pt-4">
+          <WithdrawalQuestion value={withdrawalDays} trader={trader} typed={typedTrader} editable={editableTrader} onTrader={onTrader} onChange={onWithdrawal} />
+        </div>
+      )}
+
       {acceptance ? (
         <Button variant="ghost" size="compact" className="mt-4" onClick={onUnsign}>
           <Unlock aria-hidden />
@@ -137,7 +160,7 @@ export function BudgetAcceptanceCard({ budget, total, today, orders, onStatus, o
         </Button>
       ) : status === "rechazado" ? null : missing.length > 0 ? (
         <p className="mt-4 border-t border-border pt-4 text-sm text-muted-foreground">Para que el cliente lo firme aquí falta {missing.join(" y ")}.</p>
-      ) : signing ? (
+      ) : signing && !blocked ? (
         <div className="mt-4 grid max-w-xl gap-4 border-t border-border pt-4">
           <div className="rounded-control bg-muted p-4">
             <p className="text-sm text-muted-foreground">{[budget.settings.reference.trim() ? `Presupuesto ${budget.settings.reference.trim()}` : "Presupuesto", budget.settings.client.trim()].join(" · ")}</p>
@@ -145,6 +168,12 @@ export function BudgetAcceptanceCard({ budget, total, today, orders, onStatus, o
             <p className="text-sm text-muted-foreground">IVA incluido</p>
             {budget.settings.conditions.trim() ? <p className="mt-3 border-t border-border pt-3 text-sm leading-relaxed whitespace-pre-line text-foreground">{budget.settings.conditions.trim()}</p> : null}
           </div>
+          {withdrawalDays ? (
+            <>
+              <WithdrawalNotice days={withdrawalDays} trader={trader} />
+              <ToggleField label="Quiero que empecéis ya, sin esperar a que acabe el plazo" detail={EARLY_START_TEXT} checked={earlyStart} onChange={setEarlyStart} />
+            </>
+          ) : null}
           <TextInput label="Nombre y DNI de quien firma" value={signer} onChange={setSigner} />
           <SignaturePad key={budget.id} onChange={setImage} />
           <div className="flex flex-wrap gap-2">
@@ -158,15 +187,18 @@ export function BudgetAcceptanceCard({ budget, total, today, orders, onStatus, o
           </div>
           <p className="text-xs leading-snug text-muted-foreground">
             Al firmar, el cliente acepta las partidas, el importe y las condiciones de este presupuesto. Después no se puede cambiar sin quitar la firma, y la firma sale en el PDF.
+            {withdrawalDays ? " También confirma que ha recibido y leído la información sobre el desistimiento, y que le parece bien recibirla, con la copia de lo firmado, en PDF. Si la prefiere en papel, imprímesela." : ""}
           </p>
         </div>
       ) : (
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-4">
-          <Button variant="outline" onClick={() => setSigning(true)}>
+          <Button variant="outline" onClick={() => setSigning(true)} disabled={blocked !== ""}>
             <PenLine aria-hidden />
             Firmar en esta pantalla
           </Button>
-          <p className="min-w-0 flex-1 basis-56 text-sm leading-snug text-muted-foreground">El cliente ve el total y las condiciones, y firma con el dedo. Si firma en papel, el PDF lleva su hueco.</p>
+          <p className="min-w-0 flex-1 basis-56 text-sm leading-snug text-muted-foreground">
+            {blocked || "El cliente ve el total y las condiciones, y firma con el dedo. Si firma en papel, el PDF lleva su hueco."}
+          </p>
         </div>
       )}
     </Card>

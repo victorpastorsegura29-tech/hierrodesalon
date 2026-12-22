@@ -19,6 +19,7 @@ export const releaseNotes: ReadonlyArray<ReleaseNote> = [
     items: [
       "Condiciones: escribe una vez tu forma de pago, plazo y garantía, y salen en cada presupuesto nuevo y en su PDF.",
       "Cada presupuesto dice si es un borrador, está enviado, aceptado o rechazado. El cliente puede firmarlo en la pantalla, y firmado ya no se cambia.",
+      "Si tu cliente es un particular y firma en su casa, el presupuesto lleva la hoja oficial de desistimiento que pide la ley, con los datos de tu empresa, y te dice hasta qué día puede echarse atrás.",
       "«Pasar a parte de trabajo»: del presupuesto aceptado sale el parte con el cliente, la obra y el material para marcar.",
       "Duplica un presupuesto o guárdalo como plantilla para los trabajos que repites.",
       "Costes y margen: apunta lo que te cuesta y mira lo que te queda. Solo lo ves tú.",
