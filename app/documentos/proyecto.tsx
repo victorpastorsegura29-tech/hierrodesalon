@@ -265,8 +265,8 @@ export function useProjectLink(dossier: Dossier, load: (dossier: Dossier) => voi
 
 const STATUS_TEXT: Partial<Record<ProjectStatus, string>> = {
   saved: "Guardado en tu cuenta",
-  saving: "Guardando…",
-  offline: "Sin conexión: se guardará en tu cuenta al volver la cobertura",
+  saving: "Sincronizando con tu cuenta…",
+  offline: "Sin conexión. Sincronización pendiente",
 };
 
 /** Barra del proyecto encima del formulario. */
@@ -330,12 +330,12 @@ export function ProjectBar({ project, dossier, isExample }: { project: ProjectCo
         ) : null}
         {status === "deleted" ? (
           <Notice tone="warn" title="Este proyecto se borró desde otro dispositivo" className="mt-2">
-            El expediente sigue aquí, en este dispositivo. Puedes volver a guardarlo en tu cuenta o seguir sin proyecto.
+            El expediente sigue abierto. Puedes volver a guardarlo en tu cuenta o seguir sin proyecto.
             <div className="mt-3 flex flex-wrap gap-2">
               <Button variant="outline" size="compact" onClick={project.keepMine}>
                 Guardarlo otra vez
               </Button>
-              <Button variant="outline" size="compact" onClick={() => project.detach("El expediente ya no está enlazado a ningún proyecto. Sigue guardado en este dispositivo.")}>
+              <Button variant="outline" size="compact" onClick={() => project.detach("El expediente ya no está enlazado a ningún proyecto.")}>
                 Seguir sin proyecto
               </Button>
             </div>
@@ -346,12 +346,12 @@ export function ProjectBar({ project, dossier, isExample }: { project: ProjectCo
         ) : null}
         {status === "size" ? (
           <Notice tone="warn" className="mt-2">
-            Este expediente pesa demasiado para guardarlo en tu cuenta. Sigue guardado en este dispositivo; puedes descargar una copia con «Guardar copia».
+            Este expediente pesa demasiado para guardarlo en tu cuenta. Puedes descargar una copia con «Guardar copia».
           </Notice>
         ) : null}
         {status === "error" ? (
           <Notice tone="warn" className="mt-2">
-            No se ha podido guardar en tu cuenta. El expediente sigue guardado en este dispositivo.
+            No se ha podido guardar en tu cuenta.
             <div className="mt-3">
               <Button variant="outline" size="compact" onClick={project.retry}>
                 <RefreshCw aria-hidden />
@@ -406,7 +406,7 @@ export function ProjectBar({ project, dossier, isExample }: { project: ProjectCo
               {failure?.reason === "limit" ? <LimitNotice reason="limit" kind="project" className="mt-3" /> : null}
               {failure?.reason === "offline" ? (
                 <Notice tone="warn" className="mt-3">
-                  Sin conexión no se puede crear el proyecto. Tu expediente sigue guardado en este dispositivo: vuelve a pulsar «Guardar» cuando tengas cobertura.
+                  Sin conexión no se puede crear el proyecto. Vuelve a pulsar «Guardar» cuando tengas cobertura.
                 </Notice>
               ) : null}
               {failure?.reason === "size" ? (

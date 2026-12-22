@@ -61,6 +61,55 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     await browser?.close();
   });
 
+  it("UX18: el indicador local espera a la escritura y se oculta si falla", async () => {
+    const guest = await device(null, { width: 320, height: 844, mobile: true });
+    const { page } = guest;
+    const saved = page.getByText("Guardado en este dispositivo", { exact: true });
+    for (const [path, label] of [
+      ["/partes", "Cliente"],
+      ["/acta-pruebas", "Obra o titular"],
+      ["/presupuesto", "Cliente"],
+      ["/documentos", "Apellidos y nombre o razón social"],
+    ]) {
+      await guest.open(path);
+      if (path === "/documentos") await page.getByRole("button", { name: "Nombre del titular", exact: true }).first().click();
+      const field = page.getByLabel(label, { exact: true }).first();
+      await field.fill("Obra de prueba");
+      await saved.waitFor({ timeout: 8000 });
+      expect(await guest.overflow()).toBeLessThanOrEqual(0);
+    }
+    await page.evaluate(() => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "instalacalc:documentos:borrador:v1") throw new DOMException("Prueba", "QuotaExceededError");
+        return original.call(this, key, value);
+      };
+    });
+    await page.getByLabel("Apellidos y nombre o razón social", { exact: true }).first().fill("Cambio pendiente");
+    await page.getByText(/No se ha guardado el último cambio/).waitFor({ timeout: 8000 });
+    expect(await saved.count()).toBe(0);
+    await guest.open("/cuadro");
+    await saved.waitFor({ timeout: 8000 });
+    expect(guest.errors).toEqual([]);
+  });
+
+  it("UX18: un parte sin cobertura queda local hasta que la cuenta confirma la sincronización", async () => {
+    const user = await newUser("pro");
+    const phone = await device(user, { width: 390, height: 844, mobile: true });
+    await phone.open("/partes");
+    supabase.setOnline(false);
+    await phone.page.getByLabel("Cliente", { exact: true }).fill("Cambio sin cobertura");
+    await phone.page.getByText(/Sincronizando con tu cuenta/).waitFor({ timeout: 8000 });
+    await phone.page.getByText(/Sincronización pendiente/).waitFor({ timeout: 20000 });
+    expect(await docs(user, "parte")).toEqual([]);
+    const confirmed = phone.page.getByText("Este parte está guardado en tu cuenta");
+    expect(await confirmed.count()).toBe(0);
+    supabase.setOnline(true);
+    await phone.resync();
+    await confirmed.waitFor({ timeout: 20000 });
+    expect((await docs<{ client: string }>(user, "parte"))[0]?.data.client).toBe("Cambio sin cobertura");
+  });
+
   it("invitado: la agenda se queda en el dispositivo y no se habla con ninguna cuenta", async () => {
     const guest = await device(null);
     supabase.calls.length = 0;
