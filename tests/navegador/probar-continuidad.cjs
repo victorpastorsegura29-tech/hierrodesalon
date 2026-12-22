@@ -37,7 +37,13 @@ async function check(browser, width) {
     assert.equal(await field("Cliente").inputValue(), "Obra Uno");
     await page.goto("/documentos");
     const name = "Apellidos y nombre o razón social";
-    if (!await field(name).isVisible()) await page.getByRole("button", { name: "Nombre del titular", exact: true }).first().click();
+    if (!await field(name).isVisible()) {
+      // Con el expediente vacío, la lista de lo que falta sale plegada
+      const list = page.getByRole("button", { name: /^Ver los \d+ datos que faltan$/ });
+      await list.or(page.getByRole("button", { name: "Nombre del titular", exact: true })).first().waitFor();
+      if (await list.isVisible()) await list.click();
+      await page.getByRole("button", { name: "Nombre del titular", exact: true }).first().click();
+    }
     await save(name, "Obra Cinco");
     await page.goto("/");
     const draft = page.getByRole("link", { name: "Expediente abierto", exact: true });
