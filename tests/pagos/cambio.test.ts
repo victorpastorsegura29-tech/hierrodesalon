@@ -254,6 +254,7 @@ describe("quién puede cambiar", () => {
 
 describe("piezas", () => {
   const subscription: UpgradeableSubscription = { id: "sub_1", customer: "cus_1", itemId: "si_1", interval: "month", launch: true, periodStart: START, periodEnd: END, ends: false };
+  const line = (amount: number) => ({ amount, proration: true });
 
   it("lee la petición", () => {
     expect(parseUpgradeRequest({ action: "quote", dueCents: 1 })).toEqual({ action: "quote" });
@@ -262,7 +263,6 @@ describe("piezas", () => {
   });
 
   it("si Stripe contesta algo que no es la diferencia, no se enseña ningún importe", () => {
-    const line = (amount: number) => ({ amount, proration: true });
     expect(quoteFromPreview({ amount_due: 1690, lines: { data: [{ amount: 1690 }] } }, subscription, 1690, HALF)).toBeNull();
     expect(quoteFromPreview({ amount_due: 845, lines: { data: [line(845)] } }, subscription, 1690, HALF)).toBeNull();
     // Una deuda anterior que se sumaría al cobro
