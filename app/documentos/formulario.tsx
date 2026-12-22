@@ -7,6 +7,7 @@
 import Link from "next/link";
 import { Plus, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
+import { RegionExampleButton } from "@/components/documentos/ejemplo-diferido";
 import { Button } from "@/components/ui/button";
 import { formatCompact } from "@/lib/formato";
 import { isDwelling, type DossierResult } from "@/lib/documentos/calculo";
@@ -181,6 +182,7 @@ export function KindSection({ dossier, update, documentation }: SectionProps & {
       <p className="mt-3 text-xs leading-snug text-muted-foreground">
         <span className="font-semibold text-foreground">{region.name}.</span> Memoria: {region.mtd} Certificado: {region.certificate}
       </p>
+      <RegionExampleButton region={dossier.region} className="mt-3 max-sm:w-full" />
     </div>
   );
 }

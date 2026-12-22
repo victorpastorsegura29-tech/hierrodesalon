@@ -27,7 +27,7 @@ import {
 } from "@/lib/cuadro/almacen";
 import { WIRE_COLORS, type WireColor } from "@/lib/cuadro/aparatos";
 import { runChecks, sortChecks } from "@/lib/cuadro/comprobar";
-import { CUADRO_STORAGE_KEY, defaultDesign, setupOf, switchSource, withPlan, type CuadroDesign } from "@/lib/cuadro/diseno";
+import { CUADRO_STORAGE_KEY, defaultDesign, isStarterWiring, setupOf, switchSource, withPlan, type CuadroDesign } from "@/lib/cuadro/diseno";
 import { focusWires, GEOMETRY, layoutPanel, roundedPath, routeWires, type Focus } from "@/lib/cuadro/disposicion";
 import { editorReducer, hintText, initialEditor, timersRunning, type EditorAction, type EditorMessage } from "@/lib/cuadro/editor";
 import { planGuide } from "@/lib/cuadro/guia";
@@ -142,6 +142,7 @@ const STEPS: ReadonlyArray<{ id: Step; label: string }> = [
 
 /** Punto de estado en el paso «Cuadro» de la barra del móvil. */
 const VERDICT_DOT: Record<Verdict, string> = {
+  "por-empezar": "border-[1.5px] border-muted-foreground",
   "sin-cablear": "border-[1.5px] border-muted-foreground",
   "faltan-cables": "border-[1.5px] border-muted-foreground",
   "con-fallos": "bg-bad",
@@ -188,7 +189,7 @@ function CuadroEditor() {
   const tree = useMemo(() => buildFeedTree(panel, design.wires), [panel, design.wires]);
   const result = useMemo(() => settle(panel, design.wires, design.states, now), [panel, design.wires, design.states, now]);
   const checks = useMemo(() => sortChecks(runChecks(panel, design.wires)), [panel, design.wires]);
-  const tally = useMemo(() => tallyChecks(checks, design.wires.length), [checks, design.wires.length]);
+  const tally = useMemo(() => tallyChecks(checks, design.wires.length, isStarterWiring(design.wires)), [checks, design.wires]);
   const missing = useMemo(() => {
     const plan = planGuide(panel, design.wires, design.extras);
     return plan.wires.length + plan.blocked;
@@ -426,7 +427,7 @@ function CuadroEditor() {
 
           <div className="grid min-w-0 gap-5">
             <section aria-label="Cuadro" className={cn("grid min-w-0 gap-3", hidden("cuadro"))}>
-              <StatusDisplay name={name} title={setup.title} wireCount={design.wires.length} powered={powered} circuits={setup.circuits.length} missing={missing} tally={tally} hint={hintText(panel, state, sim)} message={state.message} />
+              <StatusDisplay name={name} title={setup.title} wireCount={design.wires.length} powered={powered} circuits={setup.circuits.length} missing={missing} tally={tally} hint={hintText(panel, state, sim, tally.verdict === "por-empezar")} message={state.message} />
               <Card className="min-w-0 p-3 sm:p-4">
                 <div role="toolbar" aria-label="Cablear" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:flex-wrap lg:overflow-visible">
                   <button type="button" className={cn(toolButton, toolButtonPrimary)} onClick={() => act({ type: "autoWire", now: Date.now() })}>

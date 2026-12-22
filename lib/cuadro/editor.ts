@@ -378,7 +378,7 @@ export function timersRunning(panel: Panel, states: DeviceStates): boolean {
 }
 
 /** Qué hacer ahora, en una línea. */
-export function hintText(panel: Panel, state: EditorState, sim: Simulation): string {
+export function hintText(panel: Panel, state: EditorState, sim: Simulation, untouched = false): string {
   const { design } = state;
   if (sim.fatal) return "Hay un cortocircuito antes de cualquier protección. Quita el cable que parpadea.";
   if (state.selected) return `Has cogido «${panel.terminals[state.selected]?.long}». Toca ahora la otra borna del cable, o la misma para soltarla.`;
@@ -390,6 +390,7 @@ export function hintText(panel: Panel, state: EditorState, sim: Simulation): str
     return `Siguiente cable: de «${panel.terminals[wire.a]?.long}» a «${panel.terminals[wire.b]?.long}», ${WIRE_COLORS[wire.color].name}. Pulsa «Poner este cable» o toca tú las dos bornas.${rest}`;
   }
   if (!sim.nets.same("IGA.Lt", "S.L")) return "Empieza por la llegada: toca su borna L y luego la L de arriba del IGA.";
+  if (untouched) return "Empieza por «Siguiente cable»: te dice qué dos bornas unir, una pareja cada vez. Si prefieres verlo ya montado, pulsa «Cablear todo».";
   const off = panel.devices.filter((device) => DEVICES[device.kind].protective && !isOn(device, design.states[device.id]));
   if (off.length) return `Palanca bajada en ${off.map((device) => device.name).join(", ")}. Tócala para subirla.`;
   const dead = panel.setup.circuits.filter((circuit) => !isPowered(sim, { L: `O-${circuit.id}.L`, N: `O-${circuit.id}.N` }));

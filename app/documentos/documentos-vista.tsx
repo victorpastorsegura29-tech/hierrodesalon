@@ -14,20 +14,18 @@ import { ReportProblemLink } from "@/components/contacto/aviso-fallo";
 import { LimitNotice } from "@/components/cuentas/limites";
 import { useAccount } from "@/components/cuentas/use-account";
 import { Button } from "@/components/ui/button";
-import { FREE_MONTHLY_DOCUMENTS } from "@/config/planes";
 import { pdfFile, shareFile } from "@/lib/compartir/archivo";
 import { dossierShareText } from "@/lib/compartir/textos";
-import { refreshAccount } from "@/lib/cuentas/cuenta";
-import { limitsActive, loadFreeDocumentsUsed, requestDocument, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
+import { limitsActive, type LimitResult } from "@/lib/cuentas/limites";
 import { storedUser } from "@/lib/cuentas/sesion-local";
-import { identityFields, needsConfirmation, rememberDownload, wasDownloaded } from "@/lib/documentos/descargas";
+import { costText, identityFields, type DocumentBalance } from "@/lib/documentos/descargas";
 import { buildDocuments, templateFiles, type DocumentSet } from "@/lib/documentos/documentos";
 import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
 import type { DocFile } from "@/lib/documentos/pagina";
+import { claimDocument, downloadCost } from "@/lib/documentos/permiso";
 import type { AgendaLink, Dossier } from "@/lib/documentos/tipos";
 import type { BrandLogo } from "@/lib/marca/marca";
 import { keepFormsOffline } from "@/lib/offline/impresos-cliente";
-import { refreshProjects } from "@/lib/proyectos/almacen";
 import { cn } from "@/lib/utils";
 import { AgendaAfterDownload } from "./agenda-obra";
 import { SaveError, saveFile } from "./descargar";
@@ -67,23 +65,7 @@ interface Request {
 }
 
 /** Una obra nueva a la espera de que se confirme antes de gastar un documento. */
-interface Pending extends Request {
-  /** Documentos gratis que quedan este mes; null si no se sabe. */
-  freeLeft: number | null;
-  /** Documentos sueltos que quedan; null si no se sabe. */
-  credits: number | null;
-}
-
-/** Qué gasta la descarga de una obra nueva, en una frase. */
-function costText(pending: Pending): string {
-  if (pending.freeLeft !== null && pending.freeLeft > 0) {
-    return `Es una obra nueva: gasta uno de los documentos gratis de este mes (te ${pending.freeLeft === 1 ? "queda 1" : `quedan ${pending.freeLeft}`}).`;
-  }
-  if (pending.freeLeft === 0 && pending.credits !== null && pending.credits > 0) {
-    return `Es una obra nueva: gasta un documento suelto (te ${pending.credits === 1 ? "queda 1" : `quedan ${pending.credits}`}).`;
-  }
-  return "Es una obra nueva: gasta un documento de tu plan.";
-}
+type Pending = Request & DocumentBalance;
 
 const RETRY_FREE = "Esta obra ya está contada: vuelve a pulsar y no se gasta otro documento.";
 
@@ -181,28 +163,14 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
   const start = async (request: Request) => {
     resetMessages();
     setPending(null);
-    const user = storedUser();
-    if (limitsActive() && !isExampleDossier(dossier) && user !== null) {
+    if (limitsActive() && !isExampleDossier(dossier) && storedUser() !== null) {
       setBusy(request.which);
-      try {
-        const key = await sha256Hex(dossierIdentity(dossier));
-        const known = wasDownloaded(window.localStorage, user.id, key) || (account?.paidKeys.includes(key) ?? false);
-        if (needsConfirmation({ limitsOn: true, example: false, signedIn: true, pro: account?.pro ?? false, known })) {
-          const used = await loadFreeDocumentsUsed();
-          const freeLeft = used === null ? null : Math.max(0, FREE_MONTHLY_DOCUMENTS - used);
-          const credits = account ? account.credits : null;
-          // Sin nada que gastar no se pregunta: la base dirá que no y se enseña cómo seguir
-          if (!(freeLeft === 0 && credits === 0)) {
-            setPending({ ...request, freeLeft, credits });
-            return;
-          }
-        }
-      } catch {
-        // Si no se puede comprobar, se pregunta igual: mejor una pregunta de más que un documento gastado sin querer
-        setPending({ ...request, freeLeft: null, credits: null });
+      const cost = await downloadCost(dossier, account);
+      setBusy(null);
+      // Sin nada que gastar no se pregunta: la base dirá que no y se enseña cómo seguir
+      if (cost.kind === "gasta") {
+        setPending({ ...request, freeLeft: cost.freeLeft, credits: cost.credits });
         return;
-      } finally {
-        setBusy(null);
       }
     }
     await run(request);
@@ -220,25 +188,14 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
       // lo que ya enseña la vista previa, salvo que esta descarga diga otra cosa.
       let own = ownBranding;
       if (limitsActive() && !isExampleDossier(dossier)) {
-        const key = await sha256Hex(dossierIdentity(dossier));
-        const allowance = await requestDocument(key);
-        if (!allowance.ok) {
-          setBlocked(allowance.reason);
+        const claim = await claimDocument(dossier, ownBranding);
+        if (!claim.ok) {
+          setBlocked(claim.reason);
           return;
         }
         counted = true;
-        const user = storedUser();
-        if (user) rememberDownload(window.localStorage, user.id, key);
-        // Un expediente nuevo sale con tu marca si se paga con el plan o con un
-        // documento suelto. Uno que ya se descargó en Gratis y se vuelve a
-        // descargar siendo Pro también: Pro incluye siempre tu logo.
-        own = allowance.source === "plan" || allowance.source === "pack" || (allowance.again === true && ownBranding);
-        setAllowanceNote(allowanceText(allowance));
-        // Lo pagado cambia lo que enseña la cuenta (documentos que quedan,
-        // expedientes con logo) y si su proyecto queda «pagado» (sus actas,
-        // partes y presupuestos ya se pueden guardar en la cuenta)
-        void refreshAccount();
-        void refreshProjects();
+        own = claim.own;
+        setAllowanceNote(allowanceText(claim.allowance));
       }
       // Si la descarga sale distinta de la vista previa (se acaba de pagar con un
       // documento suelto, o el plan ha cambiado), se preparan otra vez las hojas.

@@ -8,6 +8,8 @@
 import type { Check } from "./comprobar";
 
 export type Verdict =
+  /** Recién abierto: solo están los cables de partida, nadie ha empezado. */
+  | "por-empezar"
   /** No hay ni un cable. */
   | "sin-cablear"
   /** Lo puesto está bien, pero falta cablear. */
@@ -27,6 +29,7 @@ export interface Tally {
 }
 
 export const VERDICT_LABELS: Record<Verdict, string> = {
+  "por-empezar": "Por empezar",
   "sin-cablear": "Sin cablear",
   "faltan-cables": "Faltan cables",
   "con-fallos": "Con fallos",
@@ -34,7 +37,12 @@ export const VERDICT_LABELS: Record<Verdict, string> = {
   "sin-fallos": "Sin fallos",
 };
 
-export function tallyChecks(checks: readonly Check[], wireCount: number): Tally {
+/**
+ * `untouched`: solo están los cables de partida (`isStarterWiring`). Entonces lo
+ * que falta no es un aviso, es que aún no se ha empezado. El PDF no lo pasa: en
+ * papel, a un cuadro sin cablear le faltan cables.
+ */
+export function tallyChecks(checks: readonly Check[], wireCount: number, untouched = false): Tally {
   let failures = 0;
   let pending = 0;
   let warnings = 0;
@@ -45,6 +53,6 @@ export function tallyChecks(checks: readonly Check[], wireCount: number): Tally 
     else if (check.level === "warn") warnings++;
     else fine++;
   }
-  const verdict: Verdict = wireCount === 0 ? "sin-cablear" : failures > 0 ? "con-fallos" : pending > 0 ? "faltan-cables" : warnings > 0 ? "con-avisos" : "sin-fallos";
+  const verdict: Verdict = wireCount === 0 ? "sin-cablear" : failures > 0 ? "con-fallos" : untouched && pending > 0 ? "por-empezar" : pending > 0 ? "faltan-cables" : warnings > 0 ? "con-avisos" : "sin-fallos";
   return { verdict, failures, pending, warnings, fine };
 }

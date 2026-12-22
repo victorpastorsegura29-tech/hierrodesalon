@@ -9,6 +9,7 @@ import { VERDICT_LABELS, type Tally, type Verdict } from "@/lib/cuadro/veredicto
 import { cn } from "@/lib/utils";
 
 const STAMP_CLASS: Record<Verdict, string> = {
+  "por-empezar": "border-dashed border-on-display-muted/60 text-on-display-muted",
   "sin-cablear": "border-dashed border-on-display-muted/60 text-on-display-muted",
   "faltan-cables": "border-dashed border-on-display-muted/60 text-on-display-muted",
   "con-fallos": "border-current text-bad-text",
@@ -18,6 +19,7 @@ const STAMP_CLASS: Record<Verdict, string> = {
 
 /** Icono de cada veredicto: visto, exclamación, aspa o un cable a medio poner. */
 const STAMP_ICON: Record<Verdict, string> = {
+  "por-empezar": "M9 6l6 6-6 6",
   "sin-cablear": "M5 12h4M15 12h4",
   "faltan-cables": "M5 12h4M15 12h4",
   "con-fallos": "M6 6l12 12M18 6L6 18",
@@ -103,8 +105,16 @@ export function StatusDisplay({ name, title, wireCount, powered, circuits, missi
         </span>
       </div>
       <p className="mt-2.5 font-mono text-[0.8125rem] tracking-wide text-on-display">
-        {wireCount} {wireCount === 1 ? "cable" : "cables"} · {powered} de {circuits} {circuits === 1 ? "circuito" : "circuitos"} con tensión
-        {missing > 0 ? <span className="text-on-display-muted"> · {missing === 1 ? "falta 1 cable" : `faltan ${missing} cables`}</span> : null}
+        {tally.verdict === "por-empezar" ? (
+          <>
+            {circuits} {circuits === 1 ? "circuito" : "circuitos"} por cablear<span className="text-on-display-muted"> · la llegada y el IGA ya están puestos</span>
+          </>
+        ) : (
+          <>
+            {wireCount} {wireCount === 1 ? "cable" : "cables"} · {powered} de {circuits} {circuits === 1 ? "circuito" : "circuitos"} con tensión
+            {missing > 0 ? <span className="text-on-display-muted"> · {missing === 1 ? "falta 1 cable" : `faltan ${missing} cables`}</span> : null}
+          </>
+        )}
       </p>
       <p aria-live="polite" className="mt-2.5 border-t border-display-line pt-2.5 text-[0.9375rem] leading-relaxed text-on-display">
         {hint}
@@ -146,6 +156,17 @@ function CheckItem({ check }: { check: Check }) {
 export function ChecksCard({ checks, tally }: { checks: readonly Check[]; tally: Tally }) {
   const open = checks.filter((check) => check.level !== "ok" || check.pending);
   const fine = checks.filter((check) => check.level === "ok" && !check.pending);
+  // Sin empezar no hay nada que comprobar: una lista de lo que falta parecería un cuadro mal hecho
+  if (tally.verdict === "por-empezar") {
+    return (
+      <Card className="min-w-0 p-4 sm:p-5">
+        <h2 className="text-xl font-bold text-foreground">Comprobación</h2>
+        <p className="mt-1 text-[0.9375rem] leading-relaxed text-muted-foreground">
+          Empieza a cablear y aquí sale lo que falta y lo que esté mal puesto: el cableado, el reparto en diferenciales, los calibres de la tabla 1 de la ITC-BT-25 y los colores.
+        </p>
+      </Card>
+    );
+  }
   return (
     <Card className="min-w-0 p-4 sm:p-5">
       <h2 className="text-xl font-bold text-foreground">Comprobación</h2>

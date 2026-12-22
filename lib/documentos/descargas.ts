@@ -68,6 +68,25 @@ export function needsConfirmation(input: ConfirmInput): boolean {
   return input.limitsOn && input.signedIn && !input.example && !input.pro && !input.known;
 }
 
+/** Lo que queda en la cuenta para una obra nueva. */
+export interface DocumentBalance {
+  /** Documentos gratis que quedan este mes; null si no se sabe. */
+  freeLeft: number | null;
+  /** Documentos sueltos que quedan; null si no se sabe. */
+  credits: number | null;
+}
+
+/** Qué gasta la descarga de una obra nueva, en una frase. */
+export function costText(pending: DocumentBalance): string {
+  if (pending.freeLeft !== null && pending.freeLeft > 0) {
+    return `Es una obra nueva: gasta uno de los documentos gratis de este mes (te ${pending.freeLeft === 1 ? "queda 1" : `quedan ${pending.freeLeft}`}).`;
+  }
+  if (pending.freeLeft === 0 && pending.credits !== null && pending.credits > 0) {
+    return `Es una obra nueva: gasta un documento suelto (te ${pending.credits === 1 ? "queda 1" : `quedan ${pending.credits}`}).`;
+  }
+  return "Es una obra nueva: gasta un documento de tu plan.";
+}
+
 export interface IdentityField {
   label: string;
   value: string;

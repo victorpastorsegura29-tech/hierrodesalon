@@ -14,6 +14,17 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-22",
+    title: "Todo lo de una obra en un ZIP, y cómo sale la memoria en tu comunidad",
+    href: "/obras",
+    items: [
+      "«Descargar todo (ZIP)» en la ficha de cada obra: presupuestos, memoria y certificado, actas y partes con sus fotos. Eliges qué va dentro, y tus costes y tu margen no salen.",
+      "Si la memoria de esa obra gasta un documento de tu plan, te avisa antes y solo entra si la marcas.",
+      "«Ver cómo sale en tu comunidad», en Precios y en Memorias: pasa las páginas del impreso de cada comunidad, relleno con una vivienda inventada, sin cuenta.",
+      "El cuadro recién abierto ya no parece mal hecho: dice por dónde empezar, y la lista de lo que falta sale cuando empiezas a cablear.",
+    ],
+  },
+  {
+    date: "2026-12-22",
     title: "Presupuestos que se firman en el móvil, y fotos en partes y actas",
     href: "/presupuesto",
     items: [

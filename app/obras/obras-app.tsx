@@ -12,6 +12,7 @@ import { Notice } from "@/components/calculadora/notice";
 import { useAccount } from "@/components/cuentas/use-account";
 import { useDeviceList } from "@/components/nube/use-device-list";
 import { useListSync } from "@/components/nube/use-list-sync";
+import { ObraZip, type PaidChecks } from "@/components/obras/entrega-zip";
 import { loadObraDossiers } from "@/components/obras/memorias-obra";
 import { pushAgendaToAccount, useAgenda, writeAgenda } from "@/components/obras/use-agenda";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -71,9 +72,9 @@ function Obras() {
   const id = params.get("id");
   const agenda = useAgenda();
   // Con cuenta, lo que cuelga de las obras se trae de ella al entrar
-  useListSync(savedBudgetsAdapter);
-  useListSync(reportsAdapter);
-  useListSync(workOrdersAdapter);
+  const { inPaidProject: paidBudget } = useListSync(savedBudgetsAdapter);
+  const { inPaidProject: paidReport } = useListSync(reportsAdapter);
+  const { inPaidProject: paidOrder } = useListSync(workOrdersAdapter);
   const budgets = useDeviceList(savedBudgetsAdapter);
   const reports = useDeviceList(reportsAdapter);
   const orders = useDeviceList(workOrdersAdapter);
@@ -108,7 +109,7 @@ function Obras() {
         </div>
       );
     }
-    return <FichaView ficha={ficha} today={today} noticeMonths={agenda.data.settings.noticeMonths} />;
+    return <FichaView ficha={ficha} today={today} noticeMonths={agenda.data.settings.noticeMonths} paid={{ budget: paidBudget, report: paidReport, order: paidOrder }} />;
   }
   const fichas = agenda.data.installations
     .map((installation) => buildFicha({ ...input, installationId: installation.id, memoria: memorias.get(installation.id) ?? null }))
@@ -364,7 +365,7 @@ function Empty({ children }: { children: React.ReactNode }) {
   return <p className="text-[0.9375rem] text-muted-foreground">{children}</p>;
 }
 
-function FichaView({ ficha, today, noticeMonths }: { ficha: ObraFicha; today: string; noticeMonths: number }) {
+function FichaView({ ficha, today, noticeMonths, paid }: { ficha: ObraFicha; today: string; noticeMonths: number; paid: PaidChecks }) {
   const { client, installation, memoria, inspection } = ficha;
   const id = encodeURIComponent(installation.id);
   const todo = obraTodo(ficha, today, noticeMonths);
@@ -400,6 +401,7 @@ function FichaView({ ficha, today, noticeMonths }: { ficha: ObraFicha; today: st
           Editar en la agenda
         </a>
       </div>
+      <ObraZip ficha={ficha} paid={paid} className="mt-3" />
 
       <section aria-labelledby="lo-que-falta" className="mt-6">
         {todo.length === 0 ? (
