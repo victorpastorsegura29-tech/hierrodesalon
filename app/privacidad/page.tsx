@@ -208,6 +208,31 @@ export default function PrivacidadPage() {
           </p>
         </Section>
 
+        <Section id="desistimiento" title="Si desistes de una compra">
+          <p>
+            <strong className="font-semibold text-foreground">Qué guardamos:</strong> lo que escribes en{" "}
+            <Link href="/desistir" className="text-foreground underline underline-offset-4">
+              Desistir del contrato aquí
+            </Link>{" "}
+            (tu nombre, qué compraste y cuándo, el correo de tu cuenta y el correo para el justificante) y la fecha y la hora en
+            que lo presentas. Para frenar abusos guardamos también una huella de tu dirección IP (no la dirección), que cambia
+            cada día y se borra al día siguiente.
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Para qué:</strong> para mandarte el justificante, encontrar la
+            compra y devolverte el dinero que te corresponda.
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Por qué podemos:</strong> porque la ley de consumidores nos obliga
+            a atenderlo y a mandarte el justificante (artículo 6.1.c del Reglamento General de Protección de Datos); la huella de
+            la IP, por nuestro interés legítimo en evitar abusos (artículo 6.1.f).
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Cuánto tiempo y dónde:</strong> 6 años, igual que los registros de
+            cobro y aunque borres la cuenta. Se guarda en Supabase y los correos los envía Resend, como los de las cuentas.
+          </p>
+        </Section>
+
         <Section id="lista-de-aviso" title="La lista «Avísame cuando salga Pro»">
           <p>
             Esta lista estuvo abierta antes de que se pudieran contratar los planes de pago. Ya está cerrada: no se apunta

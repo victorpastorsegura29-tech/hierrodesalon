@@ -11,6 +11,7 @@ import { features, owner } from "@/config/sitio";
 import { authErrorMessage } from "@/lib/cuentas/errores";
 import { getSupabase, type Profile } from "@/lib/cuentas/supabase";
 import { notifySessionChange } from "@/lib/cuentas/sesion-local";
+import { WITHDRAW_LABEL, WITHDRAW_PATH } from "@/lib/desistir/datos";
 import { isValidEmail, normalizeEmail } from "@/lib/aviso-pro/datos";
 import { cn } from "@/lib/utils";
 import { useAccount } from "@/components/cuentas/use-account";
@@ -571,6 +572,14 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
             Cerrar sesión
           </button>
         </div>
+        {features.payments && profile?.stripe_customer_id ? (
+          <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+            ¿Te echas atrás con una compra?{" "}
+            <Link href={WITHDRAW_PATH} className="font-medium text-foreground underline underline-offset-4">
+              {WITHDRAW_LABEL}
+            </Link>
+          </p>
+        ) : null}
       </Card>
 
       <BrandCard account={account} />

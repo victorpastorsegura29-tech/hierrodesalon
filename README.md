@@ -101,13 +101,20 @@ grep -rn "VERIFICAR" lib config app components content
 - `features.payments` en `config/sitio.ts` enseña los botones de pago y enciende los límites de los planes. Está en `true` en producción (cobros reales desde el 17-dic-2026): no apagarlo sin hablarlo con el titular.
 - Con una clave de prueba de Stripe (`sk_test_...`), `crear` devuelve el detalle del error para depurar.
 
+### Desistimiento de una compra
+
+- `/desistir` cumple el artículo 106 bis del Real Decreto Legislativo 1/2007 (obligatorio desde el 25-ene-2027). El enlace del pie y el botón «Confirmar desistimiento» llevan el texto que pide la ley: no cambiarlos ni esconderlos.
+- `functions/api/desistir.ts` apunta la declaración (`0011_desistimientos.sql`) y manda con Resend el justificante al comprador y un aviso al titular. No devuelve dinero ni cancela planes: eso se hace a mano en Stripe.
+- Si un correo falla, la base llama cada 15 minutos a `functions/api/desistir/pendientes.ts` durante 23 horas.
+- Secretos en Cloudflare: `SUPABASE_SECRET_KEY` y `RESEND_API_KEY`. Sin ellos, o sin la migración, la página ofrece mandar la declaración por correo.
+
 ### Lo que se guarda en la cuenta
 
 - Todo pasa por funciones de la base (`supabase/migrations/0005_datos_de_la_cuenta.sql`): el navegador nunca lee ni escribe tablas. La base aplica los límites de cada plan aunque la web se equivoque.
 - Qué guarda cada plan: logo y empresa, cualquiera; proyectos, 3 (Gratis), 5 (con documentos sueltos) o sin límite (Pro); presupuestos, actas y partes, con Pro o dentro de un proyecto con el expediente pagado; agenda y precios propios, con Pro. Con el plan Gratis lo demás se queda en el dispositivo.
 - Lo guardado en el dispositivo sigue siendo lo que usa cada herramienta, así que todo funciona sin cobertura. `lib/nube/` lo pone de acuerdo con la cuenta: las listas, elemento a elemento (gana el cambio más nuevo); la agenda, juntando los cambios de cada dispositivo (`lib/agenda/fusion.ts`).
 - Lo que hay en un dispositivo lleva apuntada la cuenta con la que se guardó: al entrar con otra no se mezcla hasta que la persona lo pide.
-- Orden de las migraciones: de `0001` a la última (hoy `0010`), una vez cada una y en orden, en Supabase → SQL Editor. Las nuevas se ejecutan antes de publicar el código que las usa.
+- Orden de las migraciones: de `0001` a la última (hoy `0011`), una vez cada una y en orden, en Supabase → SQL Editor. Las nuevas se ejecutan antes de publicar el código que las usa.
 
 ### Avisos de la agenda por correo
 

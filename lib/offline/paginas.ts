@@ -42,6 +42,7 @@ const EXTRA_OFFLINE_PAGES = [
   "/privacidad",
   "/aviso-legal",
   "/condiciones",
+  "/desistir",
   "/calculadoras",
   "/en-la-obra",
   "/preguntas-frecuentes",

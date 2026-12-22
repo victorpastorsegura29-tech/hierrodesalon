@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DISCLAIMER, siteConfig } from "@/config/sitio";
+import { WITHDRAW_LABEL, WITHDRAW_PATH } from "@/lib/desistir/datos";
 import { NORMATIVE_REVIEWED_AT } from "@/lib/normativa/version";
 import { Logo } from "./logo";
 
@@ -49,6 +50,8 @@ const footerLinks = [
       { href: "/privacidad", label: "Privacidad" },
       { href: "/aviso-legal", label: "Aviso legal" },
       { href: "/condiciones", label: "Condiciones de compra" },
+      // Lo pide el artículo 106 bis de la ley de consumidores: siempre a la vista, con este texto.
+      { href: WITHDRAW_PATH, label: WITHDRAW_LABEL },
     ],
   },
 ];

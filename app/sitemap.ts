@@ -31,6 +31,7 @@ const STATIC_PAGES = [
   "/privacidad",
   "/aviso-legal",
   "/condiciones",
+  "/desistir",
   "/instalar",
   GUIDES_PATH,
 ];

@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
+import { WITHDRAW_LABEL, WITHDRAW_PATH } from "@/lib/desistir/datos";
 import { ContactLink, LegalPage, LegalSection, OwnerField, Strong, TextLink } from "@/components/legal/legal";
 import { DISCLAIMER, owner, siteConfig } from "@/config/sitio";
 import { launchOffer, PRO_MONTHLY_DOCUMENT_LIMIT } from "@/config/planes";
@@ -19,7 +22,7 @@ export default function CondicionesPage() {
       label="Condiciones de compra"
       title="Cómo funcionan los pagos"
       intro="Sin permanencia y sin letra pequeña: lo que pagas, qué recibes, cómo cancelar y cuándo te devolvemos el dinero."
-      updated="21 de diciembre de 2026"
+      updated="22 de diciembre de 2026"
     >
       <LegalSection title="Quién te vende">
         <p>
@@ -91,13 +94,21 @@ export default function CondicionesPage() {
 
       <LegalSection id="desistimiento" title="Desistimiento y devoluciones">
         <p>
-          Si contratas como consumidor, tienes 14 días naturales desde la compra para desistir sin dar explicaciones. Para
-          hacerlo, escríbenos a <ContactLink /> desde el correo de tu cuenta diciendo que quieres desistir (o usa el modelo de
-          abajo). Te devolvemos el dinero en 14 días como mucho, por el mismo medio con el que pagaste y sin ningún coste.
+          Si contratas como consumidor, tienes 14 días naturales desde la compra para desistir sin dar explicaciones.
+          Hazlo con este botón, que también está al pie de todas las páginas: te mandamos al momento un justificante con la fecha
+          y la hora.
+        </p>
+        <p>
+          <Link href={WITHDRAW_PATH} className={buttonVariants({ variant: "outline" })}>
+            {WITHDRAW_LABEL}
+          </Link>
+        </p>
+        <p>
+          Si lo prefieres, escríbenos a <ContactLink /> diciendo que quieres desistir (te vale el modelo de abajo). Te devolvemos el dinero en 14 días como mucho, por el mismo medio con el que pagaste y sin ningún coste.
         </p>
         <p>
           <Strong>Suscripciones:</Strong> al pagar pides que el servicio empiece ya, dentro del plazo de desistimiento. Si
-          desistes dentro del plazo te devolvemos el importe menos la parte de los días que ya has usado (artículo 108.3 del
+          desistes dentro del plazo te devolvemos el importe menos la parte de los días que ya has usado (artículo 108.4 del
           texto refundido de la Ley General para la Defensa de los Consumidores y Usuarios).
         </p>
         <p>

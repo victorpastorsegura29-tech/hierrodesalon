@@ -14,6 +14,12 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-22",
+    title: "Desistir de una compra, en la propia web",
+    href: "/desistir",
+    items: ["Si te echas atrás con un plan o con documentos, lo dices en un minuto desde el pie de cualquier página, sin entrar en tu cuenta, y te llega un justificante con la fecha y la hora."],
+  },
+  {
+    date: "2026-12-22",
     title: "Presupuestos que se firman en el móvil, y fotos en partes y actas",
     href: "/presupuesto",
     items: [

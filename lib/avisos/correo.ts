@@ -40,8 +40,35 @@ export function escapeHtml(text: string): string {
 }
 
 /** Un texto de una sola línea, sin caracteres de control (no se puede colar una cabecera en el asunto). */
-function plain(text: string): string {
+export function plain(text: string): string {
   return text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** El marco de todos los correos (logo, título y pie). `body` es HTML ya escapado. */
+export function emailPage(title: string, body: string): string {
+  const contact = owner.contactEmail ?? "";
+  return `<!DOCTYPE html>
+<html lang="es">
+<body style="margin:0;padding:0;background:#F4F5F0;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F5F0;">
+  <tr><td align="center" style="padding:32px 16px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFFFF;border:1px solid #DFE1D8;border-radius:12px;">
+      <tr><td style="padding:28px 32px 8px 32px;">
+        <a href="${siteConfig.url}" style="text-decoration:none;"><img src="${LOGO_URL}" width="159" height="36" alt="${escapeHtml(siteConfig.name)}" style="display:block;border:0;width:159px;height:36px;"></a>
+      </td></tr>
+      <tr><td style="padding:16px 32px 0 32px;font-family:Arial,Helvetica,sans-serif;color:#0E1110;">
+        <h1 style="margin:0 0 12px 0;font-size:22px;line-height:1.3;">${escapeHtml(title)}</h1>
+${body}
+      </td></tr>
+      <tr><td style="padding:24px 32px 28px 32px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#5B6159;">
+        <hr style="border:0;border-top:1px solid #DFE1D8;margin:0 0 16px 0;">
+        ${escapeHtml(siteConfig.name)} · <a href="${siteConfig.url}" style="color:#5B6159;">${siteConfig.url.replace(/^https?:\/\//, "")}</a>${contact ? ` · Dudas: <a href="mailto:${contact}" style="color:#5B6159;">${contact}</a>` : ""}
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>`;
 }
 
 function subjectFor(reminders: ReadonlyArray<DueReminder>): string {
@@ -68,34 +95,16 @@ export function buildNoticeEmail(userId: string, to: string, reminders: Readonly
     )
     .join("");
 
-  const html = `<!DOCTYPE html>
-<html lang="es">
-<body style="margin:0;padding:0;background:#F4F5F0;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F5F0;">
-  <tr><td align="center" style="padding:32px 16px;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFFFF;border:1px solid #DFE1D8;border-radius:12px;">
-      <tr><td style="padding:28px 32px 8px 32px;">
-        <a href="${siteConfig.url}" style="text-decoration:none;"><img src="${LOGO_URL}" width="159" height="36" alt="${escapeHtml(siteConfig.name)}" style="display:block;border:0;width:159px;height:36px;"></a>
-      </td></tr>
-      <tr><td style="padding:16px 32px 0 32px;font-family:Arial,Helvetica,sans-serif;color:#0E1110;">
-        <h1 style="margin:0 0 12px 0;font-size:22px;line-height:1.3;">Avisos de tu agenda</h1>
-        <p style="margin:0 0 16px 0;font-size:16px;line-height:1.5;">${intro}</p>
+  const html = emailPage(
+    "Avisos de tu agenda",
+    `        <p style="margin:0 0 16px 0;font-size:16px;line-height:1.5;">${intro}</p>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;">${items}</table>
         ${moreLine ? `<p style="margin:8px 0 0 0;font-size:15px;line-height:1.5;">${moreLine}</p>` : ""}
         <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:16px;"><tr><td style="border-radius:8px;background:#0E1110;">
           <a href="${AGENDA_URL}" style="display:inline-block;padding:14px 24px;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;color:#FFFFFF;text-decoration:none;border-radius:8px;">Abrir la agenda</a>
         </td></tr></table>
-        <p style="margin:24px 0 0 0;font-size:14px;line-height:1.5;color:#5B6159;">${escapeHtml(why)}</p>
-      </td></tr>
-      <tr><td style="padding:24px 32px 28px 32px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#5B6159;">
-        <hr style="border:0;border-top:1px solid #DFE1D8;margin:0 0 16px 0;">
-        ${escapeHtml(siteConfig.name)} · <a href="${siteConfig.url}" style="color:#5B6159;">${siteConfig.url.replace(/^https?:\/\//, "")}</a>${contact ? ` · Dudas: <a href="mailto:${contact}" style="color:#5B6159;">${contact}</a>` : ""}
-      </td></tr>
-    </table>
-  </td></tr>
-</table>
-</body>
-</html>`;
+        <p style="margin:24px 0 0 0;font-size:14px;line-height:1.5;color:#5B6159;">${escapeHtml(why)}</p>`,
+  );
 
   const text = [
     "Avisos de tu agenda",

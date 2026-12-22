@@ -17,7 +17,7 @@ const topics = [
   },
   {
     title: "Tu cuenta, un pago o una factura",
-    text: "Escribe desde el correo de tu cuenta, o dinos cuál es, para encontrarla. Las condiciones de los planes y de los documentos sueltos están en Condiciones de compra.",
+    text: "Escribe desde el correo de tu cuenta, o dinos cuál es, para encontrarla. Las condiciones de los planes y de los documentos sueltos están en Condiciones de compra, y si te echas atrás con una, tienes «Desistir del contrato aquí» al pie de la página.",
     href: "/condiciones",
     linkLabel: "Condiciones de compra",
   },

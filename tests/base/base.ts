@@ -84,6 +84,8 @@ const ARGUMENT_CASTS: Record<string, Record<string, string>> = {
   mark_reminders_sent: { p_items: "jsonb" },
   take_cron_ticket: { p_token: "uuid" },
   admin_grant_plan: { p_documents: "integer" },
+  withdrawal_add: { p_id: "uuid", p_purchased_on: "date" },
+  withdrawal_emailed: { p_id: "uuid" },
   report_check_add: { p_summary: "jsonb", p_user_id: "uuid" },
 };
 
