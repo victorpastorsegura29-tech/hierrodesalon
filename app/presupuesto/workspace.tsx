@@ -633,7 +633,7 @@ function Editor() {
       {/* Presupuestos guardados */}
       <div className="flex flex-wrap items-end gap-3">
         {budgets.length > 0 ? (
-          <div className="grid min-w-0 flex-1 basis-60 gap-1">
+          <div className="grid min-w-0 flex-1 basis-60 grid-cols-[minmax(0,1fr)] gap-1">
             <label htmlFor={listId} className="text-[0.8125rem] font-medium text-muted-foreground">
               Presupuestos guardados
             </label>

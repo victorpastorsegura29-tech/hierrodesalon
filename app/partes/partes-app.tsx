@@ -330,7 +330,7 @@ function PartesEditor() {
         {/* Partes guardados */}
         <div className="flex flex-wrap items-end gap-3">
           {orders.length > 0 ? (
-            <label className="grid min-w-0 flex-1 basis-60 gap-1.5 text-[0.9375rem] font-medium text-foreground">
+            <label className="grid min-w-0 flex-1 basis-60 grid-cols-[minmax(0,1fr)] gap-1.5 text-[0.9375rem] font-medium text-foreground">
               Partes guardados
               <select
                 value={order.id}
@@ -403,7 +403,7 @@ function PartesEditor() {
           <Card className="grid gap-5 p-4 sm:p-6">
             <h2 className="label-instrument text-muted-foreground">Obra · {order.number}</h2>
             {sites.length > 0 ? (
-              <label className="grid gap-1.5 text-[0.9375rem] font-medium text-foreground">
+              <label className="grid grid-cols-[minmax(0,1fr)] gap-1.5 text-[0.9375rem] font-medium text-foreground">
                 Obra de la agenda
                 <select
                   value={order.installationId ?? ""}

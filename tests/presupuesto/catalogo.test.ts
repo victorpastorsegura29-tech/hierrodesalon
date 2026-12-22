@@ -8,6 +8,7 @@ import {
   basePrice,
   canonicalPriceId,
   catalogPrices,
+  catalogStart,
   emptyCatalog,
   guessFamily,
   isCostPriced,
@@ -143,6 +144,24 @@ describe("catálogo guardado", () => {
       ["own-c", null],
     ]);
     expect(merged.removed).toEqual({ "own-b": "2026-12-18T09:10:00.000Z" });
+  });
+});
+
+describe("condiciones propias y coste de la hora", () => {
+  it("se guardan con el catálogo y salen al empezar un presupuesto", () => {
+    const read = parseCatalog({ ...emptyCatalog(), conditions: "Pago a 30 días", hourCost: 18.5 });
+    expect([read.conditions, read.hourCost]).toEqual(["Pago a 30 días", 18.5]);
+    expect(catalogStart({}, read).conditions).toBe("Pago a 30 días");
+    expect(catalogStart({}, emptyCatalog()).conditions).toBe("");
+    // Un catálogo guardado antes de que existieran sigue valiendo
+    expect(parseCatalog({ marginPercent: 30 })).toMatchObject({ conditions: null, hourCost: null });
+  });
+
+  it("al juntar gana lo más nuevo, y quitarlas en un dispositivo no las trae de vuelta", () => {
+    const older = catalog({ conditions: "Las de antes", hourCost: 15 });
+    expect(mergeCatalogs(older, catalog({ conditions: "Las nuevas" }))).toMatchObject({ conditions: "Las nuevas", hourCost: 15 });
+    expect(mergeCatalogs(older, catalog({ conditions: "" })).conditions).toBe("");
+    expect(mergeCatalogs(older, emptyCatalog()).conditions).toBe("Las de antes");
   });
 });
 

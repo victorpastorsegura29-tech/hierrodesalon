@@ -14,6 +14,19 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-22",
+    title: "Presupuestos que se firman en el móvil, y fotos en partes y actas",
+    href: "/presupuesto",
+    items: [
+      "Condiciones: escribe una vez tu forma de pago, plazo y garantía, y salen en cada presupuesto nuevo y en su PDF.",
+      "Cada presupuesto dice si es un borrador, está enviado, aceptado o rechazado. El cliente puede firmarlo en la pantalla, y firmado ya no se cambia.",
+      "«Pasar a parte de trabajo»: del presupuesto aceptado sale el parte con el cliente, la obra y el material para marcar.",
+      "Duplica un presupuesto o guárdalo como plantilla para los trabajos que repites.",
+      "Costes y margen: apunta lo que te cuesta y mira lo que te queda. Solo lo ves tú.",
+      "Hasta 8 fotos en cada parte y en cada acta, que salen al final del PDF. Se quedan en tu dispositivo y puedes incluirlas en la copia de seguridad.",
+    ],
+  },
+  {
+    date: "2026-12-22",
     title: "Cada obra con todo lo suyo, también sin cuenta",
     href: "/obras",
     items: [

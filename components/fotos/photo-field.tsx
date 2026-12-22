@@ -137,27 +137,26 @@ export function PhotoField({ owner, ownerId, photos, onChange, disabled = false 
                       Está en otro dispositivo
                     </span>
                   ) : null}
-                </div>
-                <div className="flex items-end gap-1">
-                  <TextInput
-                    className="min-w-0 flex-1"
-                    label={`Pie de la foto ${index + 1}`}
-                    placeholder="Antes, después…"
-                    value={photo.caption}
-                    suggestions={CAPTION_SUGGESTIONS}
-                    onChange={(value) => onChange((list) => list.map((item) => (item.id === photo.id ? { ...item, caption: value.slice(0, MAX_CAPTION) } : item)))}
-                  />
                   {disabled ? null : (
                     <button
                       type="button"
                       onClick={() => remove(photo.id)}
                       aria-label={`Quitar ${name}`}
-                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground"
+                      className="absolute top-1 right-1 inline-flex size-11 items-center justify-center rounded-control border border-border bg-card text-foreground hover:bg-muted"
                     >
                       <Trash2 aria-hidden className="size-5" />
                     </button>
                   )}
                 </div>
+                {/* Sin título a la vista: en el móvil hay dos fotos por fila y el campo se queda sin sitio */}
+                <TextInput
+                  hideLabel
+                  label={`Pie de la foto ${index + 1}`}
+                  placeholder="Pie de foto"
+                  value={photo.caption}
+                  suggestions={CAPTION_SUGGESTIONS}
+                  onChange={(value) => onChange((list) => list.map((item) => (item.id === photo.id ? { ...item, caption: value.slice(0, MAX_CAPTION) } : item)))}
+                />
               </li>
             );
           })}

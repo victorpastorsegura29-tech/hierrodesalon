@@ -138,7 +138,7 @@ export function BudgetAcceptanceCard({ budget, total, today, orders, onStatus, o
       ) : status === "rechazado" ? null : missing.length > 0 ? (
         <p className="mt-4 border-t border-border pt-4 text-sm text-muted-foreground">Para que el cliente lo firme aquí falta {missing.join(" y ")}.</p>
       ) : signing ? (
-        <div className="mt-4 grid gap-4 border-t border-border pt-4">
+        <div className="mt-4 grid max-w-xl gap-4 border-t border-border pt-4">
           <div className="rounded-control bg-muted p-4">
             <p className="text-sm text-muted-foreground">{[budget.settings.reference.trim() ? `Presupuesto ${budget.settings.reference.trim()}` : "Presupuesto", budget.settings.client.trim()].join(" · ")}</p>
             <p className="mt-1 font-mono text-2xl font-semibold">{euros(total)}</p>

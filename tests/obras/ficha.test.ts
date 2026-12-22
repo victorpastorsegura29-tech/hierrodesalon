@@ -89,6 +89,23 @@ describe("ficha de obra", () => {
     expect(obraTodo(complete, today, 3).map((item) => item.key)).toEqual(["acta", "boletin"]);
   });
 
+  it("dice en qué quedó el presupuesto: sin respuesta, caducado o aceptado sin parte", () => {
+    const todoWith = (budgets: SavedBudget[], orders: WorkOrder[] = []) => {
+      const ficha = buildFicha({ agenda: agendaWith(null), installationId: "i1", budgets, reports: [], orders, memoria: null, today });
+      if (!ficha) throw new Error("debía haber ficha");
+      return obraTodo(ficha, today, 3).filter((item) => item.key.startsWith("presupuesto"));
+    };
+    const sent: SavedBudget = { ...budget("i1"), id: "b1", status: "enviado" };
+    expect(todoWith([budget("i1")])).toEqual([]);
+    expect(todoWith([sent])).toEqual([{ key: "presupuesto-respuesta", text: "Presupuesto enviado, sin respuesta (vale hasta el 21/01/2027).", href: "/presupuesto?abrir=b1", action: "Ver el presupuesto" }]);
+    expect(todoWith([{ ...sent, date: "2026-11-01" }])[0].text).toBe("Presupuesto enviado, sin respuesta (caducó el 01/12/2026).");
+    const accepted: SavedBudget = { ...sent, id: "b2", status: "aceptado" };
+    expect(todoWith([sent, accepted]).map((item) => item.href)).toEqual(["/partes?presupuesto=b2"]);
+    expect(todoWith([accepted], [order({})])).toEqual([]);
+    // Una plantilla no es el presupuesto de la obra
+    expect(todoWith([{ ...sent, template: "Cuadro" }]).map((item) => item.key)).toEqual(["presupuesto"]);
+  });
+
   it("avisa de la inspección periódica cuando se acerca o ha vencido", () => {
     const soon = buildFicha({ agenda: agendaWith("2022-02-01", "publica-concurrencia"), installationId: "i1", budgets: [budget("i1")], reports: [], orders: [], memoria: { dossier: emptyDossier(today), open: false, missing: 0 }, today });
     if (!soon) throw new Error("debía haber ficha");

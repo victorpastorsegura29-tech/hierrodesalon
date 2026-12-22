@@ -234,12 +234,6 @@ export async function budgetPdf({ budget: full, settings, extract, date, issuer,
   return pdf.save();
 }
 
-/**
- * Símbolo de InstalaCalc a una tinta (contacto abierto: línea, cuchilla y
- * punto), dibujado con trazos para no incrustar imágenes. Mismas medidas que
- * public/logo-simbolo.svg en su rejilla de 64. (x, y) es la esquina de abajo a
- * la izquierda y `size` el lado del cuadrado, en puntos.
- */
 /** NIF, domicilio, teléfono y correo del cliente en una línea (vacía si no hay ninguno). */
 export function clientDetailsLine(settings: Pick<BudgetSettings, "clientIdNumber" | "clientAddress" | "clientPhone" | "clientEmail">): string {
   return [settings.clientIdNumber.trim() ? `NIF ${settings.clientIdNumber.trim()}` : "", settings.clientAddress, settings.clientPhone, settings.clientEmail]
@@ -248,6 +242,12 @@ export function clientDetailsLine(settings: Pick<BudgetSettings, "clientIdNumber
     .join(" · ");
 }
 
+/**
+ * Símbolo de InstalaCalc a una tinta (contacto abierto: línea, cuchilla y
+ * punto), dibujado con trazos para no incrustar imágenes. Mismas medidas que
+ * public/logo-simbolo.svg en su rejilla de 64. (x, y) es la esquina de abajo a
+ * la izquierda y `size` el lado del cuadrado, en puntos.
+ */
 export function drawSymbol(page: PDFPage, x: number, y: number, size: number) {
   const scale = size / 64;
   const at = (gx: number, gy: number) => ({ x: x + gx * scale, y: y + (64 - gy) * scale });

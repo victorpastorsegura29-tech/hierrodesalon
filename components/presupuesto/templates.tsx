@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/card";
 import { formatNumber } from "@/lib/formato";
 import { MAX_TEMPLATE_NAME, type SavedBudget } from "@/lib/presupuesto/guardados";
 import { templateNamed } from "@/lib/presupuesto/plantillas";
+import { cn } from "@/lib/utils";
 
 interface BudgetTemplatesProps {
   templates: ReadonlyArray<SavedBudget>;
@@ -52,8 +53,8 @@ export function BudgetTemplates({ templates, canSave, onUse, onSave, onDelete, o
       {templates.length > 0 ? (
         <ul className="mt-3 divide-y divide-border border-y border-border">
           {templates.map((template) => (
-            <li key={template.id} data-template={template.template ?? ""} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-              <span className="min-w-0 flex-1 basis-48">
+            <li key={template.id} data-template={template.template ?? ""} className={cn("flex items-center gap-x-3 gap-y-1 py-2", deleting === template.id && "flex-wrap")}>
+              <span className="min-w-0 flex-1">
                 <span className="block text-[0.9375rem] font-semibold break-words text-foreground">{template.template}</span>
                 <span className="block text-sm text-muted-foreground">
                   {template.settings.extras.length === 1 ? "1 partida" : `${template.settings.extras.length} partidas`} · {formatNumber(template.total, 2)} €
@@ -77,7 +78,7 @@ export function BudgetTemplates({ templates, canSave, onUse, onSave, onDelete, o
                 </>
               ) : (
                 <>
-                  <Button size="compact" variant="outline" onClick={() => onUse(template)}>
+                  <Button size="compact" variant="outline" className="shrink-0" onClick={() => onUse(template)}>
                     <Copy aria-hidden />
                     Usar
                   </Button>
@@ -85,7 +86,7 @@ export function BudgetTemplates({ templates, canSave, onUse, onSave, onDelete, o
                     type="button"
                     onClick={() => setDeleting(template.id)}
                     aria-label={`Borrar la plantilla ${template.template ?? ""}`}
-                    className="inline-flex size-11 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     <Trash2 aria-hidden className="size-5" />
                   </button>

@@ -168,6 +168,8 @@ describe("presupuesto hecho desde el cuadro", () => {
     expect(budget.total).toBe(buildBudget(null, budget.settings).total);
     expect(budget.total).toBeGreaterThan(0);
     expect(isTouched(budget)).toBe(true);
+    expect(budget.settings.conditions).toBe("");
+    expect(budgetFromPanel({ ...input, conditions: "Pago a 30 días" }).settings.conditions).toBe("Pago a 30 días");
   });
 
   it("entra en la lista de presupuestos y se vuelve a leer igual", () => {

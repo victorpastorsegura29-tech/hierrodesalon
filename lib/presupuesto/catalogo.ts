@@ -440,8 +440,9 @@ export function hasCatalogContent(catalog: CatalogData): boolean {
 
 /**
  * Junta dos catálogos cambiados por separado: el margen, los precios de
- * compra, las condiciones y el coste por hora de la más nueva; de los artículos propios, la versión más reciente
- * de cada uno, sin los que se hayan borrado después.
+ * compra, las condiciones y el coste por hora de la más nueva; de los
+ * artículos propios, la versión más reciente de cada uno, sin los que se hayan
+ * borrado después.
  */
 export function mergeCatalogs(older: CatalogData, newer: CatalogData): CatalogData {
   const removed: Record<string, string> = { ...older.removed };
