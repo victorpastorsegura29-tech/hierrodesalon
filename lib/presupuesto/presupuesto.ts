@@ -104,7 +104,37 @@ export interface BudgetSettings {
   reference: string;
   /** Validez de la oferta, en días. */
   validityDays: number;
+  /** Condiciones que salen en el PDF (forma de pago, plazo, garantía...). Vacío: solo la validez y lo que no incluye. */
+  conditions: string;
+  /** Lo que le cuesta al instalador. Solo para él: nunca sale en el PDF ni en la hoja de cálculo. */
+  costs: BudgetCosts;
 }
+
+/** Costes de este presupuesto (ver margen.ts). Solo para el instalador. */
+export interface BudgetCosts {
+  /** Coste por unidad de cada partida, escrito a mano; lo que no está aquí sale del precio de compra del catálogo. */
+  lines: Record<string, number>;
+  /** Horas de trabajo previstas entre todos; null si no se han escrito. */
+  hours: number | null;
+  /** Lo que cuesta cada hora de trabajo, en €; null si no se ha escrito. */
+  hourCost: number | null;
+  /** Otros gastos: desplazamiento, tasas, alquiler de maquinaria... */
+  other: number | null;
+}
+
+export const EMPTY_BUDGET_COSTS: BudgetCosts = { lines: {}, hours: null, hourCost: null, other: null };
+
+/** Lo más largas que pueden ser las condiciones. */
+export const MAX_CONDITIONS = 3000;
+
+/** Punto de partida para quien no tiene escritas sus condiciones. Son un ejemplo: cada instalador pone las suyas. */
+export const EXAMPLE_CONDITIONS = [
+  "Forma de pago: 50 % al aceptar el presupuesto y 50 % al terminar, por transferencia.",
+  "Plazo: empezamos en los 15 días siguientes a la aceptación.",
+  "Garantía: la que marca la ley para el trabajo y el material, además de la del fabricante.",
+  "Lo que no figure en este presupuesto se presupuesta aparte antes de hacerlo.",
+  "No incluye ayudas de albañilería ni pintura.",
+].join("\n");
 
 export interface Budget {
   lines: BudgetLine[];
@@ -131,6 +161,8 @@ export const DEFAULT_BUDGET_SETTINGS: BudgetSettings = {
   site: "",
   reference: "",
   validityDays: 30,
+  conditions: "",
+  costs: EMPTY_BUDGET_COSTS,
 };
 
 // ---------------------------------------------------------------------------
@@ -343,6 +375,22 @@ export const BUDGET_STORAGE_KEY = "instalacalc:presupuesto:ajustes:v1";
 const isNumberRecord = (value: unknown): value is Record<string, number> =>
   typeof value === "object" && value !== null && Object.values(value).every((item) => typeof item === "number" && Number.isFinite(item) && item >= 0);
 
+const amount = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) && value >= 0 && value < 1e7 ? value : null);
+
+/** Lee los costes guardados; lo que falte o esté mal se queda sin escribir. */
+export function parseBudgetCosts(raw: unknown): BudgetCosts {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return structuredClone(EMPTY_BUDGET_COSTS);
+  const value = raw as Partial<Record<keyof BudgetCosts, unknown>>;
+  const lines: Record<string, number> = {};
+  if (value.lines !== null && typeof value.lines === "object" && !Array.isArray(value.lines)) {
+    for (const [id, cost] of Object.entries(value.lines as Record<string, unknown>).slice(0, 400)) {
+      const parsed = amount(cost);
+      if (id.length > 0 && id.length <= 80 && parsed !== null) lines[id] = parsed;
+    }
+  }
+  return { lines, hours: amount(value.hours), hourCost: amount(value.hourCost), other: amount(value.other) };
+}
+
 /** Lee los ajustes guardados; lo que falte o esté mal toma el valor de partida. */
 export function parseBudgetSettings(raw: string | null): BudgetSettings {
   if (!raw) return structuredClone(DEFAULT_BUDGET_SETTINGS);
@@ -392,6 +440,8 @@ export function parseBudgetSettings(raw: string | null): BudgetSettings {
       site: text(value.site),
       reference: text(value.reference),
       validityDays: typeof value.validityDays === "number" && value.validityDays > 0 ? Math.round(value.validityDays) : DEFAULT_BUDGET_SETTINGS.validityDays,
+      conditions: text(value.conditions).slice(0, MAX_CONDITIONS),
+      costs: parseBudgetCosts(value.costs),
     };
   } catch {
     return structuredClone(DEFAULT_BUDGET_SETTINGS);

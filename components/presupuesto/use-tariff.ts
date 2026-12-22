@@ -9,6 +9,8 @@ import { readTariffData, saveTariffData, syncTariff, TARIFF_EVENT, type Prices, 
 export interface BudgetStart {
   prices: Prices;
   materials: Record<string, LineMaterial>;
+  /** Condiciones propias que salen en cada presupuesto nuevo; vacías si no se han guardado. */
+  conditions: string;
 }
 
 /** Cuánto se espera tras el último cambio de precio antes de hablar con la cuenta. */

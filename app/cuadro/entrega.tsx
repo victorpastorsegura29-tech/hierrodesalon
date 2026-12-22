@@ -117,7 +117,8 @@ export function Delivery({ name, ownName, panel, wires, checks, tally, breakerMo
     setError(null);
     const now = new Date();
     const tariff = readTariffData();
-    const budget = budgetFromPanel({ panel, breakerModules, prices: catalogStart(tariff.prices, tariff.catalog).prices, site: ownName, today: todayIso(now), now: now.toISOString() });
+    const { prices, conditions } = catalogStart(tariff.prices, tariff.catalog);
+    const budget = budgetFromPanel({ panel, breakerModules, prices, conditions, site: ownName, today: todayIso(now), now: now.toISOString() });
     const problem = storeBudget(budget);
     if (problem) setError(problem);
     else router.push(`/presupuesto?abrir=${encodeURIComponent(budget.id)}`);

@@ -4,8 +4,10 @@
 // Aquí no hay interfaz: tipos, validación, cuentas y almacén.
 
 import { z } from "zod";
+import { parseItems, shortList, shortText as text } from "@/lib/dispositivo/lista";
+import { photosSchema } from "@/lib/fotos/fotos";
 
-const text = (max: number) => z.string().max(max).default("");
+export const MAX_MATERIALS = 200;
 
 export const materialSchema = z.object({
   id: z.string().min(1).max(40),
@@ -40,15 +42,19 @@ export const workOrderSchema = z.object({
   phone: text(60),
   /** Referencia del presupuesto al que pertenece. */
   budgetReference: text(80),
+  /** Presupuesto del que salió, si salió de uno (ver «Pasar a parte» en /presupuesto). */
+  budgetId: z.string().max(80).nullable().default(null),
   /** Hora de entrada y salida «HH:MM» (pueden ir vacías). */
   start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).or(z.literal("")).default(""),
   end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).or(z.literal("")).default(""),
   workers: z.number().int().min(1).max(50).default(1),
   work: text(4000),
-  materials: z.array(materialSchema).max(100),
+  materials: shortList(materialSchema, MAX_MATERIALS),
   /** ¿Queda terminado o hay que volver? */
   finished: z.boolean().default(true),
   pending: text(2000),
+  /** Fichas de las fotos; las imágenes están en IndexedDB (lib/fotos). */
+  photos: photosSchema,
   signature: signatureSchema.nullable().default(null),
   updatedAt: z.string().max(40),
 });
@@ -93,6 +99,7 @@ export function emptyWorkOrder(list: ReadonlyArray<WorkOrder>, today: string): W
     address: "",
     phone: "",
     budgetReference: "",
+    budgetId: null,
     start: "",
     end: "",
     workers: 1,
@@ -100,6 +107,7 @@ export function emptyWorkOrder(list: ReadonlyArray<WorkOrder>, today: string): W
     materials: [],
     finished: true,
     pending: "",
+    photos: [],
     signature: null,
     updatedAt: new Date(0).toISOString(),
   };
@@ -128,20 +136,14 @@ export function missingForSignature(order: WorkOrder): string[] {
 
 export const WORK_ORDERS_STORAGE_KEY = "instalacalc:partes:v1";
 
-const listSchema = z.array(workOrderSchema).max(500);
+const MAX_WORK_ORDERS = 500;
 
 export function parseWorkOrders(raw: string | null): WorkOrder[] {
-  if (!raw) return [];
-  try {
-    const parsed = listSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : [];
-  } catch {
-    return [];
-  }
+  return parseItems(raw, workOrderSchema, MAX_WORK_ORDERS);
 }
 
 export function upsertWorkOrder(list: WorkOrder[], order: WorkOrder): WorkOrder[] {
-  return [order, ...list.filter((item) => item.id !== order.id)].slice(0, 500);
+  return [order, ...list.filter((item) => item.id !== order.id)].slice(0, MAX_WORK_ORDERS);
 }
 
 // ---------------------------------------------------------------------------
@@ -170,17 +172,44 @@ export function budgetMaterialOptions(
     .map((line) => ({ budgetLineId: line.id, description: line.description.trim(), unit: line.unit, budgetQuantity: line.quantity }));
 }
 
-/** Añade al parte las partidas elegidas que aún no estén (cantidad vacía: se escribe lo que se puso). */
-export function addBudgetMaterials(materials: Material[], options: ReadonlyArray<BudgetMaterialOption>): Material[] {
+/**
+ * Añade al parte las partidas elegidas que aún no estén. La cantidad se queda
+ * vacía para escribir lo que se puso ese día; con `withQuantity`, entra la del
+ * presupuesto (una obra que se hace de una vez).
+ */
+export function addBudgetMaterials(materials: Material[], options: ReadonlyArray<BudgetMaterialOption>, withQuantity = false): Material[] {
   const present = new Set(materials.map((item) => item.budgetLineId).filter(Boolean));
   const added = options
     .filter((option) => !present.has(option.budgetLineId))
     .map((option) => ({
       id: newId("m"),
-      description: option.description,
-      quantity: null,
-      unit: option.unit,
+      description: option.description.slice(0, 200),
+      quantity: withQuantity ? option.budgetQuantity : null,
+      unit: option.unit.slice(0, 12),
       budgetLineId: option.budgetLineId,
     }));
-  return [...materials, ...added].slice(0, 100);
+  return [...materials, ...added].slice(0, MAX_MATERIALS);
+}
+
+/** Lo que hace falta de un presupuesto para empezar un parte con él. */
+export interface BudgetForOrder {
+  id: string;
+  projectId: string | null;
+  installationId: string | null;
+  settings: { client: string; clientPhone: string; clientAddress: string; site: string; reference: string };
+}
+
+/** Parte nuevo de un presupuesto: con su cliente, su obra y su referencia. El trabajo, las horas y el material se apuntan en la obra. */
+export function workOrderFromBudget(list: ReadonlyArray<WorkOrder>, budget: BudgetForOrder, today: string): WorkOrder {
+  const { settings } = budget;
+  return {
+    ...emptyWorkOrder(list, today),
+    projectId: budget.projectId,
+    installationId: budget.installationId,
+    client: settings.client.trim().slice(0, 200),
+    address: (settings.site.trim() || settings.clientAddress.trim()).slice(0, 300),
+    phone: settings.clientPhone.trim().slice(0, 60),
+    budgetReference: settings.reference.trim().slice(0, 80),
+    budgetId: budget.id,
+  };
 }

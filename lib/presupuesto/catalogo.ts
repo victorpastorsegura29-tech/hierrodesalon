@@ -11,7 +11,7 @@
 // orientativos (ver presupuesto.ts) y cada instalador pone los suyos.
 
 import type { BudgetChapter, BudgetUnit } from "./presupuesto";
-import { defaultPrice } from "./presupuesto";
+import { defaultPrice, MAX_CONDITIONS } from "./presupuesto";
 
 export type Prices = Record<string, number>;
 
@@ -89,6 +89,10 @@ export interface CatalogData {
    * presupuestos siguientes.
    */
   links: Record<string, string>;
+  /** Condiciones con las que empieza cada presupuesto nuevo; null si nunca se han guardado. */
+  conditions: string | null;
+  /** Lo que le cuesta al instalador cada hora de trabajo, para las cuentas del margen; null si no lo ha escrito. */
+  hourCost: number | null;
 }
 
 export const DEFAULT_MARGIN_PERCENT = 0;
@@ -98,7 +102,7 @@ const MAX_REMOVED = 1000;
 /** Lo que se recuerda un borrado. */
 const REMOVED_KEEP_DAYS = 180;
 
-export const EMPTY_CATALOG: CatalogData = { marginPercent: DEFAULT_MARGIN_PERCENT, costs: {}, items: [], removed: {}, links: {} };
+export const EMPTY_CATALOG: CatalogData = { marginPercent: DEFAULT_MARGIN_PERCENT, costs: {}, items: [], removed: {}, links: {}, conditions: null, hourCost: null };
 const MAX_LINKS = 200;
 
 export function emptyCatalog(): CatalogData {
@@ -314,11 +318,11 @@ export function lineMaterial(article: LineMaterial): LineMaterial {
 }
 
 /**
- * Con qué empieza un presupuesto nuevo que sale de un plano: los precios del
- * catálogo y, para las partidas a las que el instalador ya eligió material,
- * ese material con su precio.
+ * Con qué empieza un presupuesto nuevo: los precios del catálogo, las
+ * condiciones guardadas y, si sale de un plano, el material que el instalador
+ * ya eligió para sus partidas, con su precio.
  */
-export function catalogStart(prices: Readonly<Prices>, catalog: CatalogData): { prices: Prices; materials: Record<string, LineMaterial> } {
+export function catalogStart(prices: Readonly<Prices>, catalog: CatalogData): { prices: Prices; materials: Record<string, LineMaterial>; conditions: string } {
   const start = catalogPrices(prices, catalog);
   const materials: Record<string, LineMaterial> = {};
   for (const lineId of Object.keys(catalog.links)) {
@@ -327,7 +331,7 @@ export function catalogStart(prices: Readonly<Prices>, catalog: CatalogData): { 
     materials[lineId] = lineMaterial(article);
     if (article.origin !== "none") start[lineId] = article.price;
   }
-  return { prices: start, materials };
+  return { prices: start, materials, conditions: catalog.conditions ?? "" };
 }
 
 /** ¿El precio de esta partida del plano sale de una compra (y no hay que fijarlo al cambiarlo en un presupuesto)? */
@@ -410,7 +414,15 @@ export function parseCatalog(value: unknown, now = Date.now()): CatalogData {
       if (lineId.length > 0 && lineId.length <= 80 && typeof articleId === "string" && (seen.has(articleId) || BASE_BY_ID.has(articleId))) links[lineId] = articleId;
     }
   }
-  return { marginPercent: margin, costs: parseMoneyRecord(data.costs, MAX_COSTS), items, removed, links };
+  return {
+    marginPercent: margin,
+    costs: parseMoneyRecord(data.costs, MAX_COSTS),
+    items,
+    removed,
+    links,
+    conditions: typeof data.conditions === "string" ? data.conditions.slice(0, MAX_CONDITIONS) : null,
+    hourCost: money(data.hourCost),
+  };
 }
 
 /** ¿El catálogo tiene algo del instalador? */
@@ -420,13 +432,15 @@ export function hasCatalogContent(catalog: CatalogData): boolean {
     Object.keys(catalog.costs).length > 0 ||
     catalog.items.length > 0 ||
     Object.keys(catalog.removed).length > 0 ||
-    Object.keys(catalog.links).length > 0
+    Object.keys(catalog.links).length > 0 ||
+    catalog.conditions !== null ||
+    catalog.hourCost !== null
   );
 }
 
 /**
- * Junta dos catálogos cambiados por separado: el margen y los precios de
- * compra de la más nueva; de los artículos propios, la versión más reciente
+ * Junta dos catálogos cambiados por separado: el margen, los precios de
+ * compra, las condiciones y el coste por hora de la más nueva; de los artículos propios, la versión más reciente
  * de cada uno, sin los que se hayan borrado después.
  */
 export function mergeCatalogs(older: CatalogData, newer: CatalogData): CatalogData {
@@ -440,13 +454,13 @@ export function mergeCatalogs(older: CatalogData, newer: CatalogData): CatalogDa
   // Primero los de la más nueva, en su orden; después los que solo tenía la otra
   const order = [...newer.items, ...older.items].map((item) => item.id);
   const items = [...new Set(order)].map((id) => byId.get(id)!).filter((item) => removed[item.id] === undefined || removed[item.id] < item.updatedAt);
-  return parseCatalog({ marginPercent: newer.marginPercent, costs: { ...older.costs, ...newer.costs }, items, removed, links: { ...older.links, ...newer.links } });
+  return parseCatalog({ marginPercent: newer.marginPercent, costs: { ...older.costs, ...newer.costs }, items, removed, links: { ...older.links, ...newer.links }, conditions: newer.conditions ?? older.conditions, hourCost: newer.hourCost ?? older.hourCost });
 }
 
 /** Texto estable de un catálogo, para saber si dos son iguales. */
 export function catalogKey(catalog: CatalogData): string {
   const sorted = (record: Record<string, unknown>) => Object.keys(record).sort().map((key) => [key, record[key]]);
-  return JSON.stringify([catalog.marginPercent, sorted(catalog.costs), [...catalog.items].sort((a, b) => (a.id < b.id ? -1 : 1)), sorted(catalog.removed), sorted(catalog.links)]);
+  return JSON.stringify([catalog.marginPercent, sorted(catalog.costs), [...catalog.items].sort((a, b) => (a.id < b.id ? -1 : 1)), sorted(catalog.removed), sorted(catalog.links), catalog.conditions, catalog.hourCost]);
 }
 
 export function newOwnArticleId(): string {

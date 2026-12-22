@@ -1,11 +1,14 @@
 // PDF del presupuesto con pdf-lib: una o varias hojas A4 con la cabecera, las
-// partidas por capítulos y el total con IVA. Funciona en el navegador y en Node.
+// partidas por capítulos, el total con IVA, las condiciones y la aceptación del
+// cliente. Los costes del instalador no se dibujan nunca. Funciona en el
+// navegador y en Node.
 
 import { LineCapStyle, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
-import { sanitizeText } from "@/lib/documentos/texto";
+import { sanitizeText, textRuns } from "@/lib/documentos/texto";
 import { formatNumber } from "@/lib/formato";
 import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
 import type { PlanExtract } from "@/lib/planos/extracto";
+import type { BudgetAcceptance } from "./guardados";
 import { budgetChapterName, deliverableBudget, unitLabel, type Budget, type BudgetSettings } from "./presupuesto";
 
 const A4 = { width: 595.28, height: 841.89 };
@@ -31,9 +34,11 @@ export interface BudgetPdfInput {
   issuer?: string;
   /** Logo y datos de la empresa guardados en la cuenta. */
   branding?: PdfBranding;
+  /** Aceptación firmada por el cliente, si ya ha firmado. */
+  acceptance?: BudgetAcceptance | null;
 }
 
-export async function budgetPdf({ budget: full, settings, extract, date, issuer, branding }: BudgetPdfInput): Promise<Uint8Array> {
+export async function budgetPdf({ budget: full, settings, extract, date, issuer, branding, acceptance }: BudgetPdfInput): Promise<Uint8Array> {
   const budget = deliverableBudget(full);
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Presupuesto ${settings.reference || settings.site || extract?.unitName || settings.client}`.trim());
@@ -46,22 +51,37 @@ export async function budgetPdf({ budget: full, settings, extract, date, issuer,
   let page: PDFPage = pdf.addPage([A4.width, A4.height]);
   let y = A4.height - MARGIN;
 
+  // Ω, ≤, Δ y demás signos van con la fuente Symbol: Helvetica no los tiene y el PDF no saldría
+  const runsOf = (value: string, size: number, font: PDFFont) => textRuns(value, size, font === bold ? "bold" : "regular");
+  const widthOf = (value: string, size: number, font: PDFFont) => runsOf(value, size, font).reduce((sum, run) => sum + run.width, 0);
   const text = (value: string, x: number, size: number, font: PDFFont = regular, color = INK, align: "left" | "right" = "left") => {
     const clean = sanitizeText(value);
-    const width = font.widthOfTextAtSize(clean, size);
-    page.drawText(clean, { x: align === "right" ? x - width : x, y, size, font, color });
+    let cursor = align === "right" ? x - widthOf(clean, size, font) : x;
+    for (const run of runsOf(clean, size, font)) {
+      page.drawText(run.text, { x: cursor, y, size, font: run.symbol ? symbol : font, color });
+      cursor += run.width;
+    }
   };
   /** Corta un texto en líneas que caben en `width`. */
   const wrap = (value: string, width: number, size: number, font: PDFFont = regular): string[] => {
     const words = sanitizeText(value).split(" ");
     const lines: string[] = [];
     let current = "";
-    for (const word of words) {
+    for (let word of words) {
       const next = current ? `${current} ${word}` : word;
-      if (font.widthOfTextAtSize(next, size) > width && current) {
-        lines.push(current);
-        current = word;
-      } else current = next;
+      if (widthOf(next, size, font) <= width) {
+        current = next;
+        continue;
+      }
+      if (current) lines.push(current);
+      // Una palabra más ancha que la columna (una dirección web, por ejemplo) se parte
+      while (widthOf(word, size, font) > width) {
+        let fits = word.length - 1;
+        while (fits > 1 && widthOf(word.slice(0, fits), size, font) > width) fits -= 1;
+        lines.push(word.slice(0, fits));
+        word = word.slice(fits);
+      }
+      current = word;
     }
     if (current) lines.push(current);
     return lines;
@@ -144,16 +164,66 @@ export async function budgetPdf({ budget: full, settings, extract, date, issuer,
   total(`IVA (${formatNumber(budget.vatPercent, Number.isInteger(budget.vatPercent) ? 0 : 1)} %)`, budget.vat);
   total("Total", budget.total, true);
 
-  // ----- Pie -----
+  // ----- Validez y condiciones -----
   y -= 10;
-  ensure(40);
+  const small = (value: string) => {
+    for (const piece of wrap(value, A4.width - 2 * MARGIN, 8)) {
+      ensure(11);
+      text(piece, MARGIN, 8, regular, GREY);
+      y -= 11;
+    }
+  };
+  const heading = (value: string) => {
+    text(value, MARGIN, 10, bold);
+    y -= 6;
+    rule();
+    y -= 11;
+  };
   const measured = extract ? `Cantidades medidas sobre el plano con un margen del ${formatNumber(extract.marginPercent, 0)} % para puntas y conexiones. ` : "";
-  for (const piece of wrap(
-    `${measured}Oferta válida durante ${settings.validityDays} días. No incluye ayudas de albañilería ni lo que no figure en este presupuesto.`,
-    A4.width - 2 * MARGIN,
-    8,
-  )) {
-    text(piece, MARGIN, 8, regular, GREY);
+  const validity = `${measured}Oferta válida durante ${settings.validityDays} ${settings.validityDays === 1 ? "día" : "días"}.`;
+  const conditions = settings.conditions.trim();
+  if (conditions === "") {
+    ensure(40);
+    small(`${validity} No incluye ayudas de albañilería ni lo que no figure en este presupuesto.`);
+  } else {
+    ensure(54);
+    heading("Condiciones");
+    for (const paragraph of conditions.split(/\r?\n/)) {
+      if (paragraph.trim() === "") {
+        y -= 5;
+        continue;
+      }
+      for (const piece of wrap(paragraph.trim(), A4.width - 2 * MARGIN, 9)) {
+        ensure(12);
+        text(piece, MARGIN, 9);
+        y -= 12;
+      }
+      y -= 2;
+    }
+    y -= 4;
+    small(validity);
+  }
+
+  // ----- Aceptación del cliente -----
+  y -= 16;
+  ensure(128);
+  heading("Aceptación del cliente");
+  if (acceptance) {
+    text(`Acepta este presupuesto por ${euros(acceptance.total)}, IVA incluido.`, MARGIN, 9);
+    y -= 8;
+    const image = await pdf.embedPng(acceptance.image);
+    const scale = Math.min(200 / image.width, 72 / image.height);
+    page.drawImage(image, { x: MARGIN, y: y - image.height * scale, width: image.width * scale, height: image.height * scale });
+    y -= image.height * scale + 11;
+    const signedAt = new Date(acceptance.signedAt);
+    const when = Number.isNaN(signedAt.getTime()) ? "" : `Firmado el ${signedAt.toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}`;
+    small([acceptance.signer, when].filter(Boolean).join(" · "));
+  } else {
+    text("Nombre, DNI y fecha:", MARGIN, 9, regular, GREY);
+    text("Firma:", MARGIN + 270, 9, regular, GREY);
+    y -= 56;
+    page.drawLine({ start: { x: MARGIN, y }, end: { x: MARGIN + 230, y }, thickness: 0.5, color: GREY });
+    page.drawLine({ start: { x: MARGIN + 270, y }, end: { x: A4.width - MARGIN, y }, thickness: 0.5, color: GREY });
     y -= 11;
   }
 

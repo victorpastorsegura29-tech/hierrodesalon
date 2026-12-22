@@ -26,6 +26,10 @@ import {
 } from "@/lib/dispositivo/copia";
 import { askPersist, asksBeforePersisting, isAppleMobile, persistState, type PersistState } from "@/lib/dispositivo/persistir";
 import { formatNumber } from "@/lib/formato";
+import { photoTotals, PhotoStoreError } from "@/lib/fotos/almacen";
+import { restorePhotos, withPhotos, type BackupPhoto } from "@/lib/fotos/copia";
+import { workOrdersAdapter } from "@/lib/partes/nube";
+import { reportsAdapter } from "@/lib/acta/nube";
 import { IphoneStorageNotice } from "./aviso-iphone";
 import { refreshDeviceWork, useDeviceWork } from "./use-device-work";
 
@@ -64,6 +68,17 @@ function lastBackup(): string | null {
   }
 }
 
+const photosText = (value: number) => `${formatNumber(value, 0)} ${value === 1 ? "foto" : "fotos"}`;
+const megabytes = (bytes: number) => `${formatNumber(Math.max(0.1, bytes / 1024 / 1024), 1)} MB`;
+
+/** Partes y actas que hay en este dispositivo: solo se cargan las fotos de alguno de ellos. */
+function photoOwners(): Set<string> {
+  return new Set([
+    ...workOrdersAdapter.parseList(window.localStorage.getItem(workOrdersAdapter.storageKey)).map((order) => order.id),
+    ...reportsAdapter.parseList(window.localStorage.getItem(reportsAdapter.storageKey)).map((report) => report.id),
+  ]);
+}
+
 /** Lo que dice el informe de cada parte, en una frase. */
 function reportLine(part: BackupPart, report: RestoreReport): string | null {
   const result = report.parts[part];
@@ -87,8 +102,14 @@ export function BackupApp() {
   const last = useSyncExternalStore(noChanges, lastBackup, () => null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<{ backup: BackupFile; summary: BackupSummary } | null>(null);
+  const [loaded, setLoaded] = useState<{ backup: BackupFile; summary: BackupSummary; photos: BackupPhoto[] } | null>(null);
   const [report, setReport] = useState<RestoreReport | null>(null);
+  /** Fotos guardadas aquí (null mientras se miran o si no se pueden leer) y si van en la copia. */
+  const [photos, setPhotos] = useState<{ count: number; bytes: number } | null>(null);
+  const [includePhotos, setIncludePhotos] = useState(true);
+  const [leftOut, setLeftOut] = useState(0);
+  const [photoReport, setPhotoReport] = useState<{ added: number; stopped: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
   const [persist, setPersist] = useState<PersistState | null>(null);
   const [apple, setApple] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -108,12 +129,26 @@ export function BackupApp() {
     };
   }, [work]);
 
+  useEffect(() => {
+    let alive = true;
+    photoTotals().then(
+      (totals) => alive && setPhotos(totals),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [photoReport]);
+
   const download = async () => {
     setError(null);
+    setBusy(true);
     const now = new Date();
     try {
-      const backup = buildBackup(window.localStorage, now);
-      await saveFile(backupFileName(now), new Blob([JSON.stringify(backup)], { type: "application/json" }));
+      const text = JSON.stringify(buildBackup(window.localStorage, now));
+      const file = includePhotos && photos && photos.count > 0 ? await withPhotos(text) : { parts: [text], left: 0 };
+      await saveFile(backupFileName(now), new Blob(file.parts, { type: "application/json" }));
+      setLeftOut(file.left);
       try {
         window.localStorage.setItem(LAST_BACKUP_KEY, now.toISOString());
       } catch {
@@ -121,13 +156,16 @@ export function BackupApp() {
       }
       setSavedAt(now.toISOString());
     } catch (cause) {
-      setError(cause instanceof SaveError ? cause.message : "No se ha podido preparar la copia.");
+      setError(cause instanceof SaveError || cause instanceof PhotoStoreError ? cause.message : "No se ha podido preparar la copia.");
+    } finally {
+      setBusy(false);
     }
   };
 
   const choose = async (file: File | undefined) => {
     setError(null);
     setReport(null);
+    setPhotoReport(null);
     setLoaded(null);
     if (!file) return;
     const read = readBackup(await file.text());
@@ -135,17 +173,21 @@ export function BackupApp() {
       setError(read.error);
       return;
     }
-    setLoaded({ backup: read.backup, summary: summarize((part) => read.backup.data[part] ?? null) });
+    setLoaded({ backup: read.backup, summary: summarize((part) => read.backup.data[part] ?? null), photos: read.photos });
   };
 
-  const restore = () => {
+  const restore = async () => {
     if (!loaded) return;
     setError(null);
+    setBusy(true);
     try {
-      setReport(restoreBackup(window.localStorage, loaded.backup, new Date()));
+      const result = restoreBackup(window.localStorage, loaded.backup, new Date());
+      if (loaded.photos.length > 0) setPhotoReport(await restorePhotos(loaded.photos, photoOwners()));
+      setReport(result);
     } catch {
       setError("El navegador no deja guardar en este dispositivo (¿modo privado?). No se ha cargado nada.");
     }
+    setBusy(false);
     setLoaded(null);
     refreshDeviceWork();
   };
@@ -163,6 +205,8 @@ export function BackupApp() {
   const shownLast = savedAt ?? last;
   const parts = work ? BACKUP_PARTS.filter((part) => work[part] > 0) : [];
   const reportLines = report ? BACKUP_PARTS.map((part) => reportLine(part, report)).filter((line): line is string => line !== null) : [];
+  if (photoReport?.added) reportLines.push(`Fotos de partes y actas: ${formatNumber(photoReport.added, 0)} ${photoReport.added === 1 ? "nueva" : "nuevas"}.`);
+  if (photoReport?.stopped) reportLines.push("No se han podido guardar todas las fotos: no queda sitio en este dispositivo o el navegador no deja.");
 
   return (
     <div className="mt-8 grid gap-6 lg:grid-cols-2 lg:items-start">
@@ -185,19 +229,28 @@ export function BackupApp() {
             ))}
           </ul>
         )}
-        <Button variant="accent" block className="mt-4" onClick={download} disabled={!work || !hasWork(work)}>
+        {photos && photos.count > 0 ? (
+          <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 border-t border-border pt-3 text-[0.9375rem] text-foreground">
+            <input type="checkbox" checked={includePhotos} onChange={(event) => setIncludePhotos(event.target.checked)} className="size-5 shrink-0 accent-primary" />
+            <span>
+              Incluir {photos.count === 1 ? "la foto" : `las ${formatNumber(photos.count, 0)} fotos`} de partes y actas ({megabytes(photos.bytes)})
+            </span>
+          </label>
+        ) : null}
+        <Button variant="accent" block className="mt-4" onClick={download} loading={busy && !loaded} disabled={!work || !hasWork(work)}>
           <Download aria-hidden />
           Descargar copia de todo
         </Button>
         {savedAt ? (
           <p role="status" className="mt-2 text-sm font-medium text-foreground">
             Copia descargada. Guárdala fuera de este dispositivo: mándatela por correo o súbela a Drive o a iCloud.
+            {leftOut > 0 ? ` No han cabido ${photosText(leftOut)}, las más antiguas: siguen en este dispositivo.` : ""}
           </p>
         ) : shownLast ? (
           <p className="mt-2 text-sm text-muted-foreground">Última copia desde aquí: {when(shownLast)}.</p>
         ) : null}
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          La copia lleva tu trabajo, nunca tu contraseña ni tu sesión. Las tarifas importadas de Excel y los planos no van dentro: vuelve a
+          La copia lleva tu trabajo, con las firmas de tus clientes, y nunca tu contraseña ni tu sesión. Las tarifas importadas de Excel y los planos no van dentro: vuelve a
           importarlos si cambias de dispositivo.
         </p>
       </Card>
@@ -233,12 +286,13 @@ export function BackupApp() {
                 {BACKUP_PARTS.filter((part) => loaded.summary[part] > 0).map((part) => (
                   <li key={part}>{part === "memoria" ? "Un expediente de Memorias" : count(part, loaded.summary[part])}</li>
                 ))}
+                {loaded.photos.length > 0 ? <li>{photosText(loaded.photos.length)} de partes y actas</li> : null}
               </ul>
             ) : (
               <p className="mt-1 text-[0.9375rem] text-muted-foreground">La copia está vacía.</p>
             )}
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button size="compact" onClick={restore} disabled={!hasWork(loaded.summary)} className="flex-1">
+              <Button size="compact" onClick={restore} loading={busy} disabled={!hasWork(loaded.summary)} className="flex-1">
                 Cargar la copia
               </Button>
               <Button size="compact" variant="ghost" onClick={() => setLoaded(null)} className="flex-1">

@@ -11,6 +11,7 @@ import { ToggleField } from "@/components/calculadora/toggle-field";
 import { LocalSaveNotice } from "@/components/nube/local-save-notice";
 import { OtherAccountNotice, SyncNote, type SyncWords } from "@/components/nube/sync-note";
 import { useListSync } from "@/components/nube/use-list-sync";
+import { PhotoField } from "@/components/fotos/photo-field";
 import { SendButton } from "@/components/compartir/send-button";
 import { ProjectSelect } from "@/components/proyectos/project-select";
 import { SignaturePad } from "@/components/partes/signature-pad";
@@ -21,6 +22,8 @@ import { todayIso } from "@/lib/agenda/fechas";
 import { pdfFile } from "@/lib/compartir/archivo";
 import { workOrderShareText } from "@/lib/compartir/textos";
 import { formatCompact } from "@/lib/formato";
+import { deletePhotosOf } from "@/lib/fotos/almacen";
+import { photosForPdf } from "@/lib/fotos/para-pdf";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
@@ -32,6 +35,7 @@ import {
   budgetMaterialOptions,
   emptyWorkOrder,
   freeNumber,
+  MAX_MATERIALS,
   missingForSignature,
   newId,
   parseWorkOrders,
@@ -39,12 +43,13 @@ import {
   upsertWorkOrder,
   WORK_ORDERS_STORAGE_KEY,
   workedHours,
+  workOrderFromBudget,
   type BudgetMaterialOption,
   type Material,
   type WorkOrder,
 } from "@/lib/partes/partes";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY } from "@/lib/planos/extracto";
-import { budgetFromLegacy, OPEN_BUDGET_KEY, parseSavedBudgets, SAVED_BUDGETS_KEY } from "@/lib/presupuesto/guardados";
+import { budgetFromLegacy, onlyBudgets, OPEN_BUDGET_KEY, parseSavedBudgets, SAVED_BUDGETS_KEY, type SavedBudget } from "@/lib/presupuesto/guardados";
 import { BUDGET_STORAGE_KEY, buildBudget } from "@/lib/presupuesto/presupuesto";
 import { projectsSnapshot } from "@/lib/proyectos/almacen";
 import { isProjectId, type ProjectSummary } from "@/lib/proyectos/proyectos";
@@ -70,29 +75,35 @@ function loadOrders(): WorkOrder[] {
 
 /** Del presupuesto que toca: datos de cabecera y partidas de material. */
 interface BudgetData {
+  id: string;
   client: string;
   site: string;
   reference: string;
   options: BudgetMaterialOption[];
 }
 
-/**
- * Presupuesto del que se pueden traer las partidas: el más reciente del mismo
- * proyecto; si el parte no tiene proyecto (o ese proyecto no tiene
- * presupuesto), el último que se abrió.
- */
-function loadBudget(projectId: string | null, installationId: string | null = null): BudgetData | null {
+/** Los presupuestos guardados en este dispositivo, sin las plantillas. */
+function savedBudgets(): SavedBudget[] {
   const storage = browserStorage();
-  if (!storage) return null;
-  let list = parseSavedBudgets(storage.getItem(SAVED_BUDGETS_KEY));
-  if (storage.getItem(SAVED_BUDGETS_KEY) === null) {
-    // Aún no se ha abierto la lista de presupuestos: vale el que hubiera a medias
-    const now = new Date();
-    const legacy = budgetFromLegacy(storage.getItem(BUDGET_STORAGE_KEY), parsePlanExtract(storage.getItem(PLAN_EXTRACT_STORAGE_KEY)), todayIso(now), now.toISOString());
-    if (legacy) list = [legacy];
-  }
-  const lastOpen = storage.getItem(OPEN_BUDGET_KEY);
+  if (!storage) return [];
+  const raw = storage.getItem(SAVED_BUDGETS_KEY);
+  if (raw !== null) return onlyBudgets(parseSavedBudgets(raw));
+  // Aún no se ha abierto la lista de presupuestos: vale el que hubiera a medias
+  const now = new Date();
+  const legacy = budgetFromLegacy(storage.getItem(BUDGET_STORAGE_KEY), parsePlanExtract(storage.getItem(PLAN_EXTRACT_STORAGE_KEY)), todayIso(now), now.toISOString());
+  return legacy ? [legacy] : [];
+}
+
+/**
+ * Presupuesto del que se pueden traer las partidas: el del que salió el parte;
+ * si no salió de ninguno, el más reciente del mismo proyecto o de la misma
+ * obra y, si tampoco, el último que se abrió.
+ */
+function loadBudget({ budgetId, projectId, installationId }: Pick<WorkOrder, "budgetId" | "projectId" | "installationId">): BudgetData | null {
+  const list = savedBudgets();
+  const lastOpen = browserStorage()?.getItem(OPEN_BUDGET_KEY);
   const chosen =
+    (budgetId ? list.find((item) => item.id === budgetId) : undefined) ??
     (projectId ? list.find((item) => item.projectId === projectId) : undefined) ??
     (installationId ? list.find((item) => item.installationId === installationId) : undefined) ??
     list.find((item) => item.id === lastOpen) ??
@@ -100,14 +111,15 @@ function loadBudget(projectId: string | null, installationId: string | null = nu
   if (!chosen) return null;
   const { settings } = chosen;
   const { lines } = buildBudget(chosen.extract, settings);
-  return { client: settings.client, site: settings.site, reference: settings.reference, options: budgetMaterialOptions(lines) };
+  return { id: chosen.id, client: settings.client, site: settings.site, reference: settings.reference, options: budgetMaterialOptions(lines) };
 }
 
 const formatHours = (hours: number) => `${formatCompact(hours, 2)} h`;
 
 /**
  * Con qué parte se abre: el que pide la dirección (`?abrir=` desde «Mis
- * proyectos»), uno nuevo para un proyecto (`?proyecto=`) o el último.
+ * proyectos»), uno nuevo para un proyecto (`?proyecto=`), para una obra
+ * (`?obra=`) o de un presupuesto (`?presupuesto=`), o el último.
  */
 function initialOrder(orders: WorkOrder[]): WorkOrder {
   const params = new URLSearchParams(window.location.search);
@@ -123,16 +135,27 @@ function initialOrder(orders: WorkOrder[]): WorkOrder {
   const obra = params.get("obra");
   const site = obra ? agendaSites(browserStorage()).find((item) => item.installationId === obra) : undefined;
   if (site) return { ...emptyWorkOrder(orders, todayIso()), installationId: site.installationId, client: site.clientName, address: site.address, phone: site.phone };
+  // «Pasar a parte» desde un presupuesto
+  const budgetId = params.get("presupuesto");
+  const budget = budgetId ? savedBudgets().find((item) => item.id === budgetId) : undefined;
+  if (budget) return workOrderFromBudget(orders, budget, todayIso());
   return orders[0] ?? emptyWorkOrder(orders, todayIso());
 }
+
+/** ¿Se ha llegado con «Pasar a parte»? Entonces la lista de material del presupuesto sale abierta. */
+const fromBudgetLink = () => new URLSearchParams(window.location.search).has("presupuesto");
 
 function PartesEditor() {
   const [orders, setOrders] = useState<WorkOrder[]>(loadOrders);
   const [order, setOrder] = useState<WorkOrder>(() => initialOrder(orders));
   const [sites] = useState<AgendaSite[]>(() => agendaSites(browserStorage()));
-  const budget = useMemo(() => loadBudget(order.projectId, order.installationId), [order.projectId, order.installationId]);
+  const { budgetId, projectId, installationId } = order;
+  const budget = useMemo(() => loadBudget({ budgetId, projectId, installationId }), [budgetId, projectId, installationId]);
+  const [picking, setPicking] = useState(() => order.budgetId !== null && order.materials.length === 0 && fromBudgetLink());
+  /** Al traer material: con la cantidad del presupuesto, en vez de dejarla vacía. */
+  const [withQuantity, setWithQuantity] = useState(false);
   useDropParam("obra");
-  const [picking, setPicking] = useState(false);
+  useDropParam("presupuesto");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [pendingSignature, setPendingSignature] = useState<string | null>(null);
   const [signer, setSigner] = useState("");
@@ -213,6 +236,7 @@ function PartesEditor() {
     }
     // Si estaba en la cuenta, se borra también de allí y de los demás dispositivos
     noteDeletion("parte", order.id, order.updatedAt);
+    void deletePhotosOf(order.id).catch(() => {});
     syncChanged();
     setOrders(next);
     open(next[0] ?? emptyWorkOrder(next, todayIso()));
@@ -247,7 +271,8 @@ function PartesEditor() {
       draft.client ||= budget.client;
       draft.address ||= budget.site;
       draft.budgetReference ||= budget.reference;
-      draft.materials = addBudgetMaterials(draft.materials, options);
+      draft.budgetId ??= budget.id;
+      draft.materials = addBudgetMaterials(draft.materials, options, withQuantity);
     });
     setPicking(false);
     setPicked(new Set());
@@ -263,7 +288,8 @@ function PartesEditor() {
 
   const buildPdf = async () => {
     const { workOrderPdf } = await import("@/lib/partes/pdf");
-    return workOrderPdf(order, undefined, branding);
+    // Si las fotos no se pueden leer, el parte sale igual, sin ellas
+    return workOrderPdf(order, undefined, branding, await photosForPdf(order.photos).catch(() => []));
   };
 
   const downloadPdf = async () => {
@@ -290,6 +316,8 @@ function PartesEditor() {
   const missing = missingForSignature(order);
   const hours = workedHours(order);
   const presentLines = new Set(order.materials.map((item) => item.budgetLineId).filter(Boolean));
+  const missingLines = budget?.options.filter((option) => !presentLines.has(option.budgetLineId)).map((option) => option.budgetLineId) ?? [];
+  const allPicked = missingLines.length > 0 && missingLines.every((id) => picked.has(id));
   // Clave de los campos numéricos: al cambiar de parte vuelven a leer sus valores
   const k = (id: string) => `${order.id}-${revision}-${id}`;
 
@@ -511,6 +539,7 @@ function PartesEditor() {
             <div className="flex flex-wrap gap-3">
               <Button
                 variant="outline"
+                disabled={order.materials.length >= MAX_MATERIALS}
                 onClick={() =>
                   change(
                     (draft) =>
@@ -531,8 +560,13 @@ function PartesEditor() {
             {picking && budget ? (
               <div className="grid gap-3 rounded-control border border-border bg-muted/40 p-3 sm:p-4">
                 <p className="text-sm text-muted-foreground">
-                  Marca lo que has puesto hoy. Se añade sin cantidad para que escribas la real; la del presupuesto sale al lado.
+                  Marca lo que has puesto{budget.reference || budget.client ? ` del presupuesto ${budget.reference || `de ${budget.client}`}` : ""}. Al lado sale la cantidad presupuestada.
                 </p>
+                {missingLines.length > 1 ? (
+                  <Button variant="ghost" size="compact" className="justify-self-start" onClick={() => setPicked(allPicked ? new Set() : new Set(missingLines))}>
+                    {allPicked ? "Quitar todas las marcas" : `Marcar todo (${missingLines.length})`}
+                  </Button>
+                ) : null}
                 <ul className="grid max-h-80 gap-1 overflow-y-auto">
                   {budget.options.map((option) => {
                     const present = presentLines.has(option.budgetLineId);
@@ -562,11 +596,29 @@ function PartesEditor() {
                     );
                   })}
                 </ul>
+                <ToggleField
+                  label="Con la cantidad del presupuesto"
+                  detail={withQuantity ? "Cámbiala después si has puesto otra" : "Sin marcar, la cantidad se queda vacía para que escribas la real"}
+                  checked={withQuantity}
+                  onChange={setWithQuantity}
+                />
                 <Button variant="accent" onClick={importBudget} disabled={picked.size === 0}>
                   Añadir {picked.size > 0 ? picked.size : ""} al parte
                 </Button>
               </div>
             ) : null}
+          </Card>
+
+          <Card className="grid gap-4 p-4 sm:p-6">
+            <h2 className="label-instrument text-muted-foreground">Fotos</h2>
+            <PhotoField
+              key={order.id}
+              owner="parte"
+              ownerId={order.id}
+              photos={order.photos}
+              disabled={signed}
+              onChange={(recipe) => change((draft) => void (draft.photos = recipe(draft.photos)))}
+            />
           </Card>
         </fieldset>
 
@@ -627,6 +679,8 @@ function PartesEditor() {
             <dd className="text-foreground">
               {order.materials.length} {order.materials.length === 1 ? "línea" : "líneas"}
             </dd>
+            <dt className="text-muted-foreground">Fotos</dt>
+            <dd className="text-foreground">{order.photos.length || "—"}</dd>
           </dl>
           <div className="grid gap-2.5 border-t border-border p-4">
             <Button variant="accent" size="lg" block loading={downloading} onClick={downloadPdf}>

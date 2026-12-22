@@ -6,8 +6,19 @@
 
 import { z } from "zod";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
+import { signatureSchema, type Signature } from "@/lib/partes/partes";
 import { parsePlanExtract, type PlanExtract } from "@/lib/planos/extracto";
 import { buildBudget, DEFAULT_BUDGET_SETTINGS, parseBudgetSettings, type BudgetMaterial, type BudgetSettings } from "./presupuesto";
+
+/** En qué punto está un presupuesto con el cliente. */
+export const BUDGET_STATUSES = ["borrador", "enviado", "aceptado", "rechazado"] as const;
+export type BudgetStatus = (typeof BUDGET_STATUSES)[number];
+
+/** Aceptación firmada por el cliente. Mientras está, el contenido del presupuesto no se cambia (ver aceptacion.ts). */
+export interface BudgetAcceptance extends Signature {
+  /** Total con IVA que aceptó. */
+  total: number;
+}
 
 export interface SavedBudget {
   id: string;
@@ -23,6 +34,12 @@ export interface SavedBudget {
   extract: PlanExtract | null;
   /** Total con IVA, para verlo en las listas sin rehacer las cuentas. */
   total: number;
+  status: BudgetStatus;
+  /** Fecha y hora ISO en que pasó a ese estado; null si nunca se ha cambiado. */
+  statusAt: string | null;
+  acceptance: BudgetAcceptance | null;
+  /** Nombre de la plantilla, si lo es (ver plantillas.ts); null en un presupuesto de verdad. */
+  template: string | null;
   /** Fecha ISO del último cambio. La de un presupuesto nuevo sin tocar es «nunca». */
   updatedAt: string;
 }
@@ -34,6 +51,10 @@ export const OPEN_BUDGET_KEY = "instalacalc:presupuesto:abierto:v1";
 /** Fecha del último resumen de plano que ya se convirtió en presupuesto (para no repetirlo). */
 export const SEEN_EXTRACT_KEY = "instalacalc:presupuesto:plano-visto:v1";
 export const SAVED_BUDGETS_MAX = 100;
+/** Lo más largo que puede ser el nombre de una plantilla. */
+export const MAX_TEMPLATE_NAME = 80;
+/** Partidas añadidas que caben en un presupuesto. */
+const MAX_EXTRAS = 500;
 
 const envelopeSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_.:-]{1,80}$/),
@@ -43,8 +64,16 @@ const envelopeSchema = z.object({
   settings: z.looseObject({}),
   extract: z.looseObject({}).nullable().default(null),
   total: z.number().finite().nonnegative().default(0),
+  // Los de antes de haber estados no los llevan; si alguno llega mal, no se pierde el presupuesto por eso
+  status: z.enum(BUDGET_STATUSES).default("borrador").catch("borrador"),
+  statusAt: z.string().max(40).nullable().default(null).catch(null),
+  acceptance: signatureSchema.extend({ total: z.number().finite().nonnegative() }).nullable().default(null).catch(null),
+  template: z.string().max(MAX_TEMPLATE_NAME).nullable().default(null).catch(null),
   updatedAt: z.string().max(40),
 });
+
+/** Un presupuesto recién hecho: borrador, sin firma y sin ser plantilla. */
+export const DRAFT = { status: "borrador", statusAt: null, acceptance: null, template: null } as const satisfies Partial<SavedBudget>;
 
 export function newBudgetId(): string {
   return `presupuesto-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -64,7 +93,7 @@ function tidySettings(settings: BudgetSettings): BudgetSettings {
     site: cut(settings.site, 300),
     reference: cut(settings.reference, 80),
     quantitiesFor: cut(settings.quantitiesFor, 40),
-    extras: settings.extras.slice(0, 200).map((extra) => ({ ...extra, id: cut(extra.id, 80), description: cut(extra.description, 300) })),
+    extras: settings.extras.slice(0, MAX_EXTRAS).map((extra) => ({ ...extra, id: cut(extra.id, 80), description: cut(extra.description, 300) })),
   };
 }
 
@@ -72,7 +101,7 @@ function tidySettings(settings: BudgetSettings): BudgetSettings {
 export function parseSavedBudget(value: unknown): SavedBudget | null {
   const envelope = envelopeSchema.safeParse(value);
   if (!envelope.success) return null;
-  const { id, projectId, installationId, date, total, updatedAt } = envelope.data;
+  const { id, projectId, installationId, date, total, status, statusAt, acceptance, template, updatedAt } = envelope.data;
   let extract: PlanExtract | null = null;
   if (envelope.data.extract !== null) {
     extract = parsePlanExtract(JSON.stringify(envelope.data.extract));
@@ -80,7 +109,7 @@ export function parseSavedBudget(value: unknown): SavedBudget | null {
     if (!extract) return null;
   }
   const settings = tidySettings(parseBudgetSettings(JSON.stringify(envelope.data.settings)));
-  return { id, projectId, installationId, date, settings, extract, total, updatedAt };
+  return { id, projectId, installationId, date, settings, extract, total, status: acceptance ? "aceptado" : status, statusAt, acceptance, template: template?.trim() || null, updatedAt };
 }
 
 export function parseSavedBudgets(raw: string | null): SavedBudget[] {
@@ -99,7 +128,7 @@ export function parseSavedBudgets(raw: string | null): SavedBudget[] {
 
 /**
  * Presupuesto nuevo: con el resumen de un plano o a mano (`extract` null).
- * Empieza con los precios propios guardados (`prices`). El que sale de un
+ * Empieza con los precios propios y las condiciones guardadas. El que sale de un
  * plano ya tiene contenido, así que cuenta como cambiado ahora; el que se
  * empieza a mano no se guarda hasta que se escribe algo.
  */
@@ -110,10 +139,11 @@ export function newBudget(
   now: string,
   projectId: string | null = null,
   materials: Readonly<Record<string, BudgetMaterial>> = {},
+  conditions = "",
 ): SavedBudget {
   // El material elegido para las partidas del plano solo tiene sentido con plano
-  const settings: BudgetSettings = { ...structuredClone(DEFAULT_BUDGET_SETTINGS), prices: { ...prices }, materials: extract ? structuredClone({ ...materials }) : {}, quantitiesFor: extract?.createdAt ?? "" };
-  const budget: SavedBudget = { id: newBudgetId(), projectId, installationId: null, date: today, settings, extract, total: 0, updatedAt: extract ? now : NEVER };
+  const settings: BudgetSettings = { ...structuredClone(DEFAULT_BUDGET_SETTINGS), prices: { ...prices }, materials: extract ? structuredClone({ ...materials }) : {}, quantitiesFor: extract?.createdAt ?? "", conditions };
+  const budget: SavedBudget = { id: newBudgetId(), projectId, installationId: null, date: today, settings, extract, total: 0, ...DRAFT, updatedAt: extract ? now : NEVER };
   return withTotal(budget);
 }
 
@@ -128,9 +158,23 @@ export function isTouched(budget: Pick<SavedBudget, "updatedAt">): boolean {
   return isoAt(budget.updatedAt) > NEVER;
 }
 
-/** Guarda o sustituye un presupuesto, el más reciente primero. */
+/**
+ * Guarda o sustituye un presupuesto, el más reciente primero. Si no caben
+ * todos, sale el más antiguo que no sea plantilla ni esté firmado.
+ */
 export function upsertBudget(list: ReadonlyArray<SavedBudget>, budget: SavedBudget): SavedBudget[] {
-  return [budget, ...list.filter((item) => item.id !== budget.id)].slice(0, SAVED_BUDGETS_MAX);
+  const next = [budget, ...list.filter((item) => item.id !== budget.id)];
+  while (next.length > SAVED_BUDGETS_MAX) {
+    let at = next.findLastIndex((item) => item.id !== budget.id && item.template === null && item.acceptance === null);
+    if (at < 0) at = next.length - 1;
+    next.splice(at, 1);
+  }
+  return next;
+}
+
+/** Los presupuestos de verdad, sin las plantillas. */
+export function onlyBudgets(list: ReadonlyArray<SavedBudget>): SavedBudget[] {
+  return list.filter((item) => item.template === null);
 }
 
 /** Cómo se llama en las listas: cliente, obra o el nombre del plano. */
@@ -156,7 +200,7 @@ export function budgetFromLegacy(rawSettings: string | null, extract: PlanExtrac
     kept.quantities = {};
     kept.quantitiesFor = "";
   }
-  return withTotal({ id: newBudgetId(), projectId: null, installationId: null, date: today, settings: tidySettings(kept), extract, total: 0, updatedAt: now });
+  return withTotal({ id: newBudgetId(), projectId: null, installationId: null, date: today, settings: tidySettings(kept), extract, total: 0, ...DRAFT, updatedAt: now });
 }
 
 export interface InitialBudget {
@@ -184,10 +228,13 @@ export function initialBudget(input: {
   prices: Readonly<Record<string, number>>;
   /** Material ya elegido para las partidas del plano (ver `catalogStart`). */
   materials?: Readonly<Record<string, BudgetMaterial>>;
+  /** Condiciones con las que empieza uno nuevo. */
+  conditions?: string;
   today: string;
   now: string;
 }): InitialBudget {
-  const { list, extract, prices, today, now } = input;
+  const { extract, prices, today, now, conditions } = input;
+  const list = onlyBudgets(input.list);
   const materials = input.materials ?? {};
   const asked = input.openId ? list.find((item) => item.id === input.openId) : undefined;
   if (asked) return { budget: asked, fromNewPlan: false };
@@ -195,13 +242,13 @@ export function initialBudget(input: {
     // Si ya hay un presupuesto de ese mismo plano (otra pestaña, otro dispositivo), es ese
     const same = list.find((item) => item.extract?.createdAt === extract.createdAt);
     if (same) return { budget: same, fromNewPlan: false };
-    return { budget: newBudget(extract, prices, today, now, input.projectId, materials), fromNewPlan: true };
+    return { budget: newBudget(extract, prices, today, now, input.projectId, materials, conditions), fromNewPlan: true };
   }
-  if (input.projectId) return { budget: newBudget(null, prices, today, now, input.projectId), fromNewPlan: false };
+  if (input.projectId) return { budget: newBudget(null, prices, today, now, input.projectId, {}, conditions), fromNewPlan: false };
   const last = input.lastOpenId ? list.find((item) => item.id === input.lastOpenId) : undefined;
   if (last) return { budget: last, fromNewPlan: false };
   if (list.length > 0) return { budget: list[0], fromNewPlan: false };
-  return { budget: newBudget(null, prices, today, now), fromNewPlan: false };
+  return { budget: newBudget(null, prices, today, now, null, {}, conditions), fromNewPlan: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -255,7 +302,8 @@ export function budgetForPlan(list: ReadonlyArray<SavedBudget>, extractAt: strin
  * toca. Devuelve el mismo objeto si no cambia nada (o si es de otro plano).
  */
 export function withDossierDetails(budget: SavedBudget, details: BudgetDetails | null): SavedBudget {
-  if (!details || budget.extract?.createdAt !== details.extractAt) return budget;
+  // Uno firmado se queda como lo aceptó el cliente
+  if (!details || budget.acceptance !== null || budget.extract?.createdAt !== details.extractAt) return budget;
   const client = budget.settings.client.trim() === "" ? details.client.trim() : budget.settings.client;
   const site = budget.settings.site.trim() === "" ? details.site.trim() : budget.settings.site;
   const projectId = budget.projectId ?? details.projectId;

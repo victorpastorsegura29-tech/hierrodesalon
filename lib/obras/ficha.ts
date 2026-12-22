@@ -13,6 +13,7 @@ import { missingData } from "@/lib/documentos/pendientes";
 import { documentationFor } from "@/lib/documentos/requisitos";
 import type { Dossier } from "@/lib/documentos/tipos";
 import type { WorkOrder } from "@/lib/partes/partes";
+import { lastValidDay } from "@/lib/presupuesto/aceptacion";
 import type { SavedBudget } from "@/lib/presupuesto/guardados";
 
 export interface ReportState {
@@ -87,7 +88,7 @@ export function buildFicha(input: FichaInput): ObraFicha | null {
   return {
     client,
     installation,
-    budgets: input.budgets.filter((budget) => budget.installationId === installation.id),
+    budgets: input.budgets.filter((budget) => budget.installationId === installation.id && budget.template === null),
     reports: mine(input.reports).map(reportState),
     orders: mine(input.orders),
     memoria: input.memoria,
@@ -106,6 +107,19 @@ export function obraTodo(ficha: ObraFicha, today: string, noticeMonths: number):
 
   if (ficha.budgets.length === 0) {
     items.push({ key: "presupuesto", text: "Sin presupuesto.", href: `/presupuesto?obra=${id}`, action: "Hacer el presupuesto" });
+  }
+  const accepted = ficha.budgets.find((budget) => budget.status === "aceptado");
+  const sent = ficha.budgets.find((budget) => budget.status === "enviado");
+  if (accepted && ficha.orders.length === 0) {
+    items.push({ key: "presupuesto-parte", text: "Presupuesto aceptado, sin parte de trabajo.", href: `/partes?presupuesto=${encodeURIComponent(accepted.id)}`, action: "Pasar a parte" });
+  } else if (!accepted && sent) {
+    const last = lastValidDay(sent);
+    items.push({
+      key: "presupuesto-respuesta",
+      text: `Presupuesto enviado, sin respuesta (${last < today ? "caducó" : "vale hasta"} el ${dayText(last)}).`,
+      href: `/presupuesto?abrir=${encodeURIComponent(sent.id)}`,
+      action: "Ver el presupuesto",
+    });
   }
 
   const unsigned = ficha.orders.filter((order) => order.signature === null);

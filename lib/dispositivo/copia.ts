@@ -9,7 +9,8 @@
 // - En la copia va solo el trabajo: presupuestos, partes, actas, agenda,
 //   cuadros, cálculos guardados, tarifa propia y el expediente de Memorias.
 //   Nunca la sesión, la cuenta ni el estado de la sincronización (son
-//   credenciales o se rehacen solos).
+//   credenciales o se rehacen solos). Las fotos de partes y actas van si se
+//   piden, detrás de lo demás (lib/fotos/copia.ts).
 // - Cargar una copia nunca borra nada de lo que hay: se suma. Si algo está en
 //   los dos sitios, vale lo más reciente (listas) o lo de este dispositivo
 //   (agenda, tarifa). El expediente de Memorias solo se carga si aquí no hay
@@ -26,6 +27,7 @@ import { CUADROS_STORAGE_KEY, MAX_CUADROS, readStore, serializeStore, type Cuadr
 import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { isExampleDossier } from "@/lib/documentos/huella";
 import type { Dossier } from "@/lib/documentos/tipos";
+import { readBackupPhotos, type BackupPhoto } from "@/lib/fotos/copia";
 import { HISTORY_STORAGE_KEY, mergeHistory, parseHistory } from "@/lib/historial/historial";
 import { isoAt } from "@/lib/nube/fusion";
 import type { ListAdapter } from "@/lib/nube/listas";
@@ -146,7 +148,7 @@ export function backupFileName(now: Date): string {
   return `instalacalc-copia-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.json`;
 }
 
-export type ReadBackupResult = { ok: true; backup: BackupFile } | { ok: false; error: string };
+export type ReadBackupResult = { ok: true; backup: BackupFile; photos: BackupPhoto[] } | { ok: false; error: string };
 
 /** Lee un archivo de copia. */
 export function readBackup(text: string): ReadBackupResult {
@@ -159,7 +161,7 @@ export function readBackup(text: string): ReadBackupResult {
   if (!parsed || typeof parsed !== "object" || (parsed as { kind?: unknown }).kind !== BACKUP_KIND) {
     return { ok: false, error: "Ese archivo no es una copia de todo lo guardado en InstalaCalc. Si es la copia de la agenda o de un expediente, cárgala en la Agenda o en Memorias." };
   }
-  const { version, createdAt, data } = parsed as { version?: unknown; createdAt?: unknown; data?: unknown };
+  const { version, createdAt, data, photos } = parsed as { version?: unknown; createdAt?: unknown; data?: unknown; photos?: unknown };
   if (typeof version !== "number" || version > BACKUP_VERSION) {
     return { ok: false, error: "Esta copia es de una versión más nueva de InstalaCalc. Recarga la página y vuelve a probar." };
   }
@@ -170,7 +172,7 @@ export function readBackup(text: string): ReadBackupResult {
       if (typeof value === "string") clean[part] = value;
     }
   }
-  return { ok: true, backup: { kind: BACKUP_KIND, version: BACKUP_VERSION, createdAt: typeof createdAt === "string" ? createdAt : "", data: clean } };
+  return { ok: true, backup: { kind: BACKUP_KIND, version: BACKUP_VERSION, createdAt: typeof createdAt === "string" ? createdAt : "", data: clean }, photos: readBackupPhotos(photos) };
 }
 
 /** Lo que ha pasado con cada parte al cargar la copia. */

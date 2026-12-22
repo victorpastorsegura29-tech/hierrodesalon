@@ -4,6 +4,7 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { sanitizeText, textRuns } from "@/lib/documentos/texto";
 import { formatCompact } from "@/lib/formato";
+import { drawPhotoSheets, type PdfPhoto } from "@/lib/fotos/pdf";
 import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
 import { workedHours, type WorkOrder } from "./partes";
 
@@ -16,8 +17,9 @@ const INK = rgb(0.1, 0.11, 0.13);
 /**
  * `issuer`: nombre de la empresa, si se conoce y no hay membrete.
  * `branding`: logo y datos de la empresa guardados en la cuenta.
+ * `photos`: las fotos del parte que haya en este dispositivo; van en hojas aparte, al final.
  */
-export async function workOrderPdf(order: WorkOrder, issuer?: string, branding?: PdfBranding): Promise<Uint8Array> {
+export async function workOrderPdf(order: WorkOrder, issuer?: string, branding?: PdfBranding, photos: ReadonlyArray<PdfPhoto> = []): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Parte de trabajo ${order.number}`);
   setPdfCreator(pdf, branding);
@@ -106,17 +108,22 @@ export async function workOrderPdf(order: WorkOrder, issuer?: string, branding?:
     write("Cantidad", A4.width - MARGIN, 8, bold, GREY, "right");
     y -= 14;
     for (const material of order.materials) {
-      ensure(14);
-      write(material.description || "—", MARGIN, 9);
-      write(
-        material.quantity === null ? "—" : `${formatCompact(material.quantity, 2)} ${material.unit}`.trim(),
-        A4.width - MARGIN,
-        9,
-        regular,
-        INK,
-        "right",
-      );
-      y -= 13;
+      // La descripción larga sigue en la línea de abajo, sin meterse en la cantidad
+      for (const [index, line] of wrap(material.description || "—", A4.width - 2 * MARGIN - 90, 9).entries()) {
+        ensure(14);
+        write(line, MARGIN, 9);
+        if (index === 0) {
+          write(
+            material.quantity === null ? "—" : `${formatCompact(material.quantity, 2)} ${material.unit}`.trim(),
+            A4.width - MARGIN,
+            9,
+            regular,
+            INK,
+            "right",
+          );
+        }
+        y -= 13;
+      }
     }
   }
 
@@ -156,6 +163,7 @@ export async function workOrderPdf(order: WorkOrder, issuer?: string, branding?:
     write("Sin firmar", MARGIN, 9, regular, GREY);
   }
 
+  await drawPhotoSheets(pdf, { regular, bold, symbol }, `Fotos del parte ${order.number}`, photos);
   drawFreeMark(pdf, { regular, bold, symbol }, branding, MARGIN);
   return pdf.save();
 }

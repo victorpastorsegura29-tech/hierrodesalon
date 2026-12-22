@@ -2,8 +2,9 @@
 // (aislamiento y continuidad), tierra, diferenciales y conclusión.
 
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
-import { sanitizeText, textRuns } from "@/lib/documentos/texto";
+import { sanitizeText, textRuns, textWidth } from "@/lib/documentos/texto";
 import { formatCompact } from "@/lib/formato";
+import { drawPhotoSheets, type PdfPhoto } from "@/lib/fotos/pdf";
 import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
 import { evaluateReport, type TestReport, type TestStatus } from "./acta";
 
@@ -24,8 +25,9 @@ const value = (number: number | null, unit: string, decimals = 2) => (number ===
 /**
  * `issuer`: nombre de la empresa, si se conoce y no hay membrete.
  * `branding`: logo y datos de la empresa guardados en la cuenta.
+ * `photos`: las fotos del acta que haya en este dispositivo; van en hojas aparte, al final.
  */
-export async function testReportPdf(report: TestReport, issuer?: string, branding?: PdfBranding): Promise<Uint8Array> {
+export async function testReportPdf(report: TestReport, issuer?: string, branding?: PdfBranding, photos: ReadonlyArray<PdfPhoto> = []): Promise<Uint8Array> {
   const evaluation = evaluateReport(report);
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Acta de pruebas ${report.title}`);
@@ -45,6 +47,18 @@ export async function testReportPdf(report: TestReport, issuer?: string, brandin
       page.drawText(run.text, { x: cursor, y, size, font: run.symbol ? symbol : font, color });
       cursor += run.width;
     }
+  };
+  const wrap = (content: string, width: number, size: number): string[] => {
+    const lines: string[] = [];
+    let current = "";
+    for (const word of sanitizeText(content).split(" ")) {
+      const next = current ? `${current} ${word}` : word;
+      if (current && textWidth(next, size) > width) {
+        lines.push(current);
+        current = word;
+      } else current = next;
+    }
+    return current ? [...lines, current] : lines;
   };
   const rule = () => page.drawLine({ start: { x: MARGIN, y: y + 4 }, end: { x: A4.width - MARGIN, y: y + 4 }, thickness: 0.5, color: LINE });
   const ensure = (space: number) => {
@@ -147,8 +161,14 @@ export async function testReportPdf(report: TestReport, issuer?: string, brandin
   write(STATUS_TEXT[evaluation.status], MARGIN + 70, 12, bold, STATUS_COLOR[evaluation.status]);
   y -= 18;
   if (report.notes) {
-    write(`Observaciones: ${report.notes.slice(0, 180)}`, MARGIN, 9, regular, GREY);
-    y -= 14;
+    for (const paragraph of `Observaciones: ${report.notes.trim()}`.split(/\n+/)) {
+      for (const line of wrap(paragraph, A4.width - 2 * MARGIN, 9)) {
+        ensure(13);
+        write(line, MARGIN, 9, regular, GREY);
+        y -= 12;
+      }
+    }
+    y -= 2;
   }
   write(
     "Los límites del diferencial (tiempo y corriente de disparo) son los habituales de su norma de producto y están pendientes de comprobar.",
@@ -161,6 +181,7 @@ export async function testReportPdf(report: TestReport, issuer?: string, brandin
   ensure(40);
   write("Firma del técnico:", MARGIN, 9, regular, GREY);
 
+  await drawPhotoSheets(pdf, { regular, bold, symbol }, `Fotos del acta${report.title.trim() ? ` de ${report.title.trim()}` : ""}`, photos);
   drawFreeMark(pdf, { regular, bold, symbol }, branding, MARGIN);
   return pdf.save();
 }

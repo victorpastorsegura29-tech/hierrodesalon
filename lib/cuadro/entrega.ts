@@ -72,8 +72,8 @@ export function budgetLines(panel: Panel, breakerModules: 1 | 2, prices: Readonl
  * en la lista de presupuestos. `site` es el nombre que la persona le ha puesto
  * al cuadro (la obra); vacío si no le ha puesto ninguno.
  */
-export function budgetFromPanel(input: { panel: Panel; breakerModules: 1 | 2; prices: Readonly<Record<string, number>>; site: string; today: string; now: string }): SavedBudget {
-  const base = newBudget(null, input.prices, input.today, input.now);
+export function budgetFromPanel(input: { panel: Panel; breakerModules: 1 | 2; prices: Readonly<Record<string, number>>; conditions?: string; site: string; today: string; now: string }): SavedBudget {
+  const base = newBudget(null, input.prices, input.today, input.now, null, {}, input.conditions);
   const settings = { ...base.settings, site: input.site.trim().slice(0, 300), extras: budgetLines(input.panel, input.breakerModules, input.prices) };
   // Ya tiene contenido: cuenta como cambiado ahora para que se guarde y se suba a la cuenta
   return withTotal({ ...base, settings, updatedAt: input.now });

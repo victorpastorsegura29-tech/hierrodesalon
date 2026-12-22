@@ -28,6 +28,7 @@ import { INSTALLATION_KINDS, type InstallationKind } from "@/lib/normativa/itc-b
 import { buildFicha, memoriaMissing, obraTodo, type MemoriaState, type ObraFicha } from "@/lib/obras/ficha";
 import { normalizeText } from "@/lib/obras/obra";
 import { workOrdersAdapter } from "@/lib/partes/nube";
+import { statusNote } from "@/lib/presupuesto/aceptacion";
 import { budgetTitle } from "@/lib/presupuesto/guardados";
 import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
 import { cn } from "@/lib/utils";
@@ -128,6 +129,15 @@ function BackLink() {
 // Lista
 // ---------------------------------------------------------------------------
 
+/** «Presupuesto aceptado», «1 presupuesto»... en la tarjeta de la obra. */
+function budgetsText(budgets: ObraFicha["budgets"]): string {
+  if (budgets.length === 0) return "Sin presupuesto";
+  if (budgets.some((budget) => budget.status === "aceptado")) return "Presupuesto aceptado";
+  if (budgets.length > 1) return `${budgets.length} presupuestos`;
+  const note = statusNote(budgets[0]);
+  return note ? `Presupuesto ${note}` : "1 presupuesto";
+}
+
 /** Fecha del último movimiento de la obra, para poner arriba las que se están moviendo. */
 function lastActivity(ficha: ObraFicha): string {
   const dates = [
@@ -205,7 +215,7 @@ function ObraList({ fichas, agenda, today }: { fichas: ObraFicha[]; agenda: Agen
                     {ficha.client.name} · {INSTALLATION_KINDS[ficha.installation.kind].label}
                   </span>
                   <span className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                    <span>{ficha.budgets.length === 0 ? "Sin presupuesto" : ficha.budgets.length === 1 ? "1 presupuesto" : `${ficha.budgets.length} presupuestos`}</span>
+                    <span>{budgetsText(ficha.budgets)}</span>
                     <span>{ficha.memoria ? (ficha.memoria.missing === 0 ? "Memoria completa" : "Memoria a medias") : "Sin memoria"}</span>
                     <span>{ficha.reports.length === 0 ? "Sin acta" : ficha.reports.length === 1 ? "1 acta" : `${ficha.reports.length} actas`}</span>
                     <span>{ficha.orders.length === 0 ? "Sin partes" : ficha.orders.length === 1 ? "1 parte" : `${ficha.orders.length} partes`}</span>
@@ -434,7 +444,7 @@ function FichaView({ ficha, today, noticeMonths }: { ficha: ObraFicha; today: st
               {ficha.budgets.map((budget) => (
                 <a key={budget.id} href={`/presupuesto?abrir=${encodeURIComponent(budget.id)}`} className={chip}>
                   <span className="truncate">
-                    {shortDay(budget.date)} · {budget.settings.reference || budgetTitle(budget)} · {formatNumber(budget.total, 2)} €
+                    {[shortDay(budget.date), budget.settings.reference || budgetTitle(budget), `${formatNumber(budget.total, 2)} €`, statusNote(budget)].filter(Boolean).join(" · ")}
                   </span>
                 </a>
               ))}

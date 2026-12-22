@@ -10,6 +10,7 @@ import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { LocalSaveNotice } from "@/components/nube/local-save-notice";
 import { OtherAccountNotice, SyncNote, type SyncWords } from "@/components/nube/sync-note";
 import { useListSync } from "@/components/nube/use-list-sync";
+import { PhotoField } from "@/components/fotos/photo-field";
 import { SendButton } from "@/components/compartir/send-button";
 import { ProjectSelect } from "@/components/proyectos/project-select";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
@@ -23,6 +24,8 @@ import { testReportShareText } from "@/lib/compartir/textos";
 import {
   emptyReport,
   lastMeasurer,
+  MAX_CIRCUITS,
+  MAX_RCDS,
   evaluateReport,
   newId,
   parseReports,
@@ -36,6 +39,8 @@ import {
 } from "@/lib/acta/acta";
 import { reportsAdapter } from "@/lib/acta/nube";
 import { formatCompact } from "@/lib/formato";
+import { deletePhotosOf } from "@/lib/fotos/almacen";
+import { photosForPdf } from "@/lib/fotos/para-pdf";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
@@ -189,6 +194,7 @@ function ActaEditor() {
     }
     // Si estaba en la cuenta, se borra también de allí y de los demás dispositivos
     noteDeletion("acta", report.id, report.updatedAt);
+    void deletePhotosOf(report.id).catch(() => {});
     syncChanged();
     setReports(next);
     setReport(next[0] ?? emptyReport(todayIso()));
@@ -218,7 +224,8 @@ function ActaEditor() {
 
   const buildPdf = async () => {
     const { testReportPdf } = await import("@/lib/acta/pdf");
-    return testReportPdf(report, undefined, branding);
+    // Si las fotos no se pueden leer, el acta sale igual, sin ellas
+    return testReportPdf(report, undefined, branding, await photosForPdf(report.photos).catch(() => []));
   };
 
   const downloadPdf = async () => {
@@ -386,6 +393,7 @@ function ActaEditor() {
           </ul>
           <Button
             variant="outline"
+            disabled={report.circuits.length >= MAX_CIRCUITS}
             onClick={() =>
               change((draft) => void draft.circuits.push({ id: newId("c"), name: "", insulationMohm: null, continuity: "pending" }))
             }
@@ -479,6 +487,7 @@ function ActaEditor() {
           </ul>
           <Button
             variant="outline"
+            disabled={report.rcds.length >= MAX_RCDS}
             onClick={() =>
               change(
                 (draft) =>
@@ -501,6 +510,11 @@ function ActaEditor() {
             norma de producto del diferencial según los fabricantes; falta leerlos en la norma. Valen para diferenciales de tipo
             general: los selectivos (S) tardan más a propósito.
           </p>
+        </Card>
+
+        <Card className="grid gap-4 p-4 sm:p-6">
+          <h2 className="label-instrument text-muted-foreground">Fotos</h2>
+          <PhotoField key={report.id} owner="acta" ownerId={report.id} photos={report.photos} onChange={(recipe) => change((draft) => void (draft.photos = recipe(draft.photos)))} />
         </Card>
 
         <Card className="p-4 sm:p-6">

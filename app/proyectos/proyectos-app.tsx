@@ -23,6 +23,7 @@ import { isExampleDossier } from "@/lib/documentos/huella";
 import { formatNumber } from "@/lib/formato";
 import { CloudError } from "@/lib/nube/api";
 import { workOrdersAdapter } from "@/lib/partes/nube";
+import { statusNote } from "@/lib/presupuesto/aceptacion";
 import { budgetTitle } from "@/lib/presupuesto/guardados";
 import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
 import { deleteProject, fetchProject, placeInDocuments, pushProject, readLink, renameProject, type ProjectFailure } from "@/lib/proyectos/almacen";
@@ -298,7 +299,9 @@ function ProjectList() {
                     tool="/presupuesto"
                     projectId={project.id}
                     newLabel="Nuevo"
-                    items={budgets.filter((item) => item.projectId === project.id).map((item) => ({ id: item.id, label: `${shortDay(item.date)} · ${budgetTitle(item)} · ${formatNumber(item.total, 2)} €` }))}
+                    items={budgets
+                      .filter((item) => item.projectId === project.id && item.template === null)
+                      .map((item) => ({ id: item.id, label: [shortDay(item.date), budgetTitle(item), `${formatNumber(item.total, 2)} €`, statusNote(item)].filter(Boolean).join(" · ") }))}
                   />
                   <HangingRow
                     title="Actas de pruebas"

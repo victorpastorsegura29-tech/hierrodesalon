@@ -36,9 +36,11 @@ interface SendButtonProps {
   block?: boolean;
   disabled?: boolean;
   className?: string;
+  /** Se ha enviado de verdad (se eligió a quién y no se canceló). */
+  onSent?: () => void;
 }
 
-export function SendButton({ prepare, text, stamp, label = "Enviar", variant = "outline", size = "default", block = false, disabled = false, className }: SendButtonProps) {
+export function SendButton({ prepare, text, stamp, label = "Enviar", variant = "outline", size = "default", block = false, disabled = false, className, onSent }: SendButtonProps) {
   const supported = useCanShareFiles();
   const [busy, setBusy] = useState(false);
   // PDF ya hecho cuando el navegador pidió un segundo toque para abrir el menú
@@ -76,6 +78,7 @@ export function SendButton({ prepare, text, stamp, label = "Enviar", variant = "
       return;
     }
     setReady(null);
+    if (outcome === "shared") onSent?.();
     if (outcome === "failed") setProblem("No se ha podido abrir el menú para enviar. Descarga el PDF y adjúntalo.");
   };
 

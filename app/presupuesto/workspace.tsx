@@ -6,18 +6,24 @@
 // plano, se escriben a mano; a cada partida del plano se le puede elegir el
 // material del catálogo, y la elección se recuerda para los siguientes.
 // Cada presupuesto se guarda solo en este dispositivo y, si el plan lo
-// permite, también en la cuenta.
+// permite, también en la cuenta. Lleva sus condiciones, su estado con el
+// cliente y, si lo firma, su aceptación: firmado, ya no se cambia. También
+// aquí: duplicar, plantillas y los costes, que solo ve el instalador.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { BookOpen, FileDown, FileSpreadsheet, PackageSearch, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { BookOpen, Copy, FileDown, FileSpreadsheet, LayoutTemplate, PackageSearch, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { SendButton } from "@/components/compartir/send-button";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { LocalSaveNotice } from "@/components/nube/local-save-notice";
 import { OtherAccountNotice, SyncNote, type SyncWords } from "@/components/nube/sync-note";
 import { useListSync } from "@/components/nube/use-list-sync";
+import { BudgetAcceptanceCard } from "@/components/presupuesto/acceptance";
 import { CatalogPicker } from "@/components/presupuesto/catalog-picker";
+import { BudgetConditions } from "@/components/presupuesto/conditions";
+import { BudgetCostsCard } from "@/components/presupuesto/costs";
+import { BudgetTemplates } from "@/components/presupuesto/templates";
 import { useTariff, type BudgetStart } from "@/components/presupuesto/use-tariff";
 import { ProjectSelect } from "@/components/proyectos/project-select";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -41,7 +47,9 @@ import { hasLetterhead } from "@/lib/marca/pdf";
 import { stamp } from "@/lib/nube/api";
 import { isoAt } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
+import { parseWorkOrders, WORK_ORDERS_STORAGE_KEY } from "@/lib/partes/partes";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY } from "@/lib/planos/extracto";
+import { isSigned, signBudget, statusNote, unsignBudget, withStatus } from "@/lib/presupuesto/aceptacion";
 import {
   BUDGET_DETAILS_KEY,
   budgetForPlan,
@@ -50,10 +58,12 @@ import {
   initialBudget,
   isTouched,
   newBudget,
+  onlyBudgets,
   OPEN_BUDGET_KEY,
   parseBudgetDetails,
   parseSavedBudgets,
   SAVED_BUDGETS_KEY,
+  SAVED_BUDGETS_MAX,
   SEEN_EXTRACT_KEY,
   upsertBudget,
   withDossierDetails,
@@ -63,6 +73,8 @@ import {
 import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
 import { baseArticle, canonicalPriceId, catalogStart, findArticle, isCostPriced, lineMaterial, MAX_OWN_ARTICLES, type CatalogData, type CatalogFamily } from "@/lib/presupuesto/catalogo";
 import type { CatalogEntry } from "@/lib/presupuesto/entradas";
+import { budgetMargin } from "@/lib/presupuesto/margen";
+import { budgetFromTemplate, duplicateBudget, templateFrom, templateNamed, templatesIn, withoutClient } from "@/lib/presupuesto/plantillas";
 import {
   BUDGET_STORAGE_KEY,
   BUDGET_UNITS,
@@ -145,7 +157,7 @@ interface Start {
 }
 
 /** Lo que hay al abrir la página. Solo lee: lo que haya que apuntar se apunta después, ya con la página puesta. */
-function loadStart({ prices, materials }: BudgetStart): Start {
+function loadStart({ prices, materials, conditions }: BudgetStart): Start {
   const today = todayIso();
   const now = new Date().toISOString();
   const extract = parsePlanExtract(readStorage(PLAN_EXTRACT_STORAGE_KEY));
@@ -164,7 +176,7 @@ function loadStart({ prices, materials }: BudgetStart): Start {
   const choice = obra && isProjectId(obra) ? agendaChoiceFor(loadAgenda(browserStorage()).data, obra) : null;
   if (choice?.installation) {
     const fromAgenda = budgetClientFromAgenda(choice);
-    const fresh = newBudget(null, prices, today, now, projectId);
+    const fresh = newBudget(null, prices, today, now, projectId, {}, conditions);
     const budget: SavedBudget = {
       ...fresh,
       installationId: choice.installation.id,
@@ -187,6 +199,7 @@ function loadStart({ prices, materials }: BudgetStart): Start {
     projectId,
     prices,
     materials,
+    conditions,
     today,
     now,
   });
@@ -213,11 +226,11 @@ function Editor() {
   useDropParam("obra");
   // Si llegan de la cuenta los precios propios y el presupuesto recién sacado del plano está sin tocar, los toma
   const pristine = useRef(false);
-  const onTariff = useCallback(({ prices, materials }: BudgetStart) => {
+  const onTariff = useCallback(({ prices, materials, conditions }: BudgetStart) => {
     if (!pristine.current) return;
     setBudget((current) => ({
       ...current,
-      settings: { ...current.settings, prices: { ...prices }, materials: current.extract ? structuredClone(materials) : {} },
+      settings: { ...current.settings, prices: { ...prices }, materials: current.extract ? structuredClone(materials) : {}, conditions: current.settings.conditions || conditions },
       updatedAt: stamp(current.updatedAt),
     }));
   }, []);
@@ -225,6 +238,9 @@ function Editor() {
   /** Buscador del catálogo abierto: para añadir partidas o para elegir el material de una partida del plano. */
   const [picker, setPicker] = useState<{ mode: "add" } | { mode: "material"; line: BudgetLine } | null>(null);
   const [catalogNote, setCatalogNote] = useState<string | null>(null);
+  const [showTemplates, setShowTemplates] = useState(false);
+  /** Copia recién hecha y de cuál: se avisa de que lleva los datos del otro cliente. */
+  const [copied, setCopied] = useState<{ id: string; from: string } | null>(null);
   const [issuer] = useState(() => parseDossier(readStorage(DOCUMENTS_DRAFT_KEY) ?? "")?.installer.company.trim() || undefined);
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
@@ -236,6 +252,11 @@ function Editor() {
   const { settings, extract } = budget;
   const manual = extract === null;
   const totals = useMemo(() => buildBudget(extract, settings), [extract, settings]);
+  const signed = isSigned(budget);
+  const budgets = useMemo(() => onlyBudgets(list), [list]);
+  const templates = useMemo(() => templatesIn(list), [list]);
+  // Partes que ya han salido de este presupuesto (se leen al abrirlo: se hacen en otra página)
+  const orders = useMemo(() => parseWorkOrders(readStorage(WORK_ORDERS_STORAGE_KEY)).filter((order) => order.budgetId === budget.id), [budget.id]);
 
   useEffect(() => {
     // El presupuesto de la versión antigua se guarda ya en la lista, aunque se abra otro:
@@ -304,6 +325,9 @@ function Editor() {
   }, [saveBudget]);
 
   const startPrices = tariff.start.prices;
+  const startConditions = tariff.start.conditions;
+  /** Presupuesto nuevo a mano, con los precios y las condiciones del instalador. */
+  const blank = useCallback(() => newBudget(null, startPrices, todayIso(), new Date().toISOString(), null, {}, startConditions), [startPrices, startConditions]);
 
   // Lo que llega de la cuenta (otro dispositivo): se vuelve a leer la lista y, si toca al presupuesto abierto, se cambia
   useEffect(() => {
@@ -313,7 +337,7 @@ function Editor() {
       const next = loadList();
       setList(next);
       setBudget((current) => {
-        if (detail.removed.includes(current.id)) return next[0] ?? newBudget(null, startPrices, todayIso(), new Date().toISOString());
+        if (detail.removed.includes(current.id)) return onlyBudgets(next)[0] ?? blank();
         if (!detail.updated.includes(current.id)) return current;
         const stored = next.find((item) => item.id === current.id);
         return stored && isoAt(stored.updatedAt) > isoAt(current.updatedAt) ? stored : current;
@@ -321,16 +345,22 @@ function Editor() {
     };
     window.addEventListener(LIST_SYNC_EVENT, onSync);
     return () => window.removeEventListener(LIST_SYNC_EVENT, onSync);
-  }, [startPrices]);
+  }, [blank]);
 
-  const change = (recipe: (draft: SavedBudget) => void) => {
+  /** Cambia algo que el cliente no ve ni firma: el proyecto, los costes... También vale con el presupuesto firmado. */
+  const changeOwn = (recipe: (draft: SavedBudget) => SavedBudget | void) => {
     pristine.current = false;
     setBudget((current) => {
-      const next = structuredClone(current);
-      recipe(next);
+      const draft = structuredClone(current);
+      const next = recipe(draft) ?? draft;
       next.updatedAt = stamp(current.updatedAt);
       return next;
     });
+  };
+  /** Cambia el contenido del presupuesto. Firmado, no se cambia nada. */
+  const change = (recipe: (draft: SavedBudget) => void) => {
+    if (signed) return;
+    changeOwn((draft) => (isSigned(draft) ? draft : void recipe(draft)));
   };
   const changeExtra = (id: string, recipe: (extra: ExtraLine) => void) =>
     change((draft) => {
@@ -486,26 +516,54 @@ function Editor() {
   const open = (next: SavedBudget) => {
     pristine.current = false;
     setError(null);
+    setPicker(null);
+    setCopied(null);
     setBudget(next);
     if (isTouched(next)) writeStorage(OPEN_BUDGET_KEY, next.id);
   };
-  const startNew = () => open(newBudget(null, startPrices, todayIso(), new Date().toISOString()));
+  const startNew = () => open(blank());
+  const duplicate = () => {
+    const copy = duplicateBudget(budget, todayIso(), new Date().toISOString());
+    open(copy);
+    setCopied({ id: copy.id, from: budgetTitle(budget) });
+    window.scrollTo({ top: 0 });
+  };
+  const fromTemplate = (template: SavedBudget) => {
+    open(budgetFromTemplate(template, startConditions, todayIso(), new Date().toISOString()));
+    setShowTemplates(false);
+  };
+  const saveTemplate = (name: string): string | null => {
+    const stored = loadList();
+    const existing = templateNamed(stored, name);
+    if (!existing && stored.length >= SAVED_BUDGETS_MAX) return `Este dispositivo guarda como mucho ${SAVED_BUDGETS_MAX} presupuestos y plantillas. Borra alguno que ya no uses.`;
+    const template = templateFrom(budget, name, todayIso(), stamp(existing?.updatedAt), existing);
+    const next = upsertBudget(stored, template);
+    const problem = saveLocal(SAVED_BUDGETS_KEY, JSON.stringify(next));
+    if (problem) return problem === "lleno" ? "No queda sitio en este dispositivo para guardar la plantilla." : "Este navegador no deja guardar (¿modo privado?).";
+    setList(next);
+    syncChanged(template);
+    return null;
+  };
+  /** Quita uno de la lista (y de la cuenta y de los demás dispositivos, si estaba). */
+  const drop = (item: SavedBudget): SavedBudget[] => {
+    const next = loadList().filter((other) => other.id !== item.id);
+    writeStorage(SAVED_BUDGETS_KEY, JSON.stringify(next));
+    noteDeletion("presupuesto", item.id, item.updatedAt);
+    syncChanged();
+    setList(next);
+    return next;
+  };
   const remove = () => {
     // Lo borrado no se vuelve a guardar
     unsaved.current = null;
-    const next = loadList().filter((item) => item.id !== budget.id);
-    writeStorage(SAVED_BUDGETS_KEY, JSON.stringify(next));
-    // Si estaba en la cuenta, se borra también de allí y de los demás dispositivos
-    noteDeletion("presupuesto", budget.id, budget.updatedAt);
-    syncChanged();
-    setList(next);
-    open(next[0] ?? newBudget(null, startPrices, todayIso(), new Date().toISOString()));
+    open(onlyBudgets(drop(budget))[0] ?? blank());
   };
 
   const pickProject = (project: ProjectSummary | null) =>
-    change((draft) => {
+    changeOwn((draft) => {
       draft.projectId = project?.id ?? null;
-      if (project) {
+      // Firmado solo cambia a qué proyecto pertenece, no lo que firmó el cliente
+      if (project && !isSigned(draft)) {
         draft.settings.client ||= project.client;
         draft.settings.site ||= project.address;
       }
@@ -523,7 +581,7 @@ function Editor() {
   // La librería de PDF pesa mucho: se descarga al pedir el PDF, no al abrir la página.
   const buildPdf = async () => {
     const { budgetPdf } = await import("@/lib/presupuesto/pdf");
-    return budgetPdf({ budget: totals, settings, extract, date: new Date(`${budget.date}T12:00:00`), issuer, branding });
+    return budgetPdf({ budget: totals, settings, extract, date: new Date(`${budget.date}T12:00:00`), issuer, branding, acceptance: budget.acceptance });
   };
 
   const downloadPdf = async () => {
@@ -543,7 +601,6 @@ function Editor() {
     setError(null);
     const rows: string[][] = [["Capítulo", "Descripción", "Referencia", "Cantidad", "Unidad", "Precio (€)", "Importe (€)"]];
     // En el orden de los capítulos, como en pantalla y en el PDF
-    const deliverable = deliverableBudget(totals);
     for (const line of deliverable.chapters.flatMap(({ chapter }) => deliverable.lines.filter((item) => item.chapter === chapter))) {
       rows.push([budgetChapterName(line.chapter, manual), line.description, line.code ?? "", csvNumber(line.quantity, 2), unitLabel(line.unit), csvNumber(line.price), csvNumber(line.amount)]);
     }
@@ -562,6 +619,10 @@ function Editor() {
 
   const saved = list.some((item) => item.id === budget.id);
   const empty = totals.lines.length === 0;
+  const deliverable = deliverableBudget(totals);
+  // Lo que cuesta cada hora se escribe una vez: vale para todos los presupuestos hasta que se cambie en uno
+  const costs = { ...settings.costs, hourCost: settings.costs.hourCost ?? tariff.catalog.hourCost };
+  const margin = budgetMargin(totals, costs, tariff.prices, tariff.catalog);
   const otherAccount = { ...sync, adopt: () => (sync.adopt(), tariff.adopt()) };
 
   return (
@@ -571,7 +632,7 @@ function Editor() {
 
       {/* Presupuestos guardados */}
       <div className="flex flex-wrap items-end gap-3">
-        {list.length > 0 ? (
+        {budgets.length > 0 ? (
           <div className="grid min-w-0 flex-1 basis-60 gap-1">
             <label htmlFor={listId} className="text-[0.8125rem] font-medium text-muted-foreground">
               Presupuestos guardados
@@ -580,15 +641,15 @@ function Editor() {
               id={listId}
               value={budget.id}
               onChange={(event) => {
-                const found = list.find((item) => item.id === event.target.value);
+                const found = budgets.find((item) => item.id === event.target.value);
                 if (found) open(found);
               }}
               className="h-11 rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] font-medium text-foreground"
             >
               {saved ? null : <option value={budget.id}>Presupuesto nuevo</option>}
-              {list.map((item) => (
+              {budgets.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {day(item.date)} · {budgetTitle(item)} · {euros(item.total)}
+                  {[day(item.date), budgetTitle(item), euros(item.total), statusNote(item)].filter(Boolean).join(" · ")}
                 </option>
               ))}
             </select>
@@ -598,11 +659,46 @@ function Editor() {
           <Plus aria-hidden />
           Nuevo presupuesto
         </Button>
+        <Button variant="outline" size="compact" onClick={() => setShowTemplates((open) => !open)} aria-expanded={showTemplates}>
+          <LayoutTemplate aria-hidden />
+          Plantillas{templates.length > 0 ? ` (${templates.length})` : ""}
+        </Button>
         <Link href="/presupuesto/catalogo" className={buttonVariants({ variant: "ghost", size: "compact" })}>
           <BookOpen aria-hidden />
           Tu catálogo y tarifas
         </Link>
       </div>
+
+      {showTemplates ? (
+        <BudgetTemplates templates={templates} canSave={deliverable.lines.length > 0} onUse={fromTemplate} onSave={saveTemplate} onDelete={drop} onClose={() => setShowTemplates(false)} />
+      ) : null}
+
+      {copied?.id === budget.id ? (
+        <Notice title={`Es una copia del presupuesto de «${copied.from}»`}>
+          Lleva sus partidas, sus precios y sus condiciones, con fecha de hoy y sin firma. Revisa el cliente y la obra, y ponle su referencia.
+          <span className="mt-2.5 flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="compact"
+              onClick={() => {
+                change((draft) => void Object.assign(draft, withoutClient(draft, draft.updatedAt)));
+                setCopied(null);
+              }}
+            >
+              Es para otro cliente: quitar estos datos
+            </Button>
+            <Button variant="ghost" size="compact" onClick={() => setCopied(null)}>
+              Es para el mismo
+            </Button>
+          </span>
+        </Notice>
+      ) : null}
+
+      {signed ? (
+        <Notice title="Presupuesto firmado">
+          El cliente ya lo ha aceptado y no se puede cambiar. Para una versión distinta, usa «Duplicar». Si hay que corregir este, quita la firma más abajo y vuelve a pedirla.
+        </Notice>
+      ) : null}
 
       {extract ? (
         <Notice title={`Plano: ${extract.unitName}`}>
@@ -625,7 +721,9 @@ function Editor() {
       )}
 
       <Card className="p-4 sm:p-6">
+        {/* `contents`: el fieldset solo bloquea los campos cuando está firmado, sin cambiar la rejilla */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <fieldset disabled={signed} className="contents">
           <TextInput label="Cliente" value={settings.client} onChange={(value) => change((draft) => void (draft.settings.client = value))} placeholder="Nombre del cliente" />
           <TextInput label="Obra" value={settings.site} onChange={(value) => change((draft) => void (draft.settings.site = value))} placeholder={extract?.unitName ?? "Dirección o nombre de la obra"} />
           <TextInput label="Referencia" value={settings.reference} onChange={(value) => change((draft) => void (draft.settings.reference = value))} placeholder="P-2026-001" />
@@ -634,16 +732,21 @@ function Editor() {
             <NumberInput label="IVA" unit="%" value={settings.vatPercent} onChange={(value) => change((draft) => void (draft.settings.vatPercent = Math.min(100, Math.max(0, value ?? 0))))} />
             <NumberInput label="Validez" unit="días" value={settings.validityDays} onChange={(value) => change((draft) => void (draft.settings.validityDays = Math.max(1, Math.round(value ?? 30))))} />
           </div>
+          </fieldset>
           {sync.signedIn ? (
             <ProjectSelect compact className="lg:col-span-2" value={budget.projectId} projects={sync.projects} loading={sync.projectsLoading} onChange={pickProject} />
           ) : null}
         </div>
-        <BudgetClientTools key={budget.id} budget={budget} change={change} />
+        <fieldset disabled={signed} className="min-w-0">
+          <BudgetClientTools key={budget.id} budget={budget} change={change} />
+        </fieldset>
         <p className="mt-2 text-xs leading-snug text-muted-foreground">
           El IVA general es el 21 %. En reformas de vivienda puede aplicarse el 10 % si se cumplen las condiciones de la Ley del IVA (art. 91): compruébalo con tu asesor.
         </p>
       </Card>
 
+      {/* Firmado: las partidas, los precios y las condiciones quedan bloqueados */}
+      <fieldset disabled={signed} className="min-w-0 space-y-5">
       {totals.chapters.map(({ chapter, amount }) => (
         <Card key={chapter} className="overflow-hidden p-4 sm:p-6">
           <div className="mb-3 flex items-baseline justify-between gap-3">
@@ -792,7 +895,7 @@ function Editor() {
           <Plus aria-hidden />
           Añadir partida
         </Button>
-        {outdated > 0 ? (
+        {outdated > 0 && !signed ? (
           <Button variant="ghost" size="compact" onClick={applyCatalogPrices}>
             <RotateCcw aria-hidden />
             Poner los precios de tu catálogo ({outdated})
@@ -803,6 +906,14 @@ function Editor() {
       {picker?.mode === "add" ? (
         <CatalogPicker prices={tariff.prices} catalog={tariff.catalog} title="Añadir del catálogo" onPick={addFromCatalog} onClose={() => setPicker(null)} />
       ) : null}
+
+      <BudgetConditions
+        value={settings.conditions}
+        usual={tariff.catalog.conditions}
+        onChange={(value) => change((draft) => void (draft.settings.conditions = value))}
+        onKeep={(value) => tariff.saveCatalog({ ...tariff.catalog, conditions: value })}
+      />
+      </fieldset>
 
       <Card className="p-4 sm:p-6">
         <dl className="ml-auto grid max-w-sm grid-cols-[1fr_auto] gap-x-6 gap-y-1.5 text-[0.9375rem]">
@@ -822,6 +933,12 @@ function Editor() {
               Borrar este presupuesto
             </Button>
           ) : null}
+          {empty ? null : (
+            <Button variant="ghost" onClick={duplicate}>
+              <Copy aria-hidden />
+              Duplicar
+            </Button>
+          )}
           <Button variant="outline" onClick={downloadCsv} disabled={empty}>
             <FileSpreadsheet aria-hidden />
             Hoja de cálculo
@@ -831,6 +948,8 @@ function Editor() {
             text={budgetShareText(settings)}
             stamp={budget.updatedAt}
             disabled={empty}
+            // Al enviarlo de verdad, el borrador pasa a enviado
+            onSent={() => changeOwn((draft) => (draft.status === "borrador" ? withStatus(draft, "enviado", new Date().toISOString()) : draft))}
           />
           <Button variant="accent" onClick={downloadPdf} loading={saving} disabled={empty}>
             <FileDown aria-hidden />
@@ -846,6 +965,42 @@ function Editor() {
           </Notice>
         ) : null}
       </Card>
+
+      {empty ? null : (
+        <BudgetAcceptanceCard
+          key={`${budget.id}-${signed}`}
+          budget={budget}
+          total={totals.total}
+          today={todayIso()}
+          orders={orders}
+          onStatus={(status) => changeOwn((draft) => withStatus(draft, status, new Date().toISOString()))}
+          onSign={(signature) => {
+            setPicker(null);
+            changeOwn((draft) => signBudget(draft, signature));
+          }}
+          onUnsign={() => changeOwn((draft) => unsignBudget(draft, new Date().toISOString()))}
+        />
+      )}
+
+      {empty ? null : (
+        <BudgetCostsCard
+          key={budget.id}
+          margin={margin}
+          costs={costs}
+          onLineCost={(lineId, value) =>
+            changeOwn((draft) => {
+              if (value === null) delete draft.settings.costs.lines[lineId];
+              else draft.settings.costs.lines[lineId] = value;
+            })
+          }
+          onChange={(changes) => {
+            // El coste de la hora se queda escrito en el presupuesto: si mañana cambia, este no
+            changeOwn((draft) => void Object.assign(draft.settings.costs, { hourCost: costs.hourCost }, changes));
+            if (changes.hourCost !== undefined) tariff.saveCatalog({ ...tariff.catalog, hourCost: changes.hourCost });
+          }}
+        />
+      )}
+
       <p className="text-sm leading-relaxed text-muted-foreground">
         {manual
           ? "Los precios y las cantidades son los que tú escribes. Revisa el presupuesto antes de enviarlo."

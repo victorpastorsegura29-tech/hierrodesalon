@@ -6,8 +6,10 @@
 // Aquí no hay interfaz: tipos, validación, comprobaciones y almacén.
 
 import { z } from "zod";
+import { parseItems, shortList, shortText as text } from "@/lib/dispositivo/lista";
 import type { Dossier, Verification } from "@/lib/documentos/tipos";
 import { formatCompact } from "@/lib/formato";
+import { photosSchema } from "@/lib/fotos/fotos";
 import { BT19_INSULATION_RESISTANCE } from "@/lib/normativa/itc-bt-19";
 import { RCD_MAX_TRIP_TIME_MS, RCD_TRIP_CURRENT_RANGE } from "@/lib/normativa/pruebas";
 import { TOUCH_VOLTAGE_LIMIT_V } from "@/lib/normativa/rebt";
@@ -17,7 +19,10 @@ import { TOUCH_VOLTAGE_LIMIT_V } from "@/lib/normativa/rebt";
 // ---------------------------------------------------------------------------
 
 const nullableNumber = z.number().finite().nonnegative().nullable();
-const text = (max: number) => z.string().max(max).default("");
+
+/** Lo que cabe en un acta: lo que pase se quita al leerla, así que la página no deja añadir más. */
+export const MAX_CIRCUITS = 100;
+export const MAX_RCDS = 40;
 
 export const circuitTestSchema = z.object({
   id: z.string().min(1).max(40),
@@ -64,10 +69,12 @@ export const testReportSchema = z.object({
   insulationClass: insulationClassSchema.default(1),
   /** Local o emplazamiento conductor (tensión de contacto de 24 V). */
   conductiveLocation: z.boolean().default(false),
-  circuits: z.array(circuitTestSchema).max(60),
+  circuits: shortList(circuitTestSchema, MAX_CIRCUITS),
   earthOhm: nullableNumber,
-  rcds: z.array(rcdTestSchema).max(20),
+  rcds: shortList(rcdTestSchema, MAX_RCDS),
   notes: text(2000),
+  /** Fichas de las fotos; las imágenes están en IndexedDB (lib/fotos). */
+  photos: photosSchema,
   updatedAt: z.string().max(40),
 });
 export type TestReport = z.infer<typeof testReportSchema>;
@@ -114,6 +121,7 @@ export function emptyReport(today: string, previous: Pick<TestReport, "tester" |
     earthOhm: null,
     rcds: [{ id: newId("d"), name: "Diferencial 1", sensitivityMa: 30, tripTimeMs: null, tripCurrentMa: null, testButton: "pending" }],
     notes: "",
+    photos: [],
     updatedAt: new Date(0).toISOString(),
   };
 }
@@ -131,7 +139,7 @@ function dossierHeading(dossier: Dossier): { title: string; address: string } {
 /** Tramos del acta de un expediente: la derivación individual y cada circuito, con su nombre del esquema. */
 function dossierCircuitNames(dossier: Dossier): string[] {
   const names = dossier.circuits.map((circuit) => [circuit.code.trim(), circuit.name.trim()].filter(Boolean).join(" ") || "Circuito");
-  return ["Derivación individual", ...names].slice(0, 60);
+  return ["Derivación individual", ...names].slice(0, MAX_CIRCUITS);
 }
 
 /**
@@ -173,8 +181,9 @@ export function reportFromDossier(
     conductiveLocation: dossier.link.earth.conductiveLocation,
     circuits,
     earthOhm: null,
-    rcds: rcds.slice(0, 20),
+    rcds: rcds.slice(0, MAX_RCDS),
     notes: "",
+    photos: [],
     // Ya tiene contenido: se guarda al abrirla
     updatedAt: now,
   };
@@ -349,16 +358,10 @@ export const REPORTS_STORAGE_KEY = "instalacalc:actas:v1";
 /** Acta que /documentos debe aplicar al abrirse (se borra al aplicarla). */
 export const REPORT_TO_DOSSIER_KEY = "instalacalc:actas:al-expediente";
 
-const reportListSchema = z.array(testReportSchema).max(200);
+const MAX_REPORTS = 200;
 
 export function parseReports(raw: string | null): TestReport[] {
-  if (!raw) return [];
-  try {
-    const parsed = reportListSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : [];
-  } catch {
-    return [];
-  }
+  return parseItems(raw, testReportSchema, MAX_REPORTS);
 }
 
 export function parseReport(raw: string | null): TestReport | null {
@@ -373,5 +376,5 @@ export function parseReport(raw: string | null): TestReport | null {
 
 /** Guarda o sustituye un acta, la más reciente primero. */
 export function upsertReport(list: TestReport[], report: TestReport): TestReport[] {
-  return [report, ...list.filter((item) => item.id !== report.id)].slice(0, 200);
+  return [report, ...list.filter((item) => item.id !== report.id)].slice(0, MAX_REPORTS);
 }

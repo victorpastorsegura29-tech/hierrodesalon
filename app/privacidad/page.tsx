@@ -90,8 +90,9 @@ export default function PrivacidadPage() {
             <strong className="font-semibold text-foreground">Lo que tú guardes en ella:</strong> tu logo y los datos de tu
             empresa, y tus proyectos (los datos del expediente con los que se hace la memoria o el boletín). Con Pro, o en los
             proyectos con el expediente pagado, también tus presupuestos, actas de pruebas y partes de trabajo, con la firma
-            del cliente si el parte la lleva. Y con Pro, tu agenda (clientes, instalaciones, inspecciones y citas) y tus
-            precios. Con Pro con planos, las correcciones y los ajustes de los planos que guardes (el archivo del plano no:
+            del cliente si el presupuesto o el parte la llevan. Las fotos que añadas a los partes y a las actas no: se quedan
+            en el dispositivo con el que las haces. Y con Pro, tu agenda (clientes, instalaciones, inspecciones y citas) y tus
+            precios, tus costes y tus condiciones. Con Pro con planos, las correcciones y los ajustes de los planos que guardes (el archivo del plano no:
             se queda en tu dispositivo). Con el plan Gratis, los presupuestos, las actas, los partes y la agenda no salen de tu dispositivo.
           </p>
           <p>

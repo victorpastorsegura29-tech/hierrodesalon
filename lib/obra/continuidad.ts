@@ -3,7 +3,7 @@ import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { isExampleDossier } from "@/lib/documentos/huella";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
 import { parseWorkOrders, WORK_ORDERS_STORAGE_KEY } from "@/lib/partes/partes";
-import { parseSavedBudgets, SAVED_BUDGETS_KEY } from "@/lib/presupuesto/guardados";
+import { onlyBudgets, parseSavedBudgets, SAVED_BUDGETS_KEY } from "@/lib/presupuesto/guardados";
 import { PROJECT_LINK_KEY, readLink } from "@/lib/proyectos/almacen";
 import { isBlankDossier } from "@/lib/proyectos/proyectos";
 
@@ -19,7 +19,7 @@ export function recentWork(): Work[] {
     if (updated <= NEVER || (record.projectId !== null && record.projectId !== project?.id)) return;
     items.push({ kind, title, href: path + "?abrir=" + encodeURIComponent(record.id), updated, linked: record.projectId !== null });
   }
-  for (const budget of parseSavedBudgets(read(SAVED_BUDGETS_KEY))) {
+  for (const budget of onlyBudgets(parseSavedBudgets(read(SAVED_BUDGETS_KEY)))) {
     const { site, client, reference } = budget.settings;
     add(budget, "Presupuesto", [reference, site, client].filter(Boolean).join(" · "), "/presupuesto");
   }

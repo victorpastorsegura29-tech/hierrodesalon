@@ -38,6 +38,8 @@ export interface ListAdapter<T> {
   projectId(item: T): string | null;
   /** Cuántos caben en la lista de este aparato. */
   max: number;
+  /** Lo que cuelga de un elemento y no está en la lista (sus fotos), cuando se borra desde otro aparato. */
+  onRemoved?(id: string): void;
 }
 
 interface SyncState {
@@ -247,6 +249,7 @@ export async function syncList<T>(adapter: ListAdapter<T>, options: ListSyncOpti
 
     saveState(kind, state, plan.forget);
     if (changed && typeof window !== "undefined") {
+      for (const id of removed) adapter.onRemoved?.(id);
       const detail: ListSyncDetail = { kind, updated, removed };
       window.dispatchEvent(new CustomEvent(LIST_SYNC_EVENT, { detail }));
     }
