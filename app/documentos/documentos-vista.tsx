@@ -446,8 +446,9 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             </p>
           </div>
         ) : null}
-        <div className="flex flex-wrap gap-2">
-          <Button variant="accent" size="compact" loading={busy === "all"} disabled={busy !== null} onClick={() => start(fullRequest)} className="flex-1">
+        {/* Mientras se confirma, los botones de la pregunta son los únicos */}
+        <div className={cn("flex flex-wrap gap-2", pending && "hidden")}>
+          <Button variant="accent" size="compact" loading={busy === "all"} disabled={busy !== null} onClick={() => start(fullRequest)} className={cn("flex-1", canShare && "basis-full")}>
             <Download aria-hidden />
             Memoria completa (PDF)
           </Button>

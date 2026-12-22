@@ -247,7 +247,7 @@ export function BackupApp() {
           </div>
         ) : null}
         {report ? (
-          <div role="status" className="mt-4 rounded-control bg-good-soft p-3.5 text-[0.9375rem] leading-relaxed text-good-text">
+          <div role="status" className="mt-4 rounded-control bg-ok-soft p-3.5 text-[0.9375rem] leading-relaxed text-ok-text">
             <p className="font-semibold">Copia cargada.</p>
             {reportLines.length > 0 ? (
               <ul className="mt-1 list-disc pl-5">

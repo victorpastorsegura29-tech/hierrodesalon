@@ -20,6 +20,7 @@ export const releaseNotes: ReadonlyArray<ReleaseNote> = [
       "Memorias: antes de gastar un documento en una obra nueva, te enseña el NIF, la dirección y el código postal con que se reconoce la obra. Si después cambias uno, cuenta como otra.",
       "Botón «Enviar» en Memorias, Presupuestos, Partes, Actas y la hoja del cuadro: el PDF va directo a WhatsApp o al correo desde el móvil.",
       "Copia de todo lo guardado en el dispositivo (presupuestos, partes, actas, agenda, cuadros y cálculos) y aviso en iPhone para que Safari no lo borre.",
+      "Menos tecleo: con cuenta, «Usar siempre estos datos» guarda tu empresa para las memorias nuevas, y el acta nueva trae el técnico y el aparato de medida de la anterior.",
       "Página de contacto y «¿Ves algo raro? Avísanos» en las calculadoras, Memorias y el cuadro.",
     ],
   },
