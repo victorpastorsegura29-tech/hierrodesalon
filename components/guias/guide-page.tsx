@@ -101,7 +101,7 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
             , técnico en {ownerTraining.title}
           </p>
         ) : null}
-        <Link href={guide.tool.href} className={cn(buttonVariants(), "mt-6")}>
+        <Link href={guide.tool.href} className={cn(buttonVariants(), "mt-6 max-w-full py-2 text-center whitespace-normal")}>
           {guide.tool.label}
           <ArrowRight aria-hidden className="size-4" />
         </Link>
@@ -114,7 +114,7 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
         <p className="mt-1 text-base leading-relaxed text-muted-foreground">
           Mete tus datos en la herramienta y te sale el resultado con cada paso del cálculo y el artículo de la norma.
         </p>
-        <Link href={guide.tool.href} className={cn(buttonVariants({ variant: "outline" }), "mt-4")}>
+        <Link href={guide.tool.href} className={cn(buttonVariants({ variant: "outline" }), "mt-4 max-w-full py-2 text-center whitespace-normal")}>
           {guide.tool.label}
           <ArrowRight aria-hidden className="size-4" />
         </Link>

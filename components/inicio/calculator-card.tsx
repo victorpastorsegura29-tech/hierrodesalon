@@ -46,7 +46,7 @@ export function CalculatorCard({ entry, className }: { entry: CalculatorEntry; c
       )}
 
       <div className="mt-3 flex min-w-0 flex-1 flex-col sm:mt-4">
-        {travel("title", <h3 className="w-fit pr-1 text-[0.9375rem] leading-snug font-bold text-foreground sm:text-lg">{entry.name}</h3>)}
+        {travel("title", <h3 className="w-fit max-w-full pr-1 text-[0.9375rem] break-words leading-snug font-bold text-foreground sm:text-lg">{entry.name}</h3>)}
         <p className="mt-1 text-[0.8125rem] leading-snug text-muted-foreground sm:mt-1.5 sm:text-sm sm:leading-relaxed">{entry.description}</p>
         <p className="mt-auto flex flex-wrap items-center gap-x-2.5 gap-y-1.5 pt-3 pr-6 sm:pt-4 sm:pr-8">
           {/* La norma solo se parte por los puntos: «ITC-BT-19» o «RD 346/2011»
@@ -60,7 +60,7 @@ export function CalculatorCard({ entry, className }: { entry: CalculatorEntry; c
                 {(/\d/.test(part) ? [part] : part.split(" ")).map((word, wordIndex) => (
                   <Fragment key={wordIndex}>
                     {wordIndex > 0 ? " " : null}
-                    <span className="whitespace-nowrap">{word}</span>
+                    <span className="min-[360px]:whitespace-nowrap">{word}</span>
                   </Fragment>
                 ))}
               </Fragment>

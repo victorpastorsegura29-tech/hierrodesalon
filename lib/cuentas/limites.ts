@@ -4,6 +4,7 @@
 // nada: todo está abierto y Supabase ni se carga.
 
 import { features } from "@/config/sitio";
+import { accountSnapshot } from "./cuenta";
 import { hasStoredSession } from "./sesion-local";
 
 /** Lo que puede tener el plan de una cuenta. */
@@ -12,10 +13,18 @@ export interface Entitlement {
   pro: boolean;
   /** Planos completos: metros de cable, edificios, correcciones... */
   fullPlans: boolean;
+  /** No se ha podido preguntar por el plan (sin conexión...) ni hay nada guardado de antes. */
+  unknown?: true;
 }
 
 export const OPEN_ENTITLEMENT: Entitlement = { pro: true, fullPlans: true };
 const GUEST_ENTITLEMENT: Entitlement = { pro: false, fullPlans: false };
+
+/** Sin respuesta de la cuenta vale lo último que se supo del plan: un fallo de conexión no lo quita. */
+function lastKnownEntitlement(): Entitlement {
+  const { account } = accountSnapshot();
+  return account ? { pro: account.pro, fullPlans: account.plan === "proPlanos" } : { ...GUEST_ENTITLEMENT, unknown: true };
+}
 
 export type LimitResult =
   | {
@@ -63,7 +72,8 @@ async function ask(fn: "use_document" | "use_plan", key: string): Promise<LimitR
   if (!hasStoredSession()) return { ok: false, reason: "guest" };
   try {
     const supabase = await client();
-    if (!supabase) return { ok: false, reason: "guest" };
+    // Con la sesión guardada pero sin poder renovarla (sin conexión), no es un invitado
+    if (!supabase) return { ok: false, reason: hasStoredSession() ? "error" : "guest" };
     const { data, error } = await supabase.rpc(fn, { p_key: key });
     if (error || !data) return { ok: false, reason: "error" };
     const answer = data as RpcAnswer;
@@ -104,11 +114,12 @@ export async function loadEntitlement(): Promise<Entitlement> {
   if (!hasStoredSession()) return GUEST_ENTITLEMENT;
   try {
     const supabase = await client();
-    if (!supabase) return GUEST_ENTITLEMENT;
-    const { data } = await supabase.from("profiles").select("plan").maybeSingle();
-    const plan = (data as { plan?: string } | null)?.plan;
+    if (!supabase) return hasStoredSession() ? lastKnownEntitlement() : GUEST_ENTITLEMENT;
+    const { data, error } = await supabase.from("profiles").select("plan").maybeSingle();
+    if (error || !data) return lastKnownEntitlement();
+    const { plan } = data as { plan?: string };
     return { pro: plan === "pro" || plan === "proPlanos", fullPlans: plan === "proPlanos" };
   } catch {
-    return GUEST_ENTITLEMENT;
+    return lastKnownEntitlement();
   }
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import { useRouter } from "next/navigation";
 import { ClipboardCheck, FileDown, Plus, Trash2 } from "lucide-react";
+import { SaveError, saveFile } from "@/app/documentos/descargar";
 import { TextAreaField, TextField } from "@/components/agenda/campos";
 import { MeasureField } from "@/components/calculadora/measure-field";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
@@ -16,6 +17,7 @@ import { ProjectSelect } from "@/components/proyectos/project-select";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { ToggleField } from "@/components/calculadora/toggle-field";
 import { Button } from "@/components/ui/button";
+import { DeleteButton } from "@/components/ui/delete-button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { todayIso } from "@/lib/agenda/fechas";
@@ -119,6 +121,7 @@ function ActaEditor() {
   useDropParam("obra");
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   // Sube cuando llega de la cuenta una versión más nueva del acta abierta: los campos vuelven a leer sus valores
   const [revision, setRevision] = useState(0);
   const sync = useListSync(reportsAdapter);
@@ -229,18 +232,13 @@ function ActaEditor() {
   };
 
   const downloadPdf = async () => {
+    setPdfError(null);
     setDownloading(true);
     try {
       const bytes = await buildPdf();
-      const blob = new Blob([bytes.slice().buffer], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = pdfName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      await saveFile(pdfName, new Blob([bytes.slice().buffer], { type: "application/pdf" }));
+    } catch (cause) {
+      setPdfError(cause instanceof SaveError ? cause.message : "No se ha podido preparar el PDF. Comprueba la conexión y vuelve a pulsar.");
     } finally {
       setDownloading(false);
     }
@@ -558,6 +556,11 @@ function ActaEditor() {
               <FileDown aria-hidden />
               Descargar el acta en PDF
             </Button>
+            {pdfError ? (
+              <p role="alert" className="text-sm font-medium text-bad-text">
+                {pdfError}
+              </p>
+            ) : null}
             <SendButton
               block
               label="Enviar el acta"
@@ -565,10 +568,7 @@ function ActaEditor() {
               text={testReportShareText({ title: report.title, date: report.date })}
               stamp={report.updatedAt}
             />
-            <Button variant="ghost" block onClick={deleteReport}>
-              <Trash2 aria-hidden />
-              Borrar esta acta
-            </Button>
+            <DeleteButton key={report.id} block label="Borrar esta acta" onConfirm={deleteReport} />
             {/* Un acta nueva sin tocar aún no está guardada en ningún sitio: no se dice nada */}
             {isoAt(report.updatedAt) > NEVER && saveError === null ? (
               <SyncNote sync={sync} item={report} words={WORDS} unsaved={reports.find((item) => item.id === report.id)?.updatedAt !== report.updatedAt} />

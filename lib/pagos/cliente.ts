@@ -7,7 +7,7 @@ import { getSupabase } from "../cuentas/supabase";
 export type PaymentResult = { ok: true } | { ok: false; message: string };
 
 const MESSAGES: Record<string, string> = {
-  "ya-suscrito": "Ya tienes un plan. Para cambiarlo, entra en Tu cuenta y pulsa «Gestionar mi plan».",
+  "ya-suscrito": "Ya tienes un plan activo. Para pasarte al otro sin pagar dos, escríbenos a dudas@instalacalc.es.",
   "sin-pagos": "Todavía no tienes pagos hechos con esta cuenta.",
   "sin-configurar": "Los pagos aún no están activados. Vuelve a intentarlo más tarde.",
   sesion: "Tu sesión ha caducado. Vuelve a entrar en tu cuenta.",

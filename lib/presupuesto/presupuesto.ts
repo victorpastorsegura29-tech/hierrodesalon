@@ -11,6 +11,7 @@ import { STANDARD_BREAKER_RATINGS_A, NOMINAL_VOLTAGE } from "@/lib/normativa/reb
 import type { PlanExtract } from "@/lib/planos/extracto";
 import { DWELLING_RCD } from "@/lib/normativa/rebt";
 import { parseWithdrawalDays, type WithdrawalDays } from "./desistimiento";
+import { roundCents } from "./redondeo";
 
 export type BudgetChapter = "wiring" | "mechanisms" | "board" | "link" | "labour" | "other";
 
@@ -326,8 +327,6 @@ export function budgetQuantities(extract: PlanExtract): Quantity[] {
   return lines;
 }
 
-const cents = (value: number) => Math.round(value * 100) / 100;
-
 /**
  * Presupuesto completo con los precios del usuario (o los de partida). Sin
  * plano (`extract` null) solo lleva las partidas escritas a mano.
@@ -338,7 +337,7 @@ export function buildBudget(extract: PlanExtract | null, settings: BudgetSetting
     const price = settings.prices[line.id] ?? defaultPrice(line.id);
     const material = settings.materials[line.id];
     const chosen: Partial<BudgetLine> = material ? { description: material.description, catalogId: material.catalogId, ...(material.code ? { code: material.code } : {}) } : {};
-    return { ...line, ...chosen, quantity, price, amount: cents(quantity * price) };
+    return { ...line, ...chosen, quantity, price, amount: roundCents(quantity * price) };
   });
   for (const extra of settings.extras) {
     lines.push({
@@ -348,18 +347,18 @@ export function buildBudget(extract: PlanExtract | null, settings: BudgetSetting
       unit: extra.unit,
       quantity: extra.quantity,
       price: extra.price,
-      amount: cents(extra.quantity * extra.price),
+      amount: roundCents(extra.quantity * extra.price),
       origin: extra.catalogId ? "De tu catálogo" : "Añadida a mano",
       ...(extra.catalogId ? { catalogId: extra.catalogId } : {}),
       ...(extra.code ? { code: extra.code } : {}),
     });
   }
-  const chapters = BUDGET_CHAPTER_ORDER.map((chapter) => ({ chapter, amount: cents(lines.filter((line) => line.chapter === chapter).reduce((sum, line) => sum + line.amount, 0)) })).filter(
+  const chapters = BUDGET_CHAPTER_ORDER.map((chapter) => ({ chapter, amount: roundCents(lines.filter((line) => line.chapter === chapter).reduce((sum, line) => sum + line.amount, 0)) })).filter(
     (item) => lines.some((line) => line.chapter === item.chapter),
   );
-  const subtotal = cents(chapters.reduce((sum, item) => sum + item.amount, 0));
-  const vat = cents((subtotal * settings.vatPercent) / 100);
-  return { lines, chapters, subtotal, vatPercent: settings.vatPercent, vat, total: cents(subtotal + vat) };
+  const subtotal = roundCents(chapters.reduce((sum, item) => sum + item.amount, 0));
+  const vat = roundCents((subtotal * settings.vatPercent) / 100);
+  return { lines, chapters, subtotal, vatPercent: settings.vatPercent, vat, total: roundCents(subtotal + vat) };
 }
 
 /**

@@ -21,14 +21,17 @@ export function useEntitlement(): Entitlement | null {
     let cancelled = false;
     const update = () => {
       void loadEntitlement().then((next) => {
-        if (!cancelled) setEntitlement(next);
+        // Si no se ha podido preguntar, se queda lo que ya se sabía
+        if (!cancelled) setEntitlement((current) => (next.unknown && current ? current : next));
       });
     };
     update();
     window.addEventListener(SESSION_CHANGE_EVENT, update);
+    window.addEventListener("online", update);
     return () => {
       cancelled = true;
       window.removeEventListener(SESSION_CHANGE_EVENT, update);
+      window.removeEventListener("online", update);
     };
   }, []);
   return entitlement;

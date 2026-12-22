@@ -8,7 +8,7 @@ import { APPOINTMENT_KIND_LABELS } from "./tipos";
 
 /** Escapa el texto según el apartado 3.3.11 del RFC 5545. */
 export function escapeIcsText(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  return value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 }
 
 /** Corta las líneas a 75 octetos como pide el RFC (apartado 3.1). */

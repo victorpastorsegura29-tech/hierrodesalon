@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import { FileDown, PackagePlus, PenLine, Plus, Trash2, Unlock } from "lucide-react";
+import { SaveError, saveFile } from "@/app/documentos/descargar";
 import { TextAreaField, TextField } from "@/components/agenda/campos";
 import { MeasureField } from "@/components/calculadora/measure-field";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
@@ -16,6 +17,7 @@ import { SendButton } from "@/components/compartir/send-button";
 import { ProjectSelect } from "@/components/proyectos/project-select";
 import { SignaturePad } from "@/components/partes/signature-pad";
 import { Button } from "@/components/ui/button";
+import { DeleteButton } from "@/components/ui/delete-button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { todayIso } from "@/lib/agenda/fechas";
@@ -161,6 +163,7 @@ function PartesEditor() {
   const [signer, setSigner] = useState("");
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   // Sube cuando llega de la cuenta una versión más nueva del parte abierto: los campos vuelven a leer sus valores
   const [revision, setRevision] = useState(0);
   const sync = useListSync(workOrdersAdapter);
@@ -293,18 +296,13 @@ function PartesEditor() {
   };
 
   const downloadPdf = async () => {
+    setPdfError(null);
     setDownloading(true);
     try {
       const bytes = await buildPdf();
-      const blob = new Blob([bytes.slice().buffer], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `parte-${order.number}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      await saveFile(`parte-${order.number}.pdf`, new Blob([bytes.slice().buffer], { type: "application/pdf" }));
+    } catch (cause) {
+      setPdfError(cause instanceof SaveError ? cause.message : "No se ha podido preparar el PDF. Comprueba la conexión y vuelve a pulsar.");
     } finally {
       setDownloading(false);
     }
@@ -687,6 +685,11 @@ function PartesEditor() {
               <FileDown aria-hidden />
               Descargar el parte en PDF
             </Button>
+            {pdfError ? (
+              <p role="alert" className="text-sm font-medium text-bad-text">
+                {pdfError}
+              </p>
+            ) : null}
             <SendButton
               block
               label="Enviar el parte"
@@ -694,10 +697,7 @@ function PartesEditor() {
               text={workOrderShareText({ client: order.client, number: order.number, signed })}
               stamp={order.updatedAt}
             />
-            <Button variant="ghost" block onClick={deleteOrder}>
-              <Trash2 aria-hidden />
-              Borrar este parte
-            </Button>
+            <DeleteButton key={order.id} block label="Borrar este parte" confirmLabel={signed ? "Está firmado: pulsa otra vez para borrarlo" : undefined} onConfirm={deleteOrder} />
             {/* Un parte nuevo sin tocar aún no está guardado en ningún sitio: no se dice nada */}
             {isoAt(order.updatedAt) > NEVER && saveError === null ? (
               <SyncNote sync={sync} item={order} words={WORDS} unsaved={orders.find((item) => item.id === order.id)?.updatedAt !== order.updatedAt} />

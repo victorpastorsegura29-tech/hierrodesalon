@@ -112,6 +112,8 @@ export function parseMoney(value: Cell, style: DecimalStyle = "comma"): number |
 /** «Precio por»: 1, 100 (C, cien) o 1.000 (M, mil). */
 export function parsePer(value: Cell): number | null {
   if (typeof value === "number") return value > 0 && value <= 100_000 ? value : null;
+  // «m» en minúscula es metro; «M», mil
+  if (/^m\.?$/.test(value.trim())) return 1;
   const text = searchText(value).replace(/[\s.]/g, "");
   if (text === "") return null;
   if (/^(c|cien|100u?|100uds?|100m)$/.test(text)) return 100;

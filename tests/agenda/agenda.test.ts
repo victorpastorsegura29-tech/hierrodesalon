@@ -160,7 +160,7 @@ describe("avisos", () => {
 
 describe("ics", () => {
   it("escapa comas, puntos y coma y saltos de línea", () => {
-    expect(escapeIcsText("a,b;c\nd")).toBe("a\\,b\;c\\nd");
+    expect(escapeIcsText("a,b;c\nd")).toBe("a\\,b\\;c\\nd");
   });
   it("corta líneas largas sin romper letras con tilde", () => {
     const folded = foldIcsLine(`DESCRIPTION:${"ñ".repeat(80)}`);

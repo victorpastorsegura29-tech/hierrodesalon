@@ -13,6 +13,7 @@
 import { parseTrader, type TraderDetails } from "./desistimiento";
 import type { BudgetChapter, BudgetUnit } from "./presupuesto";
 import { defaultPrice, MAX_CONDITIONS } from "./presupuesto";
+import { roundCents } from "./redondeo";
 
 export type Prices = Record<string, number>;
 
@@ -224,11 +225,9 @@ const ALIAS_IDS: string[] = [
 // Precios
 // ---------------------------------------------------------------------------
 
-const cents = (value: number) => Math.round(value * 100) / 100;
-
 /** Precio de venta que sale de una compra con el margen, redondeado a céntimos (como sale en el PDF). */
 export function saleFromCost(cost: number, marginPercent: number): number {
-  return cents(cost * (1 + marginPercent / 100));
+  return roundCents(cost * (1 + marginPercent / 100));
 }
 
 export type PriceOrigin =

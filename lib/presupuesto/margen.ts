@@ -14,8 +14,7 @@
 
 import { canonicalPriceId, findArticle, type CatalogData, type Prices } from "./catalogo";
 import { deliverableBudget, type Budget, type BudgetCosts, type BudgetLine } from "./presupuesto";
-
-const cents = (value: number) => Math.round(value * 100) / 100;
+import { roundCents } from "./redondeo";
 
 export interface LineCost {
   line: BudgetLine;
@@ -70,21 +69,21 @@ export function budgetMargin(budget: Budget, costs: BudgetCosts, prices: Readonl
     .map((line): LineCost => {
       const written = costs.lines[line.id];
       const unitCost = written ?? catalogCost(line, prices, catalog);
-      const cost = unitCost === null ? null : cents(unitCost * line.quantity);
+      const cost = unitCost === null ? null : roundCents(unitCost * line.quantity);
       return {
         line,
         unitCost,
         from: written !== undefined ? "escrito" : unitCost !== null ? "catalogo" : "sin-coste",
         cost,
-        profit: cost === null ? null : cents(line.amount - cost),
+        profit: cost === null ? null : roundCents(line.amount - cost),
       };
     });
-  const labourSale = cents(all.filter(isLabour).reduce((sum, line) => sum + line.amount, 0));
-  const labourCost = costs.hours !== null && costs.hourCost !== null ? cents(costs.hours * costs.hourCost) : null;
-  const materialCost = cents(lines.reduce((sum, item) => sum + (item.cost ?? 0), 0));
+  const labourSale = roundCents(all.filter(isLabour).reduce((sum, line) => sum + line.amount, 0));
+  const labourCost = costs.hours !== null && costs.hourCost !== null ? roundCents(costs.hours * costs.hourCost) : null;
+  const materialCost = roundCents(lines.reduce((sum, item) => sum + (item.cost ?? 0), 0));
   const other = costs.other ?? 0;
-  const totalCost = cents(materialCost + (labourCost ?? 0) + other);
-  const profit = cents(sale - totalCost);
+  const totalCost = roundCents(materialCost + (labourCost ?? 0) + other);
+  const profit = roundCents(sale - totalCost);
   const unknown = lines.filter((item) => item.cost === null && item.line.amount > 0);
   return {
     lines,
@@ -97,7 +96,7 @@ export function budgetMargin(budget: Budget, costs: BudgetCosts, prices: Readonl
     profit,
     marginOnSale: sale > 0 ? (profit / sale) * 100 : null,
     marginOnCost: totalCost > 0 ? (profit / totalCost) * 100 : null,
-    withoutCost: { count: unknown.length, sale: cents(unknown.reduce((sum, item) => sum + item.line.amount, 0)) },
+    withoutCost: { count: unknown.length, sale: roundCents(unknown.reduce((sum, item) => sum + item.line.amount, 0)) },
     labourMissing: labourSale > 0 && labourCost === null,
     hasCosts: lines.some((item) => item.cost !== null) || labourCost !== null || other > 0,
   };

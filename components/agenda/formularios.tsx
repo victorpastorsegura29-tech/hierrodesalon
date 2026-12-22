@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Trash2 } from "lucide-react";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
 import { Button } from "@/components/ui/button";
+import { DeleteButton } from "@/components/ui/delete-button";
 import { newId } from "@/lib/agenda/almacen";
 import { isIsoDate, todayIso } from "@/lib/agenda/fechas";
 import { initialInspection } from "@/lib/agenda/inspecciones";
@@ -22,23 +22,6 @@ import { parseDecimal } from "@/lib/formato";
 import { INSTALLATION_KINDS, type InstallationKind } from "@/lib/normativa/itc-bt-05";
 import { FormError, TextAreaField, TextField } from "./campos";
 import { Sheet } from "./hoja";
-
-/** Botón de borrar en dos pasos, sin ventanas del navegador. */
-export function DeleteButton({ onConfirm, label = "Borrar" }: { onConfirm: () => void; label?: string }) {
-  const [armed, setArmed] = useState(false);
-  return (
-    <Button
-      variant="ghost"
-      size="compact"
-      className="text-bad-text hover:bg-bad-soft"
-      onClick={() => (armed ? onConfirm() : setArmed(true))}
-      onBlur={() => setArmed(false)}
-    >
-      <Trash2 aria-hidden />
-      {armed ? "Pulsa otra vez para borrar" : label}
-    </Button>
-  );
-}
 
 // ---------------------------------------------------------------- Cliente
 
@@ -93,7 +76,7 @@ export function ClientForm({
           </Button>
           {onDelete ? (
             <div className="ml-auto">
-              <DeleteButton onConfirm={onDelete} label="Borrar cliente" />
+              <DeleteButton size="compact" className="text-bad-text hover:bg-bad-soft" onConfirm={onDelete} label="Borrar cliente" />
             </div>
           ) : null}
         </>
@@ -200,7 +183,7 @@ export function InstallationForm({
           </Button>
           {onDelete ? (
             <div className="ml-auto">
-              <DeleteButton onConfirm={onDelete} label="Borrar instalación" />
+              <DeleteButton size="compact" className="text-bad-text hover:bg-bad-soft" onConfirm={onDelete} label="Borrar instalación" />
             </div>
           ) : null}
         </>
@@ -397,7 +380,7 @@ export function AppointmentForm({
           </Button>
           {onDelete ? (
             <div className="ml-auto">
-              <DeleteButton onConfirm={onDelete} label="Borrar cita" />
+              <DeleteButton size="compact" className="text-bad-text hover:bg-bad-soft" onConfirm={onDelete} label="Borrar cita" />
             </div>
           ) : null}
         </>

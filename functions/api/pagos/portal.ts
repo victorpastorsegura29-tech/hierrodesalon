@@ -1,5 +1,5 @@
 // Función de Cloudflare Pages: abre el portal de cliente de Stripe (cambiar
-// tarjeta, cambiar de plan, cancelar, descargar recibos). Responde en /api/pagos/portal.
+// tarjeta, cancelar, descargar recibos). Responde en /api/pagos/portal.
 
 import {
   getBillingProfile,

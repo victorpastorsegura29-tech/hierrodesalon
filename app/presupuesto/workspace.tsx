@@ -10,7 +10,7 @@
 // cliente y, si lo firma, su aceptación: firmado, ya no se cambia. También
 // aquí: duplicar, plantillas y los costes, que solo ve el instalador.
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { BookOpen, Copy, FileDown, FileSpreadsheet, LayoutTemplate, PackageSearch, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
@@ -27,6 +27,7 @@ import { BudgetTemplates } from "@/components/presupuesto/templates";
 import { useTariff, type BudgetStart } from "@/components/presupuesto/use-tariff";
 import { ProjectSelect } from "@/components/proyectos/project-select";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { DeleteButton } from "@/components/ui/delete-button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NumberInput, TextInput } from "@/app/documentos/campos";
@@ -315,7 +316,8 @@ function Editor() {
     }, 400);
     return () => window.clearTimeout(timer);
   }, [budget, saveBudget]);
-  useEffect(() => {
+  // Antes de que aparezca la página siguiente: con useEffect, en un móvil lento, se guardaba un instante después
+  useLayoutEffect(() => {
     const flush = () => {
       const pending = unsaved.current;
       unsaved.current = null;
@@ -938,10 +940,7 @@ function Editor() {
         </dl>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           {saved ? (
-            <Button variant="ghost" onClick={remove}>
-              <Trash2 aria-hidden />
-              Borrar este presupuesto
-            </Button>
+            <DeleteButton key={budget.id} label="Borrar este presupuesto" confirmLabel={isSigned(budget) ? "Está firmado: pulsa otra vez para borrarlo" : undefined} onConfirm={remove} />
           ) : null}
           {empty ? null : (
             <Button variant="ghost" onClick={duplicate}>

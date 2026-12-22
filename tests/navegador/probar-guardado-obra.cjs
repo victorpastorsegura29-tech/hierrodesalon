@@ -61,7 +61,10 @@ async function interruptions(page) {
       await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
       assert.equal((await read(page, key)).length, 2);
       await field.fill("Para borrar");
+      // Borrar pide pulsar dos veces: con una, sigue ahí
       await button(page, remove).click();
+      assert.equal((await read(page, key)).length, 2);
+      await button(page, "Pulsa otra vez para borrar").click();
       await page.reload();
       const remaining = await read(page, key);
       assert.equal(remaining.length, 1);

@@ -50,6 +50,7 @@ describe("números de las tarifas", () => {
     expect(parsePer("100")).toBe(100);
     expect(parsePer("C")).toBe(100);
     expect(parsePer("M")).toBe(1000);
+    expect(parsePer("m")).toBe(1);
     expect(parsePer("1.000")).toBe(1000);
     expect(parsePer("ud")).toBe(1);
     expect(parsePer(1000)).toBe(1000);

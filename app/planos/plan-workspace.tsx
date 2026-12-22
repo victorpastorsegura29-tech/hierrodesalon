@@ -407,9 +407,10 @@ export function PlanWorkspace() {
         if (limitsActive()) {
           const adding = mode === "add" && files.length > 0 && !fromExample;
           if (chosen.length > 1 || adding) {
-            const { fullPlans } = await loadEntitlement();
+            const { fullPlans, unknown } = await loadEntitlement();
             if (!fullPlans) {
-              setPlanBlocked("building");
+              // Si no se ha podido preguntar por el plan, se dice eso y no que le falta
+              setPlanBlocked(unknown ? "error" : "building");
               return;
             }
           }
