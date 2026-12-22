@@ -6,7 +6,7 @@ import { BlockLibrary } from "./biblioteca";
 const path = "/planos/bloques";
 
 const description =
-  "Bloques DXF gratis de electricidad y telecomunicaciones (enchufes, luces, mecanismos, tomas RTV, RJ45, PAU, CGP y recintos) que la medición sobre plano reconoce siempre.";
+  "Bloques DXF gratis de electricidad y teleco (enchufes, luces, mecanismos, tomas RTV, RJ45, PAU, CGP) que la medición sobre plano reconoce siempre.";
 
 export const metadata: Metadata = {
   // Menos de 60 caracteres con el nombre del sitio

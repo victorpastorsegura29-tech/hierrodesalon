@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { EmailLink } from "@/components/legal/email-link";
 import { owner, siteConfig } from "@/config/sitio";
 
 export const metadata: Metadata = {
@@ -30,9 +31,7 @@ function Section({ id, title, children }: { id?: string; title: string; children
 
 export default function PrivacidadPage() {
   const contact = owner.contactEmail ? (
-    <a href={`mailto:${owner.contactEmail}`} className="text-foreground underline underline-offset-4">
-      {owner.contactEmail}
-    </a>
+    <EmailLink address={owner.contactEmail} className="text-foreground underline underline-offset-4" />
   ) : (
     <OwnerField value={null} missing="Pendiente: correo de contacto" />
   );

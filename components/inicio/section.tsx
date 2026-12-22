@@ -4,8 +4,8 @@ import { cn } from "@/lib/utils";
 
 interface SectionProps {
   id?: string;
-  /** Rótulo pequeño en monoespaciada, junto a la regla. */
-  eyebrow: string;
+  /** Rótulo pequeño en monoespaciada, junto a la regla. Solo si dice algo que el título no dice. */
+  eyebrow?: string;
   title: string;
   intro?: ReactNode;
   /** Número de la sección ("01"). Solo si las secciones siguen un orden real. */
@@ -15,9 +15,9 @@ interface SectionProps {
 }
 
 /**
- * Sección de la portada. La cabecera es como la de un plano: rótulo en
- * monoespaciada y una regla con marcas cada 12 px hasta el margen; debajo, el
- * título en Archivo y la entradilla.
+ * Sección de la portada. La cabecera es como la de un plano: una regla con
+ * marcas cada 12 px hasta el margen (con el rótulo en monoespaciada delante, si
+ * lo hay); debajo, el título en Archivo y la entradilla.
  */
 export function Section({ id, eyebrow, title, intro, number, children, className }: SectionProps) {
   return (
@@ -28,7 +28,7 @@ export function Section({ id, eyebrow, title, intro, number, children, className
             {number ? (
               <span className="font-mono text-xs leading-none tracking-[0.1em] text-muted-foreground">{number}</span>
             ) : null}
-            <p className="label-instrument leading-none text-foreground">{eyebrow}</p>
+            {eyebrow ? <p className="label-instrument leading-none text-foreground">{eyebrow}</p> : null}
             <span aria-hidden className="ruler flex-1" />
           </div>
           <h2

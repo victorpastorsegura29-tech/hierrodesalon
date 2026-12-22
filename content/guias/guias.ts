@@ -85,7 +85,7 @@ export const guides: GuideEntry[] = [
   {
     slug: "caida-de-tension-cable-2-5-mm2",
     title: "Caída de tensión de un cable de 2,5\u00a0mm²: tabla por metros",
-    metaTitle: "Caída de tensión cable 2,5 mm²: tabla por metros",
+    metaTitle: "Caída de tensión cable 2,5 mm² por metros",
     description:
       `Cuánto cae la tensión en un cable de 2,5 mm² a 10, 20, 30, 40 y 50 m con 10 y 16 A, y hasta qué longitud cumple el ${dwellingLimit} % de una vivienda.`,
     category: "electricidad",
@@ -116,6 +116,17 @@ export const guides: GuideEntry[] = [
     updated: "2026-12-16",
   },
   {
+    slug: "cuadro-electrico-vivienda-que-lleva",
+    title: "Cuadro eléctrico de una vivienda: qué lleva, dónde va y cuántos diferenciales",
+    metaTitle: "Cuadro eléctrico de vivienda: qué lleva",
+    description:
+      "Qué lleva el cuadro de una vivienda (IGA, diferenciales y un PIA por circuito), a qué altura va, qué caja pide el REBT y qué pone la placa del instalador.",
+    category: "electricidad",
+    norm: "REBT · ITC-BT-17 · ITC-BT-25 · ITC-BT-26",
+    tool: { href: "/cuadro", label: "Montar y cablear mi cuadro" },
+    updated: "2026-12-22",
+  },
+  {
     slug: "prevision-de-cargas-edificio-viviendas",
     title: "Previsión de cargas de un edificio de viviendas: ejemplo resuelto",
     metaTitle: "Previsión de cargas de un edificio: ejemplo",
@@ -129,7 +140,7 @@ export const guides: GuideEntry[] = [
   {
     slug: "punto-de-recarga-coche-electrico-garaje",
     title: "Punto de recarga de coche eléctrico en el garaje: qué pide la ITC-BT-52",
-    metaTitle: "Recarga de coche eléctrico en garaje (ITC-BT-52)",
+    metaTitle: "Recarga de coche eléctrico en el garaje",
     description:
       "Potencias del circuito C13, sección mínima, caída de tensión, diferencial, tipo de conector y previsión de cargas para garajes, según la ITC-BT-52.",
     category: "electricidad",
@@ -160,6 +171,28 @@ export const guides: GuideEntry[] = [
     updated: "2026-12-16",
   },
   {
+    slug: "acta-de-pruebas-instalacion-electrica",
+    title: "Acta de pruebas de la instalación eléctrica: qué medir y con qué valores",
+    metaTitle: "Acta de pruebas eléctricas: qué medir",
+    description:
+      "Las pruebas antes de firmar el boletín: aislamiento, continuidad del conductor de protección, tierra y diferenciales, y lo que pide el REBT en cada una.",
+    category: "documentos",
+    norm: "REBT · ITC-BT-19 · ITC-BT-18 · ITC-BT-24",
+    tool: { href: "/acta-pruebas", label: "Hacer el acta en el móvil" },
+    updated: "2026-12-22",
+  },
+  {
+    slug: "parte-de-trabajo-electricista",
+    title: "Parte de trabajo del electricista: qué apuntar y cómo hacerlo firmar",
+    metaTitle: "Parte de trabajo del electricista: qué poner",
+    description:
+      "Qué apuntar en el parte de trabajo de una obra (lo hecho, lo pendiente, las horas y el material) y cómo hacer que el cliente lo firme en el móvil.",
+    category: "documentos",
+    norm: "Sin norma específica",
+    tool: { href: "/partes", label: "Hacer un parte con firma" },
+    updated: "2026-12-22",
+  },
+  {
     slug: "nivel-de-senal-tdt-en-la-toma",
     title: "Nivel de señal de TDT en la toma: mínimo y máximo",
     metaTitle: "Nivel de señal TDT en la toma: mínimo y máximo",
@@ -184,7 +217,7 @@ export const guides: GuideEntry[] = [
   {
     slug: "orientar-parabolica-astra-hispasat",
     title: "Orientar la parabólica a Astra e Hispasat: tabla por ciudades",
-    metaTitle: "Orientar parabólica a Astra e Hispasat por ciudad",
+    metaTitle: "Orientar parabólica a Astra e Hispasat",
     description:
       "Azimut, elevación y giro del LNB para apuntar a Astra 19,2° E e Hispasat 30° O desde las principales ciudades de España, calculados con la misma fórmula.",
     category: "telecomunicaciones",
@@ -207,6 +240,11 @@ export const guides: GuideEntry[] = [
 
 export function guidePath(guide: GuideEntry): string {
   return `${GUIDES_PATH}/${guide.slug}`;
+}
+
+/** Imagen al compartir de la guía (la genera scripts/og/generar-og.cjs en public/og/guias). */
+export function guideImagePath(guide: GuideEntry): string {
+  return `/og/guias/${guide.slug}.png`;
 }
 
 /** Guías que llevan a una herramienta (para enlazarlas desde su página). */

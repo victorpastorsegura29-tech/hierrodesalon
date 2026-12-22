@@ -2,11 +2,12 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import { JsonLd } from "@/components/confianza/json-ld";
+import { NormSources } from "@/components/confianza/norm-sources";
 import { NormTag } from "@/components/confianza/norm-tag";
 import { FaqList } from "@/components/inicio/faq-list";
 import { buttonVariants } from "@/components/ui/button";
 import { DISCLAIMER, siteConfig } from "@/config/sitio";
-import { GUIDE_CATEGORY_NAMES, GUIDES_PATH, guideDateLines, guidePath, guides, type GuideEntry } from "@/content/guias/guias";
+import { GUIDE_CATEGORY_NAMES, GUIDES_PATH, guideDateLines, guideImagePath, guidePath, guides, type GuideEntry } from "@/content/guias/guias";
 import type { Faq } from "@/content/preguntas";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +40,7 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
           mainEntityOfPage: url,
           inLanguage: "es",
           dateModified: guide.updated,
-          image: `${siteConfig.url}/opengraph-image.png`,
+          image: `${siteConfig.url}${guideImagePath(guide)}`,
           author: { "@type": "Organization", name: siteConfig.name, url: siteConfig.url },
           publisher: { "@type": "Organization", name: siteConfig.name, url: siteConfig.url },
         }}
@@ -90,6 +91,7 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
             </p>
           ))}
         </div>
+        <NormSources norm={guide.norm} className="mt-2" />
         <Link href={guide.tool.href} className={cn(buttonVariants(), "mt-6")}>
           {guide.tool.label}
           <ArrowRight aria-hidden className="size-4" />

@@ -30,7 +30,7 @@ const hasRealTables = NORMATIVE_AMPACITY_DATA.tables.length > 0;
 const useDemoTables = !hasRealTables && process.env.NODE_ENV === "development";
 
 export default function CableSectionPage() {
-  const related = calculators.filter((calculator) => ["E1", "E3", "E5"].includes(calculator.code));
+  const related = calculators.filter((calculator) => ["E1", "E11", "E5"].includes(calculator.code));
 
   return (
     <CalculatorPage

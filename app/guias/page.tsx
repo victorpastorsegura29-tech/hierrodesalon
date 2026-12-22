@@ -16,8 +16,7 @@ export default function GuiasPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
       <PageHeader
-        eyebrow="Guías"
-        title="Dudas de obra, resueltas con la norma delante"
+        title="Guías: dudas de obra resueltas con la norma delante"
         intro="Cada guía responde a una pregunta concreta, con las cifras sacadas de las mismas fórmulas que usan las calculadoras y el artículo del que salen."
       />
       {ORDER.map((category) => {

@@ -48,7 +48,9 @@ export function Hero() {
           {features.payments ? (
             <p className="mt-2 text-sm text-muted-foreground">Tu primer plano propio en 3D con cuenta gratuita.</p>
           ) : null}
-          <nav aria-label="Accesos rápidos" className="mt-5 grid grid-cols-2 gap-2">
+          {/* Solo en pantalla ancha: en el móvil empujaban el visor 3D fuera de la primera pantalla
+              y las mismas cuatro entradas están justo debajo, en «Por dónde empezar» */}
+          <nav aria-label="Accesos rápidos" className="mt-5 hidden grid-cols-2 gap-2 lg:grid">
             {quickLinks.map(({ href, label, icon: Icon }) => (
               <Link key={href} href={href} className="flex min-h-11 items-center gap-2 rounded-control border border-border bg-card px-3 text-sm font-medium hover:border-foreground">
                 <Icon aria-hidden className="size-4 shrink-0" />

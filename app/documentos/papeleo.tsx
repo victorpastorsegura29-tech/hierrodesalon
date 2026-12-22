@@ -6,8 +6,8 @@
 // apuntan en el acta de pruebas, que sale ya con los circuitos del expediente.
 
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { Calculator, ClipboardCheck, FileText, ScrollText } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ArrowRight, Calculator, ChevronDown, ClipboardCheck, FileText, ScrollText } from "lucide-react";
 import { statusMeta } from "@/components/calculadora/status";
 import { Button } from "@/components/ui/button";
 import type { ComplianceStatus } from "@/lib/calc/tipos";
@@ -29,6 +29,20 @@ const GROUP_NAMES: Record<FormSection, string> = {
   especiales: "Instalaciones especiales",
   verificaciones: "Pruebas (solo el boletín)",
   firma: "Firma",
+};
+
+/** Por dónde empezar un expediente nuevo, según el primer apartado al que le falta algo. */
+const START_WITH: Record<FormSection, string> = {
+  tipo: "la comunidad y la potencia",
+  titular: "los datos del titular",
+  emplazamiento: "la dirección de la instalación",
+  instalador: "los datos de tu empresa",
+  enlace: "la derivación individual",
+  cuadro: "el cuadro",
+  circuitos: "los circuitos",
+  especiales: "las instalaciones especiales",
+  verificaciones: "las pruebas",
+  firma: "la firma",
 };
 
 /** Presupuesto del mismo plano: el guardado o el que saldrá al abrirlo. */
@@ -62,6 +76,13 @@ export function PaperworkPanel({ missing, documentation, officialCertificate, bu
   const measurements = forCie.filter((item) => item.measurement);
   const project = documentation.document === "project";
 
+  // Expediente recién empezado (sin titular ni circuitos y sin plano): en vez de
+  // todas las casillas, un solo botón para empezar y la lista plegada.
+  const fresh = !plan && missing.some((item) => item.key === "holder.name") && missing.some((item) => item.key === "circuits");
+  const [listOpen, setListOpen] = useState(false);
+  const showList = !fresh || listOpen;
+  const firstItem = missing[0];
+
   // Lo que falta, por apartados y en el orden del formulario
   const groups: Array<{ section: FormSection; items: MissingItem[] }> = [];
   for (const item of missing) {
@@ -84,7 +105,9 @@ export function PaperworkPanel({ missing, documentation, officialCertificate, bu
           ) : null}
         </h2>
         <p className="text-sm text-muted-foreground">
-          {missing.length === 0 ? "No falta ningún dato." : `Falta${missing.length === 1 ? "" : "n"} ${missing.length} ${missing.length === 1 ? "dato" : "datos"}: pulsa uno para ir a su campo.`}
+          {missing.length === 0
+            ? "No falta ningún dato."
+            : `Falta${missing.length === 1 ? "" : "n"} ${missing.length} ${missing.length === 1 ? "dato" : "datos"}${showList ? ": pulsa uno para ir a su campo" : ""}.`}
         </p>
       </div>
 
@@ -124,8 +147,27 @@ export function PaperworkPanel({ missing, documentation, officialCertificate, bu
         />
       </ul>
 
-      {groups.length > 0 ? (
-        <div className="mt-4 space-y-2.5 border-t border-border pt-3.5">
+      {fresh && firstItem ? (
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3.5">
+          <Button variant="primary" size="compact" onClick={() => onJump(firstItem)}>
+            Empieza por {START_WITH[firstItem.section]}
+            <ArrowRight aria-hidden />
+          </Button>
+          <button
+            type="button"
+            aria-expanded={listOpen}
+            aria-controls="papeleo-lista"
+            onClick={() => setListOpen((open) => !open)}
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-foreground underline underline-offset-4"
+          >
+            {listOpen ? "Ocultar la lista" : `Ver los ${missing.length} datos que faltan`}
+            <ChevronDown aria-hidden className={cn("size-4 transition-transform", listOpen && "rotate-180")} />
+          </button>
+        </div>
+      ) : null}
+
+      {groups.length > 0 && showList ? (
+        <div id="papeleo-lista" className="mt-4 space-y-2.5 border-t border-border pt-3.5">
           {groups.map((group) => (
             <div key={group.section} className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-3">
               <p className="shrink-0 pt-2 text-sm font-semibold text-foreground sm:w-48">{GROUP_NAMES[group.section]}</p>

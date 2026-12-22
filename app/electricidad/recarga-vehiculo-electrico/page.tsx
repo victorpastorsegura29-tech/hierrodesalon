@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export default function EvChargingPage() {
-  const related = calculators.filter((calculator) => ["E4", "E1", "E5"].includes(calculator.code));
+  const related = calculators.filter((calculator) => ["E4", "E9", "E5"].includes(calculator.code));
 
   return (
     <CalculatorPage
