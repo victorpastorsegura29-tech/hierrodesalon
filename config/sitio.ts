@@ -30,6 +30,18 @@ export const owner = {
 };
 
 /**
+ * Título del titular, para Quiénes somos y las guías. Es formación, no una
+ * habilitación: no escribir «instalador habilitado» ni «revisión independiente».
+ * El superior no se pone como título hasta que lo tenga.
+ */
+export const ownerTraining = {
+  title: "Instalaciones Eléctricas y Automáticas",
+  studying: "Sistemas Electrotécnicos y Automatizados",
+  /** Título y su relación con el carné de baja tensión (disposición adicional tercera, apartado 4). */
+  source: { label: "Real Decreto 177/2008", href: "https://www.boe.es/buscar/doc.php?id=BOE-A-2008-3957" },
+} as const;
+
+/**
  * Interruptores de las partes que aún no están construidas. Mientras estén en
  * `false`, la web lo dice claramente ("Próximamente") en lugar de prometer
  * algo que todavía no funciona. Se activan al terminar cada fase.

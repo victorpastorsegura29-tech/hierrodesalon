@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
-import { siteConfig } from "@/config/sitio";
+import { owner, ownerTraining, siteConfig } from "@/config/sitio";
 
 export const metadata: Metadata = {
   title: "Quiénes somos",
@@ -25,6 +25,8 @@ const commitments = [
   },
 ];
 
+const textLink = "font-medium text-foreground underline underline-offset-4";
+
 export default function QuienesSomosPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
@@ -37,13 +39,42 @@ export default function QuienesSomosPage() {
 
       <div className="mt-6 grid gap-4 text-lg leading-relaxed text-pretty text-muted-foreground">
         <p>
-          Soy alumno de <strong className="font-semibold text-foreground">Sistemas Electrotécnicos y Automatizados</strong>.
+          Soy {owner.name ? <><strong className="font-semibold text-foreground">{owner.name}</strong>, </> : null}
+          técnico en <strong className="font-semibold text-foreground">{ownerTraining.title}</strong>, y estudio el grado
+          superior de {ownerTraining.studying}.
         </p>
         <p>
           Viendo lo difícil que se está volviendo el papeleo para los autónomos, he decidido crear {siteConfig.name}:
           una página para ayudar a la gente y afrontar nuevos retos.
         </p>
       </div>
+
+      <section aria-labelledby="quien-responde" className="mt-12">
+        <h2 id="quien-responde" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+          Quién responde de lo que lees
+        </h2>
+        <div className="mt-4 grid gap-4 leading-relaxed text-pretty text-muted-foreground">
+          <p>
+            Respondo yo de las calculadoras y de las guías. Mi título es de grado medio, y su formación garantiza el nivel
+            de conocimiento que se exige para el carné de instalador en baja tensión, según el{" "}
+            <a href={ownerTraining.source.href} target="_blank" rel="noopener noreferrer" className={textLink}>
+              {ownerTraining.source.label}
+            </a>
+            .
+          </p>
+          <p>
+            {siteConfig.name} no es una empresa instaladora: no hace obras ni firma memorias o certificados. Los firma quien
+            hace la instalación, que es quien debe comprobar los datos antes de presentarlos.
+          </p>
+          <p>
+            Si ves un error,{" "}
+            <Link href="/contacto" className={textLink}>
+              dímelo
+            </Link>{" "}
+            y lo compruebo con la norma delante.
+          </p>
+        </div>
+      </section>
 
       <section aria-labelledby="compromisos" className="mt-12">
         <h2 id="compromisos" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">

@@ -6,7 +6,7 @@ import { NormSources } from "@/components/confianza/norm-sources";
 import { NormTag } from "@/components/confianza/norm-tag";
 import { FaqList } from "@/components/inicio/faq-list";
 import { buttonVariants } from "@/components/ui/button";
-import { DISCLAIMER, siteConfig } from "@/config/sitio";
+import { DISCLAIMER, owner, ownerTraining, siteConfig } from "@/config/sitio";
 import { GUIDE_CATEGORY_NAMES, GUIDES_PATH, guideDateLines, guideImagePath, guidePath, guides, type GuideEntry } from "@/content/guias/guias";
 import type { Faq } from "@/content/preguntas";
 import { cn } from "@/lib/utils";
@@ -92,6 +92,15 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
           ))}
         </div>
         <NormSources norm={guide.norm} className="mt-2" />
+        {owner.name ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Responsable:{" "}
+            <Link href="/quienes-somos" className="font-medium text-foreground underline underline-offset-4">
+              {owner.name}
+            </Link>
+            , técnico en {ownerTraining.title}
+          </p>
+        ) : null}
         <Link href={guide.tool.href} className={cn(buttonVariants(), "mt-6")}>
           {guide.tool.label}
           <ArrowRight aria-hidden className="size-4" />
