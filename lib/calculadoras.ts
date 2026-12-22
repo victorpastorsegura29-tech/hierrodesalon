@@ -84,7 +84,7 @@ export const calculators: CalculatorEntry[] = [
     norm: "REBT · ITC-BT-19",
     icon: "voltage-drop",
     available: true,
-    keywords: ["cdt", "voltios", "porcentaje", "linea", "derivacion individual"],
+    keywords: ["lga", "linea general de alimentacion", "cdt", "voltios", "porcentaje", "linea", "derivacion individual"],
   },
   {
     code: "E2",
@@ -96,7 +96,7 @@ export const calculators: CalculatorEntry[] = [
     norm: "REBT · ITC-BT-19",
     icon: "cable",
     available: cableSectionAvailable,
-    keywords: ["conductor", "mm2", "intensidad admisible", "magnetotermico"],
+    keywords: ["automatico", "conductor", "mm2", "intensidad admisible", "magnetotermico"],
   },
   {
     code: "E3",
@@ -108,7 +108,7 @@ export const calculators: CalculatorEntry[] = [
     norm: "Fórmulas generales",
     icon: "power",
     available: true,
-    keywords: ["amperios", "vatios", "kw", "watios", "cos phi", "conversor"],
+    keywords: ["motor", "amperios", "vatios", "kw", "watios", "cos phi", "conversor"],
   },
   {
     code: "E4",
@@ -120,7 +120,7 @@ export const calculators: CalculatorEntry[] = [
     norm: "REBT · ITC-BT-10",
     icon: "loads",
     available: true,
-    keywords: ["electrificacion", "basica", "elevada", "simultaneidad", "edificio"],
+    keywords: ["icp", "potencia contratada", "ascensor", "local", "electrificacion", "basica", "elevada", "simultaneidad", "edificio"],
   },
   {
     code: "E5",
@@ -132,7 +132,7 @@ export const calculators: CalculatorEntry[] = [
     norm: "REBT · ITC-BT-25",
     icon: "circuits",
     available: true,
-    keywords: ["c1", "c2", "c3", "c4", "c5", "cuadro", "diferencial", "pia"],
+    keywords: ["automatico", "aire acondicionado", "termo", "vitroceramica", "c1", "c2", "c3", "c4", "c5", "cuadro", "diferencial", "pia"],
   },
   {
     code: "E8",
@@ -216,7 +216,7 @@ export const calculators: CalculatorEntry[] = [
     norm: "RD 244/2019 · ITC-BT-40",
     icon: "solar",
     available: true,
-    keywords: ["fotovoltaica", "placas solares", "paneles", "inversor", "excedentes", "compensacion", "bateria", "kwp"],
+    keywords: ["factura de luz", "fotovoltaica", "placas solares", "paneles", "inversor", "excedentes", "compensacion", "bateria", "kwp"],
   },
   {
     code: "T1",
@@ -240,7 +240,7 @@ export const calculators: CalculatorEntry[] = [
     norm: "ICT · RD 346/2011",
     icon: "outlets",
     available: true,
-    keywords: ["rj45", "coaxial", "pau", "registro", "estancias", "base de acceso"],
+    keywords: ["fibra optica", "rj45", "coaxial", "pau", "registro", "estancias", "base de acceso"],
   },
   {
     code: "T3",
@@ -307,17 +307,36 @@ export function normalizeSearch(text: string): string {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
+    .replace(/[µμ]/g, "u")
+    .replace(/²/g, "2")
+    .replace(/(\d),(\d)/g, "$1.$2")
+    .replace(/\b([a-z])\.\s*([a-z])\.\s*([a-z])\b\.?/g, "$1$2$3")
     .trim();
+}
+
+/** Las siglas y códigos se buscan completos para distinguir CIE de superficie y C1 de C13. */
+export function matchesSearch(text: string, terms: string[]): boolean {
+  const words = searchTerms(text);
+  return terms.every((term) => {
+    if (/^(cie|icc|icp|lga|iga|pia|ict|mtd|ve|[cet]\d+)$/.test(term)) return words.includes(term);
+    return words.some((word) => word.startsWith(term));
+  });
+}
+
+export function searchTerms(query: string): string[] {
+  return normalizeSearch(query).match(/[a-z0-9]+(?:\.[0-9]+)?/g) ?? [];
 }
 
 /** Busca calculadoras por nombre, descripción, norma o palabras clave. */
 export function searchCalculators(query: string): CalculatorEntry[] {
-  const terms = normalizeSearch(query).split(/\s+/).filter(Boolean);
+  const terms = searchTerms(query);
   if (terms.length === 0) return calculators;
   return calculators.filter((entry) => {
-    const haystack = normalizeSearch(
-      [entry.name, entry.title, entry.description, entry.norm, entry.code, ...entry.keywords].join(" "),
-    );
-    return terms.every((term) => haystack.includes(term));
+    const text = [entry.name, entry.title, entry.description, entry.norm, entry.code, ...entry.keywords].join(" ");
+    // Una sección escrita junto a «cable» indica qué herramienta abrir, no un valor calculado.
+    const queryTerms = entry.code === "E2" && terms.includes("cable")
+      ? terms.filter((term) => !/^\d+(?:\.\d+)?(?:mm2?)?$/.test(term))
+      : terms;
+    return matchesSearch(text, queryTerms);
   });
 }
