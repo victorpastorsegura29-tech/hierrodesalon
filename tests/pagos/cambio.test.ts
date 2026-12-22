@@ -275,7 +275,8 @@ describe("piezas", () => {
     // Pro a 9,90 € pagado por 31 días, cambio al décimo; el IVA del 21 % va dentro de cada línea
     const at = 1798798900;
     const real: UpgradeableSubscription = { ...subscription, periodStart: 1797934900, periodEnd: 1800613300 };
-    const preview = { amount_due: 474, lines: { data: [line(-671), line(1145)] } };
+    const realLine = (amount: number) => ({ amount, parent: { subscription_item_details: { proration: true } } });
+    const preview = { amount_due: 474, lines: { data: [realLine(-671), realLine(1145)] } };
     expect(quoteFromPreview(preview, real, 1690, at)).toEqual({ dueCents: 474, chargeCents: 1145, creditCents: 671, renewalCents: 1690, interval: "month", periodEnd: 1800613300, ends: false, at });
     const left = (real.periodEnd - at) / (real.periodEnd - real.periodStart);
     expect([Math.round(990 * left), Math.round(1690 * left)]).toEqual([671, 1145]);
