@@ -5,11 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Calculator, Copy, FileDown, Tags } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
+import { SendButton } from "@/components/compartir/send-button";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SaveError, saveFile } from "@/app/documentos/descargar";
 import { todayIso } from "@/lib/agenda/fechas";
+import { pdfFile } from "@/lib/compartir/archivo";
+import { panelShareText } from "@/lib/compartir/textos";
 import type { Check } from "@/lib/cuadro/comprobar";
 import { budgetFromPanel, labelsLink } from "@/lib/cuadro/entrega";
 import { enclosureLine, materialLines, recommendEnclosure } from "@/lib/cuadro/material";
@@ -88,13 +91,17 @@ export function Delivery({ name, ownName, panel, wires, checks, tally, breakerMo
   const advice = recommendEnclosure(panel, breakerModules);
   const unfinished = tally.verdict === "sin-cablear" || tally.verdict === "faltan-cables";
 
+  // La librería de PDF pesa mucho: se descarga al pedir el PDF, no al abrir la página
+  const buildPdf = async () => {
+    const { cuadroPdf } = await import("@/lib/cuadro/pdf");
+    return cuadroPdf({ name, panel, wires, checks, breakerModules, date: new Date(), branding });
+  };
+
   const downloadPdf = async () => {
     setError(null);
     setBusy(true);
     try {
-      // La librería de PDF pesa mucho: se descarga al pedir el PDF, no al abrir la página
-      const { cuadroPdf } = await import("@/lib/cuadro/pdf");
-      const bytes = await cuadroPdf({ name, panel, wires, checks, breakerModules, date: new Date(), branding });
+      const bytes = await buildPdf();
       await saveFile(`${fileBase(name)}.pdf`, new Blob([bytes as BlobPart], { type: "application/pdf" }));
     } catch (cause) {
       setError(cause instanceof SaveError ? cause.message : "No se ha podido preparar el PDF. Vuelve a pulsar.");
@@ -164,6 +171,14 @@ export function Delivery({ name, ownName, panel, wires, checks, tally, breakerMo
             <FileDown aria-hidden />
             Hoja del cuadro (PDF)
           </Button>
+          <SendButton
+            block
+            label="Enviar la hoja"
+            className="mt-2"
+            prepare={async () => pdfFile(await buildPdf(), `${fileBase(name)}.pdf`)}
+            text={panelShareText(ownName || name)}
+            stamp={`${name}|${wires.length}|${tally.verdict}|${tally.failures}|${breakerModules}`}
+          />
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
             Circuitos, material, comprobación y esquema tal como lo has cableado, para dejárselo al cliente.{" "}
             {branding.own ? "Sale con tu logo y tus datos de empresa." : "Sale con la marca de InstalaCalc al pie; con Pro, con tu logo."}

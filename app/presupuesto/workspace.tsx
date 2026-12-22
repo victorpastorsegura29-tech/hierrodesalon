@@ -12,6 +12,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import Link from "next/link";
 import { BookOpen, FileDown, FileSpreadsheet, PackageSearch, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
+import { SendButton } from "@/components/compartir/send-button";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { LocalSaveNotice } from "@/components/nube/local-save-notice";
 import { OtherAccountNotice, SyncNote, type SyncWords } from "@/components/nube/sync-note";
@@ -26,6 +27,8 @@ import { NumberInput, TextInput } from "@/app/documentos/campos";
 import { SaveError, saveFile } from "@/app/documentos/descargar";
 import { csvNumber, toCsvText } from "@/app/planos/descargar";
 import { todayIso } from "@/lib/agenda/fechas";
+import { pdfFile } from "@/lib/compartir/archivo";
+import { budgetShareText } from "@/lib/compartir/textos";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { formatNumber } from "@/lib/formato";
@@ -495,13 +498,17 @@ function Editor() {
       .replace(/^-+|-+$/g, "") || budget.date
   }`;
 
+  // La librería de PDF pesa mucho: se descarga al pedir el PDF, no al abrir la página.
+  const buildPdf = async () => {
+    const { budgetPdf } = await import("@/lib/presupuesto/pdf");
+    return budgetPdf({ budget: totals, settings, extract, date: new Date(`${budget.date}T12:00:00`), issuer, branding });
+  };
+
   const downloadPdf = async () => {
     setError(null);
     setSaving(true);
     try {
-      // La librería de PDF pesa mucho: se descarga al pedir el PDF, no al abrir la página.
-      const { budgetPdf } = await import("@/lib/presupuesto/pdf");
-      const bytes = await budgetPdf({ budget: totals, settings, extract, date: new Date(`${budget.date}T12:00:00`), issuer, branding });
+      const bytes = await buildPdf();
       await saveFile(`${fileBase}.pdf`, new Blob([bytes as BlobPart], { type: "application/pdf" }));
     } catch (cause) {
       setError(cause instanceof SaveError ? cause.message : "No se ha podido preparar el PDF.");
@@ -796,6 +803,12 @@ function Editor() {
             <FileSpreadsheet aria-hidden />
             Hoja de cálculo
           </Button>
+          <SendButton
+            prepare={async () => pdfFile(await buildPdf(), `${fileBase}.pdf`)}
+            text={budgetShareText(settings)}
+            stamp={budget.updatedAt}
+            disabled={empty}
+          />
           <Button variant="accent" onClick={downloadPdf} loading={saving} disabled={empty}>
             <FileDown aria-hidden />
             Descargar PDF

@@ -5,14 +5,21 @@
 // salen del mismo modelo de página, así que coinciden.
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Download, Maximize2, Minimize2 } from "lucide-react";
+import { Download, Maximize2, Minimize2, Send } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
+import { useCanShareFiles } from "@/components/compartir/send-button";
 import { LimitNotice } from "@/components/cuentas/limites";
+import { useAccount } from "@/components/cuentas/use-account";
 import { Button } from "@/components/ui/button";
+import { FREE_MONTHLY_DOCUMENTS } from "@/config/planes";
+import { pdfFile, shareFile } from "@/lib/compartir/archivo";
+import { dossierShareText } from "@/lib/compartir/textos";
 import { refreshAccount } from "@/lib/cuentas/cuenta";
-import { limitsActive, requestDocument, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
+import { limitsActive, loadFreeDocumentsUsed, requestDocument, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
+import { storedUser } from "@/lib/cuentas/sesion-local";
+import { identityFields, needsConfirmation, rememberDownload, wasDownloaded } from "@/lib/documentos/descargas";
 import { buildDocuments, templateFiles, type DocumentSet } from "@/lib/documentos/documentos";
 import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
 import type { DocFile } from "@/lib/documentos/pagina";
@@ -50,6 +57,37 @@ function allowanceText(result: Extract<LimitResult, { ok: true }>): string | nul
   return null;
 }
 
+/** Lo que se ha pedido: descargar o enviar, la memoria completa o la hoja que se ve. */
+interface Request {
+  ids: ReadonlyArray<TabId>;
+  fileName: string;
+  which: "all" | "one" | "share";
+}
+
+/** Una obra nueva a la espera de que se confirme antes de gastar un documento. */
+interface Pending extends Request {
+  /** Documentos gratis que quedan este mes; null si no se sabe. */
+  freeLeft: number | null;
+  /** Documentos sueltos que quedan; null si no se sabe. */
+  credits: number | null;
+}
+
+/** Qué gasta la descarga de una obra nueva, en una frase. */
+function costText(pending: Pending): string {
+  if (pending.freeLeft !== null && pending.freeLeft > 0) {
+    return `Es una obra nueva: gasta uno de los documentos gratis de este mes (te ${pending.freeLeft === 1 ? "queda 1" : `quedan ${pending.freeLeft}`}).`;
+  }
+  if (pending.freeLeft === 0 && pending.credits !== null && pending.credits > 0) {
+    return `Es una obra nueva: gasta un documento suelto (te ${pending.credits === 1 ? "queda 1" : `quedan ${pending.credits}`}).`;
+  }
+  return "Es una obra nueva: gasta un documento de tu plan.";
+}
+
+const RETRY_FREE = "Esta obra ya está contada: vuelve a pulsar y no se gasta otro documento.";
+
+/** Tiempo que vale un PDF ya hecho a la espera del segundo toque para enviarlo. */
+const READY_FOR_MS = 2 * 60_000;
+
 interface DocumentsViewProps {
   set: DocumentSet;
   dossier: Dossier;
@@ -74,7 +112,7 @@ const FILE_OF: Record<TabId, (set: DocumentSet) => DocFile> = {
 export function DocumentsView({ set, dossier, assetBase, logo = null, ownBranding = false, signedIn = false, className }: DocumentsViewProps) {
   const [tab, setTab] = useState<TabId>("mtd");
   const [expanded, setExpanded] = useState(false);
-  const [busy, setBusy] = useState<"all" | "one" | null>(null);
+  const [busy, setBusy] = useState<Request["which"] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<Extract<LimitResult, { ok: false }>["reason"] | null>(null);
   const [allowanceNote, setAllowanceNote] = useState<string | null>(null);
@@ -95,11 +133,79 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
     if (formFiles) keepFormsOffline(formFiles.split("\n"));
   }, [formFiles]);
 
-  const download = async (ids: ReadonlyArray<TabId>, fileName: string, which: "all" | "one") => {
-    setBusy(which);
+  const { account } = useAccount();
+  const canShare = useCanShareFiles();
+  const [pending, setPending] = useState<Pending | null>(null);
+  // PDF ya hecho cuando el navegador pidió un segundo toque para abrir el menú de enviar
+  const [shareReady, setShareReady] = useState<{ file: File; dossier: Dossier } | null>(null);
+  const confirmRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (pending) confirmRef.current?.focus();
+  }, [pending]);
+
+  useEffect(() => {
+    if (!shareReady) return;
+    const timer = window.setTimeout(() => setShareReady(null), READY_FOR_MS);
+    return () => window.clearTimeout(timer);
+  }, [shareReady]);
+
+  const resetMessages = () => {
     setError(null);
     setBlocked(null);
     setAllowanceNote(null);
+    setShareReady(null);
+  };
+
+  const shareText = dossierShareText("la memoria técnica", dossier.site.address);
+
+  const share = async (file: File) => {
+    const outcome = await shareFile(file, shareText);
+    if (outcome === "needs-tap") setShareReady({ file, dossier });
+    else {
+      setShareReady(null);
+      if (outcome === "failed") setError("No se ha podido abrir el menú para enviar. Descarga el PDF y adjúntalo.");
+    }
+  };
+
+  // Antes de gastar un documento en una obra nueva se enseña con qué datos se
+  // reconoce y se pide que se confirme. Las obras ya descargadas, los ejemplos,
+  // Pro y quien no ha entrado van directos (no gastan o no pagan por obra).
+  const start = async (request: Request) => {
+    resetMessages();
+    setPending(null);
+    const user = storedUser();
+    if (limitsActive() && !isExampleDossier(dossier) && user !== null) {
+      setBusy(request.which);
+      try {
+        const key = await sha256Hex(dossierIdentity(dossier));
+        const known = wasDownloaded(window.localStorage, user.id, key) || (account?.paidKeys.includes(key) ?? false);
+        if (needsConfirmation({ limitsOn: true, example: false, signedIn: true, pro: account?.pro ?? false, known })) {
+          const used = await loadFreeDocumentsUsed();
+          const freeLeft = used === null ? null : Math.max(0, FREE_MONTHLY_DOCUMENTS - used);
+          const credits = account ? account.credits : null;
+          // Sin nada que gastar no se pregunta: la base dirá que no y se enseña cómo seguir
+          if (!(freeLeft === 0 && credits === 0)) {
+            setPending({ ...request, freeLeft, credits });
+            return;
+          }
+        }
+      } catch {
+        // Si no se puede comprobar, se pregunta igual: mejor una pregunta de más que un documento gastado sin querer
+        setPending({ ...request, freeLeft: null, credits: null });
+        return;
+      } finally {
+        setBusy(null);
+      }
+    }
+    await run(request);
+  };
+
+  const run = async ({ ids, fileName, which }: Request) => {
+    setPending(null);
+    resetMessages();
+    setBusy(which);
+    let counted = false;
     try {
       // Con los pagos encendidos, cada expediente nuevo gasta uno de los
       // documentos del plan (los ejemplos no). Volver a descargarlo no gasta.
@@ -107,11 +213,15 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
       // lo que ya enseña la vista previa, salvo que esta descarga diga otra cosa.
       let own = ownBranding;
       if (limitsActive() && !isExampleDossier(dossier)) {
-        const allowance = await requestDocument(await sha256Hex(dossierIdentity(dossier)));
+        const key = await sha256Hex(dossierIdentity(dossier));
+        const allowance = await requestDocument(key);
         if (!allowance.ok) {
           setBlocked(allowance.reason);
           return;
         }
+        counted = true;
+        const user = storedUser();
+        if (user) rememberDownload(window.localStorage, user.id, key);
         // Un expediente nuevo sale con tu marca si se paga con el plan o con un
         // documento suelto. Uno que ya se descargó en Gratis y se vuelve a
         // descargar siendo Pro también: Pro incluye siempre tu logo.
@@ -138,14 +248,23 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
         },
         { author: dossier.installer.company || dossier.installer.installerName || undefined, subject: "Instalación eléctrica en baja tensión", unbranded: own },
       );
-      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      await saveFile(fileName, new Blob([buffer], { type: "application/pdf" }));
+      if (which === "share") await share(pdfFile(bytes, fileName));
+      else {
+        const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        await saveFile(fileName, new Blob([buffer], { type: "application/pdf" }));
+      }
     } catch (cause) {
-      setError(cause instanceof SaveError ? cause.message : "No se ha podido generar el PDF. Comprueba la conexión y vuelve a intentarlo.");
+      const message = cause instanceof SaveError ? cause.message : counted ? "No se ha podido crear el PDF." : "No se ha podido generar el PDF. Comprueba la conexión y vuelve a intentarlo.";
+      setError(counted ? `${message} ${RETRY_FREE}` : message);
     } finally {
       setBusy(null);
     }
   };
+
+  const fullRequest: Request = { ids: ["mtd", "unifilar", "calculos"], fileName: `memoria-tecnica-${holder}.pdf`, which: "all" };
+  const identity = identityFields(dossier);
+  const missingIdentity = identity.fields.filter((field) => field.value === "");
+  const readyToShare = shareReady !== null && shareReady.dossier === dossier ? shareReady.file : null;
 
   // A pantalla completa: la página de debajo no se mueve y Escape la cierra
   useEffect(() => {
@@ -269,15 +388,65 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             {error}
           </p>
         ) : null}
+        {pending ? (
+          <div role="group" aria-labelledby="confirmar-obra" className="mb-3 rounded-control border-[1.5px] border-foreground bg-card p-3.5">
+            <h3 id="confirmar-obra" ref={confirmRef} tabIndex={-1} className="text-base font-bold text-foreground outline-none">
+              Comprueba la obra antes de {pending.which === "share" ? "enviarla" : "descargarla"}
+            </h3>
+            <p className="mt-1 text-sm leading-relaxed text-foreground">{costText(pending)}</p>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+              La obra se reconoce por estos tres datos. Volver a descargarla no gasta nada, pero si después cambias uno, aunque sea una errata, cuenta como otra obra.
+            </p>
+            <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+              {identity.fields.map((field) => (
+                <div key={field.label} className="contents">
+                  <dt className="text-muted-foreground">{field.label}</dt>
+                  <dd className={cn("min-w-0 break-words font-semibold", field.value ? "text-foreground" : "text-warn-text")}>{field.value || "Sin poner"}</dd>
+                </div>
+              ))}
+            </dl>
+            {identity.empty ? (
+              <Notice tone="warn" className="mt-3">
+                Sin NIF, dirección ni código postal, cada cambio que hagas en el expediente cuenta como una obra nueva. Rellénalos antes.
+              </Notice>
+            ) : missingIdentity.length > 0 ? (
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                Si pones {missingIdentity.length === 1 ? "este dato" : "estos datos"} después, también contará como otra obra.
+              </p>
+            ) : null}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="accent" size="compact" onClick={() => run(pending)} className="flex-1">
+                {pending.which === "share" ? <Send aria-hidden /> : <Download aria-hidden />}
+                {pending.which === "share" ? "Sí, enviar" : "Sí, descargar"}
+              </Button>
+              <Button
+                variant="outline"
+                size="compact"
+                onClick={() => {
+                  setPending(null);
+                  setExpanded(false);
+                  document.getElementById(identity.fields[0].value ? "emplazamiento" : "titular")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+                className="flex-1"
+              >
+                Revisar los datos
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {readyToShare ? (
+          <div className="mb-3">
+            <Button variant="primary" size="compact" block onClick={() => share(readyToShare)}>
+              <Send aria-hidden />
+              Enviar ahora
+            </Button>
+            <p role="status" className="mt-1.5 text-sm text-muted-foreground">
+              El PDF ya está hecho: pulsa otra vez para elegir dónde enviarlo.
+            </p>
+          </div>
+        ) : null}
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="accent"
-            size="compact"
-            loading={busy === "all"}
-            disabled={busy !== null}
-            onClick={() => download(["mtd", "unifilar", "calculos"], `memoria-tecnica-${holder}.pdf`, "all")}
-            className="flex-1"
-          >
+          <Button variant="accent" size="compact" loading={busy === "all"} disabled={busy !== null} onClick={() => start(fullRequest)} className="flex-1">
             <Download aria-hidden />
             Memoria completa (PDF)
           </Button>
@@ -286,12 +455,18 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             size="compact"
             loading={busy === "one"}
             disabled={busy !== null}
-            onClick={() => download([active.id], `${active.file.fileName}-${holder}.pdf`, "one")}
+            onClick={() => start({ ids: [active.id], fileName: `${active.file.fileName}-${holder}.pdf`, which: "one" })}
             className="flex-1"
           >
             <Download aria-hidden />
             Solo {active.label.toLowerCase()}
           </Button>
+          {canShare ? (
+            <Button variant="outline" size="compact" loading={busy === "share"} disabled={busy !== null} onClick={() => start({ ...fullRequest, which: "share" })} className="flex-1">
+              <Send aria-hidden />
+              Enviar
+            </Button>
+          ) : null}
         </div>
         <p className="mt-2 text-xs leading-snug text-muted-foreground">
           La memoria completa lleva la memoria, el esquema unifilar y los cálculos. El PDF se crea en tu navegador.{" "}

@@ -84,6 +84,20 @@ export function requestPlan(key: string): Promise<LimitResult> {
   return ask("use_plan", key);
 }
 
+/** Documentos gratis usados este mes (para avisar antes de gastar otro); null si no se sabe. */
+export async function loadFreeDocumentsUsed(): Promise<number | null> {
+  if (!limitsActive() || !hasStoredSession()) return null;
+  try {
+    const supabase = await client();
+    if (!supabase) return null;
+    const { data, error } = await supabase.rpc("my_usage");
+    const used = (data as { free_used?: unknown } | null)?.free_used;
+    return !error && typeof used === "number" && Number.isFinite(used) ? Math.max(0, Math.floor(used)) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Qué incluye el plan de quien está dentro (todo abierto si no hay límites). */
 export async function loadEntitlement(): Promise<Entitlement> {
   if (!limitsActive()) return OPEN_ENTITLEMENT;

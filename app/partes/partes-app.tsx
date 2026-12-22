@@ -11,12 +11,15 @@ import { ToggleField } from "@/components/calculadora/toggle-field";
 import { LocalSaveNotice } from "@/components/nube/local-save-notice";
 import { OtherAccountNotice, SyncNote, type SyncWords } from "@/components/nube/sync-note";
 import { useListSync } from "@/components/nube/use-list-sync";
+import { SendButton } from "@/components/compartir/send-button";
 import { ProjectSelect } from "@/components/proyectos/project-select";
 import { SignaturePad } from "@/components/partes/signature-pad";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { todayIso } from "@/lib/agenda/fechas";
+import { pdfFile } from "@/lib/compartir/archivo";
+import { workOrderShareText } from "@/lib/compartir/textos";
 import { formatCompact } from "@/lib/formato";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
@@ -248,11 +251,15 @@ function PartesEditor() {
     setPendingSignature(null);
   };
 
+  const buildPdf = async () => {
+    const { workOrderPdf } = await import("@/lib/partes/pdf");
+    return workOrderPdf(order, undefined, branding);
+  };
+
   const downloadPdf = async () => {
     setDownloading(true);
     try {
-      const { workOrderPdf } = await import("@/lib/partes/pdf");
-      const bytes = await workOrderPdf(order, undefined, branding);
+      const bytes = await buildPdf();
       const blob = new Blob([bytes.slice().buffer], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -611,6 +618,13 @@ function PartesEditor() {
               <FileDown aria-hidden />
               Descargar el parte en PDF
             </Button>
+            <SendButton
+              block
+              label="Enviar el parte"
+              prepare={async () => pdfFile(await buildPdf(), `parte-${order.number}.pdf`)}
+              text={workOrderShareText({ client: order.client, number: order.number, signed })}
+              stamp={order.updatedAt}
+            />
             <Button variant="ghost" block onClick={deleteOrder}>
               <Trash2 aria-hidden />
               Borrar este parte

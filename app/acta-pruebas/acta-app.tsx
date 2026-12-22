@@ -10,6 +10,7 @@ import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { LocalSaveNotice } from "@/components/nube/local-save-notice";
 import { OtherAccountNotice, SyncNote, type SyncWords } from "@/components/nube/sync-note";
 import { useListSync } from "@/components/nube/use-list-sync";
+import { SendButton } from "@/components/compartir/send-button";
 import { ProjectSelect } from "@/components/proyectos/project-select";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { ToggleField } from "@/components/calculadora/toggle-field";
@@ -17,6 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { todayIso } from "@/lib/agenda/fechas";
+import { pdfFile } from "@/lib/compartir/archivo";
+import { testReportShareText } from "@/lib/compartir/textos";
 import {
   emptyReport,
   evaluateReport,
@@ -203,16 +206,22 @@ function ActaEditor() {
     });
   };
 
+  const pdfName = `acta-pruebas-${(report.title || "obra").toLowerCase().replace(/[^a-z0-9áéíóúüñ]+/gi, "-")}-${report.date}.pdf`;
+
+  const buildPdf = async () => {
+    const { testReportPdf } = await import("@/lib/acta/pdf");
+    return testReportPdf(report, undefined, branding);
+  };
+
   const downloadPdf = async () => {
     setDownloading(true);
     try {
-      const { testReportPdf } = await import("@/lib/acta/pdf");
-      const bytes = await testReportPdf(report, undefined, branding);
+      const bytes = await buildPdf();
       const blob = new Blob([bytes.slice().buffer], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `acta-pruebas-${(report.title || "obra").toLowerCase().replace(/[^a-z0-9áéíóúüñ]+/gi, "-")}-${report.date}.pdf`;
+      link.download = pdfName;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -522,6 +531,13 @@ function ActaEditor() {
               <FileDown aria-hidden />
               Descargar el acta en PDF
             </Button>
+            <SendButton
+              block
+              label="Enviar el acta"
+              prepare={async () => pdfFile(await buildPdf(), pdfName)}
+              text={testReportShareText({ title: report.title, date: report.date })}
+              stamp={report.updatedAt}
+            />
             <Button variant="ghost" block onClick={deleteReport}>
               <Trash2 aria-hidden />
               Borrar esta acta
