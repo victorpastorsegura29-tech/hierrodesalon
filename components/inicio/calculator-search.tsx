@@ -4,12 +4,12 @@ import { useId, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ClipboardCheck, FileText, HardHat, LayoutGrid, Receipt, Search, Upload, CalendarDays, Pin } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { calculatorPath, calculators, normalizeSearch, searchCalculators } from "@/lib/calculadoras";
+import { calculatorPath, calculators, matchesSearch, searchTerms, searchCalculators } from "@/lib/calculadoras";
 import { CalculatorIcon } from "./calculator-icon";
 
 const MAX_RESULTS = 5;
 const tools = [
-  { href: "/documentos", name: "Memoria y boletín", detail: "Documentos", icon: FileText, keywords: "hacer preparar descargar memoria tecnica diseño mtd boletin cie certificado instalacion papeleo" },
+  { href: "/documentos", name: "Memoria y boletín", detail: "Documentos", icon: FileText, keywords: "hacer preparar descargar memoria tecnica diseño mtd boletin cie icc cortocircuito unifilar certificado instalacion papeleo" },
   { href: "/planos", name: "Medir plano", detail: "Planos", icon: Upload, keywords: "subir abrir medir plano dxf dwg pdf medicion metros" },
   { href: "/cuadro", name: "Cuadro eléctrico", detail: "Cuadro", icon: LayoutGrid, keywords: "montar cablear cuadro electrico diferencial magnetotermico pia iga telerruptor minutero automatico escalera rele contactor unifilar esquema simulador" },
   { href: "/presupuesto", name: "Presupuesto", detail: "Presupuestos", icon: Receipt, keywords: "hacer preparar presupuesto presupuestar partidas precios oferta" },
@@ -27,13 +27,12 @@ export function CalculatorSearch() {
   const id = useId();
   const [query, setQuery] = useState("");
   const trimmed = query.trim();
-  const results = trimmed ? searchCalculators(trimmed) : [];
+  const terms = searchTerms(trimmed);
+  const results = terms.length ? searchCalculators(trimmed) : [];
   const shown = results.slice(0, MAX_RESULTS);
-  const terms = normalizeSearch(trimmed).split(/\s+/).filter(Boolean);
-  const taskResults = terms.length ? tools.filter(tool => {
-    const text = normalizeSearch([tool.name, tool.detail, tool.keywords].join(" "));
-    return terms.every(term => text.includes(term));
-  }) : [];
+  const taskResults = terms.length ? tools.filter(tool =>
+    matchesSearch([tool.name, tool.detail, tool.keywords].join(" "), terms)
+  ) : [];
 
   return (
     <div className="relative">
