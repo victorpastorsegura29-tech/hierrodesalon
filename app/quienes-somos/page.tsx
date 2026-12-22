@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
-import { owner, ownerTraining, siteConfig } from "@/config/sitio";
+import { developer, owner, ownerTraining, siteConfig } from "@/config/sitio";
 
 export const metadata: Metadata = {
   title: "Quiénes somos",
@@ -47,6 +47,12 @@ export default function QuienesSomosPage() {
           Viendo lo difícil que se está volviendo el papeleo para los autónomos, he decidido crear {siteConfig.name}:
           una página para ayudar a la gente y afrontar nuevos retos.
         </p>
+        {developer.name && developer.status ? (
+          <p>
+            La desarrollo con mi hermano, <strong className="font-semibold text-foreground">{developer.name}</strong>, que{" "}
+            {developer.status === "estudia" ? "estudia el grado superior de" : "tiene el grado superior de"} {developer.studies}.
+          </p>
+        ) : null}
       </div>
 
       <section aria-labelledby="quien-responde" className="mt-12">

@@ -42,6 +42,17 @@ export const ownerTraining = {
 } as const;
 
 /**
+ * Quien desarrolla la web con el titular. Mientras falte el nombre o la
+ * situación de los estudios, Quiénes somos no lo menciona: no rellenar a ojo.
+ */
+export const developer = {
+  name: null as string | null,
+  studies: "Desarrollo de Aplicaciones Web (DAW)",
+  /** "estudia" si lo está cursando; "titulado" si ya tiene el título. */
+  status: null as "estudia" | "titulado" | null,
+};
+
+/**
  * Interruptores de las partes que aún no están construidas. Mientras estén en
  * `false`, la web lo dice claramente ("Próximamente") en lugar de prometer
  * algo que todavía no funciona. Se activan al terminar cada fase.
