@@ -520,6 +520,28 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     expect(shared.errors).toEqual([]);
   });
 
+  it("UX17 recupera ajustes del mismo plano y conserva los que sustituye", async () => {
+    const { page, open } = await device(await newUser("proPlanos"));
+    await open("/planos");
+    const buffer = Buffer.from(exampleDxf(EXAMPLE_PLANS[0]), "utf8");
+    await page.getByLabel("Archivos DXF o PDF del plano").setInputFiles({ name: "obra.dxf", mimeType: "application/dxf", buffer });
+    const unit = page.getByLabel("Unidad del dibujo");
+    const click = (name: string) => page.getByRole("button", { name, exact: true }).first().click(SOON);
+    await unit.selectOption("mm");
+    await click("Versiones");
+    await page.getByLabel("Nombre de la versión").fill("Milímetros");
+    await click("Guardar versión");
+    await page.getByRole("dialog").getByText("Milímetros", { exact: true }).waitFor(SOON);
+    await click("Cerrar historial");
+    await unit.selectOption("m");
+    for (const expected of ["mm", "m"]) {
+      await click("Versiones");
+      await click("Recuperar");
+      await click("Sí, recuperar");
+      await expect.poll(() => unit.inputValue(), SOON).toBe(expected);
+    }
+  });
+
   it("Pro con planos: las correcciones del plano se guardan y vuelven al abrirlo en otro dispositivo", async () => {
     const user = await newUser("proPlanos");
     const laptop = await device(user);

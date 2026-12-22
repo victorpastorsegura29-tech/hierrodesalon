@@ -7,6 +7,7 @@
 // plantas, con la parte eléctrica y la de telecomunicaciones por separado.
 // Todo el cálculo está en /lib/planos.
 
+import { Versiones } from "@/components/nube/versiones";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -37,7 +38,7 @@ import { exportableUnits } from "@/lib/planos/extracto";
 import { DEFAULT_FLOOR_HEIGHT_M, DEFAULT_PLAN_OPTIONS, UNIT_FACTORS, UNIT_NAMES, type PlanOptions, type PlanUnit } from "@/lib/planos/parametros";
 import { UNIT_TYPE_NAMES, type UnitType } from "@/lib/planos/unidades";
 import { countFloorEdits, parseFloorEdits, type FloorEdits } from "@/lib/planos/correcciones";
-import type { SavedPlan } from "@/lib/planos/en-cuenta";
+import { parseSavedPlan, SAVED_PLAN_VERSION, type SavedPlan } from "@/lib/planos/en-cuenta";
 import { dxfContentPrint, pdfPagePrint, planSetId } from "@/lib/planos/huella";
 import { cn } from "@/lib/utils";
 import { Tile } from "./casilla";
@@ -828,6 +829,16 @@ export function PlanWorkspace() {
         </div>
       </Card>
 
+      {fullPlans && planId && !busy && (
+        <Versiones
+          key={`versiones-${planId}`}
+          documentId={`plano:${planId}`}
+          description="Ajustes y correcciones de este plano. Para volver a usarlos abre los mismos archivos originales."
+          value={{ ...planSnapshot, v: SAVED_PLAN_VERSION, files: savedFiles }}
+          parse={parseSavedPlan}
+          restore={restoreSaved}
+        />
+      )}
       {planId && files.length > 0 && !fromExample ? (
         <PlanInAccount key={planId} planId={planId} files={savedFiles} snapshot={planSnapshot} onRestore={restoreSaved} onDiscard={discardCorrections} />
       ) : null}
