@@ -181,7 +181,7 @@ export interface PartResult {
   added: number;
   /** Ya estaban, pero la copia tenía una versión más reciente. */
   updated: number;
-  /** No han cabido (las listas tienen un máximo por dispositivo). */
+  /** No han cabido (los cuadros tienen un máximo por dispositivo). */
   skipped: number;
   /** No se ha podido guardar (dispositivo lleno o bloqueado). */
   failed: boolean;
@@ -206,39 +206,25 @@ function write(storage: WriteStorage, key: string, value: string): boolean {
 
 /**
  * Junta dos listas por id: vale la versión más reciente. Nada de lo que hay
- * aquí se quita; si no cabe todo, lo que se queda fuera es de la copia (lo más
- * antiguo primero). Más recientes primero, como las guardan las herramientas.
+ * aquí se quita ni se queda nada de la copia fuera. Más recientes primero, como
+ * las guardan las herramientas.
  */
 export function mergeList<T>(adapter: ListAdapter<T>, local: ReadonlyArray<T>, incoming: ReadonlyArray<T>): { list: T[]; result: PartResult } {
   const result = none();
   const byId = new Map(local.map((item) => [adapter.id(item), item]));
-  const fromBackup = new Set<string>();
   for (const item of incoming) {
     const id = adapter.id(item);
     const mine = byId.get(id);
     if (mine === undefined) {
       byId.set(id, item);
-      fromBackup.add(id);
+      result.added += 1;
     } else if (isoAt(adapter.at(item)) > isoAt(adapter.at(mine))) {
       byId.set(id, item);
       result.updated += 1;
     }
   }
   const newestFirst = (a: T, b: T) => (isoAt(adapter.at(a)) < isoAt(adapter.at(b)) ? 1 : isoAt(adapter.at(a)) > isoAt(adapter.at(b)) ? -1 : 0);
-  const all = [...byId.values()].sort(newestFirst);
-  // Sitio que queda para lo nuevo de la copia, sin quitar nada de lo de aquí
-  let room = Math.max(0, adapter.max - (all.length - fromBackup.size));
-  const list = all.filter((item) => {
-    if (!fromBackup.has(adapter.id(item))) return true;
-    if (room > 0) {
-      room -= 1;
-      result.added += 1;
-      return true;
-    }
-    result.skipped += 1;
-    return false;
-  });
-  return { list, result };
+  return { list: [...byId.values()].sort(newestFirst), result };
 }
 
 function restoreList<T>(storage: WriteStorage, adapter: ListAdapter<T>, raw: string): PartResult {

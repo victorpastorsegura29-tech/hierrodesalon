@@ -3,7 +3,7 @@ import { emptyAgenda, type AgendaData } from "@/lib/agenda/tipos";
 import { emptyDossier, exampleDossier } from "@/lib/documentos/expediente";
 import type { Dossier } from "@/lib/documentos/tipos";
 import { dossierForAgendaKind, openObra, worthKeeping } from "@/lib/obras/abrir";
-import { MAX_OBRA_DOSSIERS, parseObraDossiers, parsePreviousDossier, removeObraDossier, serializeObraDossiers, upsertObraDossier, type ObraDossier } from "@/lib/obras/memorias";
+import { parseObraDossiers, parsePreviousDossier, removeObraDossier, serializeObraDossiers, upsertObraDossier, type ObraDossier } from "@/lib/obras/memorias";
 import type { ProjectLink } from "@/lib/proyectos/almacen";
 
 const noAddress = { idNumber: "", address: "", postalCode: "", town: "", province: "" };
@@ -49,7 +49,8 @@ describe("memorias guardadas con su obra", () => {
     let list: ObraDossier[] = [];
     for (let index = 0; index < 40; index++) list = upsertObraDossier(list, { installationId: `i${index}`, at: "2026-12-22T10:00:00.000Z", dossier: blank(), project: null });
     expect(list).toHaveLength(40);
-    expect(MAX_OBRA_DOSSIERS).toBeGreaterThanOrEqual(100);
+    const many = Array.from({ length: 501 }, (_, index) => ({ ...list[0], installationId: `m${index}` }));
+    expect(parseObraDossiers(serializeObraDossiers(many))).toHaveLength(501);
   });
 
   it("lee el borrador apartado", () => {

@@ -358,10 +358,8 @@ export const REPORTS_STORAGE_KEY = "instalacalc:actas:v1";
 /** Acta que /documentos debe aplicar al abrirse (se borra al aplicarla). */
 export const REPORT_TO_DOSSIER_KEY = "instalacalc:actas:al-expediente";
 
-const MAX_REPORTS = 200;
-
 export function parseReports(raw: string | null): TestReport[] {
-  return parseItems(raw, testReportSchema, MAX_REPORTS);
+  return parseItems(raw, testReportSchema);
 }
 
 export function parseReport(raw: string | null): TestReport | null {
@@ -374,7 +372,7 @@ export function parseReport(raw: string | null): TestReport | null {
   }
 }
 
-/** Guarda o sustituye un acta, la más reciente primero. */
+/** Guarda o sustituye un acta, la más reciente primero. Nunca quita otra para hacer sitio. */
 export function upsertReport(list: TestReport[], report: TestReport): TestReport[] {
-  return [report, ...list.filter((item) => item.id !== report.id)].slice(0, MAX_REPORTS);
+  return [report, ...list.filter((item) => item.id !== report.id)];
 }

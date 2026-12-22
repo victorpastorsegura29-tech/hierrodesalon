@@ -27,7 +27,7 @@ import { panelToQuery } from "@/lib/etiquetas/enlace";
 import { browserStorage } from "@/lib/obras/agenda-obras";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY } from "@/lib/planos/extracto";
 import { catalogStart } from "@/lib/presupuesto/catalogo";
-import { budgetFromLegacy, parseSavedBudgets, SAVED_BUDGETS_KEY, SAVED_BUDGETS_MAX, upsertBudget, type SavedBudget } from "@/lib/presupuesto/guardados";
+import { budgetFromLegacy, parseSavedBudgets, SAVED_BUDGETS_KEY, upsertBudget, type SavedBudget } from "@/lib/presupuesto/guardados";
 import { BUDGET_STORAGE_KEY } from "@/lib/presupuesto/presupuesto";
 import { readTariffData } from "@/lib/presupuesto/tarifa";
 import { cn } from "@/lib/utils";
@@ -75,7 +75,6 @@ function storeBudget(budget: SavedBudget): string | null {
     const legacy = budgetFromLegacy(storage?.getItem(BUDGET_STORAGE_KEY) ?? null, parsePlanExtract(storage?.getItem(PLAN_EXTRACT_STORAGE_KEY) ?? null), todayIso(now), now.toISOString());
     if (legacy) list = [legacy];
   }
-  if (list.length >= SAVED_BUDGETS_MAX) return `Ya hay ${SAVED_BUDGETS_MAX} presupuestos guardados. Borra alguno en Presupuestos y vuelve a pulsar.`;
   const problem = saveLocal(SAVED_BUDGETS_KEY, JSON.stringify(upsertBudget(list, budget)));
   if (problem === "lleno") return "No queda sitio en este dispositivo para guardar el presupuesto. Borra presupuestos, actas o partes viejos y vuelve a pulsar.";
   if (problem === "bloqueado") return "Este navegador no deja guardar (¿modo privado?), así que el presupuesto no se puede preparar aquí.";

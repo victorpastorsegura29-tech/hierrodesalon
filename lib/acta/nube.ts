@@ -17,6 +17,6 @@ export const reportsAdapter: ListAdapter<TestReport> = {
   at: (report) => report.updatedAt,
   withAt: (report, at) => ({ ...report, updatedAt: at }),
   projectId: (report) => report.projectId,
-  max: 200,
+  maxDownloads: 200,
   onRemoved: (id) => void deletePhotosOf(id).catch(() => {}),
 };

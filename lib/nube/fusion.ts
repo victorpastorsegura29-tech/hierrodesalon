@@ -92,9 +92,9 @@ export function planListSync(local: ReadonlyArray<Dated>, deleted: Readonly<Reco
 }
 
 /**
- * De lo que habría que bajar, lo que de verdad cabe en este aparato: si la
- * lista tiene un máximo, solo se bajan los que quedarían entre los `max` más
- * recientes (bajar el resto sería traerlos para tirarlos).
+ * De lo que habría que bajar, lo que se trae a este aparato: lo nuevo, solo si
+ * queda entre los `max` más recientes (para no llenarlo con años de trabajo);
+ * lo que ya está aquí se pone siempre al día, por antiguo que sea.
  */
 export function downloadsThatFit(plan: ListPlan, local: ReadonlyArray<Dated>, remote: ReadonlyArray<RemoteEntry>, max: number): string[] {
   const wanted = new Set(plan.download);
@@ -107,5 +107,6 @@ export function downloadsThatFit(plan: ListPlan, local: ReadonlyArray<Dated>, re
   ];
   all.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   const kept = new Set(all.slice(0, max).map((item) => item.id));
-  return plan.download.filter((id) => kept.has(id));
+  const here = new Set(local.map((item) => item.id));
+  return plan.download.filter((id) => here.has(id) || kept.has(id));
 }

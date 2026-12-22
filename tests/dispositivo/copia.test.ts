@@ -218,20 +218,16 @@ describe("memorias guardadas con su obra en la copia", () => {
 });
 
 describe("juntar listas sin quitar nada de aquí", () => {
-  const adapter = { ...savedBudgetsAdapter, max: 3 };
-
-  it("si no cabe todo, se queda fuera lo más antiguo de la copia", () => {
-    const local = [budget("l1", "", "2026-12-01T00:00:00.000Z"), budget("l2", "", "2026-12-02T00:00:00.000Z")];
+  it("están los de aquí y todos los de la copia, por muchos que sean", () => {
+    const local = [budget("l1", "", "2026-12-01T00:00:00.000Z"), budget("l2", "", "2026-12-04T00:00:00.000Z")];
     const incoming = [budget("b1", "", "2026-12-05T00:00:00.000Z"), budget("b2", "", "2026-12-03T00:00:00.000Z")];
-    const { list, result } = mergeList(adapter, local, incoming);
-    expect(list.map((item) => item.id)).toEqual(["b1", "l2", "l1"]);
-    expect(result).toMatchObject({ added: 1, skipped: 1 });
-  });
+    const { list, result } = mergeList(savedBudgetsAdapter, local, incoming);
+    expect(list.map((item) => item.id)).toEqual(["b1", "l2", "b2", "l1"]);
+    expect(result).toEqual({ added: 2, updated: 0, skipped: 0, failed: false });
 
-  it("nunca quita nada de aquí aunque ya esté lleno", () => {
-    const local = [budget("l1", "", "2026-12-01T00:00:00.000Z"), budget("l2", "", "2026-12-02T00:00:00.000Z"), budget("l3", "", "2026-12-03T00:00:00.000Z")];
-    const { list, result } = mergeList(adapter, local, [budget("b1", "", "2026-12-09T00:00:00.000Z")]);
-    expect(list.map((item) => item.id).sort()).toEqual(["l1", "l2", "l3"]);
-    expect(result.skipped).toBe(1);
+    const many = Array.from({ length: 700 }, (_, index) => budget(`m${index}`, "", "2026-11-01T00:00:00.000Z"));
+    const big = mergeList(savedBudgetsAdapter, local, many);
+    expect(big.list).toHaveLength(702);
+    expect(big.result).toMatchObject({ added: 700, skipped: 0 });
   });
 });

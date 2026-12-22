@@ -15,7 +15,6 @@ import {
   parseSavedBudget,
   parseSavedBudgets,
   SAVED_BUDGETS_KEY,
-  SAVED_BUDGETS_MAX,
   upsertBudget,
   withDossierDetails,
   withTotal,
@@ -184,12 +183,10 @@ describe("presupuestos guardados", () => {
     expect(parseSavedBudgets(JSON.stringify([good, { roto: true }]))).toEqual([good]);
   });
 
-  it("la lista lleva el más reciente primero y tiene un máximo", () => {
+  it("la lista lleva el más reciente primero", () => {
     const a = manual({ id: "a" });
     const b = manual({ id: "b" });
     expect(upsertBudget([a, b], { ...b, date: "2026-12-11" }).map((item) => item.id)).toEqual(["b", "a"]);
-    const many = Array.from({ length: SAVED_BUDGETS_MAX + 5 }, (_, index) => manual({ id: `p${index}` }));
-    expect(upsertBudget(many, a)).toHaveLength(SAVED_BUDGETS_MAX);
   });
 
   it("se nombra por el cliente, la obra, la referencia o el plano", () => {

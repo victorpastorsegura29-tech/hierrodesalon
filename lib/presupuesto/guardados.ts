@@ -53,7 +53,6 @@ export const SAVED_BUDGETS_KEY = "instalacalc:presupuestos:v1";
 export const OPEN_BUDGET_KEY = "instalacalc:presupuesto:abierto:v1";
 /** Fecha del último resumen de plano que ya se convirtió en presupuesto (para no repetirlo). */
 export const SEEN_EXTRACT_KEY = "instalacalc:presupuesto:plano-visto:v1";
-export const SAVED_BUDGETS_MAX = 100;
 /** Lo más largo que puede ser el nombre de una plantilla. */
 export const MAX_TEMPLATE_NAME = 80;
 /** Partidas añadidas que caben en un presupuesto. */
@@ -131,10 +130,8 @@ export function parseSavedBudgets(raw: string | null): SavedBudget[] {
   try {
     const value: unknown = JSON.parse(raw);
     if (!Array.isArray(value)) return [];
-    return value
-      .map(parseSavedBudget)
-      .filter((item): item is SavedBudget => item !== null)
-      .slice(0, SAVED_BUDGETS_MAX);
+    // Sin máximo: lo que se dejara de leer se perdería al volver a guardar
+    return value.map(parseSavedBudget).filter((item): item is SavedBudget => item !== null);
   } catch {
     return [];
   }
@@ -173,17 +170,11 @@ export function isTouched(budget: Pick<SavedBudget, "updatedAt">): boolean {
 }
 
 /**
- * Guarda o sustituye un presupuesto, el más reciente primero. Si no caben
- * todos, sale el más antiguo que no sea plantilla ni esté firmado.
+ * Guarda o sustituye un presupuesto, el más reciente primero. Nunca quita otro
+ * para hacer sitio: si el dispositivo se llena, guardar avisa.
  */
 export function upsertBudget(list: ReadonlyArray<SavedBudget>, budget: SavedBudget): SavedBudget[] {
-  const next = [budget, ...list.filter((item) => item.id !== budget.id)];
-  while (next.length > SAVED_BUDGETS_MAX) {
-    let at = next.findLastIndex((item) => item.id !== budget.id && item.template === null && item.acceptance === null);
-    if (at < 0) at = next.length - 1;
-    next.splice(at, 1);
-  }
-  return next;
+  return [budget, ...list.filter((item) => item.id !== budget.id)];
 }
 
 /** Los presupuestos de verdad, sin las plantillas. */

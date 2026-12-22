@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { isSigned, lastValidDay, missingForAcceptance, signBudget, statusNote, unsignBudget, withStatus } from "@/lib/presupuesto/aceptacion";
-import { budgetTitle, newBudget, onlyBudgets, parseSavedBudgets, SAVED_BUDGETS_MAX, upsertBudget, withDossierDetails, type SavedBudget } from "@/lib/presupuesto/guardados";
+import { budgetTitle, newBudget, onlyBudgets, parseSavedBudgets, upsertBudget, withDossierDetails, type SavedBudget } from "@/lib/presupuesto/guardados";
 import { budgetPdf } from "@/lib/presupuesto/pdf";
 import { buildBudget, EXAMPLE_CONDITIONS, MAX_CONDITIONS, parseBudgetSettings, type BudgetSettings } from "@/lib/presupuesto/presupuesto";
 import { budgetFromTemplate, duplicateBudget, templateFrom, templateNamed, templatesIn, withoutClient } from "@/lib/presupuesto/plantillas";
@@ -86,15 +86,16 @@ describe("firma del cliente", () => {
     expect(withDossierDetails(signed, { extractAt: TEST_EXTRACT.createdAt, client: "Otro", site: "Otra", projectId: null })).toBe(signed);
   });
 
-  it("si la lista se llena, no salen los firmados ni las plantillas", () => {
+  it("por muchos que haya, guardar uno nuevo no quita ninguno", () => {
     const signed = { ...signBudget(budget(), SIGNATURE), id: "firmado" };
     const template = { ...templateFrom(budget(), "Cuadro", TODAY, NOW), id: "plantilla" };
     let list: SavedBudget[] = [signed, template];
-    for (let index = 0; index < SAVED_BUDGETS_MAX + 3; index += 1) list = upsertBudget(list, budget({ id: `p${index}` }));
-    expect(list).toHaveLength(SAVED_BUDGETS_MAX);
-    expect(list.some((item) => item.id === "firmado")).toBe(true);
-    expect(list.some((item) => item.id === "plantilla")).toBe(true);
-    expect(list.some((item) => item.id === "p0")).toBe(false);
+    for (let index = 0; index < 250; index += 1) list = upsertBudget(list, budget({ id: `p${index}` }));
+    expect(list).toHaveLength(252);
+    // Y al volver a leerla están todos, también los más antiguos
+    const read = parseSavedBudgets(JSON.stringify(list)).map((item) => item.id);
+    expect(read).toHaveLength(252);
+    expect(read.slice(-3)).toEqual(["p0", "firmado", "plantilla"]);
   });
 });
 

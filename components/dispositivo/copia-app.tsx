@@ -36,9 +36,9 @@ import { refreshDeviceWork, useDeviceWork } from "./use-device-work";
 const LAST_BACKUP_KEY = "instalacalc:copia:ultima:v1";
 
 const PARTS: Readonly<Record<BackupPart, { href: string; one: string; many: string; max?: string }>> = {
-  presupuestos: { href: "/presupuesto", one: "presupuesto", many: "presupuestos", max: "100 presupuestos" },
-  partes: { href: "/partes", one: "parte de trabajo", many: "partes de trabajo", max: "500 partes" },
-  actas: { href: "/acta-pruebas", one: "acta de pruebas", many: "actas de pruebas", max: "200 actas" },
+  presupuestos: { href: "/presupuesto", one: "presupuesto", many: "presupuestos" },
+  partes: { href: "/partes", one: "parte de trabajo", many: "partes de trabajo" },
+  actas: { href: "/acta-pruebas", one: "acta de pruebas", many: "actas de pruebas" },
   agenda: { href: "/agenda", one: "cliente o cita en la agenda", many: "clientes y citas en la agenda" },
   cuadros: { href: "/cuadro", one: "cuadro eléctrico", many: "cuadros eléctricos", max: "30 cuadros" },
   calculos: { href: "/guardados", one: "cálculo guardado", many: "cálculos guardados" },

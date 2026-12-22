@@ -2,7 +2,7 @@
 // se pone de acuerdo con la de la cuenta (lib/nube/listas.ts).
 
 import type { ListAdapter } from "@/lib/nube/listas";
-import { parseSavedBudget, parseSavedBudgets, SAVED_BUDGETS_KEY, SAVED_BUDGETS_MAX, type SavedBudget } from "./guardados";
+import { parseSavedBudget, parseSavedBudgets, SAVED_BUDGETS_KEY, type SavedBudget } from "./guardados";
 
 export const savedBudgetsAdapter: ListAdapter<SavedBudget> = {
   kind: "presupuesto",
@@ -13,5 +13,5 @@ export const savedBudgetsAdapter: ListAdapter<SavedBudget> = {
   at: (budget) => budget.updatedAt,
   withAt: (budget, at) => ({ ...budget, updatedAt: at }),
   projectId: (budget) => budget.projectId,
-  max: SAVED_BUDGETS_MAX,
+  maxDownloads: 100,
 };

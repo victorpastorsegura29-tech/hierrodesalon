@@ -5,6 +5,7 @@ import {
   evaluateReport,
   findReportForDossier,
   parseReport,
+  parseReports,
   reportFromDossier,
   reportToVerification,
   testReportSchema,
@@ -86,6 +87,14 @@ describe("acta de pruebas", () => {
     const list = upsertReport(upsertReport([], report), { ...report, title: "Otro" });
     expect(list).toHaveLength(1);
     expect(list[0].title).toBe("Otro");
+  });
+
+  it("guardar una nueva no quita las antiguas, por muchas que haya", () => {
+    const report = filled();
+    const many = Array.from({ length: 300 }, (_, index) => ({ ...report, id: `acta-${index}` }));
+    const read = parseReports(JSON.stringify(upsertReport(many, { ...report, id: "nueva" })));
+    expect(read).toHaveLength(301);
+    expect([read[0].id, read[300].id]).toEqual(["nueva", "acta-299"]);
   });
 
   it("hace el PDF con Ω y Δ", async () => {

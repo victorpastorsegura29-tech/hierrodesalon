@@ -92,7 +92,7 @@ describe("poner de acuerdo una lista con la cuenta: qué hay que hacer", () => {
     expect(plan).toEqual({ ...EMPTY, upload: ["a"], forget: ["a"] });
   });
 
-  it("solo baja lo que cabe en el aparato: lo más reciente", () => {
+  it("de lo nuevo, solo baja lo más reciente", () => {
     const local = [
       { id: "l1", at: T3 },
       { id: "l2", at: T1 },
@@ -104,10 +104,24 @@ describe("poner de acuerdo una lista con la cuenta: qué hay que hacer", () => {
     const plan = planListSync(local, {}, remote);
     expect(plan.download).toEqual(["r1", "r2"]);
     expect(downloadsThatFit(plan, local, remote, 10)).toEqual(["r1", "r2"]);
-    // Caben 3: l1, r1 y l2 son más recientes que r2
+    // Con un máximo de 3: l1, r1 y l2 son más recientes que r2
     expect(downloadsThatFit(plan, local, remote, 3)).toEqual(["r1"]);
     expect(downloadsThatFit(plan, local, remote, 1)).toEqual([]);
     expect(downloadsThatFit(EMPTY, local, remote, 10)).toEqual([]);
+  });
+
+  it("lo que ya está aquí se pone al día aunque sea de lo más antiguo", () => {
+    const local = [
+      { id: "l1", at: T3 },
+      { id: "l2", at: T3 },
+      { id: "vieja", at: T1 },
+    ];
+    const remote = [
+      { id: "vieja", at: T2, deleted: false },
+      { id: "nueva", at: T2, deleted: false },
+    ];
+    // Si no se bajara, al cambiarla aquí se pisaría en la cuenta lo que se hizo en otro aparato
+    expect(downloadsThatFit(planListSync(local, {}, remote), local, remote, 2)).toEqual(["vieja"]);
   });
 
   it("pone las fechas en un solo formato para compararlas", () => {
@@ -421,8 +435,8 @@ describe("actas guardadas en la cuenta y en varios aparatos", () => {
     expect(await sync(phone)).toMatchObject({ uploaded: 2 });
   });
 
-  it("no baja más de lo que cabe en el aparato", async () => {
-    const small: ListAdapter<TestReport> = { ...adapter, max: 2 };
+  it("no baja más del máximo", async () => {
+    const small: ListAdapter<TestReport> = { ...adapter, maxDownloads: 2 };
     await cloud.api.put("acta", "acta-1", report("acta-1", "Vieja", T1), T1);
     await cloud.api.put("acta", "acta-2", report("acta-2", "Media", T2), T2);
     await cloud.api.put("acta", "acta-3", report("acta-3", "Nueva", T3), T3);
@@ -432,6 +446,16 @@ describe("actas guardadas en la cuenta y en varios aparatos", () => {
     // Y no borra de la cuenta la que no ha cabido
     await syncList(small, { api: cloud.api, ...always });
     expect((await rows()).map((row) => row.deleted)).toEqual([false, false, false]);
+  });
+
+  it("al bajar algo nuevo no quita del aparato lo más antiguo, que puede no estar en la cuenta", async () => {
+    const small: ListAdapter<TestReport> = { ...adapter, maxDownloads: 2 };
+    save(phone, report("acta-1", "Solo aquí, la más vieja", T1), report("acta-2", "Solo aquí", T2));
+    await cloud.api.put("acta", "acta-3", report("acta-3", "De otro aparato", T3), T3);
+    phone.use();
+    // Plan gratis: lo de aquí no se guarda en la cuenta
+    expect(await syncList(small, { api: cloud.api, canStore: () => false })).toMatchObject({ downloaded: 1, localOnly: ["acta-1", "acta-2"] });
+    expect(titles(phone)).toEqual(["De otro aparato", "Solo aquí", "Solo aquí, la más vieja"]);
   });
 
   it("si sale de la cuenta a mitad, no escribe nada", async () => {

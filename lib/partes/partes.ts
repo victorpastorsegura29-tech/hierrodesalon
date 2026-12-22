@@ -136,14 +136,13 @@ export function missingForSignature(order: WorkOrder): string[] {
 
 export const WORK_ORDERS_STORAGE_KEY = "instalacalc:partes:v1";
 
-const MAX_WORK_ORDERS = 500;
-
 export function parseWorkOrders(raw: string | null): WorkOrder[] {
-  return parseItems(raw, workOrderSchema, MAX_WORK_ORDERS);
+  return parseItems(raw, workOrderSchema);
 }
 
+/** Guarda o sustituye un parte, el más reciente primero. Nunca quita otro para hacer sitio. */
 export function upsertWorkOrder(list: WorkOrder[], order: WorkOrder): WorkOrder[] {
-  return [order, ...list.filter((item) => item.id !== order.id)].slice(0, MAX_WORK_ORDERS);
+  return [order, ...list.filter((item) => item.id !== order.id)];
 }
 
 // ---------------------------------------------------------------------------

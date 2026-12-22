@@ -62,6 +62,14 @@ describe("partes de trabajo", () => {
     expect(parseWorkOrders("roto")).toEqual([]);
   });
 
+  it("guardar uno nuevo no quita los antiguos, por muchos que haya", () => {
+    const base = emptyWorkOrder([], "2026-12-15");
+    const many = Array.from({ length: 600 }, (_, index) => ({ ...base, id: `parte-${index}` }));
+    const read = parseWorkOrders(JSON.stringify(upsertWorkOrder(many, { ...base, id: "nuevo" })));
+    expect(read).toHaveLength(601);
+    expect([read[0].id, read[600].id]).toEqual(["nuevo", "parte-599"]);
+  });
+
   it("hace el PDF con la firma", async () => {
     const order = {
       ...emptyWorkOrder([], "2026-12-15"),

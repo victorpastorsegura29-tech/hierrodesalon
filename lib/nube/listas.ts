@@ -36,8 +36,11 @@ export interface ListAdapter<T> {
   withAt(item: T, at: string): T;
   /** Proyecto al que pertenece, si pertenece a alguno. */
   projectId(item: T): string | null;
-  /** Cuántos caben en la lista de este aparato. */
-  max: number;
+  /**
+   * Cuántos se traen de la cuenta como mucho (los más recientes). Solo limita
+   * lo que se baja: de la lista de este aparato no se quita nada por ser muchos.
+   */
+  maxDownloads: number;
   /** Lo que cuelga de un elemento y no está en la lista (sus fotos), cuando se borra desde otro aparato. */
   onRemoved?(id: string): void;
 }
@@ -202,7 +205,7 @@ export async function syncList<T>(adapter: ListAdapter<T>, options: ListSyncOpti
       plan.forget.push(removal.id);
     }
 
-    const wanted = downloadsThatFit(plan, dated, manifest, adapter.max);
+    const wanted = downloadsThatFit(plan, dated, manifest, adapter.maxDownloads);
     const docs = wanted.length > 0 ? await api.get(kind, wanted) : [];
     if (storedUser()?.id !== user.id) return outcome("guest");
 
@@ -238,7 +241,7 @@ export async function syncList<T>(adapter: ListAdapter<T>, options: ListSyncOpti
     let changed = updated.length > 0 || removed.length > 0;
     if (changed) {
       const when = (item: T) => isoAt(adapter.at(item));
-      const next = [...current.values()].sort((a, b) => (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0)).slice(0, adapter.max);
+      const next = [...current.values()].sort((a, b) => (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));
       try {
         localStorage.setItem(adapter.storageKey, JSON.stringify(next));
       } catch {

@@ -13,11 +13,6 @@ import type { ProjectLink } from "@/lib/proyectos/almacen";
 export const OBRA_DOSSIERS_KEY = "instalacalc:obras:memorias:v1";
 /** El borrador que había en Memorias antes de abrir la de una obra, para poder volver a él. */
 export const PREVIOUS_DOSSIER_KEY = "instalacalc:documentos:anterior:v1";
-/**
- * Tope de lectura, por si llega una lista desmesurada. No se borra ninguna
- * memoria para hacer sitio: si el dispositivo se llena, guardar avisa.
- */
-export const MAX_OBRA_DOSSIERS = 500;
 
 const ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 
@@ -54,7 +49,11 @@ function parseEntry(value: unknown): ObraDossier | null {
   return { installationId: parsed.data.installationId, at: parsed.data.at, dossier, project: parsed.data.project };
 }
 
-/** Lee la lista guardada; vacía si no hay o no se puede leer. */
+/**
+ * Lee la lista guardada; vacía si no hay o no se puede leer. No hay un máximo
+ * ni se borra ninguna memoria para hacer sitio: si el dispositivo se llena,
+ * guardar avisa.
+ */
 export function parseObraDossiers(raw: string | null): ObraDossier[] {
   if (!raw) return [];
   try {
@@ -68,7 +67,7 @@ export function parseObraDossiers(raw: string | null): ObraDossier[] {
       seen.add(entry.installationId);
       out.push(entry);
     }
-    return out.slice(0, MAX_OBRA_DOSSIERS);
+    return out;
   } catch {
     return [];
   }

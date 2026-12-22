@@ -17,6 +17,6 @@ export const workOrdersAdapter: ListAdapter<WorkOrder> = {
   at: (order) => order.updatedAt,
   withAt: (order, at) => ({ ...order, updatedAt: at }),
   projectId: (order) => order.projectId,
-  max: 500,
+  maxDownloads: 500,
   onRemoved: (id) => void deletePhotosOf(id).catch(() => {}),
 };

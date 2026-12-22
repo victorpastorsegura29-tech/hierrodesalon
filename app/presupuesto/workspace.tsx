@@ -65,7 +65,6 @@ import {
   parseBudgetDetails,
   parseSavedBudgets,
   SAVED_BUDGETS_KEY,
-  SAVED_BUDGETS_MAX,
   SEEN_EXTRACT_KEY,
   upsertBudget,
   withDossierDetails,
@@ -547,7 +546,6 @@ function Editor() {
   const saveTemplate = (name: string): string | null => {
     const stored = loadList();
     const existing = templateNamed(stored, name);
-    if (!existing && stored.length >= SAVED_BUDGETS_MAX) return `Este dispositivo guarda como mucho ${SAVED_BUDGETS_MAX} presupuestos y plantillas. Borra alguno que ya no uses.`;
     const template = templateFrom(budget, name, todayIso(), stamp(existing?.updatedAt), existing);
     const next = upsertBudget(stored, template);
     const problem = saveLocal(SAVED_BUDGETS_KEY, JSON.stringify(next));
