@@ -43,8 +43,9 @@ export function SyncNote<T>({
 }) {
   const { state } = sync;
   const base = "flex items-start gap-2 text-xs leading-snug text-muted-foreground";
-  const line = (icon: React.ReactNode, text: React.ReactNode) => (
-    <p className={`${base} ${className ?? ""}`} role="status">
+  // Solo se anuncia lo que pide atención: el guardado normal cambia con cada edición
+  const line = (icon: React.ReactNode, text: React.ReactNode, announce = false) => (
+    <p className={`${base} ${className ?? ""}`} role={announce ? "status" : undefined}>
       <span className="mt-px shrink-0">{icon}</span>
       <span className="min-w-0">{text}</span>
     </p>
@@ -69,10 +70,10 @@ export function SyncNote<T>({
     );
   }
   if (sync.wasRefused(item)) {
-    return line(device, <>{words.thisOne} no se ha podido subir a tu cuenta. Sigue {words.saved} en este dispositivo.</>);
+    return line(device, <>{words.thisOne} no se ha podido subir a tu cuenta. Sigue {words.saved} en este dispositivo.</>, true);
   }
   if (state === "offline") {
-    return line(<CloudOff aria-hidden className="size-3.5" />, <>Sin conexión. {words.thisOne} está {words.saved} en este dispositivo. Sincronización pendiente.</>);
+    return line(<CloudOff aria-hidden className="size-3.5" />, <>Sin conexión. {words.thisOne} está {words.saved} en este dispositivo. Sincronización pendiente.</>, true);
   }
   if (state === "error") {
     return line(
@@ -84,6 +85,7 @@ export function SyncNote<T>({
           Reintentar
         </button>
       </>,
+      true,
     );
   }
   // Mientras no esté de verdad en la cuenta no se dice que lo está

@@ -4,7 +4,7 @@
 // Con NAV_CAPTURAS=/carpeta guarda capturas de las pantallas.
 
 import { mkdirSync } from "node:fs";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addDays, addYears, todayIso } from "@/lib/agenda/fechas";
 import type { AgendaData } from "@/lib/agenda/tipos";
@@ -15,6 +15,15 @@ import { fakeSupabase, launchBrowser, NAV_URL, openDevice, type Device, type Fak
 const SHOTS = process.env.NAV_CAPTURAS ?? "";
 /** Margen para que la web hable con la cuenta (espera 2,5 s tras el último cambio). */
 const SOON = { timeout: 20_000 };
+
+/** Con el expediente vacío, la lista de datos que faltan sale plegada. */
+async function goToHolder(page: Page) {
+  const list = page.getByRole("button", { name: /^Ver los \d+ datos que faltan$/ });
+  const target = page.getByRole("button", { name: "Nombre del titular", exact: true }).first();
+  await list.or(target).first().waitFor();
+  if (await list.isVisible()) await list.click();
+  await target.click();
+}
 
 describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
   let database: TestDatabase;
@@ -72,10 +81,12 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
       ["/documentos", "Apellidos y nombre o razón social"],
     ]) {
       await guest.open(path);
-      if (path === "/documentos") await page.getByRole("button", { name: "Nombre del titular", exact: true }).first().click();
+      if (path === "/documentos") await goToHolder(page);
       const field = page.getByLabel(label, { exact: true }).first();
       await field.fill("Obra de prueba");
       await saved.waitFor({ timeout: 8000 });
+      // Se ve, pero no se lee en voz alta con cada cambio
+      expect(await page.getByRole("status").filter({ hasText: "en este dispositivo" }).count()).toBe(0);
       expect(await guest.overflow()).toBeLessThanOrEqual(0);
     }
     await page.evaluate(() => {
@@ -90,6 +101,16 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     expect(await saved.count()).toBe(0);
     await guest.open("/cuadro");
     await saved.waitFor({ timeout: 8000 });
+    // En los partes, un fallo al guardar sí se anuncia
+    await guest.open("/partes");
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("Prueba", "QuotaExceededError");
+      };
+    });
+    await page.getByLabel("Cliente", { exact: true }).first().fill("Sin sitio");
+    await page.getByRole("alert").filter({ hasText: "No queda sitio en este dispositivo" }).waitFor({ timeout: 8000 });
+    expect(await saved.count()).toBe(0);
     expect(guest.errors).toEqual([]);
   });
 
@@ -400,7 +421,7 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     const shared = await device(null);
     const { page } = shared;
     await shared.open("/documentos");
-    await page.getByRole("button", { name: "Nombre del titular", exact: true }).first().click();
+    await goToHolder(page);
     await page.getByLabel("Apellidos y nombre o razón social").fill("Titular local");
     await page.getByRole("button", { name: "Guardar como proyecto" }).click();
     await page.getByRole("alert").getByRole("link", { name: "Entrar" }).click();

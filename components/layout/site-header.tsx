@@ -123,7 +123,7 @@ export function SiteHeader() {
           <ThemeToggle />
           <AccountLink className="obra-mobile-account" />
           <button type="button" popoverTarget="menu-movil" aria-label="Abrir menú" title={obra ? "Modo obra activado" : undefined} className={cn("grid size-12 place-items-center rounded-control hover:bg-muted", obra && "bg-accent text-accent-foreground hover:bg-accent-hover")}>
-            {obra ? <HardHat aria-hidden /> : <Menu aria-hidden />}
+            <Menu aria-hidden />
           </button>
         </div>
       </div>

@@ -9,6 +9,15 @@ const holder = "Apellidos y nombre o razón social";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const read = (page, key) => page.evaluate(k => JSON.parse(localStorage.getItem(k)), key);
 
+/** Con el expediente vacío, la lista de datos que faltan sale plegada. */
+async function goToHolder(page) {
+  const list = page.getByRole("button", { name: /^Ver los \d+ datos que faltan$/ });
+  const target = button(page, "Nombre del titular").first();
+  await list.or(target).first().waitFor();
+  if (await list.isVisible()) await list.click();
+  await target.click();
+}
+
 async function interruptions(page) {
   for (const [url, label, key, create, remove] of [
     ["/documentos", holder, draft],
@@ -18,11 +27,7 @@ async function interruptions(page) {
   ]) {
     await page.goto(url);
     const field = page.getByLabel(label, { exact: true }).first();
-    if (key === draft) {
-      const more = page.getByRole("button", { name: /^Ver los \d+ datos que faltan$/ });
-      if (await more.count()) await more.first().click();
-      await button(page, "Nombre del titular").first().click();
-    }
+    if (key === draft) await goToHolder(page);
     await field.fill("Primero");
     await page.waitForFunction(k => localStorage.getItem(k)?.includes("Primero"), key);
     await field.fill("Segundo");
@@ -72,9 +77,7 @@ async function documents(page, width) {
   await result.getByText(/Expediente incompleto/).waitFor();
   assert.equal(await result.getByText("Cumple", { exact: true }).count(), 0);
   if (width < 1024) await button(page, "Faltan 22 datos").click();
-  const more = page.getByRole("button", { name: /^Ver los \d+ datos que faltan$/ });
-  if (await more.count()) await more.first().click();
-  await button(page, "Nombre del titular").first().click();
+  await goToHolder(page);
   const name = page.getByLabel(holder, { exact: true }).first();
   await name.fill("Guardado");
   await page.waitForFunction(k => localStorage.getItem(k)?.includes("Guardado"), draft);
