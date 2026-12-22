@@ -46,10 +46,10 @@ export const ownerTraining = {
  * situación de los estudios, Quiénes somos no lo menciona: no rellenar a ojo.
  */
 export const developer = {
-  name: null as string | null,
+  name: "Josep" as string | null,
   studies: "Desarrollo de Aplicaciones Web (DAW)",
   /** "estudia" si lo está cursando; "titulado" si ya tiene el título. */
-  status: null as "estudia" | "titulado" | null,
+  status: "titulado" as "estudia" | "titulado" | null,
 };
 
 /**
