@@ -12,6 +12,7 @@ import { NextSteps, type NextStep } from "@/components/inicio/next-steps";
 import { guidesForTool } from "@/content/guias/guias";
 import type { Faq } from "@/content/preguntas";
 import { calculatorPath, calculators, type CalculatorEntry } from "@/lib/calculadoras";
+import { cn } from "@/lib/utils";
 
 interface CalculatorPageProps {
   /** Título con la palabra clave: "Calculadora de caída de tensión". */
@@ -33,6 +34,8 @@ interface CalculatorPageProps {
   path?: string;
   /** Herramientas a las que suele ir el instalador después de esta («Siguiente paso»). */
   nextSteps?: NextStep[];
+  /** En el móvil, deja solo el título encima y baja la descripción y la norma debajo de la herramienta. */
+  compactOnMobile?: boolean;
 }
 
 /**
@@ -51,12 +54,21 @@ export function CalculatorPage({
   related = [],
   path,
   nextSteps = [],
+  compactOnMobile = false,
 }: CalculatorPageProps) {
   // La calculadora de esta página en el catálogo: su icono y su título vienen
   // viajando desde la tarjeta en la que se pulsó.
   const entry = path ? calculators.find((candidate) => calculatorPath(candidate) === path) : undefined;
   // Guías que llevan a esta calculadora (respuestas a dudas concretas).
   const guides = path ? guidesForTool(path) : [];
+
+  const about = (
+    <>
+      <p className="mt-2 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">{description}</p>
+      <NormTag className="mt-4">{norm}</NormTag>
+      <NormSources norm={norm} className="mt-2" />
+    </>
+  );
 
   return (
     // El margen inferior extra en el móvil deja sitio a la barra de resultado.
@@ -83,7 +95,7 @@ export function CalculatorPage({
         </ol>
       </nav>
 
-      <header className="mt-2 mb-6 max-w-3xl lg:mb-8">
+      <header className={cn("mt-2 mb-6 max-w-3xl lg:mb-8", compactOnMobile && "max-sm:mt-0 max-sm:mb-4")}>
         {entry ? (
           <ViewTransition name={calculatorTransitionName(entry, "icon")} share="calc-morph" default="none">
             <span className="mb-4 flex size-12 items-center justify-center rounded-control bg-muted text-foreground">
@@ -92,16 +104,16 @@ export function CalculatorPage({
           </ViewTransition>
         ) : null}
         <ViewTransition name={entry ? calculatorTransitionName(entry, "title") : undefined} share="calc-morph" default="none">
-          <h1 className="w-fit text-[clamp(2rem,4vw,3rem)] leading-[1.02] font-extrabold text-balance text-foreground">
+          <h1 className={cn("w-fit text-[clamp(2rem,4vw,3rem)] leading-[1.02] font-extrabold text-balance text-foreground", compactOnMobile && "max-sm:text-[1.5rem] max-sm:leading-tight")}>
             {title}
           </h1>
         </ViewTransition>
-        <p className="mt-2 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">{description}</p>
-        <NormTag className="mt-4">{norm}</NormTag>
-        <NormSources norm={norm} className="mt-2" />
+        {compactOnMobile ? <div className="max-sm:hidden">{about}</div> : about}
       </header>
 
       {children}
+
+      {compactOnMobile ? <div className="mt-8 sm:hidden">{about}</div> : null}
 
       {content ? <article className="prose-calc mt-12 max-w-3xl lg:mt-16">{content}</article> : null}
 
