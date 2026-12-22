@@ -39,6 +39,7 @@ import {
   type TestReport,
 } from "@/lib/acta/acta";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
+import { DeviceSaveStatus } from "@/components/nube/device-save-status";
 import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import { currentBrand } from "@/lib/marca/almacen";
 import { fillInstaller } from "@/lib/marca/marca";
@@ -332,13 +333,16 @@ function Editor({ assetBase }: { assetBase: string }) {
 
   // Borrador en el dispositivo
   const [draftError, setDraftError] = useState<LocalSaveProblem | null>(null);
+  const [savedDraft, setSavedDraft] = useState<Dossier | null>(null);
   const saveDraft = useCallback(() => {
     const problem = saveLocal(STORAGE_KEY, JSON.stringify(dossier));
     setDraftError(problem);
+    if (problem === null) setSavedDraft(dossier);
     return problem === null;
   }, [dossier]);
   // Leer un borrador no es editarlo. Otra pestaña puede haberlo cambiado al salir.
-  const { flush } = usePendingSave(dossier === initial.dossier && !initial.planImport ? null : saveDraft);
+  const untouched = dossier === initial.dossier && !initial.planImport;
+  const { flush } = usePendingSave(untouched ? null : saveDraft);
 
   // El acta ya se ha aplicado: se borra para que recargar no la vuelva a traer
   useEffect(() => {
@@ -603,6 +607,9 @@ function Editor({ assetBase }: { assetBase: string }) {
           </button>
         ) : null}
       </div>
+      {!draftError && (
+        <DeviceSaveStatus className="mb-4" state={untouched ? "automatic" : savedDraft === dossier ? "saved" : "saving"} />
+      )}
       {draftError && (
         <div role="alert" className="sticky top-16 z-20 mb-4 rounded-card border border-border bg-card p-3 text-sm shadow-raised">
           <strong>No se ha guardado el último cambio en este dispositivo.</strong>{" "}
@@ -703,9 +710,6 @@ function Editor({ assetBase }: { assetBase: string }) {
             </FormSection>
           ))}
           <p className="px-1 text-xs leading-snug text-muted-foreground">
-            {!draftError && (project.link
-              ? "El expediente se guarda en este dispositivo y, como proyecto, en tu cuenta."
-              : "El expediente se guarda solo en este dispositivo y no se envía a ningún sitio.")}{" "}
             {DISCLAIMER}
           </p>
         </div>

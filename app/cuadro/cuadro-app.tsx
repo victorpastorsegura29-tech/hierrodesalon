@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { ListChecks, Maximize2, Minus, Plug, Plus, Redo2, Route, Trash2, Undo2, Unplug, Wrench } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
+import { DeviceSaveStatus } from "@/components/nube/device-save-status";
 import { LocalSaveNotice } from "@/components/nube/local-save-notice";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -206,6 +207,7 @@ function CuadroEditor() {
   const name = cuadroName(open);
 
   // Guarda en el dispositivo (al rato de cada cambio y al salir de la página)
+  const [savedStore, setSavedStore] = useState<CuadroStore | null>(null);
   const save = useCallback(() => {
     if (backupPending.current !== null) {
       // Lo que no se pudo leer se aparta antes de escribir: si no cabe la copia, no se pisa
@@ -221,6 +223,7 @@ function CuadroEditor() {
     // Nunca se escribe algo que luego no se pueda leer: lo último guardado bien sigue ahí
     if (text === null) return true;
     const problem = saveLocal(CUADROS_STORAGE_KEY, text);
+    if (problem === null) setSavedStore(live);
     setSaveError(problem);
     return problem === null;
   }, [live]);
@@ -403,6 +406,7 @@ function CuadroEditor() {
       <div id="cuadro-pasos" className="mt-4 scroll-mt-32 xl:mt-5">
         <div className="grid gap-3 empty:hidden">
           <LocalSaveNotice problem={saveError} />
+          {!saveError && !unsavable && <DeviceSaveStatus state={savedStore === live ? "saved" : "saving"} />}
           {start.problem === "ilegible" ? (
             <Notice tone="warn" title="No se ha podido leer lo que había guardado">
               Se ha apartado una copia en este dispositivo, sin borrar nada, y se empieza con el piso de ejemplo.
