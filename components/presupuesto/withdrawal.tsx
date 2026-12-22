@@ -185,10 +185,10 @@ export function WithdrawalStatus({ withdrawal, signedAt, today }: { withdrawal: 
   return (
     <div className="grid gap-1 rounded-control bg-warn-soft px-4 py-3 text-sm leading-relaxed text-warn-text" data-withdrawal-status>
       <p>
-        <strong>Puede echarse atrás hasta el {day(last)}.</strong>{" "}
+        <strong>Puede echarse atrás hasta el {day(last)}.</strong> Si ese día es festivo, hasta el siguiente laborable.{" "}
         {withdrawal.earlyStart
           ? "Ha pedido que empieces ya: si se echa atrás a medias, te paga la parte hecha, y con el trabajo terminado ya no puede."
-          : "No ha pedido que empieces antes: lo que hagas hasta ese día no tiene que pagártelo si se echa atrás."}
+          : "No ha pedido que empieces antes: lo que hagas antes no tiene que pagártelo si se echa atrás."}
       </p>
       <p>Dale su copia del PDF firmado, en papel o enviándosela: la ley lo pide.</p>
     </div>

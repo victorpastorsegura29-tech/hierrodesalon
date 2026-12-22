@@ -232,6 +232,8 @@ const SHARE_MOCK = () => {
   check("desistimiento: guarda los días, la empresa y que pidió empezar ya", budget.acceptance.withdrawal?.days === 14 && budget.acceptance.withdrawal.earlyStart === true && budget.acceptance.withdrawal.trader.name === "Instalaciones Prueba", JSON.stringify(budget.acceptance.withdrawal));
   const until = new Date();
   until.setDate(until.getDate() + 14);
+  // Si cae en fin de semana, pasa al lunes
+  while (until.getDay() === 0 || until.getDay() === 6) until.setDate(until.getDate() + 1);
   const untilText = until.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric" });
   check("desistimiento: firmado, dice hasta qué día puede echarse atrás", await status.getByText(`Puede echarse atrás hasta el ${untilText}.`).isVisible(), untilText);
   const signedPdf = await pdf("Descargar PDF");

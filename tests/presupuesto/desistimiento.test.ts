@@ -74,7 +74,14 @@ describe("hasta cuándo", () => {
   it("no cuenta el día de la firma y pasa de mes y de año", () => {
     expect(lastWithdrawalDay("2026-12-22T10:00:00", 14)).toBe("2027-01-05");
     expect(lastWithdrawalDay("2026-12-22T10:00:00", 30)).toBe("2027-01-21");
-    expect(lastWithdrawalDay("2028-02-20T10:00:00", 14)).toBe("2028-03-05");
+    expect(lastWithdrawalDay("2028-02-21T10:00:00", 14)).toBe("2028-03-06");
+  });
+
+  it("si el último día es sábado o domingo, pasa al lunes", () => {
+    // Firmado un sábado y un domingo: a los 14 días vuelve a ser sábado y domingo
+    expect(lastWithdrawalDay("2026-12-26T10:00:00", 14)).toBe("2027-01-11");
+    expect(lastWithdrawalDay("2026-12-27T10:00:00", 14)).toBe("2027-01-11");
+    expect(lastWithdrawalDay("2026-12-25T10:00:00", 14)).toBe("2027-01-08");
   });
 
   it("vale el día del reloj de quien firma, también a última hora", () => {

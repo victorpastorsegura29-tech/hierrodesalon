@@ -14,6 +14,9 @@
 //    expresa del cliente y declaración de que sabe cuándo pierde el derecho.
 //  - Art. 102: 14 días naturales; 30 si el empresario fue a su casa sin que lo
 //    llamara. Art. 104: en un contrato de servicios, desde que se firma.
+//    Los plazos se cuentan como dice el Reglamento (CEE) 1182/71 (considerando 41
+//    de la Directiva 2011/83/UE): sin el día de la firma y, si el último cae en
+//    sábado, domingo o festivo, hasta el siguiente día laborable.
 //  - Art. 105: si no se informa, el plazo acaba 12 meses más tarde.
 //  - Art. 108.4 y 5: lo hecho dentro del plazo solo se paga (en proporción) si
 //    se informó y el cliente pidió empezar.
@@ -150,11 +153,17 @@ export function contractName(settings: { reference: string; site: string }): str
   return `instalación del presupuesto${reference ? ` ${reference}` : ""}${site ? `, en ${site}` : ""}`;
 }
 
-/** Último día para desistir (AAAA-MM-DD), sin contar el de la firma. Vacío si la fecha no se entiende. */
+/**
+ * Último día para desistir (AAAA-MM-DD), sin contar el de la firma. Si cae en
+ * sábado o domingo, el lunes; los festivos no los sabe. Vacío si la fecha no se
+ * entiende.
+ */
 export function lastWithdrawalDay(signedAt: string, days: WithdrawalDays): string {
   const signed = new Date(signedAt);
   if (Number.isNaN(signed.getTime())) return "";
   // El día de la firma es el del reloj de quien firma, no el de la hora universal
   const last = new Date(Date.UTC(signed.getFullYear(), signed.getMonth(), signed.getDate() + days));
+  const weekday = last.getUTCDay();
+  if (weekday === 6 || weekday === 0) last.setUTCDate(last.getUTCDate() + (weekday === 6 ? 2 : 1));
   return last.toISOString().slice(0, 10);
 }
