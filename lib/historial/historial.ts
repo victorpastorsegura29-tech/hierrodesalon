@@ -64,6 +64,25 @@ function trim(list: SavedCalc[]): SavedCalc[] {
 }
 
 /**
+ * Junta el historial de este dispositivo con el de una copia de seguridad: por
+ * id vale la versión más reciente (y sigue fijada si lo estaba en cualquiera
+ * de los dos), y se recorta como siempre (los recientes sin fijar son los
+ * últimos MAX_RECENT).
+ */
+export function mergeHistory(local: SavedCalc[], other: SavedCalc[]): SavedCalc[] {
+  const byId = new Map(local.map((entry) => [entry.id, entry]));
+  for (const entry of other) {
+    const mine = byId.get(entry.id);
+    if (!mine) byId.set(entry.id, entry);
+    else {
+      const newer = entry.savedAt > mine.savedAt ? entry : mine;
+      byId.set(entry.id, { ...newer, pinned: mine.pinned || entry.pinned });
+    }
+  }
+  return trim([...byId.values()]);
+}
+
+/**
  * Apunta el cálculo. Si ya hay una entrada con el mismo `id` (la misma
  * visita a la página) se actualiza y conserva si estaba fijada.
  */

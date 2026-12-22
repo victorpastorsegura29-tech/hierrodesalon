@@ -1,0 +1,88 @@
+// Lo nuevo de InstalaCalc, por fecha de publicación en instalacalc.es (hora de
+// Madrid), lo más reciente primero. Cada entrada sale de lo publicado en la
+// rama main: al publicar algo que se note al usarla, se añade aquí.
+
+export interface ReleaseNote {
+  /** Fecha de publicación, AAAA-MM-DD. */
+  date: string;
+  title: string;
+  items: ReadonlyArray<string>;
+  /** Página donde se ve lo principal. */
+  href?: string;
+}
+
+export const releaseNotes: ReadonlyArray<ReleaseNote> = [
+  {
+    date: "2026-12-22",
+    title: "Menos sustos al descargar y enviar",
+    href: "/copia",
+    items: [
+      "Memorias: antes de gastar un documento en una obra nueva, te enseña el NIF, la dirección y el código postal con que se reconoce la obra. Si después cambias uno, cuenta como otra.",
+      "Botón «Enviar» en Memorias, Presupuestos, Partes, Actas y la hoja del cuadro: el PDF va directo a WhatsApp o al correo desde el móvil.",
+      "Copia de todo lo guardado en el dispositivo (presupuestos, partes, actas, agenda, cuadros y cálculos) y aviso en iPhone para que Safari no lo borre.",
+      "Página de contacto y «¿Ves algo raro? Avísanos» en las calculadoras, Memorias y el cuadro.",
+    ],
+  },
+  {
+    date: "2026-12-22",
+    title: "Cuadro eléctrico: monta y cablea el cuadro",
+    href: "/cuadro",
+    items: [
+      "Varios cuadros guardados, con plantillas, «Siguiente cable» y comprobación de lo cableado.",
+      "Hoja del cuadro en PDF para el cliente, «Llevar al presupuesto» con el material y «Hacer las etiquetas».",
+    ],
+  },
+  {
+    date: "2026-12-21",
+    title: "Memorias más completas",
+    href: "/documentos",
+    items: [
+      "Memorias comprueba la línea general de alimentación, los diferenciales, la potencia prevista y la intensidad de cortocircuito.",
+      "Tras crear la cuenta o entrar, vuelves a la obra en la que estabas.",
+      "Privacidad, condiciones de compra y preguntas frecuentes al día.",
+    ],
+  },
+  {
+    date: "2026-12-20",
+    title: "Retomar el trabajo donde lo dejaste",
+    items: [
+      "El expediente abierto y los últimos guardados, a mano desde la portada y desde En la obra.",
+      "Se guarda al salir de la obra y avisa si algo no se ha podido guardar.",
+      "El edificio en 3D de la portada se mueve con más soltura en el móvil.",
+    ],
+  },
+  {
+    date: "2026-12-19",
+    title: "Sin cobertura, con menos descarga",
+    href: "/instalar",
+    items: ["La app guarda los impresos oficiales de tu comunidad (los de todas, si lo pides) y al actualizarse solo baja lo que ha cambiado."],
+  },
+  {
+    date: "2026-12-18",
+    title: "Del plano al papeleo",
+    href: "/planos",
+    items: [
+      "Lo medido en el plano pasa a la memoria, al boletín y al presupuesto sin volver a teclearlo.",
+      "Catálogo de material con margen e importación de tarifas en Excel, CSV y BC3 en el presupuesto.",
+      "Unifilar: los circuitos conflictivos van tras el último diferencial.",
+      "Menú con todas las calculadoras juntas y Presupuestos a mano.",
+    ],
+  },
+  {
+    date: "2026-12-17",
+    title: "Memorias y certificados oficiales",
+    href: "/documentos",
+    items: [
+      "Memoria técnica sobre los impresos oficiales de 15 comunidades y certificados oficiales de País Vasco, Castilla-La Mancha, Cantabria, Navarra, Murcia y La Rioja.",
+      "Intensidad de cortocircuito en el cuadro y casillas que se pueden editar en el PDF.",
+      "Informes PDF de las calculadoras con código para comprobarlos en /verificar.",
+      "Planes Pro y documentos sueltos.",
+    ],
+  },
+  {
+    date: "2026-12-16",
+    title: "InstalaCalc abre en instalacalc.es",
+    href: "/calculadoras",
+    items: ["Calculadoras eléctricas (REBT) y de telecomunicaciones (ICT), guías para instaladores y una versión para el móvil que funciona sin cobertura."],
+  },
+];

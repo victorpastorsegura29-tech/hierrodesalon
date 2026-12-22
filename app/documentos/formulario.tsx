@@ -31,6 +31,7 @@ import type {
 import { INSTALLER_SPECIALITIES } from "@/lib/normativa/itc-bt-04";
 import { STANDARD_BREAKER_RATINGS_A } from "@/lib/normativa/rebt";
 import { AreaInput, CheckInput, ChoiceInput, FieldGrid, GroupTitle, NumberInput, SelectInput, TextInput } from "./campos";
+import { SavedCompanyNote } from "./empresa-guardada";
 import { LineAdvancedFields, LineSummary, SECTION_SUGGESTIONS, SYSTEM_SUGGESTIONS } from "./lineas";
 import type { UpdateDossier } from "./tipos";
 
@@ -346,6 +347,7 @@ export function InstallerSection({ dossier, update }: SectionProps) {
           className="col-span-2 sm:col-span-4"
         />
       </FieldGrid>
+      <SavedCompanyNote installer={installer} />
       {installer.category === "IBTE" ? (
         <div className="mt-2">
           <p className="text-[0.8125rem] font-medium text-muted-foreground">Modalidades de especialista</p>

@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { Download, Maximize2, Minimize2, Send } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { useCanShareFiles } from "@/components/compartir/send-button";
+import { ReportProblemLink } from "@/components/contacto/aviso-fallo";
 import { LimitNotice } from "@/components/cuentas/limites";
 import { useAccount } from "@/components/cuentas/use-account";
 import { Button } from "@/components/ui/button";
@@ -491,6 +492,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             </>
           ) : null}
         </p>
+        <ReportProblemLink details={() => [`Comunidad: ${dossier.region}`, `Hoja que se ve: ${active.label}`]} />
       </div>
     </section>
   );

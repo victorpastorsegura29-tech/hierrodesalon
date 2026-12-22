@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { IphoneStorageNotice } from "@/components/dispositivo/aviso-iphone";
 import { SavedCalcsPage } from "@/components/historial/saved-list";
 
 export const metadata: Metadata = {
@@ -21,6 +22,7 @@ export default function SavedPage() {
           30 últimos; los que fijes no se borran.
         </p>
       </header>
+      <IphoneStorageNotice className="mt-6 max-w-3xl" />
       <SavedCalcsPage />
     </div>
   );

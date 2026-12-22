@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import * as actions from "@/lib/agenda/acciones";
 import { buildAlerts, datesWithItems, type AlertItem } from "@/lib/agenda/avisos";
 import { loadAgenda, parseAgenda, saveAgenda, serializeAgenda, STORAGE_KEY } from "@/lib/agenda/almacen";
+import { persistQuietly } from "@/lib/dispositivo/persistir";
 import { exampleAgenda } from "@/lib/agenda/ejemplo";
 import { todayIso, yearMonth } from "@/lib/agenda/fechas";
 import { buildIcs } from "@/lib/agenda/ics";
@@ -92,7 +93,10 @@ function useAgendaStore(onChange: () => void) {
     latest.current = next;
     setData(next);
     // Se guarda en el momento, antes de pintar: la sincronización lee siempre lo último
-    setSaveFailed(!saveAgenda(window.localStorage, next));
+    const saved = saveAgenda(window.localStorage, next);
+    setSaveFailed(!saved);
+    // Con trabajo guardado, se pide al navegador que no lo borre por su cuenta
+    if (saved) persistQuietly();
     notify.current();
   }, []);
 

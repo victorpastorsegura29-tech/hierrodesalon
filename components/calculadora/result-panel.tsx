@@ -4,6 +4,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useId, useRef, useS
 import { InputOrigin } from "./calculator-workspace";
 import { ChevronUp, Copy, FileDown, FolderPlus, Lightbulb, Share2, TriangleAlert } from "lucide-react";
 import { usePathname } from "next/navigation";
+import { ReportProblemLink } from "@/components/contacto/aviso-fallo";
 import { Disclaimer } from "@/components/confianza/disclaimer";
 import { Button } from "@/components/ui/button";
 import { pulseLogoContact } from "@/components/layout/logo-contact";
@@ -449,6 +450,11 @@ export function ResultPanel({
                 </Button>
               </div>
               <Disclaimer className="mt-1.5" />
+              <ReportProblemLink
+                className="justify-self-start"
+                url={() => (reopenQuery ? `${window.location.origin}${pathname}?${reopenQuery}` : window.location.href)}
+                details={() => (result ? [`Resultado: ${result.label} ${finalValueText} ${result.unit}`] : [])}
+              />
             </div>
           </div>
         </div>

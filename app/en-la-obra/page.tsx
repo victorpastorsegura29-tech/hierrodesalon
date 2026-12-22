@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { IphoneStorageNotice } from "@/components/dispositivo/aviso-iphone";
 import { PageHeader } from "@/components/inicio/page-header";
 import { WorkTools } from "@/components/inicio/work-tools";
 import { ContinueWork } from "@/components/inicio/continue-work";
@@ -19,6 +20,7 @@ export default function EnLaObraPage() {
         title="Para el día a día, desde el móvil"
         intro="Herramientas pequeñas para lo que se apunta y se entrega a pie de obra."
       />
+      <IphoneStorageNotice className="mt-6 max-w-3xl" />
       <ContinueWork />
       <WorkTools />
     </div>

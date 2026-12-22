@@ -8,7 +8,7 @@ export const dynamic = "force-static";
 
 /**
  * Páginas fijas que se ofrecen a los buscadores. Quedan fuera las que llevan
- * noindex: /agenda y /guardados (guardan datos en el navegador de cada uno),
+ * noindex: /agenda, /guardados y /copia (guardan datos en el navegador de cada uno),
  * /cuenta y /proyectos (son de cada usuario), /verificar (cada comprobación es de un informe) y /sin-conexion. Al crear una página nueva que deba salir en Google, se
  * añade aquí (las calculadoras y las guías entran solas).
  */
@@ -26,6 +26,8 @@ const STATIC_PAGES = [
   "/precios",
   "/preguntas-frecuentes",
   "/quienes-somos",
+  "/contacto",
+  "/novedades",
   "/privacidad",
   "/aviso-legal",
   "/condiciones",

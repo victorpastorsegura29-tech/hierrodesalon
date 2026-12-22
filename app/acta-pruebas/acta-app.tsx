@@ -22,6 +22,7 @@ import { pdfFile } from "@/lib/compartir/archivo";
 import { testReportShareText } from "@/lib/compartir/textos";
 import {
   emptyReport,
+  lastMeasurer,
   evaluateReport,
   newId,
   parseReports,
@@ -95,7 +96,7 @@ function initialReport(reports: TestReport[]): TestReport {
   const projectId = params.get("proyecto");
   if (projectId && isProjectId(projectId)) {
     const project = projectsSnapshot().list?.find((item) => item.id === projectId);
-    return { ...emptyReport(todayIso()), projectId, title: project ? project.client || project.name : "", address: project?.address ?? "" };
+    return { ...emptyReport(todayIso(), lastMeasurer(reports)), projectId, title: project ? project.client || project.name : "", address: project?.address ?? "" };
   }
   return reports[0] ?? emptyReport(todayIso());
 }
@@ -170,7 +171,8 @@ function ActaEditor() {
   const pending = evaluation.checks.filter((check) => check.status === "pendiente").length;
   const failing = evaluation.checks.filter((check) => check.status === "no-cumple");
 
-  const newReport = () => { if (flush()) setReport(emptyReport(todayIso())); };
+  // El técnico y el aparato de medida suelen ser los mismos: salen de la última acta
+  const newReport = () => { if (flush()) setReport(emptyReport(todayIso(), lastMeasurer(loadReports()))); };
   const deleteReport = () => {
     discard();
     const next = loadReports().filter((item) => item.id !== report.id);
@@ -316,7 +318,7 @@ function ActaEditor() {
               label="Aparato de medida"
               value={report.instrument}
               onChange={(value) => change((draft) => void (draft.instrument = value))}
-              hint="Marca, modelo y número de serie."
+              hint="Marca, modelo, número de serie y fecha de calibración."
             />
           </div>
         </Card>

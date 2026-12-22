@@ -4,6 +4,8 @@
 // (algunos modos privados o el almacenamiento desactivado) o no le queda sitio
 // (muchas actas o partes firmados: las firmas y los logos son imágenes).
 
+import { persistQuietly } from "./persistir";
+
 /** Lo que ha pasado al guardar: `null` si se ha guardado. */
 export type LocalSaveProblem = "lleno" | "bloqueado";
 
@@ -11,6 +13,8 @@ export type LocalSaveProblem = "lleno" | "bloqueado";
 export function saveLocal(key: string, value: string): LocalSaveProblem | null {
   try {
     window.localStorage.setItem(key, value);
+    // Con trabajo guardado, se pide al navegador que no lo borre por su cuenta
+    persistQuietly();
     return null;
   } catch (error) {
     return isQuotaError(error) ? "lleno" : "bloqueado";

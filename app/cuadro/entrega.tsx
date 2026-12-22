@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Calculator, Copy, FileDown, Tags } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { SendButton } from "@/components/compartir/send-button";
+import { ReportProblemLink } from "@/components/contacto/aviso-fallo";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -192,6 +193,10 @@ export function Delivery({ name, ownName, panel, wires, checks, tally, breakerMo
         </Link>
         , con los datos del expediente o del plano. La hoja del cuadro no lo sustituye.
       </p>
+      <ReportProblemLink
+        className="mt-2"
+        details={() => [`Cuadro: ${setup.title}`, `Circuitos: ${setup.circuits.length}`, `Cables: ${wires.length}`, `Estado: ${tally.verdict}`]}
+      />
       {error ? (
         <p role="alert" className="mt-3 rounded-control bg-bad-soft px-3.5 py-2.5 text-[0.9375rem] text-bad-text">
           {error}

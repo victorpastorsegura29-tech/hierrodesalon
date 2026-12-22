@@ -25,6 +25,7 @@ const footerLinks = [
       { href: "/agenda", label: "Agenda" },
       { href: "/en-la-obra", label: "Más herramientas de obra" },
       { href: "/guardados", label: "Cálculos guardados" },
+      { href: "/copia", label: "Copia de lo guardado" },
     ],
   },
   {
@@ -42,6 +43,8 @@ const footerLinks = [
       { href: "/precios", label: "Precios" },
       { href: "/instalar", label: "Instalar la app (sin cobertura)" },
       { href: "/preguntas-frecuentes", label: "Preguntas frecuentes" },
+      { href: "/novedades", label: "Novedades" },
+      { href: "/contacto", label: "Contacto" },
       { href: "/quienes-somos", label: "Quiénes somos" },
       { href: "/privacidad", label: "Privacidad" },
       { href: "/aviso-legal", label: "Aviso legal" },

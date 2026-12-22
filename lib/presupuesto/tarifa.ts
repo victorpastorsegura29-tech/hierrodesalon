@@ -95,20 +95,43 @@ export function mergeTariffs(older: TariffData, newer: TariffData): TariffData {
   return { prices: mergePrices(older.prices, newer.prices), catalog: mergeCatalogs(older.catalog, newer.catalog) };
 }
 
+/** Lee el texto guardado (lanza si no es JSON). */
+function parseStored(raw: string): Stored {
+  const parsed = JSON.parse(raw) as Partial<Stored> | null;
+  return {
+    prices: parsePrices(parsed?.prices),
+    catalog: parseCatalog(parsed?.catalog),
+    updatedAt: typeof parsed?.updatedAt === "string" ? isoAt(parsed.updatedAt) : NEVER,
+    owner: typeof parsed?.owner === "string" ? parsed.owner : null,
+    base: typeof parsed?.base === "string" ? parsed.base : null,
+    dirty: parsed?.dirty === true,
+  };
+}
+
+/**
+ * Suma a la tarifa guardada (`localRaw`) los precios y el catálogo de una
+ * copia de seguridad (`backupRaw`); si los dos tienen el mismo precio o
+ * artículo, vale el de este dispositivo. Devuelve el texto que hay que
+ * guardar, o null si la copia no trae nada nuevo (o no se puede leer).
+ */
+export function restoreTariffText(localRaw: string | null, backupRaw: string): string | null {
+  let backup: Stored;
+  let local: Stored;
+  try {
+    backup = parseStored(backupRaw);
+    local = localRaw ? parseStored(localRaw) : { prices: {}, catalog: emptyCatalog(), updatedAt: NEVER, owner: null, base: null, dirty: false };
+  } catch {
+    return null;
+  }
+  const merged = mergeTariffs(backup, local);
+  if (sameData(local, merged)) return null;
+  return JSON.stringify({ ...local, ...merged, updatedAt: stamp(local.updatedAt), dirty: true });
+}
+
 function read(): Stored {
   try {
     const raw = localStorage.getItem(TARIFF_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Stored> | null;
-      return {
-        prices: parsePrices(parsed?.prices),
-        catalog: parseCatalog(parsed?.catalog),
-        updatedAt: typeof parsed?.updatedAt === "string" ? isoAt(parsed.updatedAt) : NEVER,
-        owner: typeof parsed?.owner === "string" ? parsed.owner : null,
-        base: typeof parsed?.base === "string" ? parsed.base : null,
-        dirty: parsed?.dirty === true,
-      };
-    }
+    if (raw) return parseStored(raw);
     // Antes los precios iban con los ajustes del único presupuesto: se traen de ahí la primera vez
     const legacy = localStorage.getItem(BUDGET_STORAGE_KEY);
     const prices = legacy ? parsePrices(parseBudgetSettings(legacy).prices) : {};

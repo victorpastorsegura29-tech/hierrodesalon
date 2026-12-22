@@ -76,8 +76,21 @@ export function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-/** Acta en blanco con los circuitos y el diferencial típicos de una vivienda. */
-export function emptyReport(today: string): TestReport {
+/** Quién mide y con qué aparato, de la última acta en que se escribió: casi siempre son los mismos. */
+export function lastMeasurer(reports: ReadonlyArray<TestReport>): Pick<TestReport, "tester" | "instrument"> | null {
+  let latest: TestReport | null = null;
+  for (const report of reports) {
+    if (report.tester.trim() === "" && report.instrument.trim() === "") continue;
+    if (!latest || report.updatedAt > latest.updatedAt) latest = report;
+  }
+  return latest ? { tester: latest.tester, instrument: latest.instrument } : null;
+}
+
+/**
+ * Acta en blanco con los circuitos y el diferencial típicos de una vivienda.
+ * Con `previous`, el técnico y el aparato de medida de la última acta.
+ */
+export function emptyReport(today: string, previous: Pick<TestReport, "tester" | "instrument"> | null = null): TestReport {
   const circuit = (name: string): CircuitTest => ({ id: newId("c"), name, insulationMohm: null, continuity: "pending" });
   return {
     id: newId("acta"),
@@ -86,8 +99,8 @@ export function emptyReport(today: string): TestReport {
     installationId: null,
     projectId: null,
     date: today,
-    tester: "",
-    instrument: "",
+    tester: previous?.tester ?? "",
+    instrument: previous?.instrument ?? "",
     insulationClass: 1,
     conductiveLocation: false,
     circuits: [
