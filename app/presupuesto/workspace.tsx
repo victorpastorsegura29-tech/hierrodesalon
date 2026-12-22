@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Versiones } from "@/components/nube/versiones";
+import { deleteVersionsOf } from "@/lib/dispositivo/versiones";
 import Link from "next/link";
 import { BookOpen, Copy, FileDown, FileSpreadsheet, LayoutTemplate, PackageSearch, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
@@ -561,6 +562,7 @@ function Editor() {
     const next = loadList().filter((other) => other.id !== item.id);
     writeStorage(SAVED_BUDGETS_KEY, JSON.stringify(next));
     noteDeletion("presupuesto", item.id, item.updatedAt);
+    void deleteVersionsOf(`presupuesto:${item.id}`).catch(() => {});
     syncChanged();
     setList(next);
     return next;

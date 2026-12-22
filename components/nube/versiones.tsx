@@ -92,7 +92,7 @@ export function Versiones<T>({ documentId, description, value, parse, restore }:
           <h2 className="text-lg font-bold">Historial de versiones</h2>
           <button type="button" className="grid size-11 shrink-0 place-items-center" aria-label="Cerrar historial" disabled={busy} onClick={() => dialog.current?.close()}><X aria-hidden /></button>
         </div>
-        <p className="mb-4 text-sm text-muted-foreground">{description} Las versiones se conservan solo en este navegador hasta que las borres o limpies sus datos.</p>
+        <p className="mb-4 text-sm text-muted-foreground">{description} Las versiones se guardan en este navegador y van en la copia de seguridad (página «Copia»). No se suben a tu cuenta.</p>
         {choice ? (
           <div className="space-y-3">
             <p className="break-words font-semibold">{choice.remove ? "¿Borrar" : "¿Recuperar"} «{choice.row.name}»?</p>
