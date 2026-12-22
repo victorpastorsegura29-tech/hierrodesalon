@@ -8,7 +8,7 @@ import type { CloudApi } from "@/lib/nube/api";
 import { createTestDatabase, type TestDatabase } from "../base/base";
 import { createDevice, testCloud, type Device, type TestCloud } from "../nube/entorno";
 
-const client = (id: string, name = `Cliente ${id}`): Client => ({ id, name, phone: "", email: "", notes: "", createdAt: "2026-01-10" });
+const client = (id: string, name = `Cliente ${id}`): Client => ({ id, name, phone: "", email: "", idNumber: "", address: "", postalCode: "", town: "", province: "", notes: "", createdAt: "2026-01-10" });
 const appointment = (id: string, extra: Partial<Appointment> = {}): Appointment => ({
   id,
   date: "2027-01-15",

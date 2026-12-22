@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { InputOrigin } from "./calculator-workspace";
 import { ChevronUp, Copy, FileDown, FolderPlus, Lightbulb, Share2, TriangleAlert } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -73,6 +73,8 @@ interface ResultPanelProps {
    * estos mismos datos, para «Últimos cálculos». Sin ella se abre vacía.
    */
   reopenQuery?: string;
+  /** Otra acción bajo «Guardar · Copiar · Imagen»: «Añadir este circuito a la memoria». */
+  extraAction?: ReactNode;
 }
 
 const DESKTOP_QUERY = "(min-width: 1024px)";
@@ -125,6 +127,7 @@ export function ResultPanel({
   onDownloadReport,
   onSaveToProject,
   reopenQuery,
+  extraAction,
 }: ResultPanelProps) {
   const screenId = useId();
   const origin = useContext(InputOrigin);
@@ -449,6 +452,7 @@ export function ResultPanel({
                   <span className="sr-only"> para compartir</span>
                 </Button>
               </div>
+              {result && extraAction ? extraAction : null}
               <Disclaimer className="mt-1.5" />
               <ReportProblemLink
                 className="justify-self-start"

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarPlus, ChevronRight, ClipboardCheck, Mail, MessageCircle, Pencil, Phone, Plus, Search, Trash2 } from "lucide-react";
+import { CalendarPlus, ChevronRight, ClipboardCheck, FolderOpen, Mail, MessageCircle, Pencil, Phone, Plus, Search, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { longDate, relativeLabel } from "@/lib/agenda/fechas";
@@ -9,6 +9,7 @@ import { periodicInspection } from "@/lib/agenda/inspecciones";
 import { mailLink, telLink, whatsappLink } from "@/lib/agenda/mensajes";
 import { APPOINTMENT_KIND_LABELS, type AgendaData, type Client, type Installation } from "@/lib/agenda/tipos";
 import { INSTALLATION_KINDS } from "@/lib/normativa/itc-bt-05";
+import { clientAddressLine } from "@/lib/obras/obra";
 import { cn } from "@/lib/utils";
 import { Sheet } from "./hoja";
 import { DoneAppointmentRow } from "./tarjeta-aviso";
@@ -37,7 +38,7 @@ export function ClientsView({
           .map((installation) => periodicInspection(installation).nextDue)
           .filter((date): date is string => Boolean(date))
           .sort()[0];
-        const haystack = normalize([client.name, client.phone, client.email, ...installations.map((i) => i.address)].join(" "));
+        const haystack = normalize([client.name, client.phone, client.email, client.idNumber, client.town, ...installations.map((i) => i.address)].join(" "));
         return { client, installations, next, match: !q || haystack.includes(q) };
       })
       .filter((row) => row.match)
@@ -180,6 +181,10 @@ function InstallationCard({
           <CalendarPlus aria-hidden />
           Dar cita
         </Button>
+        <a href={`/obras?id=${encodeURIComponent(installation.id)}`} className={cn(buttonVariants({ variant: "ghost", size: "compact" }), "min-h-11")}>
+          <FolderOpen aria-hidden />
+          Ver la obra
+        </a>
       </div>
     </li>
   );
@@ -246,6 +251,11 @@ export function ClientDetail({
           Editar
         </Button>
       </div>
+      {client.idNumber || clientAddressLine(client) ? (
+        <p className="mt-3 text-[0.9375rem] leading-snug text-muted-foreground">
+          {[client.idNumber ? `NIF ${client.idNumber}` : "", clientAddressLine(client)].filter(Boolean).join(" · ")}
+        </p>
+      ) : null}
       {client.notes ? <p className="mt-3 text-[0.9375rem] whitespace-pre-line text-muted-foreground">{client.notes}</p> : null}
 
       <section aria-labelledby="ficha-instalaciones" className="mt-6">

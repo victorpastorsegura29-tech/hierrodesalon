@@ -56,6 +56,11 @@ export function ClientForm({
   const [name, setName] = useState(client?.name ?? "");
   const [phone, setPhone] = useState(client?.phone ?? "");
   const [email, setEmail] = useState(client?.email ?? "");
+  const [idNumber, setIdNumber] = useState(client?.idNumber ?? "");
+  const [address, setAddress] = useState(client?.address ?? "");
+  const [postalCode, setPostalCode] = useState(client?.postalCode ?? "");
+  const [town, setTown] = useState(client?.town ?? "");
+  const [province, setProvince] = useState(client?.province ?? "");
   const [notes, setNotes] = useState(client?.notes ?? "");
   const [error, setError] = useState<string | null>(null);
 
@@ -66,6 +71,11 @@ export function ClientForm({
       name: name.trim(),
       phone: phone.trim(),
       email: email.trim(),
+      idNumber: idNumber.trim().toUpperCase(),
+      address: address.trim(),
+      postalCode: postalCode.trim(),
+      town: town.trim(),
+      province: province.trim(),
       notes: notes.trim(),
       createdAt: client?.createdAt ?? todayIso(),
     });
@@ -94,6 +104,21 @@ export function ClientForm({
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField label="Teléfono" type="tel" inputMode="tel" value={phone} onChange={setPhone} autoComplete="off" />
           <TextField label="Email" type="email" inputMode="email" value={email} onChange={setEmail} autoComplete="off" />
+        </div>
+        <TextField
+          label="NIF o NIE"
+          value={idNumber}
+          onChange={setIdNumber}
+          autoComplete="off"
+          autoCapitalize="characters"
+          hint="Para el titular de la memoria y el presupuesto."
+          className="sm:max-w-60"
+        />
+        <TextField label="Domicilio" value={address} onChange={setAddress} autoComplete="off" hint="El del cliente. El de cada instalación va en la instalación." />
+        <div className="grid gap-4 sm:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)]">
+          <TextField label="Código postal" inputMode="numeric" value={postalCode} onChange={setPostalCode} autoComplete="off" />
+          <TextField label="Localidad" value={town} onChange={setTown} autoComplete="off" />
+          <TextField label="Provincia" value={province} onChange={setProvince} autoComplete="off" />
         </div>
         <TextAreaField label="Notas" value={notes} onChange={setNotes} placeholder="Horario, a quién preguntar, llaves…" />
         {onDelete ? <p className="text-sm text-muted-foreground">Borrar el cliente borra también sus instalaciones.</p> : null}

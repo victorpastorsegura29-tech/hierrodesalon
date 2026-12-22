@@ -131,6 +131,27 @@ function AgendaInner() {
 
   const open = (overlay: Overlay) => setOverlays((stack) => [...stack, overlay]);
   const close = useCallback(() => setOverlays((stack) => stack.slice(0, -1)), []);
+
+  // Desde la ficha de una obra («?instalacion=»): se abre su cliente y, con «&cita=nueva», una cita para ella
+  const askedByUrl = useRef(false);
+  useEffect(() => {
+    if (!ready || askedByUrl.current) return;
+    askedByUrl.current = true;
+    const url = new URL(window.location.href);
+    const installationId = url.searchParams.get("instalacion");
+    if (!installationId) return;
+    const wantsAppointment = url.searchParams.get("cita") === "nueva";
+    url.searchParams.delete("instalacion");
+    url.searchParams.delete("cita");
+    window.history.replaceState(window.history.state, "", url);
+    const installation = data.installations.find((item) => item.id === installationId);
+    if (!installation) return;
+    const stack: Overlay[] = [{ kind: "client-detail", clientId: installation.clientId }];
+    if (wantsAppointment) stack.push({ kind: "appointment-form", appointmentId: null, draft: { clientId: installation.clientId, installationId, kind: "obra" } });
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTab("clientes");
+    setOverlays(stack);
+  }, [ready, data.installations]);
   const top = overlays.at(-1) ?? null;
 
   const installationById = (id: string) => data.installations.find((installation) => installation.id === id) ?? null;

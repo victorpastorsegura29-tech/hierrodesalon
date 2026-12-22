@@ -83,13 +83,14 @@ export async function budgetPdf({ budget: full, settings, extract, date, issuer,
   const header: Array<[string, string]> = [
     ["Empresa", hasLetterhead(branding) ? "" : (issuer ?? "")],
     ["Cliente", settings.client],
+    ["", clientDetailsLine(settings)],
     ["Obra", settings.site || (extract?.unitName ?? "")],
     ["Instalación", extract ? `${extract.unitName}, ${formatNumber(extract.areaM2, 2)} m²${extract.dwelling ? `, electrificación ${extract.dwelling.gradeName.toLowerCase()}` : ""}` : ""],
     ["Plano", extract ? extract.files.join(", ") : ""],
   ];
   for (const [label, value] of header) {
     if (!value) continue;
-    text(label, MARGIN, 9, bold, GREY);
+    if (label) text(label, MARGIN, 9, bold, GREY);
     for (const piece of wrap(value, A4.width - 2 * MARGIN - 80, 10)) {
       text(piece, MARGIN + 80, 10);
       y -= 14;
@@ -169,6 +170,14 @@ export async function budgetPdf({ budget: full, settings, extract, date, issuer,
  * public/logo-simbolo.svg en su rejilla de 64. (x, y) es la esquina de abajo a
  * la izquierda y `size` el lado del cuadrado, en puntos.
  */
+/** NIF, domicilio, teléfono y correo del cliente en una línea (vacía si no hay ninguno). */
+export function clientDetailsLine(settings: Pick<BudgetSettings, "clientIdNumber" | "clientAddress" | "clientPhone" | "clientEmail">): string {
+  return [settings.clientIdNumber.trim() ? `NIF ${settings.clientIdNumber.trim()}` : "", settings.clientAddress, settings.clientPhone, settings.clientEmail]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function drawSymbol(page: PDFPage, x: number, y: number, size: number) {
   const scale = size / 64;
   const at = (gx: number, gy: number) => ({ x: x + gx * scale, y: y + (64 - gy) * scale });

@@ -40,6 +40,7 @@ const PARTS: Readonly<Record<BackupPart, { href: string; one: string; many: stri
   calculos: { href: "/guardados", one: "cálculo guardado", many: "cálculos guardados" },
   tarifa: { href: "/presupuesto", one: "precio o artículo de tu tarifa", many: "precios y artículos de tu tarifa" },
   memoria: { href: "/documentos", one: "expediente de Memorias", many: "expedientes de Memorias" },
+  obras: { href: "/obras", one: "memoria guardada con su obra", many: "memorias guardadas con su obra" },
 };
 
 function count(part: BackupPart, value: number): string {

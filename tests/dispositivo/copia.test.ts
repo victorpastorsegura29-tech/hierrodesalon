@@ -38,7 +38,7 @@ function budget(id: string, client: string, at: string): SavedBudget {
 }
 
 function agendaWith(...names: string[]): AgendaData {
-  return { ...emptyAgenda(), clients: names.map((name, index) => ({ id: `cli-${name}`, name, phone: "", email: "", notes: "", createdAt: `2026-12-0${index + 1}` })) };
+  return { ...emptyAgenda(), clients: names.map((name, index) => ({ id: `cli-${name}`, name, phone: "", email: "", idNumber: "", address: "", postalCode: "", town: "", province: "", notes: "", createdAt: `2026-12-0${index + 1}` })) };
 }
 
 function calc(id: string, savedAt: string, pinned = false): SavedCalc {
@@ -194,6 +194,26 @@ describe("copia de todo lo guardado", () => {
     const prices = JSON.parse(target.getItem(BACKUP_KEYS.tarifa) ?? "{}").prices as Record<string, number>;
     expect(prices.rcd).toBe(80);
     expect(prices.pia).toBe(12);
+  });
+});
+
+describe("memorias guardadas con su obra en la copia", () => {
+  it("se cuentan, se añaden las que faltan y por obra gana la más reciente", () => {
+    const dossier = (name: string) => {
+      const value = emptyDossier("2026-12-10");
+      value.holder.name = name;
+      return value;
+    };
+    const entry = (installationId: string, name: string, at: string) => ({ installationId, at, dossier: dossier(name), project: null });
+    const source = new MemoryStorage();
+    source.setItem(BACKUP_KEYS.obras, JSON.stringify([entry("i1", "Copia nueva", "2026-12-21T10:00:00.000Z"), entry("i2", "Solo en la copia", "2026-12-01T10:00:00.000Z"), entry("i3", "Copia vieja", "2026-12-01T10:00:00.000Z")]));
+    expect(summarizeStorage(source).obras).toBe(3);
+    const target = new MemoryStorage();
+    target.setItem(BACKUP_KEYS.obras, JSON.stringify([entry("i1", "Aquí vieja", "2026-12-02T10:00:00.000Z"), entry("i3", "Aquí nueva", "2026-12-20T10:00:00.000Z")]));
+    const report = restoreBackup(target, buildBackup(source, NOW), NOW);
+    expect(report.parts.obras).toEqual({ added: 1, updated: 1, skipped: 0, failed: false });
+    const names = (JSON.parse(target.getItem(BACKUP_KEYS.obras) ?? "[]") as Array<{ installationId: string; dossier: { holder: { name: string } } }>).map((item) => `${item.installationId}:${item.dossier.holder.name}`);
+    expect(names.sort()).toEqual(["i1:Copia nueva", "i2:Solo en la copia", "i3:Aquí nueva"]);
   });
 });
 

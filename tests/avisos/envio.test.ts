@@ -75,7 +75,7 @@ function agendaDueIn(days: number, name = "Bar La Esquina"): AgendaData {
   return {
     ...emptyAgenda(),
     settings: { noticeMonths: 3, emailNotices: true },
-    clients: [{ id: "c1", name, phone: "600 000 001", email: "", notes: "", createdAt: today }],
+    clients: [{ id: "c1", name, phone: "600 000 001", email: "", idNumber: "", address: "", postalCode: "", town: "", province: "", notes: "", createdAt: today }],
     installations: [
       {
         id: "i1",

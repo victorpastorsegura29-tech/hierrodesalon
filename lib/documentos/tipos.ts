@@ -347,4 +347,12 @@ export interface Dossier {
   signature: Signature;
   /** Plano del que sale, o `null` si se rellenó a mano. */
   plan: PlanLink | null;
+  /** Cliente e instalación de la agenda de los que es esta memoria, o `null`. */
+  agenda: AgendaLink | null;
+}
+
+/** Obra de la agenda (cliente y, si se sabe, instalación) a la que pertenece la memoria. */
+export interface AgendaLink {
+  clientId: string;
+  installationId: string | null;
 }

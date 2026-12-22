@@ -14,6 +14,18 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-22",
+    title: "Cada obra con todo lo suyo, también sin cuenta",
+    href: "/obras",
+    items: [
+      "Página Obras: cada obra de tu agenda con su presupuesto, su memoria, sus actas, sus partes y sus citas, y la lista de lo que falta para cerrarla.",
+      "La memoria se guarda con su obra en el dispositivo: puedes llevar varias a la vez y volver a cualquiera sin perder nada.",
+      "Elige el cliente de la agenda en Presupuestos y en Memorias. La ficha del cliente guarda NIF, domicilio, código postal, localidad y provincia, y el presupuesto los imprime.",
+      "Al descargar el certificado, apunta la obra en la agenda con su fecha y, si toca, la próxima inspección periódica (ITC-BT-05).",
+      "«Pasar el cuadro a la memoria» desde el cuadro, y «Añadir este circuito a la memoria» desde las calculadoras de caída de tensión, sección de cable y recarga del coche eléctrico.",
+    ],
+  },
+  {
+    date: "2026-12-22",
     title: "Menos sustos al descargar y enviar",
     href: "/copia",
     items: [

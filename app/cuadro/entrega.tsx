@@ -7,6 +7,7 @@ import { Calculator, Copy, FileDown, Tags } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { SendButton } from "@/components/compartir/send-button";
 import { ReportProblemLink } from "@/components/contacto/aviso-fallo";
+import { ToMemoriaButton } from "@/components/documentos/llevar-a-memoria";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -21,6 +22,7 @@ import type { Panel } from "@/lib/cuadro/modelo";
 import type { Wire } from "@/lib/cuadro/red";
 import type { Tally } from "@/lib/cuadro/veredicto";
 import { saveLocal } from "@/lib/dispositivo/guardar";
+import { panelHandoff } from "@/lib/documentos/traer";
 import { panelToQuery } from "@/lib/etiquetas/enlace";
 import { browserStorage } from "@/lib/obras/agenda-obras";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY } from "@/lib/planos/extracto";
@@ -186,13 +188,17 @@ export function Delivery({ name, ownName, panel, wires, checks, tally, breakerMo
           </p>
         </div>
       </div>
-      <p className="mt-4 rounded-control bg-muted px-3.5 py-2.5 text-sm leading-relaxed text-foreground">
-        ¿Necesitas el unifilar de la memoria técnica? Ese se hace en{" "}
-        <Link href="/documentos" className="font-semibold underline underline-offset-4">
-          Memorias
-        </Link>
-        , con los datos del expediente o del plano. La hoja del cuadro no lo sustituye.
-      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-control bg-muted px-3.5 py-3">
+        <p className="min-w-0 flex-[1_1_18rem] text-sm leading-relaxed text-foreground">
+          ¿Necesitas el unifilar de la memoria técnica? Ese se hace en{" "}
+          <Link href="/documentos" className="font-semibold underline underline-offset-4">
+            Memorias
+          </Link>
+          . Pasa este cuadro y el interruptor general, los diferenciales y los circuitos entran en el expediente que tengas abierto; lo que ya tenía cada
+          circuito, como su longitud, se conserva. La hoja del cuadro no sustituye al unifilar.
+        </p>
+        <ToMemoriaButton handoff={() => panelHandoff(panel)} label="Pasar el cuadro a la memoria" block={false} className="shrink-0" />
+      </div>
       <ReportProblemLink
         className="mt-2"
         details={() => [`Cuadro: ${setup.title}`, `Circuitos: ${setup.circuits.length}`, `Cables: ${wires.length}`, `Estado: ${tally.verdict}`]}

@@ -144,7 +144,7 @@ export function reportFromDossier(
   dossier: Dossier,
   today: string,
   now: string,
-  options: { previous?: TestReport | null; projectId?: string | null } = {},
+  options: { previous?: TestReport | null; projectId?: string | null; installationId?: string | null } = {},
 ): TestReport {
   const { title, address } = dossierHeading(dossier);
   const { board } = dossier;
@@ -164,7 +164,7 @@ export function reportFromDossier(
     id: newId("acta"),
     title,
     address,
-    installationId: null,
+    installationId: options.installationId ?? null,
     projectId: options.projectId ?? null,
     date: today,
     tester: (dossier.installer.installerName.trim() || previous?.tester || "").slice(0, 200),

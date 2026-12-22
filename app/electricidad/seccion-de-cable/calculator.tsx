@@ -7,6 +7,8 @@ import { Notice } from "@/components/calculadora/notice";
 import { PrefillNotice } from "@/components/calculadora/prefill-notice";
 import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel, type Recommendation } from "@/components/calculadora/result-panel";
+import { ToMemoriaButton, TO_MEMORIA_HINT, toMemoriaLabel } from "@/components/documentos/llevar-a-memoria";
+import { cableSectionHandoff, targetForStretch } from "@/lib/documentos/traer";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
@@ -361,6 +363,16 @@ export function CableSectionCalculator({ data, demo, prefill = null, saved }: Ca
             outcome && !outcome.ok
               ? outcome.message
               : "Revisa los datos: hay algún campo vacío o con un valor que no es válido."
+          }
+          extraAction={
+            // Con datos de prueba no: las intensidades son inventadas
+            parsed.success && outcome?.ok && !demo ? (
+              <ToMemoriaButton
+                handoff={() => (parsed.success && outcome?.ok ? cableSectionHandoff(parsed.data, outcome.result) : null)}
+                label={toMemoriaLabel(targetForStretch(parsed.data.stretch))}
+                hint={TO_MEMORIA_HINT}
+              />
+            ) : undefined
           }
         />
       }

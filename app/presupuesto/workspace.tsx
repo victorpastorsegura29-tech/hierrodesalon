@@ -26,7 +26,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { NumberInput, TextInput } from "@/app/documentos/campos";
 import { SaveError, saveFile } from "@/app/documentos/descargar";
 import { csvNumber, toCsvText } from "@/app/planos/descargar";
+import { loadAgenda } from "@/lib/agenda/almacen";
 import { todayIso } from "@/lib/agenda/fechas";
+import { browserStorage } from "@/lib/obras/agenda-obras";
+import { agendaChoiceFor, budgetClientFromAgenda } from "@/lib/obras/obra";
+import { useDropParam } from "@/components/obras/use-drop-param";
+import { BudgetClientTools } from "@/components/obras/budget-client";
 import { pdfFile } from "@/lib/compartir/archivo";
 import { budgetShareText } from "@/lib/compartir/textos";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
@@ -154,6 +159,21 @@ function loadStart({ prices, materials }: BudgetStart): Start {
   const params = new URLSearchParams(window.location.search);
   const project = params.get("proyecto");
   const projectId = project && isProjectId(project) ? project : null;
+  // Desde la ficha de una obra: presupuesto nuevo con su cliente y su dirección
+  const obra = params.get("obra");
+  const choice = obra && isProjectId(obra) ? agendaChoiceFor(loadAgenda(browserStorage()).data, obra) : null;
+  if (choice?.installation) {
+    const fromAgenda = budgetClientFromAgenda(choice);
+    const fresh = newBudget(null, prices, today, now, projectId);
+    const budget: SavedBudget = {
+      ...fresh,
+      installationId: choice.installation.id,
+      settings: { ...fresh.settings, ...fromAgenda, site: fromAgenda.site ?? "" },
+      // Ya lleva el cliente: se guarda aunque no se toque nada más
+      updatedAt: now,
+    };
+    return { list, budget, legacy, fromNewPlan: false, extractAt: extract?.createdAt ?? null };
+  }
   // Desde /documentos («Abrir el presupuesto»): el presupuesto de ese plano, con el cliente y la obra del expediente
   const details = parseBudgetDetails(readStorage(BUDGET_DETAILS_KEY));
   const forPlan = details ? budgetForPlan(list, details.extractAt) : undefined;
@@ -189,6 +209,8 @@ function Editor() {
   });
   const [list, setList] = useState<SavedBudget[]>(start.list);
   const [budget, setBudget] = useState<SavedBudget>(start.budget);
+  // «?obra=» ya ha hecho su presupuesto: recargar no debe hacer otro
+  useDropParam("obra");
   // Si llegan de la cuenta los precios propios y el presupuesto recién sacado del plano está sin tocar, los toma
   const pristine = useRef(false);
   const onTariff = useCallback(({ prices, materials }: BudgetStart) => {
@@ -616,6 +638,7 @@ function Editor() {
             <ProjectSelect compact className="lg:col-span-2" value={budget.projectId} projects={sync.projects} loading={sync.projectsLoading} onChange={pickProject} />
           ) : null}
         </div>
+        <BudgetClientTools key={budget.id} budget={budget} change={change} />
         <p className="mt-2 text-xs leading-snug text-muted-foreground">
           El IVA general es el 21 %. En reformas de vivienda puede aplicarse el 10 % si se cumplen las condiciones de la Ley del IVA (art. 91): compruébalo con tu asesor.
         </p>

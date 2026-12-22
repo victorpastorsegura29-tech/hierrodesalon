@@ -94,6 +94,11 @@ export interface BudgetSettings {
   /** IVA en %. */
   vatPercent: number;
   client: string;
+  /** Datos del cliente para el PDF: NIF, domicilio en una línea, teléfono y correo. */
+  clientIdNumber: string;
+  clientAddress: string;
+  clientPhone: string;
+  clientEmail: string;
   site: string;
   /** Número o referencia del presupuesto. */
   reference: string;
@@ -119,6 +124,10 @@ export const DEFAULT_BUDGET_SETTINGS: BudgetSettings = {
   extras: [],
   vatPercent: 21,
   client: "",
+  clientIdNumber: "",
+  clientAddress: "",
+  clientPhone: "",
+  clientEmail: "",
   site: "",
   reference: "",
   validityDays: 30,
@@ -376,6 +385,10 @@ export function parseBudgetSettings(raw: string | null): BudgetSettings {
         : [],
       vatPercent: typeof value.vatPercent === "number" && value.vatPercent >= 0 && value.vatPercent <= 100 ? value.vatPercent : DEFAULT_BUDGET_SETTINGS.vatPercent,
       client: text(value.client),
+      clientIdNumber: text(value.clientIdNumber),
+      clientAddress: text(value.clientAddress),
+      clientPhone: text(value.clientPhone),
+      clientEmail: text(value.clientEmail),
       site: text(value.site),
       reference: text(value.reference),
       validityDays: typeof value.validityDays === "number" && value.validityDays > 0 ? Math.round(value.validityDays) : DEFAULT_BUDGET_SETTINGS.validityDays,

@@ -31,16 +31,17 @@ import { isoAt } from "@/lib/nube/fusion";
 import type { ListAdapter } from "@/lib/nube/listas";
 import { workOrdersAdapter } from "@/lib/partes/nube";
 import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
+import { OBRA_DOSSIERS_KEY, parseObraDossiers, serializeObraDossiers } from "@/lib/obras/memorias";
 import { restoreTariffText, TARIFF_STORAGE_KEY } from "@/lib/presupuesto/tarifa";
 
 export const BACKUP_KIND = "instalacalc-copia";
 export const BACKUP_VERSION = 1;
 
 /** Cada parte del trabajo que va en la copia. */
-export type BackupPart = "presupuestos" | "partes" | "actas" | "agenda" | "cuadros" | "calculos" | "tarifa" | "memoria";
+export type BackupPart = "presupuestos" | "partes" | "actas" | "agenda" | "cuadros" | "calculos" | "tarifa" | "memoria" | "obras";
 
 /** Orden en que se enseñan y se cargan. */
-export const BACKUP_PARTS: ReadonlyArray<BackupPart> = ["presupuestos", "partes", "actas", "agenda", "cuadros", "calculos", "tarifa", "memoria"];
+export const BACKUP_PARTS: ReadonlyArray<BackupPart> = ["presupuestos", "partes", "actas", "agenda", "cuadros", "calculos", "tarifa", "memoria", "obras"];
 
 /** Clave de cada parte en el almacenamiento del navegador. */
 export const BACKUP_KEYS: Readonly<Record<BackupPart, string>> = {
@@ -52,6 +53,7 @@ export const BACKUP_KEYS: Readonly<Record<BackupPart, string>> = {
   calculos: HISTORY_STORAGE_KEY,
   tarifa: TARIFF_STORAGE_KEY,
   memoria: DOSSIER_DRAFT_KEY,
+  obras: OBRA_DOSSIERS_KEY,
 };
 
 export interface BackupFile {
@@ -114,6 +116,7 @@ export function summarize(read: (part: BackupPart) => string | null): BackupSumm
     calculos: parseHistory(read("calculos")).length,
     tarifa: tariffCount,
     memoria: parsedDossier && isRealDossier(parsedDossier) ? 1 : 0,
+    obras: parseObraDossiers(read("obras")).length,
   };
 }
 
@@ -267,6 +270,21 @@ function restoreAgenda(storage: WriteStorage, raw: string): PartResult {
   return write(storage, AGENDA_STORAGE_KEY, serializeAgenda(next)) ? result : { ...none(), failed: true };
 }
 
+/** Memorias de cada obra: por obra, vale la más reciente; nunca se quita ninguna de aquí. */
+function restoreObraDossiers(storage: WriteStorage, raw: string): PartResult {
+  const result = none();
+  let list = parseObraDossiers(get(storage, OBRA_DOSSIERS_KEY));
+  for (const entry of parseObraDossiers(raw)) {
+    const mine = list.find((item) => item.installationId === entry.installationId);
+    if (!mine) result.added += 1;
+    else if (isoAt(entry.at) > isoAt(mine.at)) result.updated += 1;
+    else continue;
+    list = mine ? list.map((item) => (item.installationId === entry.installationId ? entry : item)) : [...list, entry];
+  }
+  if (result.added + result.updated === 0) return result;
+  return write(storage, OBRA_DOSSIERS_KEY, serializeObraDossiers(list)) ? result : { ...none(), failed: true };
+}
+
 function sameDesign(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -370,6 +388,9 @@ export function restoreBackup(storage: WriteStorage, backup: BackupFile, now: Da
         otherDossier = other;
         break;
       }
+      case "obras":
+        parts[part] = restoreObraDossiers(storage, raw);
+        break;
     }
   }
   return { parts, otherDossier };

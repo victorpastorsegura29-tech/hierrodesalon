@@ -42,6 +42,7 @@ import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/l
 import { BT19_INSULATION_RESISTANCE } from "@/lib/normativa/itc-bt-19";
 import { RCD_COMMON_SENSITIVITIES_MA } from "@/lib/normativa/pruebas";
 import { agendaSites, browserStorage, type AgendaSite } from "@/lib/obras/agenda-obras";
+import { useDropParam } from "@/components/obras/use-drop-param";
 import { projectsSnapshot } from "@/lib/proyectos/almacen";
 import { isProjectId, type ProjectSummary } from "@/lib/proyectos/proyectos";
 import { cn } from "@/lib/utils";
@@ -98,6 +99,10 @@ function initialReport(reports: TestReport[]): TestReport {
     const project = projectsSnapshot().list?.find((item) => item.id === projectId);
     return { ...emptyReport(todayIso(), lastMeasurer(reports)), projectId, title: project ? project.client || project.name : "", address: project?.address ?? "" };
   }
+  // Desde la ficha de una obra: acta nueva con su cliente y su dirección
+  const obra = params.get("obra");
+  const site = obra ? agendaSites(browserStorage()).find((item) => item.installationId === obra) : undefined;
+  if (site) return { ...emptyReport(todayIso(), lastMeasurer(reports)), installationId: site.installationId, title: site.clientName, address: site.address };
   return reports[0] ?? emptyReport(todayIso());
 }
 
@@ -106,6 +111,7 @@ function ActaEditor() {
   const [reports, setReports] = useState<TestReport[]>(loadReports);
   const [report, setReport] = useState<TestReport>(() => initialReport(reports));
   const [sites] = useState<AgendaSite[]>(() => agendaSites(browserStorage()));
+  useDropParam("obra");
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
   const [downloading, setDownloading] = useState(false);
   // Sube cuando llega de la cuenta una versión más nueva del acta abierta: los campos vuelven a leer sus valores
@@ -297,6 +303,11 @@ function ActaEditor() {
                 ))}
               </select>
             </label>
+          ) : null}
+          {report.installationId && sites.some((site) => site.installationId === report.installationId) ? (
+            <a href={`/obras?id=${encodeURIComponent(report.installationId)}`} className="-mt-3 text-sm font-semibold text-primary-text underline underline-offset-2">
+              Ver la ficha de esta obra
+            </a>
           ) : null}
           <div className="grid gap-5 sm:grid-cols-2">
             <TextField label="Obra o titular" value={report.title} onChange={(value) => change((draft) => void (draft.title = value))} />

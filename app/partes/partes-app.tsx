@@ -25,6 +25,7 @@ import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
 import { agendaSites, browserStorage, type AgendaSite } from "@/lib/obras/agenda-obras";
+import { useDropParam } from "@/components/obras/use-drop-param";
 import { workOrdersAdapter } from "@/lib/partes/nube";
 import {
   addBudgetMaterials,
@@ -80,7 +81,7 @@ interface BudgetData {
  * proyecto; si el parte no tiene proyecto (o ese proyecto no tiene
  * presupuesto), el último que se abrió.
  */
-function loadBudget(projectId: string | null): BudgetData | null {
+function loadBudget(projectId: string | null, installationId: string | null = null): BudgetData | null {
   const storage = browserStorage();
   if (!storage) return null;
   let list = parseSavedBudgets(storage.getItem(SAVED_BUDGETS_KEY));
@@ -91,7 +92,11 @@ function loadBudget(projectId: string | null): BudgetData | null {
     if (legacy) list = [legacy];
   }
   const lastOpen = storage.getItem(OPEN_BUDGET_KEY);
-  const chosen = (projectId ? list.find((item) => item.projectId === projectId) : undefined) ?? list.find((item) => item.id === lastOpen) ?? list[0];
+  const chosen =
+    (projectId ? list.find((item) => item.projectId === projectId) : undefined) ??
+    (installationId ? list.find((item) => item.installationId === installationId) : undefined) ??
+    list.find((item) => item.id === lastOpen) ??
+    list[0];
   if (!chosen) return null;
   const { settings } = chosen;
   const { lines } = buildBudget(chosen.extract, settings);
@@ -114,6 +119,10 @@ function initialOrder(orders: WorkOrder[]): WorkOrder {
     const project = projectsSnapshot().list?.find((item) => item.id === projectId);
     return { ...emptyWorkOrder(orders, todayIso()), projectId, client: project?.client ?? "", address: project?.address ?? "" };
   }
+  // Desde la ficha de una obra: parte nuevo con su cliente y su dirección
+  const obra = params.get("obra");
+  const site = obra ? agendaSites(browserStorage()).find((item) => item.installationId === obra) : undefined;
+  if (site) return { ...emptyWorkOrder(orders, todayIso()), installationId: site.installationId, client: site.clientName, address: site.address, phone: site.phone };
   return orders[0] ?? emptyWorkOrder(orders, todayIso());
 }
 
@@ -121,7 +130,8 @@ function PartesEditor() {
   const [orders, setOrders] = useState<WorkOrder[]>(loadOrders);
   const [order, setOrder] = useState<WorkOrder>(() => initialOrder(orders));
   const [sites] = useState<AgendaSite[]>(() => agendaSites(browserStorage()));
-  const budget = useMemo(() => loadBudget(order.projectId), [order.projectId]);
+  const budget = useMemo(() => loadBudget(order.projectId, order.installationId), [order.projectId, order.installationId]);
+  useDropParam("obra");
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [pendingSignature, setPendingSignature] = useState<string | null>(null);
@@ -380,6 +390,11 @@ function PartesEditor() {
                   ))}
                 </select>
               </label>
+            ) : null}
+            {order.installationId && sites.some((site) => site.installationId === order.installationId) ? (
+              <a href={`/obras?id=${encodeURIComponent(order.installationId)}`} className="text-sm font-semibold text-primary-text underline underline-offset-2">
+                Ver la ficha de esta obra
+              </a>
             ) : null}
             <div className="grid gap-5 sm:grid-cols-2">
               <TextField label="Cliente" value={order.client} onChange={(value) => change((draft) => void (draft.client = value))} />

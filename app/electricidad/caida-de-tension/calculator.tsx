@@ -7,6 +7,8 @@ import { PrefillNotice } from "@/components/calculadora/prefill-notice";
 import { NumberField } from "@/components/calculadora/number-field";
 import { LoadRuleNotice, PowerFactorField, usePowerFactorField } from "@/components/calculadora/power-factor-field";
 import { ResultPanel, type Recommendation } from "@/components/calculadora/result-panel";
+import { ToMemoriaButton, TO_MEMORIA_HINT, toMemoriaLabel } from "@/components/documentos/llevar-a-memoria";
+import { targetForStretch, voltageDropHandoff } from "@/lib/documentos/traer";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
@@ -19,6 +21,7 @@ import {
   voltageDropInputSchema,
   type MaxLengthResult,
   type MaxPowerResult,
+  type VoltageDropInput,
   type VoltageDropResult,
 } from "@/lib/calc/caida-tension";
 import type { SecondaryValue } from "@/components/calculadora/result-panel";
@@ -169,12 +172,14 @@ export function VoltageDropCalculator({
   // Cada pregunta valida solo los datos que usa.
   let result: VoltageDropResult | MaxLengthResult | MaxPowerResult | null = null;
   let dropResult: VoltageDropResult | null = null;
+  let dropInput: VoltageDropInput | null = null;
   let secondary: SecondaryValue[] = [];
   // Con lámparas de descarga y «Potencia máx.»: lo que pueden sumar las lámparas (ITC-BT-44)
   let maxLampPowerW: number | null = null;
   if (question === "drop") {
     const parsed = voltageDropInputSchema.safeParse(raw);
     dropResult = parsed.success ? calculateVoltageDrop(parsed.data) : null;
+    dropInput = parsed.success ? parsed.data : null;
     result = dropResult;
     if (dropResult) {
       secondary = [
@@ -396,6 +401,15 @@ export function VoltageDropCalculator({
           secondary={secondary}
           reopenQuery={reopenQuery}
           emptyMessage="Revisa los datos: hay algún campo vacío o con un valor que no es válido."
+          extraAction={
+            dropInput ? (
+              <ToMemoriaButton
+                handoff={() => (dropInput ? voltageDropHandoff(dropInput) : null)}
+                label={toMemoriaLabel(targetForStretch(dropInput.stretch))}
+                hint={TO_MEMORIA_HINT}
+              />
+            ) : undefined
+          }
         />
       }
     />

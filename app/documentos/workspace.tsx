@@ -12,7 +12,7 @@ import { Notice } from "@/components/calculadora/notice";
 import { useAccount } from "@/components/cuentas/use-account";
 import { useBrand } from "@/components/marca/use-brand";
 import { StatusLight } from "@/components/calculadora/status-light";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DISCLAIMER } from "@/config/sitio";
 import type { ComplianceStatus } from "@/lib/calc/tipos";
@@ -23,7 +23,8 @@ import { missingData, type MissingItem } from "@/lib/documentos/pendientes";
 import { buildDocuments } from "@/lib/documentos/documentos";
 import { hasOwnBranding } from "@/lib/cuentas/cuenta";
 import { sha256Hex } from "@/lib/cuentas/limites";
-import { DOSSIER_DRAFT_KEY, emptyDossier, exampleDossier, parseDossier, todayIso, type ExampleName } from "@/lib/documentos/expediente";
+import { DOSSIER_DRAFT_KEY, emptyDossier, exampleDossier, makeId, parseDossier, todayIso, type ExampleName } from "@/lib/documentos/expediente";
+import { applyHandoff, MEMORIA_HANDOFF_KEY, parseHandoff, type MemoriaHandoff } from "@/lib/documentos/traer";
 import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
 import { KIND_NAMES } from "@/lib/documentos/modelos/hojas";
 import type { Dossier } from "@/lib/documentos/tipos";
@@ -47,7 +48,11 @@ import { catalogStart } from "@/lib/presupuesto/catalogo";
 import { BUDGET_DETAILS_KEY, budgetForPlan, parseSavedBudgets, SAVED_BUDGETS_KEY } from "@/lib/presupuesto/guardados";
 import { buildBudget, DEFAULT_BUDGET_SETTINGS } from "@/lib/presupuesto/presupuesto";
 import { readTariffData } from "@/lib/presupuesto/tarifa";
-import { readLink } from "@/lib/proyectos/almacen";
+import { readLink, writeLink } from "@/lib/proyectos/almacen";
+import { loadAgenda } from "@/lib/agenda/almacen";
+import { openObra } from "@/lib/obras/abrir";
+import { parsePreviousDossier, PREVIOUS_DOSSIER_KEY, upsertObraDossier } from "@/lib/obras/memorias";
+import { loadObraDossiers, saveObraDossier, writeObraDossiers } from "@/components/obras/memorias-obra";
 import { siteLine } from "@/lib/proyectos/proyectos";
 import { cn } from "@/lib/utils";
 import { FormSection, StatusDot } from "./campos";
@@ -56,6 +61,7 @@ import { SaveError, saveFile } from "./descargar";
 import { DocumentsView } from "./documentos-vista";
 import { PaperworkPanel, type PlanBudget } from "./papeleo";
 import { ProjectBar, useProjectLink } from "./proyecto";
+import { AgendaHolderBar } from "./agenda-obra";
 import { BoardSection, HolderSection, InstallerSection, KindSection, LinkSection, SignatureSection, SiteSection, SpecialSection, VerificationSection } from "./formulario";
 import type { UpdateDossier } from "./tipos";
 
@@ -112,6 +118,8 @@ interface PlanImportState {
   filled: string[];
   review: string[];
   previous: Dossier;
+  /** Apartados que se abren al llegar (los que ha cambiado). */
+  sections?: SectionId[];
 }
 
 /**
@@ -123,6 +131,15 @@ interface PlanImportState {
 function takePendingReport(): TestReport | null {
   try {
     return parseReport(window.localStorage.getItem(REPORT_TO_DOSSIER_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** Circuito o cuadro que se mandó desde una calculadora o desde /cuadro (se borra después de pintar, ver Editor). */
+function takeHandoff(): MemoriaHandoff | null {
+  try {
+    return parseHandoff(window.localStorage.getItem(MEMORIA_HANDOFF_KEY));
   } catch {
     return null;
   }
@@ -217,6 +234,76 @@ function sectionSummary(id: SectionId, dossier: Dossier): string {
 
 const noSubscription = () => () => {};
 
+/** Obra de la agenda cuya memoria se pide abrir con «?obra=». */
+function obraParam(): string | null {
+  const value = new URLSearchParams(window.location.search).get("obra");
+  return value && /^[A-Za-z0-9_.:-]{1,80}$/.test(value) ? value : null;
+}
+
+/** Lo que se cuenta al abrir la memoria de una obra desde su ficha. */
+interface ObraOpened {
+  installationId: string | null;
+  address: string;
+  /** La obra no tenía memoria: se ha empezado con los datos de la agenda. */
+  created: boolean;
+  /** Había otro expediente sin obra: se puede volver a él. */
+  canGoBack: boolean;
+  /** La memoria que había abierta era de otra obra y se ha quedado guardada con ella. */
+  previousObraId: string | null;
+  /** La obra ya no está en la agenda. */
+  missing: boolean;
+}
+
+/**
+ * Pone en el borrador la memoria de una obra de la agenda (la guardada con
+ * ella o una nueva con sus datos). Lo que había se guarda con su obra o se
+ * aparta para poder volver. Escribe en el navegador antes de pintar, para que
+ * recargar no vuelva al borrador anterior.
+ */
+function openObraDraft(draft: Dossier, installationId: string): { dossier: Dossier; opened: ObraOpened | null } {
+  let agendaRaw: Storage | null = null;
+  try {
+    agendaRaw = window.localStorage;
+  } catch {
+    agendaRaw = null;
+  }
+  const agenda = loadAgenda(agendaRaw).data;
+  const result = openObra({
+    draft,
+    draftProject: readLink(),
+    list: loadObraDossiers(),
+    agenda,
+    installationId,
+    blank: blankDossier(draft.region),
+    now: new Date().toISOString(),
+  });
+  if (result.kind === "ya-abierta") return { dossier: draft, opened: null };
+  if (result.kind === "sin-obra") {
+    return { dossier: draft, opened: { installationId: null, address: "", created: false, canGoBack: false, previousObraId: null, missing: true } };
+  }
+  // La de esta obra queda guardada con ella desde ya (su ficha la ve aunque no se toque)
+  writeObraDossiers(upsertObraDossier(result.list, { installationId, at: new Date().toISOString(), dossier: result.dossier, project: result.project }));
+  try {
+    if (result.previous) window.localStorage.setItem(PREVIOUS_DOSSIER_KEY, JSON.stringify(result.previous));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(result.dossier));
+  } catch {
+    // Sin almacenamiento: la memoria vale mientras la página siga abierta
+  }
+  writeLink(result.project);
+  const installation = agenda.installations.find((item) => item.id === installationId);
+  return {
+    dossier: result.dossier,
+    opened: {
+      installationId,
+      address: installation?.address ?? "",
+      created: result.created,
+      canGoBack: result.previous !== null,
+      previousObraId: result.previousObraId,
+      missing: false,
+    },
+  };
+}
+
 interface DocumentWorkspaceProps {
   /** Carpeta de la que cuelgan los impresos oficiales (vacía en la web). */
   assetBase?: string;
@@ -246,7 +333,12 @@ export function DocumentWorkspace({ assetBase = "" }: DocumentWorkspaceProps) {
 function Editor({ assetBase }: { assetBase: string }) {
   // Al llegar desde /planos, el plano se aplica sobre el borrador que hubiera (titular e instalador se conservan)
   const [initial] = useState(() => {
-    const draft = loadDraft() ?? blankDossier();
+    const stored = loadDraft() ?? blankDossier();
+    // Desde la ficha de una obra: su memoria pasa a ser el borrador
+    const obraId = obraParam();
+    const fromObra = obraId ? openObraDraft(stored, obraId) : null;
+    const draft = fromObra?.dossier ?? stored;
+    const obraOpened = fromObra?.opened ?? null;
     // Desde el acta de pruebas: sus mediciones pasan a las verificaciones
     const report = takePendingReport();
     if (report) {
@@ -263,12 +355,26 @@ function Editor({ assetBase }: { assetBase: string }) {
         dossier,
         planImport: { title: `Datos traídos del acta de pruebas${report.title ? `: ${report.title}` : ""}`, filled, review: [], previous: draft },
         pendingPlan: null,
+        obraOpened,
+      };
+    }
+    // Desde una calculadora o desde /cuadro: el circuito o el cuadro entran en el borrador (sobre el ejemplo no: sus datos son inventados)
+    const handoff = takeHandoff();
+    if (handoff) {
+      const base = isExampleDossier(draft) ? blankDossier(draft.region) : draft;
+      const applied = applyHandoff(base, handoff, makeId);
+      const where = base === draft && belongsToJob(draft) ? ` (expediente de «${jobName(draft)}»)` : "";
+      return {
+        dossier: applied.dossier,
+        planImport: { title: `${applied.title}${where}`, filled: applied.filled, review: applied.review, previous: draft, sections: applied.sections },
+        pendingPlan: null,
+        obraOpened,
       };
     }
     const extract = arrivedFromPlan() ? loadPlanExtract() : null;
-    if (!extract) return { dossier: draft, planImport: null, pendingPlan: null };
+    if (!extract) return { dossier: draft, planImport: null, pendingPlan: null, obraOpened };
     // El expediente abierto ya es de una obra: antes de mezclar, se pregunta si el plano es de ella
-    if (belongsToJob(draft)) return { dossier: draft, planImport: null, pendingPlan: extract };
+    if (belongsToJob(draft)) return { dossier: draft, planImport: null, pendingPlan: extract, obraOpened };
     // Sobre el ejemplo no: sus datos son inventados
     const base = isExampleDossier(draft) ? blankDossier(draft.region) : draft;
     const imported = dossierFromPlan(extract, base, { brand: currentBrand() });
@@ -276,8 +382,10 @@ function Editor({ assetBase }: { assetBase: string }) {
       dossier: imported.dossier,
       planImport: { title: `Datos traídos del plano: ${extract.unitName}`, filled: imported.filled, review: imported.review, previous: draft },
       pendingPlan: null,
+      obraOpened,
     };
   });
+  const [obraOpened, setObraOpened] = useState<ObraOpened | null>(initial.obraOpened);
   const router = useRouter();
   const [dossier, setDossier] = useState<Dossier>(initial.dossier);
   const [planImport, setPlanImport] = useState<PlanImportState | null>(initial.planImport);
@@ -285,7 +393,7 @@ function Editor({ assetBase }: { assetBase: string }) {
   const [pendingPlan, setPendingPlan] = useState<PlanExtract | null>(initial.pendingPlan);
   const [actionError, setActionError] = useState<string | null>(null);
   const [planExtract] = useState<PlanExtract | null>(loadPlanExtract);
-  const [openSections, setOpenSections] = useState<ReadonlySet<SectionId>>(() => new Set<SectionId>(["tipo"]));
+  const [openSections, setOpenSections] = useState<ReadonlySet<SectionId>>(() => new Set<SectionId>(initial.planImport?.sections ?? ["tipo"]));
   const [openCircuits, setOpenCircuits] = useState<ReadonlySet<string>>(() => new Set());
   const [confirmReset, setConfirmReset] = useState(false);
   const [showPassed, setShowPassed] = useState(false);
@@ -333,7 +441,8 @@ function Editor({ assetBase }: { assetBase: string }) {
   // Borrador en el dispositivo
   const [draftError, setDraftError] = useState<LocalSaveProblem | null>(null);
   const saveDraft = useCallback(() => {
-    const problem = saveLocal(STORAGE_KEY, JSON.stringify(dossier));
+    // Si es de una obra de la agenda, se guarda también con ella (para abrirla desde su ficha)
+    const problem = saveLocal(STORAGE_KEY, JSON.stringify(dossier)) ?? saveObraDossier(dossier, readLink());
     setDraftError(problem);
     return problem === null;
   }, [dossier]);
@@ -344,9 +453,18 @@ function Editor({ assetBase }: { assetBase: string }) {
   useEffect(() => {
     try {
       window.localStorage.removeItem(REPORT_TO_DOSSIER_KEY);
+      window.localStorage.removeItem(MEMORIA_HANDOFF_KEY);
     } catch {
       // Nada que quitar
     }
+  }, []);
+
+  // Quita «?obra=» de la dirección: la memoria de la obra ya es el borrador
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("obra")) return;
+    url.searchParams.delete("obra");
+    window.history.replaceState(window.history.state, "", url);
   }, []);
 
   // Quita «?desde=plano» de la dirección para que recargar la página no vuelva a traer el plano encima de lo corregido
@@ -458,7 +576,11 @@ function Editor({ assetBase }: { assetBase: string }) {
     const reports = parseReports(readStorage(REPORTS_STORAGE_KEY));
     let report = findReportForDossier(reports, dossier);
     if (!report) {
-      report = reportFromDossier(dossier, todayIso(), new Date().toISOString(), { previous: reports[0] ?? null, projectId: project.link?.id ?? null });
+      report = reportFromDossier(dossier, todayIso(), new Date().toISOString(), {
+        previous: reports[0] ?? null,
+        projectId: project.link?.id ?? null,
+        installationId: dossier.agenda?.installationId ?? null,
+      });
       if (saveLocal(REPORTS_STORAGE_KEY, JSON.stringify(upsertReport(reports, report))) !== null) {
         setActionError("No queda sitio en este dispositivo para guardar el acta. Borra alguna acta o presupuesto antiguo y vuelve a probar.");
         return;
@@ -490,12 +612,39 @@ function Editor({ assetBase }: { assetBase: string }) {
     try {
       window.localStorage.setItem(
         BUDGET_DETAILS_KEY,
-        JSON.stringify({ extractAt: planAt, client: dossier.holder.name.trim().slice(0, 200), site: siteLine(dossier).slice(0, 300), projectId: project.link?.id ?? null }),
+        JSON.stringify({
+          extractAt: planAt,
+          client: dossier.holder.name.trim().slice(0, 200),
+          site: siteLine(dossier).slice(0, 300),
+          projectId: project.link?.id ?? null,
+          installationId: dossier.agenda?.installationId ?? null,
+        }),
       );
     } catch {
       // Sin almacenamiento: el presupuesto se abre sin el cliente
     }
     router.push(budgetInfo?.id ? `/presupuesto?abrir=${encodeURIComponent(budgetInfo.id)}` : "/presupuesto");
+  };
+
+  /** Vuelve al expediente que había antes de abrir la memoria de una obra (la de la obra se queda guardada con ella). */
+  const backToPrevious = () => {
+    const previous = parsePreviousDossier(readStorage(PREVIOUS_DOSSIER_KEY));
+    if (!previous) {
+      setObraOpened(null);
+      return;
+    }
+    flush();
+    saveObraDossier(dossier, project.link);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(previous.dossier));
+      window.localStorage.removeItem(PREVIOUS_DOSSIER_KEY);
+    } catch {
+      setActionError("Este navegador no deja guardar, así que no se puede volver al expediente anterior.");
+      return;
+    }
+    writeLink(previous.project);
+    // Se recarga para que el proyecto de la cuenta (si lo era) vuelva a quedar enlazado
+    window.location.reload();
   };
 
   const loadExample = (name: ExampleName) => startOther({ ...exampleDossier(name), region: dossier.region }, ["tipo", "circuitos"]);
@@ -535,7 +684,12 @@ function Editor({ assetBase }: { assetBase: string }) {
       case "tipo":
         return <KindSection dossier={dossier} update={update} documentation={documentation} />;
       case "titular":
-        return <HolderSection dossier={dossier} update={update} />;
+        return (
+          <>
+            <AgendaHolderBar dossier={dossier} update={update} installedPowerW={result.installedPowerW} inspectionRequired={documentation.inspection.required} />
+            <HolderSection dossier={dossier} update={update} />
+          </>
+        );
       case "emplazamiento":
         return <SiteSection dossier={dossier} update={update} />;
       case "instalador":
@@ -617,6 +771,40 @@ function Editor({ assetBase }: { assetBase: string }) {
         <Notice tone="warn" className="mb-4">
           {fileError}
         </Notice>
+      ) : null}
+      {obraOpened ? (
+        obraOpened.missing ? (
+          <Notice tone="warn" title="Esa obra ya no está en tu agenda" className="mb-4">
+            <p>Se ha quedado abierto el expediente que tenías. Si la borraste en otro dispositivo, vuelve a apuntarla desde «Titular».</p>
+            <Button variant="ghost" size="compact" className="mt-2" onClick={() => setObraOpened(null)}>
+              Entendido
+            </Button>
+          </Notice>
+        ) : (
+          <Notice title={`Memoria de la obra: ${obraOpened.address}`} className="mb-4">
+            <p>
+              {obraOpened.created ? "La obra no tenía memoria: empieza con el titular y la dirección de tu agenda." : "Es la que tenías guardada con esta obra."}
+              {obraOpened.previousObraId ? " La que estaba abierta sigue guardada con su obra." : ""}
+              {obraOpened.canGoBack ? " El expediente que tenías abierto está apartado: puedes volver a él." : ""}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {obraOpened.canGoBack ? (
+                <Button variant="outline" size="compact" onClick={backToPrevious}>
+                  <Undo2 aria-hidden />
+                  Volver al expediente anterior
+                </Button>
+              ) : null}
+              {obraOpened.installationId ? (
+                <a href={`/obras?id=${encodeURIComponent(obraOpened.installationId)}`} className={buttonVariants({ variant: "ghost", size: "compact" })}>
+                  Ver la ficha de la obra
+                </a>
+              ) : null}
+              <Button variant="ghost" size="compact" onClick={() => setObraOpened(null)}>
+                Entendido
+              </Button>
+            </div>
+          </Notice>
+        )
       ) : null}
       {planImport ? (
         <Notice title={planImport.title} className="mb-4">
@@ -768,7 +956,16 @@ function Editor({ assetBase }: { assetBase: string }) {
             ) : null}
           </section>
 
-          <DocumentsView set={set} dossier={deferred} assetBase={assetBase} logo={logo} ownBranding={ownBranding} signedIn={user !== null} className="lg:min-h-0 lg:flex-1" />
+          <DocumentsView
+            set={set}
+            dossier={deferred}
+            assetBase={assetBase}
+            logo={logo}
+            ownBranding={ownBranding}
+            signedIn={user !== null}
+            onAgendaLinked={(link) => update((draft) => void (draft.agenda = link))}
+            className="lg:min-h-0 lg:flex-1"
+          />
         </div>
       </div>
 

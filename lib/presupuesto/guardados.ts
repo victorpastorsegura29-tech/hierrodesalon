@@ -13,6 +13,8 @@ export interface SavedBudget {
   id: string;
   /** Proyecto de la cuenta al que pertenece, si pertenece a alguno. */
   projectId: string | null;
+  /** Obra de la agenda (instalación) a la que pertenece, si pertenece a alguna. */
+  installationId: string | null;
   /** Fecha del presupuesto, AAAA-MM-DD. */
   date: string;
   /** Cliente, obra, referencia, IVA, validez, cantidades cambiadas, partidas a mano y precios de este presupuesto. */
@@ -36,6 +38,7 @@ export const SAVED_BUDGETS_MAX = 100;
 const envelopeSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_.:-]{1,80}$/),
   projectId: z.string().max(80).nullable().default(null),
+  installationId: z.string().max(80).nullable().default(null),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   settings: z.looseObject({}),
   extract: z.looseObject({}).nullable().default(null),
@@ -54,6 +57,10 @@ function tidySettings(settings: BudgetSettings): BudgetSettings {
   return {
     ...settings,
     client: cut(settings.client, 200),
+    clientIdNumber: cut(settings.clientIdNumber, 40),
+    clientAddress: cut(settings.clientAddress, 300),
+    clientPhone: cut(settings.clientPhone, 60),
+    clientEmail: cut(settings.clientEmail, 200),
     site: cut(settings.site, 300),
     reference: cut(settings.reference, 80),
     quantitiesFor: cut(settings.quantitiesFor, 40),
@@ -65,7 +72,7 @@ function tidySettings(settings: BudgetSettings): BudgetSettings {
 export function parseSavedBudget(value: unknown): SavedBudget | null {
   const envelope = envelopeSchema.safeParse(value);
   if (!envelope.success) return null;
-  const { id, projectId, date, total, updatedAt } = envelope.data;
+  const { id, projectId, installationId, date, total, updatedAt } = envelope.data;
   let extract: PlanExtract | null = null;
   if (envelope.data.extract !== null) {
     extract = parsePlanExtract(JSON.stringify(envelope.data.extract));
@@ -73,7 +80,7 @@ export function parseSavedBudget(value: unknown): SavedBudget | null {
     if (!extract) return null;
   }
   const settings = tidySettings(parseBudgetSettings(JSON.stringify(envelope.data.settings)));
-  return { id, projectId, date, settings, extract, total, updatedAt };
+  return { id, projectId, installationId, date, settings, extract, total, updatedAt };
 }
 
 export function parseSavedBudgets(raw: string | null): SavedBudget[] {
@@ -106,7 +113,7 @@ export function newBudget(
 ): SavedBudget {
   // El material elegido para las partidas del plano solo tiene sentido con plano
   const settings: BudgetSettings = { ...structuredClone(DEFAULT_BUDGET_SETTINGS), prices: { ...prices }, materials: extract ? structuredClone({ ...materials }) : {}, quantitiesFor: extract?.createdAt ?? "" };
-  const budget: SavedBudget = { id: newBudgetId(), projectId, date: today, settings, extract, total: 0, updatedAt: extract ? now : NEVER };
+  const budget: SavedBudget = { id: newBudgetId(), projectId, installationId: null, date: today, settings, extract, total: 0, updatedAt: extract ? now : NEVER };
   return withTotal(budget);
 }
 
@@ -149,7 +156,7 @@ export function budgetFromLegacy(rawSettings: string | null, extract: PlanExtrac
     kept.quantities = {};
     kept.quantitiesFor = "";
   }
-  return withTotal({ id: newBudgetId(), projectId: null, date: today, settings: tidySettings(kept), extract, total: 0, updatedAt: now });
+  return withTotal({ id: newBudgetId(), projectId: null, installationId: null, date: today, settings: tidySettings(kept), extract, total: 0, updatedAt: now });
 }
 
 export interface InitialBudget {
@@ -215,6 +222,8 @@ export interface BudgetDetails {
   site: string;
   /** Proyecto de la cuenta del expediente, si lo es. */
   projectId: string | null;
+  /** Obra de la agenda del expediente, si está unido a una. */
+  installationId?: string | null;
 }
 
 const detailsSchema = z.object({
@@ -222,6 +231,7 @@ const detailsSchema = z.object({
   client: z.string().max(200),
   site: z.string().max(300),
   projectId: z.string().regex(/^[A-Za-z0-9_.:-]{1,80}$/).nullable(),
+  installationId: z.string().regex(/^[A-Za-z0-9_.:-]{1,80}$/).nullable().optional(),
 });
 
 export function parseBudgetDetails(raw: string | null): BudgetDetails | null {
@@ -249,6 +259,7 @@ export function withDossierDetails(budget: SavedBudget, details: BudgetDetails |
   const client = budget.settings.client.trim() === "" ? details.client.trim() : budget.settings.client;
   const site = budget.settings.site.trim() === "" ? details.site.trim() : budget.settings.site;
   const projectId = budget.projectId ?? details.projectId;
-  if (client === budget.settings.client && site === budget.settings.site && projectId === budget.projectId) return budget;
-  return { ...budget, projectId, settings: { ...budget.settings, client, site } };
+  const installationId = budget.installationId ?? details.installationId ?? null;
+  if (client === budget.settings.client && site === budget.settings.site && projectId === budget.projectId && installationId === budget.installationId) return budget;
+  return { ...budget, projectId, installationId, settings: { ...budget.settings, client, site } };
 }

@@ -1,0 +1,469 @@
+// Llevar a la memoria (/documentos) lo calculado en otra parte de la web: un
+// circuito de las calculadoras de caída de tensión, sección de cable o recarga
+// del coche eléctrico, o el cuadro entero de /cuadro (IGA, diferenciales y
+// circuitos). La herramienta deja el encargo en el navegador y Memorias lo
+// aplica al abrirse, con «Deshacer».
+//
+// Aquí no hay interfaz: el encargo, cómo se lee y cómo cambia el expediente.
+
+import { z } from "zod";
+import type { VoltageDropInput } from "@/lib/calc/caida-tension";
+import type { DwellingEvInput, DwellingEvResult } from "@/lib/calc/recarga-ve";
+import type { CableSectionInput, CableSectionResult } from "@/lib/calc/seccion-cable";
+import type { Panel } from "@/lib/cuadro/modelo";
+import { formatCompact } from "@/lib/formato";
+import type { Bt19Method } from "@/lib/normativa/itc-bt-19";
+import { NOMINAL_VOLTAGE, type DwellingCircuitCode, type InstallationStretch } from "@/lib/normativa/rebt";
+import { dwellingCircuit, newCircuit, newRcd } from "./expediente";
+import type { Circuit, Dossier, Line, Rcd } from "./tipos";
+
+/** Encargo pendiente para Memorias (se borra en cuanto se aplica). */
+export const MEMORIA_HANDOFF_KEY = "instalacalc:memoria:traer:v1";
+
+/** Pasado este tiempo, un encargo que nadie recogió ya no se aplica. */
+export const HANDOFF_MAX_AGE_MS = 30 * 60 * 1000;
+
+/** Lo que se lleva de una línea calculada (lo que vale `null` no se toca en la memoria). */
+export interface LineData {
+  lineType: Line["lineType"];
+  powerW: number | null;
+  powerFactor: number | null;
+  lengthM: number | null;
+  sectionMm2: number | null;
+  material: Line["material"] | null;
+  insulation: Line["insulation"] | null;
+  method: Bt19Method | null;
+  protectionA: number | null;
+  correctionFactor: number | null;
+}
+
+/** Un circuito interior, la derivación individual o la LGA, desde una calculadora. */
+export interface LineHandoff {
+  kind: "linea";
+  /** Calculadora de la que sale: «la calculadora de caída de tensión». */
+  source: string;
+  target: "circuito" | "di" | "lga";
+  /** Para un circuito: código propuesto («C13») o vacío para el siguiente libre. */
+  code: string;
+  name: string;
+  use: Circuit["use"];
+  line: LineData;
+  /** Recarga del coche eléctrico (ITC-BT-52): potencia de la recarga en kW. */
+  evPowerKw: number | null;
+}
+
+/** Un circuito del cuadro de /cuadro. */
+export interface PanelCircuitData {
+  code: string;
+  name: string;
+  use: Circuit["use"];
+  dwellingCode: DwellingCircuitCode | null;
+  /** Puntos de utilización si se saben (el C4 desdoblado alimenta un solo aparato). */
+  points: number | null;
+  breakerA: number;
+  sectionMm2: number;
+  conduitMm: number | null;
+  /** Diferencial del que cuelga: 1, 2… o «VE». */
+  rcd: number | "VE";
+  ev: boolean;
+}
+
+/** El cuadro entero de /cuadro. */
+export interface PanelHandoff {
+  kind: "cuadro";
+  source: string;
+  panelKind: "dwelling" | "premises";
+  /** Título del cuadro: «Vivienda de 85 m² · electrificación básica». */
+  title: string;
+  mainBreakerA: number;
+  rcdCount: number;
+  rcdRatingA: number;
+  circuits: PanelCircuitData[];
+  /** Automáticos añadidos a mano en el cuadro (no se sabe qué alimentan). */
+  extraBreakers: number;
+}
+
+export type MemoriaHandoff = (LineHandoff | PanelHandoff) & { at: string };
+
+const num = z.number().finite();
+const dwellingCodes = ["C1", "C2", "C3", "C4", "C5", "C8", "C9", "C10", "C11"] as const satisfies ReadonlyArray<DwellingCircuitCode>;
+const lineSchema = z.object({
+  lineType: z.enum(["singlePhase", "threePhase"]),
+  powerW: num.positive().nullable(),
+  powerFactor: num.gt(0).lte(1).nullable(),
+  lengthM: num.positive().nullable(),
+  sectionMm2: num.positive().nullable(),
+  material: z.enum(["copper", "aluminium"]).nullable(),
+  insulation: z.enum(["PVC", "XLPE"]).nullable(),
+  method: z.enum(["A", "A2", "B", "B2", "C", "E", "F", "G"]).nullable(),
+  protectionA: num.positive().nullable(),
+  correctionFactor: num.positive().lte(1.5).nullable(),
+});
+const handoffSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("linea"),
+    at: z.string().max(40),
+    source: z.string().max(80),
+    target: z.enum(["circuito", "di", "lga"]),
+    code: z.string().max(12),
+    name: z.string().max(120),
+    use: z.enum(["lighting", "power"]),
+    line: lineSchema,
+    evPowerKw: num.positive().nullable(),
+  }),
+  z.object({
+    kind: z.literal("cuadro"),
+    at: z.string().max(40),
+    source: z.string().max(80),
+    panelKind: z.enum(["dwelling", "premises"]),
+    title: z.string().max(200),
+    mainBreakerA: num.positive(),
+    rcdCount: z.number().int().min(0).max(20),
+    rcdRatingA: num.positive(),
+    circuits: z
+      .array(
+        z.object({
+          code: z.string().max(12),
+          name: z.string().max(120),
+          use: z.enum(["lighting", "power"]),
+          dwellingCode: z.enum(dwellingCodes).nullable(),
+          points: z.number().int().positive().nullable(),
+          breakerA: num.positive(),
+          sectionMm2: num.positive(),
+          conduitMm: num.positive().nullable(),
+          rcd: z.union([z.number().int().min(1).max(20), z.literal("VE")]),
+          ev: z.boolean(),
+        }),
+      )
+      .max(80),
+    extraBreakers: z.number().int().min(0).max(100),
+  }),
+]);
+
+/** Lee el encargo guardado. `null` si no hay, no se entiende o es de hace más de media hora. */
+export function parseHandoff(raw: string | null, now: number = Date.now()): MemoriaHandoff | null {
+  if (!raw) return null;
+  try {
+    const parsed = handoffSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return null;
+    const age = now - Date.parse(parsed.data.at);
+    return Number.isFinite(age) && age >= -60_000 && age <= HANDOFF_MAX_AGE_MS ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Desde las calculadoras y el cuadro
+// ---------------------------------------------------------------------------
+
+/** Tramo de las calculadoras → dónde va en la memoria. */
+export function targetForStretch(stretch: InstallationStretch): LineHandoff["target"] {
+  if (stretch.startsWith("di")) return "di";
+  if (stretch.startsWith("lga")) return "lga";
+  return "circuito";
+}
+
+/**
+ * Método de la UNE-HD 60364-5-52 (calculadoras) → fila de la tabla 1 de la
+ * ITC-BT-19 (memoria): A, A2, B, B2, C, E, F y G son A1, A2, B1, B2, C, E, F
+ * y G de la UNE. Los enterrados (D1, D2) no tienen fila.
+ */
+export function bt19Method(method: string): Bt19Method | null {
+  const map: Record<string, Bt19Method> = { A1: "A", A2: "A2", B1: "B", B2: "B2", C: "C", E: "E", F: "F", G: "G" };
+  return map[method] ?? null;
+}
+
+/** Potencia activa de una carga dada por su intensidad, en W. */
+function powerFromCurrent(lineType: Line["lineType"], currentA: number, powerFactor: number): number {
+  const voltage = NOMINAL_VOLTAGE[lineType];
+  return (lineType === "threePhase" ? Math.sqrt(3) : 1) * voltage * currentA * powerFactor;
+}
+
+/** Circuito o línea de la calculadora de caída de tensión (E1). */
+export function voltageDropHandoff(input: VoltageDropInput): LineHandoff {
+  const { load } = input;
+  return {
+    kind: "linea",
+    source: "la calculadora de caída de tensión",
+    target: targetForStretch(input.stretch),
+    code: "",
+    name: "",
+    use: input.stretch === "otherLighting" ? "lighting" : "power",
+    line: {
+      lineType: input.lineType,
+      powerW: load.kind === "power" ? load.powerW : powerFromCurrent(input.lineType, load.currentA, load.powerFactor),
+      powerFactor: load.kind === "current" ? load.powerFactor : null,
+      lengthM: input.lengthM,
+      sectionMm2: input.sectionMm2,
+      material: input.material,
+      insulation: input.insulation,
+      method: null,
+      protectionA: null,
+      correctionFactor: null,
+    },
+    evPowerKw: null,
+  };
+}
+
+/** Circuito o línea de la calculadora de sección de cable (E2), con la sección y el automático que salen. */
+export function cableSectionHandoff(input: CableSectionInput, result: CableSectionResult): LineHandoff {
+  const { load } = input;
+  return {
+    kind: "linea",
+    source: "la calculadora de sección de cable",
+    target: targetForStretch(input.stretch),
+    code: "",
+    name: "",
+    use: input.stretch === "otherLighting" ? "lighting" : "power",
+    line: {
+      lineType: input.lineType,
+      powerW: load.kind === "power" ? load.powerW : powerFromCurrent(input.lineType, load.currentA, input.powerFactor),
+      powerFactor: input.powerFactor,
+      lengthM: input.lengthM,
+      sectionMm2: result.sectionMm2,
+      material: input.material,
+      insulation: input.insulation,
+      method: bt19Method(input.method),
+      protectionA: result.breakerA,
+      correctionFactor: result.correctionFactor !== 1 ? Math.round(result.correctionFactor * 1000) / 1000 : null,
+    },
+    evPowerKw: null,
+  };
+}
+
+/** Circuito de recarga de una vivienda (E10), el C13 de la ITC-BT-52. */
+export function evChargingHandoff(input: DwellingEvInput, result: DwellingEvResult): LineHandoff {
+  return {
+    kind: "linea",
+    source: "la calculadora de recarga del vehículo eléctrico",
+    target: "circuito",
+    code: "C13",
+    name: "Recarga del vehículo eléctrico",
+    use: "power",
+    line: {
+      lineType: input.supply,
+      powerW: result.installedPowerW,
+      powerFactor: null,
+      lengthM: input.cable?.lengthM ?? null,
+      sectionMm2: input.cable?.sectionMm2 ?? null,
+      material: input.cable?.material ?? null,
+      insulation: input.cable?.insulation ?? null,
+      method: null,
+      protectionA: result.breakerA,
+      correctionFactor: null,
+    },
+    evPowerKw: Math.round(result.installedPowerW / 10) / 100,
+  };
+}
+
+const PANEL_DWELLING_CODE: Partial<Record<NonNullable<Panel["setup"]["circuits"][number]["base"]>, DwellingCircuitCode>> = {
+  C1: "C1", C2: "C2", C3: "C3", C4: "C4", C4d: "C4", C5: "C5", C8: "C8", C9: "C9", C10: "C10", C11: "C11",
+};
+
+/** El cuadro de /cuadro como encargo: IGA, diferenciales y circuitos en el orden del carril. */
+export function panelHandoff(panel: Panel): PanelHandoff {
+  const { setup } = panel;
+  const groups: Array<number | "VE"> = [...Array.from({ length: panel.rcdCount }, (_, index) => index + 1), "VE"];
+  const circuits: PanelCircuitData[] = [];
+  for (const group of groups) {
+    for (const circuit of setup.circuits.filter((item) => item.rcd === group)) {
+      const dwellingCode = setup.kind === "dwelling" && circuit.base ? (PANEL_DWELLING_CODE[circuit.base] ?? null) : null;
+      circuits.push({
+        code: circuit.name.slice(0, 12),
+        name: (circuit.base === "C13" ? "Recarga del vehículo eléctrico" : circuit.use).slice(0, 120),
+        use: circuit.base === "C1" || (circuit.base === null && circuit.icon === "light") ? "lighting" : "power",
+        dwellingCode,
+        points: circuit.base === "C4d" ? 1 : null,
+        breakerA: circuit.breakerA,
+        sectionMm2: circuit.sectionMm2,
+        conduitMm: circuit.conduitMm,
+        rcd: circuit.rcd,
+        ev: circuit.ev || circuit.base === "C13",
+      });
+    }
+  }
+  return {
+    kind: "cuadro",
+    source: "el cuadro",
+    panelKind: setup.kind,
+    title: setup.title.slice(0, 200),
+    mainBreakerA: setup.mainBreakerA,
+    rcdCount: panel.rcdCount,
+    rcdRatingA: setup.rcdRatingA,
+    circuits: circuits.slice(0, 80),
+    extraBreakers: panel.devices.filter((device) => device.kind === "pia" && device.extra).length,
+  };
+}
+
+/** El encargo listo para guardar, con su hora. */
+export function serializeHandoff(handoff: LineHandoff | PanelHandoff, now: Date = new Date()): string {
+  return JSON.stringify({ ...handoff, at: now.toISOString() });
+}
+
+// ---------------------------------------------------------------------------
+// En la memoria
+// ---------------------------------------------------------------------------
+
+/** Siguiente código libre de circuito: C1, C2… (o L1, L2… fuera de viviendas). */
+function nextCode(circuits: ReadonlyArray<Circuit>, prefix: string): string {
+  const used = new Set(circuits.map((circuit) => circuit.code.trim().toUpperCase()));
+  for (let index = circuits.length + 1; ; index++) {
+    const code = `${prefix}${index}`;
+    if (!used.has(code)) return code;
+  }
+}
+
+function applyLine<T extends Line>(target: T, line: LineData): T {
+  const next = { ...target, lineType: line.lineType };
+  if (line.powerW !== null) next.powerW = Math.round(line.powerW);
+  if (line.powerFactor !== null) next.powerFactor = line.powerFactor;
+  if (line.lengthM !== null) next.lengthM = line.lengthM;
+  if (line.sectionMm2 !== null) next.sectionMm2 = line.sectionMm2;
+  if (line.material !== null) next.material = line.material;
+  if (line.insulation !== null) next.insulation = line.insulation;
+  if (line.method !== null) next.method = line.method;
+  if (line.protectionA !== null) next.protectionA = line.protectionA;
+  if (line.correctionFactor !== null) next.correctionFactor = line.correctionFactor;
+  return next;
+}
+
+/** Lo que se ha puesto, en pocas palabras, para enseñarlo. */
+function lineSummary(line: LineData): string {
+  return [
+    line.powerW !== null && `${formatCompact(Math.round(line.powerW))} W`,
+    line.lengthM !== null && `${formatCompact(line.lengthM)} m`,
+    line.sectionMm2 !== null && `${formatCompact(line.sectionMm2)} mm² de ${line.material === "aluminium" ? "aluminio" : "cobre"}`,
+    line.protectionA !== null && `automático de ${formatCompact(line.protectionA)} A`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+export interface HandoffApplied {
+  dossier: Dossier;
+  title: string;
+  filled: string[];
+  review: string[];
+  /** Apartados del formulario que conviene abrir. */
+  sections: Array<"enlace" | "cuadro" | "circuitos" | "especiales">;
+}
+
+const isDwelling = (dossier: Dossier) => dossier.kind === "dwelling" || dossier.kind === "detachedDwelling";
+
+/** Pone en el expediente el circuito o la línea de una calculadora. */
+export function applyLineHandoff(dossier: Dossier, handoff: LineHandoff, makeId: (prefix: string) => string): HandoffApplied {
+  const next = structuredClone(dossier);
+  const filled: string[] = [];
+  const review: string[] = [];
+  if (handoff.target === "di" || handoff.target === "lga") {
+    const key = handoff.target;
+    const name = key === "di" ? "Derivación individual" : "Línea general de alimentación";
+    if (key === "di") next.link.di = applyLine(next.link.di, handoff.line);
+    else next.link.lga = { ...applyLine(next.link.lga, handoff.line), present: true };
+    filled.push(`${name}: ${lineSummary(handoff.line)}`);
+    if (handoff.line.method === null) review.push(`La forma de instalación de la ${name.toLowerCase()} (la calculadora no la pide).`);
+    return { dossier: next, title: `${name} traída de ${handoff.source}`, filled, review, sections: ["enlace"] };
+  }
+
+  const prefix = isDwelling(dossier) ? "C" : "L";
+  const wanted = handoff.code.trim().toUpperCase();
+  const taken = wanted !== "" && next.circuits.some((circuit) => circuit.code.trim().toUpperCase() === wanted);
+  const code = wanted === "" || taken ? nextCode(next.circuits, prefix) : handoff.code;
+  const fresh: Circuit = { ...newCircuit(handoff.line.lineType, makeId("c")), code, name: handoff.name, use: handoff.use, rcdId: next.board.rcds[0]?.id ?? "" };
+  const circuit = applyLine(fresh, handoff.line);
+  if (circuit.insulation === "XLPE") circuit.cable = "RZ1-K (AS) 0,6/1 kV";
+  next.circuits.push(circuit);
+  filled.push(`Circuito ${code}${handoff.name ? ` · ${handoff.name}` : ""}: ${lineSummary(handoff.line)}`);
+  const sections: HandoffApplied["sections"] = ["circuitos"];
+  if (handoff.evPowerKw !== null) {
+    next.ev.present = true;
+    next.ev.powerKw = handoff.evPowerKw;
+    filled.push(`Recarga del vehículo eléctrico: ${formatCompact(handoff.evPowerKw)} kW`);
+    review.push("El esquema de la recarga (ITC-BT-52), en «Baños, locales especiales y otras instalaciones».");
+    sections.push("especiales");
+  }
+  if (taken) review.push(`Ya había un circuito ${handoff.code}: el nuevo se llama ${code}.`);
+  if (!handoff.name) review.push(`El código y el nombre del circuito ${code} (se ha puesto el siguiente código libre).`);
+  if (handoff.line.method === null) review.push(`La forma de instalación del circuito ${code} (se ha puesto la B, tubo empotrado).`);
+  if (handoff.line.protectionA === null) review.push(`El automático del circuito ${code}.`);
+  if (circuit.insulation === "XLPE") review.push(`La designación del cable del circuito ${code} (se ha puesto RZ1-K (AS) 0,6/1 kV por ser XLPE).`);
+  if (next.board.rcds.length > 1) review.push(`De qué diferencial cuelga el circuito ${code} (se ha puesto en el primero).`);
+  return { dossier: next, title: `Circuito añadido desde ${handoff.source}`, filled, review, sections };
+}
+
+/**
+ * Pone en el expediente el cuadro de /cuadro: IGA, diferenciales y
+ * circuitos. Lo que el cuadro no sabe (longitudes, puntos, potencias, forma
+ * de instalación) se conserva de los circuitos que ya tenían el mismo código.
+ */
+export function applyPanelHandoff(dossier: Dossier, handoff: PanelHandoff, makeId: (prefix: string) => string): HandoffApplied {
+  const next = structuredClone(dossier);
+  const rcds: Rcd[] = [];
+  for (let index = 0; index < handoff.rcdCount; index++) {
+    const kept = dossier.board.rcds[index];
+    rcds.push(kept ? { ...kept, ratedA: handoff.rcdRatingA, sensitivityMa: kept.sensitivityMa ?? 30 } : { ...newRcd(makeId("d"), handoff.rcdRatingA), sensitivityMa: 30 });
+  }
+  const hasEv = handoff.circuits.some((circuit) => circuit.rcd === "VE");
+  const evRcd: Rcd | null = hasEv ? { ...newRcd(makeId("d"), handoff.rcdRatingA), sensitivityMa: 30, type: "A" } : null;
+  if (evRcd) rcds.push(evRcd);
+
+  const previous = new Map(dossier.circuits.map((circuit) => [circuit.code.trim().toUpperCase(), circuit]));
+  const lineType = dossier.supply.lineType;
+  let kept = 0;
+  const circuits = handoff.circuits.map((data): Circuit => {
+    const rcdId = data.rcd === "VE" ? (evRcd?.id ?? "") : (rcds[data.rcd - 1]?.id ?? rcds[0]?.id ?? "");
+    const before = previous.get(data.code.trim().toUpperCase());
+    if (before) kept++;
+    const fresh = data.dwellingCode
+      ? dwellingCircuit(data.dwellingCode, { id: makeId("c"), rcdId, ...(data.points !== null ? { points: data.points } : {}) })
+      : { ...newCircuit(lineType, makeId("c")), use: data.use };
+    const base: Circuit = before ?? fresh;
+    return {
+      ...base,
+      code: data.code,
+      name: data.name || base.name,
+      use: data.use,
+      dwellingCode: data.dwellingCode ?? (before ? before.dwellingCode : null),
+      protectionA: data.breakerA,
+      sectionMm2: data.sectionMm2,
+      conduitMm: data.conduitMm ?? base.conduitMm,
+      rcdId,
+    };
+  });
+
+  next.board.mainBreakerA = handoff.mainBreakerA;
+  next.board.rcds = rcds;
+  next.circuits = circuits;
+  const sections: HandoffApplied["sections"] = ["cuadro", "circuitos"];
+  const evCircuit = handoff.circuits.find((circuit) => circuit.ev);
+  if (evCircuit) {
+    next.ev.present = true;
+    sections.push("especiales");
+  }
+
+  const general = rcds.length - (evRcd ? 1 : 0);
+  const filled = [
+    `Interruptor general automático de ${formatCompact(handoff.mainBreakerA)} A`,
+    `${general} ${general === 1 ? "diferencial" : "diferenciales"} de ${formatCompact(handoff.rcdRatingA)} A y 30 mA${evRcd ? ", y el de la recarga, de clase A" : ""}`,
+    `${circuits.length} ${circuits.length === 1 ? "circuito" : "circuitos"} con su automático, su sección y su diferencial`,
+  ];
+  const review: string[] = [];
+  const fresh = circuits.length - kept;
+  if (fresh > 0) review.push(`La longitud y los puntos de ${fresh === 1 ? "1 circuito nuevo" : `los ${fresh} circuitos nuevos`}: el cuadro no los sabe (los puntos salen con los de partida).`);
+  if (kept > 0) review.push(`${kept === 1 ? "1 circuito ya estaba y conserva" : `${kept} circuitos ya estaban y conservan`} su longitud, sus puntos y su potencia.`);
+  const gone = dossier.circuits.filter((circuit) => !circuits.some((item) => item.code.trim().toUpperCase() === circuit.code.trim().toUpperCase()));
+  if (gone.length > 0) review.push(`Ya no están porque no salen en el cuadro: ${gone.map((circuit) => circuit.code || circuit.name || "sin nombre").join(", ")}.`);
+  if (evCircuit && next.ev.powerKw === null) review.push("La potencia de la recarga del vehículo eléctrico y su esquema (ITC-BT-52).");
+  if (handoff.extraBreakers > 0) {
+    review.push(`${handoff.extraBreakers === 1 ? "El automático añadido a mano en el cuadro no se ha traído" : `Los ${handoff.extraBreakers} automáticos añadidos a mano en el cuadro no se han traído`}: añádelos como circuitos si lo son.`);
+  }
+  if (handoff.panelKind === "dwelling" && !isDwelling(dossier)) review.push("El cuadro es de una vivienda y la memoria no: revisa el tipo de instalación.");
+  if (handoff.panelKind === "premises" && isDwelling(dossier)) review.push("El cuadro es de un local y la memoria es de una vivienda: revisa el tipo de instalación.");
+  return { dossier: next, title: `Cuadro traído de /cuadro: ${handoff.title}`, filled, review, sections };
+}
+
+/** Aplica cualquier encargo. */
+export function applyHandoff(dossier: Dossier, handoff: MemoriaHandoff, makeId: (prefix: string) => string): HandoffApplied {
+  return handoff.kind === "cuadro" ? applyPanelHandoff(dossier, handoff, makeId) : applyLineHandoff(dossier, handoff, makeId);
+}

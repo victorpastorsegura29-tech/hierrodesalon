@@ -5,14 +5,29 @@
 import { addDays, addMonths, addYears } from "./fechas";
 import { AGENDA_VERSION, DEFAULT_AGENDA_SETTINGS, type AgendaData } from "./tipos";
 
+/** Clientes de ejemplo sin NIF ni domicilio. */
+const noAddress = { idNumber: "", address: "", postalCode: "", town: "", province: "" };
+
 export function exampleAgenda(today: string): AgendaData {
   return {
     version: AGENDA_VERSION,
     settings: { ...DEFAULT_AGENDA_SETTINGS },
     clients: [
-      { id: "ej-c1", name: "Bar La Esquina", phone: "600 000 001", email: "", notes: "Abre a las 8. Preguntar por el encargado.", createdAt: today },
-      { id: "ej-c2", name: "Comunidad Calle del Sol 12", phone: "600 000 002", email: "", notes: "Administrador de fincas.", createdAt: today },
-      { id: "ej-c3", name: "Marta Ruiz", phone: "600 000 003", email: "", notes: "", createdAt: today },
+      { id: "ej-c1", name: "Bar La Esquina", phone: "600 000 001", email: "", ...noAddress, notes: "Abre a las 8. Preguntar por el encargado.", createdAt: today },
+      { id: "ej-c2", name: "Comunidad Calle del Sol 12", phone: "600 000 002", email: "", ...noAddress, notes: "Administrador de fincas.", createdAt: today },
+      {
+        id: "ej-c3",
+        name: "Marta Ruiz",
+        phone: "600 000 003",
+        email: "",
+        idNumber: "12345678Z",
+        address: "Calle de la Paz 7, 2.º",
+        postalCode: "46003",
+        town: "València",
+        province: "Valencia",
+        notes: "",
+        createdAt: today,
+      },
     ],
     installations: [
       {

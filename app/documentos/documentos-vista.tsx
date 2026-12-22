@@ -24,11 +24,12 @@ import { identityFields, needsConfirmation, rememberDownload, wasDownloaded } fr
 import { buildDocuments, templateFiles, type DocumentSet } from "@/lib/documentos/documentos";
 import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
 import type { DocFile } from "@/lib/documentos/pagina";
-import type { Dossier } from "@/lib/documentos/tipos";
+import type { AgendaLink, Dossier } from "@/lib/documentos/tipos";
 import type { BrandLogo } from "@/lib/marca/marca";
 import { keepFormsOffline } from "@/lib/offline/impresos-cliente";
 import { refreshProjects } from "@/lib/proyectos/almacen";
 import { cn } from "@/lib/utils";
+import { AgendaAfterDownload } from "./agenda-obra";
 import { SaveError, saveFile } from "./descargar";
 import { PagePreview } from "./vista-pagina";
 
@@ -100,6 +101,8 @@ interface DocumentsViewProps {
   ownBranding?: boolean;
   /** Hay alguien dentro: se le puede decir dónde poner su logo. */
   signedIn?: boolean;
+  /** Se ha apuntado la obra en la agenda: la memoria queda unida a ella. */
+  onAgendaLinked?: (link: AgendaLink) => void;
   className?: string;
 }
 
@@ -110,7 +113,7 @@ const FILE_OF: Record<TabId, (set: DocumentSet) => DocFile> = {
   certificado: (set) => set.certificate,
 };
 
-export function DocumentsView({ set, dossier, assetBase, logo = null, ownBranding = false, signedIn = false, className }: DocumentsViewProps) {
+export function DocumentsView({ set, dossier, assetBase, logo = null, ownBranding = false, signedIn = false, onAgendaLinked, className }: DocumentsViewProps) {
   const [tab, setTab] = useState<TabId>("mtd");
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState<Request["which"] | null>(null);
@@ -160,12 +163,15 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
 
   const shareText = dossierShareText("la memoria técnica", dossier.site.address);
 
+  /** Obra (por su huella) de la que se acaba de descargar o enviar algo: se ofrece apuntarla en la agenda. */
+  const [deliveredFor, setDeliveredFor] = useState<string | null>(null);
   const share = async (file: File) => {
     const outcome = await shareFile(file, shareText);
     if (outcome === "needs-tap") setShareReady({ file, dossier });
     else {
       setShareReady(null);
       if (outcome === "failed") setError("No se ha podido abrir el menú para enviar. Descarga el PDF y adjúntalo.");
+      if (outcome === "shared") setDeliveredFor(dossierIdentity(dossier));
     }
   };
 
@@ -253,6 +259,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
       else {
         const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
         await saveFile(fileName, new Blob([buffer], { type: "application/pdf" }));
+        setDeliveredFor(dossierIdentity(dossier));
       }
     } catch (cause) {
       const message = cause instanceof SaveError ? cause.message : counted ? "No se ha podido crear el PDF." : "No se ha podido generar el PDF. Comprueba la conexión y vuelve a intentarlo.";
@@ -493,6 +500,16 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             </>
           ) : null}
         </p>
+        {deliveredFor !== null && deliveredFor === dossierIdentity(dossier) && onAgendaLinked && !isExampleDossier(dossier) ? (
+          <div className="mt-3">
+            <AgendaAfterDownload
+              dossier={dossier}
+              installedPowerW={set.result.installedPowerW}
+              inspectionRequired={set.documentation.inspection.required}
+              onLinked={onAgendaLinked}
+            />
+          </div>
+        ) : null}
         <ReportProblemLink details={() => [`Comunidad: ${dossier.region}`, `Hoja que se ve: ${active.label}`]} />
       </div>
     </section>

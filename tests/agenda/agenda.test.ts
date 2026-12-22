@@ -121,7 +121,7 @@ describe("inspecciones periódicas (ITC-BT-05, 4.2)", () => {
 describe("avisos", () => {
   const data: AgendaData = {
     ...emptyAgenda(),
-    clients: [{ id: "c1", name: "Bar Pepe", phone: "612 345 678", email: "", notes: "", createdAt: "2026-01-01" }],
+    clients: [{ id: "c1", name: "Bar Pepe", phone: "612 345 678", email: "", idNumber: "", address: "", postalCode: "", town: "", province: "", notes: "", createdAt: "2026-01-01" }],
     installations: [
       installation({ id: "i1", kind: "publica-concurrencia", certificateDate: "2022-02-01" }), // vence 2027-02-01
       installation({ id: "i2", kind: "publica-concurrencia", certificateDate: "2020-06-01" }), // vencida 2025-06-01
@@ -172,7 +172,7 @@ describe("guardado", () => {
   it("guarda y vuelve a leer lo mismo", () => {
     const store = new Map<string, string>();
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
-    const data: AgendaData = { ...emptyAgenda(), clients: [{ id: "c1", name: "Ana", phone: "", email: "", notes: "", createdAt: "2026-12-15" }] };
+    const data: AgendaData = { ...emptyAgenda(), clients: [{ id: "c1", name: "Ana", phone: "", email: "", idNumber: "", address: "", postalCode: "", town: "", province: "", notes: "", createdAt: "2026-12-15" }] };
     expect(saveAgenda(storage, data)).toBe(true);
     expect(store.has(STORAGE_KEY)).toBe(true);
     expect(loadAgenda(storage).data).toEqual(data);

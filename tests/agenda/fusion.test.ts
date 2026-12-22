@@ -3,7 +3,7 @@ import * as actions from "@/lib/agenda/acciones";
 import { isBlankAgenda, mergeAgenda, sameValue } from "@/lib/agenda/fusion";
 import { emptyAgenda, type AgendaData, type Appointment, type Client, type Inspection, type Installation } from "@/lib/agenda/tipos";
 
-const client = (id: string, name = `Cliente ${id}`): Client => ({ id, name, phone: "", email: "", notes: "", createdAt: "2026-01-10" });
+const client = (id: string, name = `Cliente ${id}`): Client => ({ id, name, phone: "", email: "", idNumber: "", address: "", postalCode: "", town: "", province: "", notes: "", createdAt: "2026-01-10" });
 const installation = (id: string, clientId: string, extra: Partial<Installation> = {}): Installation => ({
   id,
   clientId,

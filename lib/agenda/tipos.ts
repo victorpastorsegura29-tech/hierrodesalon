@@ -15,6 +15,13 @@ export const clientSchema = z.object({
   name: z.string().min(1).max(200),
   phone: optionalText,
   email: optionalText,
+  /** NIF o NIE, para el titular de la memoria y el presupuesto. */
+  idNumber: z.string().max(40).default(""),
+  /** Domicilio del cliente (el fiscal, no el de la instalación). */
+  address: z.string().max(300).default(""),
+  postalCode: z.string().max(20).default(""),
+  town: z.string().max(120).default(""),
+  province: z.string().max(120).default(""),
   notes: optionalText,
   createdAt: isoDate,
 });

@@ -1,9 +1,15 @@
 import Link from "next/link";
-import { ArrowRight, Boxes, CalendarClock, ClipboardCheck, ClipboardList, LayoutGrid, Tags, WifiOff } from "lucide-react";
+import { ArrowRight, Boxes, CalendarClock, ClipboardCheck, ClipboardList, FolderKanban, LayoutGrid, Tags, WifiOff } from "lucide-react";
 import { Reveal } from "@/components/ui/reveal";
 
 /** Herramientas para el día a día de la obra, con el texto de su propia página. */
 export const workTools = [
+  {
+    icon: FolderKanban,
+    title: "Obras",
+    text: "Cada obra con su presupuesto, memoria, actas, partes y citas, y lo que falta para cerrarla. Sin cuenta.",
+    href: "/obras",
+  },
   {
     icon: ClipboardCheck,
     title: "Acta de pruebas",

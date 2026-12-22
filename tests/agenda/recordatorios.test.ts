@@ -8,7 +8,7 @@ import { createDevice, testCloud, type Device, type TestCloud } from "../nube/en
 
 const TODAY = "2026-12-17";
 
-const client = (id: string, name = `Cliente ${id}`, phone = ""): Client => ({ id, name, phone, email: "", notes: "", createdAt: "2026-01-10" });
+const client = (id: string, name = `Cliente ${id}`, phone = ""): Client => ({ id, name, phone, email: "", idNumber: "", address: "", postalCode: "", town: "", province: "", notes: "", createdAt: "2026-01-10" });
 const installation = (id: string, clientId: string, extra: Partial<Installation> = {}): Installation => ({
   id,
   clientId,

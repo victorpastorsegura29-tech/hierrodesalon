@@ -5,6 +5,8 @@ import { CircleCheck, CircleX, Wrench } from "lucide-react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel, type SecondaryValue } from "@/components/calculadora/result-panel";
+import { ToMemoriaButton, TO_MEMORIA_HINT } from "@/components/documentos/llevar-a-memoria";
+import { evChargingHandoff } from "@/lib/documentos/traer";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
 import { ToggleField } from "@/components/calculadora/toggle-field";
@@ -387,6 +389,17 @@ export function EvChargingCalculator() {
           result={result}
           secondary={secondary}
           emptyMessage="Revisa los datos: hay algún campo vacío o con un valor que no es válido."
+          extraAction={
+            parsed.success && parsed.data.mode === "dwelling" && result?.mode === "dwelling" ? (
+              <ToMemoriaButton
+                handoff={() =>
+                  parsed.success && parsed.data.mode === "dwelling" && result?.mode === "dwelling" ? evChargingHandoff(parsed.data, result) : null
+                }
+                label="Añadir el circuito de recarga a la memoria"
+                hint={TO_MEMORIA_HINT}
+              />
+            ) : undefined
+          }
         />
       }
     />

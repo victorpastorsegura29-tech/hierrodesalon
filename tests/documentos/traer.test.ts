@@ -1,0 +1,217 @@
+// Llevar a la memoria un circuito de E1, E2 o E10, o el cuadro de /cuadro.
+
+import { describe, expect, it } from "vitest";
+import { calculateEvCharging } from "@/lib/calc/recarga-ve";
+import { calculateCableSection, type CableSectionInput } from "@/lib/calc/seccion-cable";
+import { defaultDesign } from "@/lib/cuadro/diseno";
+import { buildPanel } from "@/lib/cuadro/modelo";
+import { setupFromDwelling } from "@/lib/cuadro/origen";
+import { emptyDossier, exampleDossier } from "@/lib/documentos/expediente";
+import {
+  applyHandoff,
+  applyLineHandoff,
+  applyPanelHandoff,
+  bt19Method,
+  cableSectionHandoff,
+  evChargingHandoff,
+  HANDOFF_MAX_AGE_MS,
+  panelHandoff,
+  parseHandoff,
+  serializeHandoff,
+  targetForStretch,
+  voltageDropHandoff,
+} from "@/lib/documentos/traer";
+import { NORMATIVE_AMPACITY_DATA } from "@/lib/normativa/intensidades";
+
+let counter = 0;
+const makeId = (prefix: string) => `${prefix}-t${++counter}`;
+const NOW = new Date("2026-12-22T10:00:00Z");
+
+const high = buildPanel(
+  setupFromDwelling({ ...defaultDesign().dwelling, areaM2: 180, lightPoints: 34, heating: true, airConditioning: true, dryer: true, ev: true, splitC4: true }),
+  [],
+);
+
+describe("de la calculadora a la memoria", () => {
+  it("cada tramo va a su sitio y los métodos de la UNE se pasan a las filas de la tabla 1", () => {
+    expect(targetForStretch("dwelling")).toBe("circuito");
+    expect(targetForStretch("otherLighting")).toBe("circuito");
+    expect(targetForStretch("diSingleUser")).toBe("di");
+    expect(targetForStretch("lgaPartial")).toBe("lga");
+    expect(bt19Method("B1")).toBe("B");
+    expect(bt19Method("A1")).toBe("A");
+    expect(bt19Method("E")).toBe("E");
+    // Enterrados: la tabla 1 no los tiene
+    expect(bt19Method("D1")).toBeNull();
+  });
+
+  it("E1 con intensidad: la potencia sale de I, la tensión y el cos φ", () => {
+    const handoff = voltageDropHandoff({
+      lineType: "threePhase",
+      load: { kind: "current", currentA: 20, powerFactor: 0.9 },
+      lengthM: 30,
+      sectionMm2: 6,
+      material: "copper",
+      insulation: "XLPE",
+      stretch: "otherPower",
+    });
+    expect(handoff.target).toBe("circuito");
+    expect(handoff.line.powerW).toBeCloseTo(Math.sqrt(3) * 400 * 20 * 0.9, 6);
+    expect(handoff.line.powerFactor).toBe(0.9);
+    expect(handoff.line.method).toBeNull();
+  });
+
+  it("un circuito se añade con el siguiente código libre y avisa de lo que falta", () => {
+    const dossier = emptyDossier("2026-12-22");
+    const handoff = voltageDropHandoff({
+      lineType: "singlePhase",
+      load: { kind: "power", powerW: 2300 },
+      lengthM: 18,
+      sectionMm2: 2.5,
+      material: "copper",
+      insulation: "PVC",
+      stretch: "dwelling",
+    });
+    const applied = applyLineHandoff(dossier, handoff, makeId);
+    expect(applied.dossier.circuits).toHaveLength(dossier.circuits.length + 1);
+    const added = applied.dossier.circuits.at(-1)!;
+    expect(added).toMatchObject({ powerW: 2300, lengthM: 18, sectionMm2: 2.5, material: "copper", insulation: "PVC", method: "B", lineType: "singlePhase" });
+    expect(added.code).toMatch(/^[CL]\d+$/);
+    expect(applied.review.some((line) => line.includes("nombre"))).toBe(true);
+    expect(applied.review.some((line) => line.includes("automático"))).toBe(true);
+    expect(applied.sections).toEqual(["circuitos"]);
+    // El expediente de partida no cambia (para «Deshacer»)
+    expect(dossier.circuits).toHaveLength(applied.dossier.circuits.length - 1);
+  });
+
+  it("E2: lleva la sección elegida, el automático, el método y el factor de corrección", () => {
+    const input: CableSectionInput = {
+      lineType: "singlePhase",
+      load: { kind: "power", powerW: 5750 },
+      powerFactor: 1,
+      lengthM: 20,
+      material: "copper",
+      insulation: "PVC",
+      stretch: "dwelling",
+      method: "B1",
+      ambientC: null,
+      groupedCircuits: 1,
+    };
+    const outcome = calculateCableSection(input, NORMATIVE_AMPACITY_DATA);
+    if (!outcome.ok) throw new Error(outcome.message);
+    const handoff = cableSectionHandoff(input, outcome.result);
+    expect(handoff.line.sectionMm2).toBe(outcome.result.sectionMm2);
+    expect(handoff.line.protectionA).toBe(outcome.result.breakerA);
+    expect(handoff.line.method).toBe("B");
+    // Sin temperatura ni agrupamiento, el factor es 1 y no se toca
+    expect(handoff.line.correctionFactor).toBeNull();
+    const applied = applyLineHandoff(emptyDossier("2026-12-22"), handoff, makeId);
+    const added = applied.dossier.circuits.at(-1)!;
+    expect(added.protectionA).toBe(outcome.result.breakerA);
+    expect(applied.review.some((line) => line.includes("forma de instalación"))).toBe(false);
+  });
+
+  it("E2 hacia la derivación individual: rellena la DI, no añade circuitos", () => {
+    const input: CableSectionInput = {
+      lineType: "singlePhase",
+      load: { kind: "power", powerW: 9200 },
+      powerFactor: 1,
+      lengthM: 15,
+      material: "copper",
+      insulation: "XLPE",
+      stretch: "diSingleUser",
+      method: "B1",
+      ambientC: null,
+      groupedCircuits: 1,
+    };
+    const outcome = calculateCableSection(input, NORMATIVE_AMPACITY_DATA);
+    if (!outcome.ok) throw new Error(outcome.message);
+    const dossier = emptyDossier("2026-12-22");
+    const applied = applyLineHandoff(dossier, cableSectionHandoff(input, outcome.result), makeId);
+    expect(applied.dossier.circuits).toEqual(dossier.circuits);
+    expect(applied.dossier.link.di).toMatchObject({ lengthM: 15, sectionMm2: outcome.result.sectionMm2, insulation: "XLPE", powerW: 9200 });
+    expect(applied.sections).toEqual(["enlace"]);
+  });
+
+  it("E10: el C13 con su potencia, y la recarga marcada en la memoria", () => {
+    const input = { mode: "dwelling", supply: "singlePhase", stationPowerW: 7360, stations: 1, dwellingPowerW: 9200, supplyLimitW: null, cable: { lengthM: 22, sectionMm2: 6, material: "copper", insulation: "PVC" } } as const;
+    const result = calculateEvCharging(input);
+    const handoff = evChargingHandoff(input, result);
+    expect(handoff.code).toBe("C13");
+    expect(handoff.evPowerKw).toBeCloseTo(7.36, 2);
+    const applied = applyLineHandoff(emptyDossier("2026-12-22"), handoff, makeId);
+    const added = applied.dossier.circuits.at(-1)!;
+    expect(added).toMatchObject({ code: "C13", name: "Recarga del vehículo eléctrico", powerW: 7360, lengthM: 22, sectionMm2: 6 });
+    expect(applied.dossier.ev).toMatchObject({ present: true, powerKw: 7.36 });
+    expect(applied.sections).toContain("especiales");
+    // Si ya hay un C13, el nuevo coge otro código y lo dice
+    const again = applyLineHandoff(applied.dossier, handoff, makeId);
+    expect(again.dossier.circuits.at(-1)!.code).not.toBe("C13");
+    expect(again.review.some((line) => line.includes("Ya había un circuito C13"))).toBe(true);
+  });
+});
+
+describe("del cuadro a la memoria", () => {
+  it("lleva IGA, diferenciales y circuitos en el orden del carril", () => {
+    const handoff = panelHandoff(high);
+    expect(handoff.mainBreakerA).toBe(high.setup.mainBreakerA);
+    expect(handoff.rcdCount).toBe(high.rcdCount);
+    expect(handoff.circuits.map((circuit) => circuit.code)).toEqual(["C1", "C6", "C2", "C7", "C3", "C4.1", "C4.2", "C4.3", "C5", "C8", "C9", "C10", "C13"]);
+    const split = handoff.circuits.find((circuit) => circuit.code === "C4.1")!;
+    expect(split).toMatchObject({ dwellingCode: "C4", points: 1, breakerA: 16 });
+    expect(handoff.circuits.find((circuit) => circuit.code === "C13")).toMatchObject({ dwellingCode: null, rcd: "VE", ev: true });
+    expect(handoff.circuits.find((circuit) => circuit.code === "C6")).toMatchObject({ dwellingCode: "C1", use: "lighting" });
+  });
+
+  it("en la memoria: cada circuito cuelga de su diferencial y el de la recarga es de clase A", () => {
+    const dossier = emptyDossier("2026-12-22");
+    const applied = applyPanelHandoff(dossier, panelHandoff(high), makeId);
+    const { board, circuits } = applied.dossier;
+    expect(board.mainBreakerA).toBe(high.setup.mainBreakerA);
+    expect(board.rcds).toHaveLength(high.rcdCount + 1);
+    expect(board.rcds.at(-1)).toMatchObject({ type: "A", sensitivityMa: 30 });
+    const rcdOf = (code: string) => board.rcds.findIndex((rcd) => rcd.id === circuits.find((circuit) => circuit.code === code)!.rcdId);
+    expect(rcdOf("C1")).toBe(0);
+    expect(rcdOf("C10")).toBe(1);
+    expect(rcdOf("C13")).toBe(board.rcds.length - 1);
+    expect(circuits.find((circuit) => circuit.code === "C4.2")).toMatchObject({ dwellingCode: "C4", protectionA: 16, points: 1 });
+    expect(applied.dossier.ev.present).toBe(true);
+    expect(applied.review.some((line) => line.includes("potencia de la recarga"))).toBe(true);
+  });
+
+  it("conserva longitud, puntos y potencia de los circuitos que ya estaban y dice cuáles desaparecen", () => {
+    const base = exampleDossier("dwelling", "2026-12-22");
+    const c1 = base.circuits.find((circuit) => circuit.code === "C1")!;
+    const before = { ...base, circuits: [...base.circuits, { ...c1, id: "x", code: "C99" }] };
+    const applied = applyPanelHandoff(before, panelHandoff(high), makeId);
+    const after = applied.dossier.circuits.find((circuit) => circuit.code === "C1")!;
+    expect(after).toMatchObject({ lengthM: c1.lengthM, points: c1.points, powerW: c1.powerW, method: c1.method });
+    expect(applied.review.some((line) => line.includes("C99"))).toBe(true);
+  });
+
+  it("avisa si el cuadro es de vivienda y la memoria de un local", () => {
+    const premises = { ...emptyDossier("2026-12-22"), kind: "premises" as const };
+    const applied = applyPanelHandoff(premises, panelHandoff(high), makeId);
+    expect(applied.review.some((line) => line.includes("revisa el tipo de instalación"))).toBe(true);
+  });
+});
+
+describe("el encargo guardado", () => {
+  it("se lee de vuelta igual y se descarta si es viejo o está roto", () => {
+    const handoff = panelHandoff(high);
+    const raw = serializeHandoff(handoff, NOW);
+    const parsed = parseHandoff(raw, NOW.getTime() + 60_000);
+    expect(parsed).toMatchObject({ ...handoff, at: NOW.toISOString() });
+    expect(parseHandoff(raw, NOW.getTime() + HANDOFF_MAX_AGE_MS + 1)).toBeNull();
+    expect(parseHandoff("{no", NOW.getTime())).toBeNull();
+    expect(parseHandoff(JSON.stringify({ kind: "linea", at: NOW.toISOString() }), NOW.getTime())).toBeNull();
+    expect(parseHandoff(null)).toBeNull();
+  });
+
+  it("applyHandoff elige cómo aplicarlo", () => {
+    const line = voltageDropHandoff({ lineType: "singlePhase", load: { kind: "power", powerW: 1000 }, lengthM: 10, sectionMm2: 1.5, material: "copper", insulation: "PVC", stretch: "otherLighting" });
+    const parsed = parseHandoff(serializeHandoff(line, NOW), NOW.getTime())!;
+    const applied = applyHandoff(emptyDossier("2026-12-22"), parsed, makeId);
+    expect(applied.dossier.circuits.at(-1)).toMatchObject({ use: "lighting", powerW: 1000 });
+  });
+});
