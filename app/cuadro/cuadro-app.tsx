@@ -49,6 +49,7 @@ import { ChecksCard, StatusDisplay } from "./estado";
 import { toolButton, toolButtonPrimary } from "./estilos";
 import { Board } from "./tablero";
 import { SingleLine } from "./unifilar";
+import { TerminalChooser } from "./selector-borna";
 import { useElementWidth } from "./use-ancho";
 
 const subscribeNothing = () => () => {};
@@ -165,6 +166,8 @@ function CuadroEditor() {
   const [state, dispatch] = useReducer(editorReducer, start, (loaded) => ({ ...initialEditor(currentCuadro(loaded.store).design, Date.now()), message: loaded.message }));
   const [step, setStep] = useState<Step>("cuadro");
   const [adding, setAdding] = useState(false);
+  /** Las dos bornas entre las que ha caído el dedo. */
+  const [doubt, setDoubt] = useState<[string, string] | null>(null);
   /** Escala elegida a mano; «auto» es tamaño real en el móvil y ajustado al ancho en el ordenador. */
   const [zoomChoice, setZoomChoice] = useState<number | null | "auto">("auto");
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
@@ -257,6 +260,8 @@ function CuadroEditor() {
   // Teclado: Supr quita el cable elegido, Esc suelta lo cogido, Ctrl+Z deshace y Ctrl+Y o Ctrl+Mayús+Z rehace
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // Con un diálogo abierto, las teclas son suyas.
+      if ((event.target as HTMLElement | null)?.closest?.("dialog")) return;
       const typing = /INPUT|SELECT|TEXTAREA/.test((event.target as HTMLElement | null)?.tagName ?? "");
       if ((event.key === "Delete" || event.key === "Backspace") && !typing && state.selectedWire >= 0) {
         event.preventDefault();
@@ -521,6 +526,7 @@ function CuadroEditor() {
                     burst={state.burst}
                     guide={guide}
                     onTerminal={(id) => act({ type: "terminal", id, now: Date.now() })}
+                    onDoubt={setDoubt}
                     onWire={(index) => act({ type: "wire", index, now: Date.now() })}
                     onFocus={(focus) => act({ type: "focus", focus })}
                     onLever={(id) => act({ type: "lever", id, now: Date.now() })}
@@ -603,6 +609,16 @@ function CuadroEditor() {
           </div>
         </div>
       </div>
+      {doubt ? (
+        <TerminalChooser
+          options={doubt.map((id) => ({ id, label: panel.terminals[id]?.long ?? id }))}
+          onClose={() => setDoubt(null)}
+          onChoose={(id) => {
+            setDoubt(null);
+            act({ type: "terminal", id, now: Date.now() });
+          }}
+        />
+      ) : null}
     </>
   );
 }
