@@ -111,7 +111,8 @@ export function PaperworkPanel({ missing, documentation, officialCertificate, bu
         </p>
       </div>
 
-      <ul className="mt-3 grid gap-2 sm:grid-cols-3">
+      {/* Recién empezado, en el móvil las tres casillas solo alejan el formulario; salen con la lista */}
+      <ul className={cn("mt-3 grid gap-2 sm:grid-cols-3", fresh && !listOpen && !project && "max-sm:hidden")}>
         <Tile
           icon={<FileText aria-hidden className="size-5" />}
           title="Memoria técnica (MTD)"

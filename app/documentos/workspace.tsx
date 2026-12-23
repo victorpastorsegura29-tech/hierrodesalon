@@ -397,6 +397,8 @@ function Editor({ assetBase }: { assetBase: string }) {
   const [openSections, setOpenSections] = useState<ReadonlySet<SectionId>>(() => new Set<SectionId>(initial.planImport?.sections ?? ["tipo"]));
   const [openCircuits, setOpenCircuits] = useState<ReadonlySet<string>>(() => new Set());
   const [confirmReset, setConfirmReset] = useState(false);
+  // En el móvil, ejemplos, copias y proyecto van plegados para que el formulario quede arriba
+  const [filesOpen, setFilesOpen] = useState(false);
   const [showPassed, setShowPassed] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -727,15 +729,24 @@ function Editor({ assetBase }: { assetBase: string }) {
 
   return (
     <div>
-      <ProjectBar project={project} dossier={dossier} isExample={isExample} />
       {/* Barra del expediente: ejemplos, copia y borrado */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="compact" onClick={() => loadExample("dwelling")}>
-          Ejemplo: vivienda
-        </Button>
-        <Button variant="outline" size="compact" onClick={() => loadExample("premises")}>
-          Ejemplo: local
-        </Button>
+      <Button variant="ghost" size="compact" className="mb-2 sm:hidden" aria-expanded={filesOpen} onClick={() => setFilesOpen((open) => !open)}>
+        Ejemplos y copias
+        <ChevronDown aria-hidden className={cn("size-4 transition-transform duration-200", filesOpen && "rotate-180")} />
+      </Button>
+      {/* Con un proyecto enlazado o un aviso suyo, la barra se ve siempre */}
+      <div className={cn(!filesOpen && !project.link && !project.note && "max-sm:hidden")}>
+        <ProjectBar project={project} dossier={dossier} isExample={isExample} />
+      </div>
+      <div className={cn("mb-4 flex flex-wrap items-center gap-2", !filesOpen && !planExtract && "max-sm:hidden")}>
+        <div className={cn("contents", !filesOpen && "max-sm:hidden")}>
+          <Button variant="outline" size="compact" onClick={() => loadExample("dwelling")}>
+            Ejemplo: vivienda
+          </Button>
+          <Button variant="outline" size="compact" onClick={() => loadExample("premises")}>
+            Ejemplo: local
+          </Button>
+        </div>
         {planExtract ? (
           <Button variant="outline" size="compact" onClick={() => importPlan()} title={`Rellena con lo medido en el plano: ${planExtract.unitName}`}>
             <MapIcon aria-hidden />
@@ -743,35 +754,37 @@ function Editor({ assetBase }: { assetBase: string }) {
           </Button>
         ) : null}
         <span className="hidden flex-1 sm:block" />
-        <Button variant="ghost" size="compact" onClick={saveCopy}>
-          <FileDown aria-hidden />
-          Guardar copia
-        </Button>
-        <Button variant="ghost" size="compact" onClick={() => fileInput.current?.click()}>
-          <FileUp aria-hidden />
-          Abrir copia
-        </Button>
-        <input
-          ref={fileInput}
-          type="file"
-          accept="application/json,.json"
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden
-          onChange={(event) => {
-            void openCopy(event.target.files?.[0]);
-            event.target.value = "";
-          }}
-        />
-        <Button variant={confirmReset ? "accent" : "ghost"} size="compact" onClick={() => (confirmReset ? startOther(blankDossier(dossier.region)) : setConfirmReset(true))}>
-          <RotateCcw aria-hidden />
-          {confirmReset ? "Sí, borrar todo" : "Empezar de cero"}
-        </Button>
-        {confirmReset ? (
-          <button type="button" onClick={() => setConfirmReset(false)} className="min-h-11 rounded-control px-3 text-sm font-semibold text-muted-foreground hover:text-foreground">
-            Cancelar
-          </button>
-        ) : null}
+        <div className={cn("contents", !filesOpen && "max-sm:hidden")}>
+          <Button variant="ghost" size="compact" onClick={saveCopy}>
+            <FileDown aria-hidden />
+            Guardar copia
+          </Button>
+          <Button variant="ghost" size="compact" onClick={() => fileInput.current?.click()}>
+            <FileUp aria-hidden />
+            Abrir copia
+          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="application/json,.json"
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden
+            onChange={(event) => {
+              void openCopy(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
+          <Button variant={confirmReset ? "accent" : "ghost"} size="compact" onClick={() => (confirmReset ? startOther(blankDossier(dossier.region)) : setConfirmReset(true))}>
+            <RotateCcw aria-hidden />
+            {confirmReset ? "Sí, borrar todo" : "Empezar de cero"}
+          </Button>
+          {confirmReset ? (
+            <button type="button" onClick={() => setConfirmReset(false)} className="min-h-11 rounded-control px-3 text-sm font-semibold text-muted-foreground hover:text-foreground">
+              Cancelar
+            </button>
+          ) : null}
+        </div>
       </div>
       {!draftError && (
         <DeviceSaveStatus className="mb-4" state={untouched ? "automatic" : savedDraft === dossier ? "saved" : "saving"} />

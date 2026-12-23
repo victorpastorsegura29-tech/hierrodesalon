@@ -21,6 +21,7 @@ export default function DocumentsPage() {
 
   return (
     <CalculatorPage
+      compactOnMobile
       title="Memoria técnica de diseño y certificado de instalación"
       description={description}
       norm="REBT · ITC-BT-04, 05, 15, 19 y 25"

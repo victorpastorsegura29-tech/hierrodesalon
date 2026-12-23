@@ -31,6 +31,12 @@ const ROUTE = String(option("ruta", "/documentos"));
 const MOBILE = option("movil", false) === true;
 const OUTPUT = option("salida", null);
 
+/** En el móvil, los ejemplos, las copias y el proyecto van plegados. */
+async function openFiles(page) {
+  const toggle = page.getByRole("button", { name: "Ejemplos y copias", expanded: false });
+  if (await toggle.isVisible()) await toggle.click();
+}
+
 const results = [];
 function check(name, ok, detail = "") {
   results.push({ name, ok: Boolean(ok) });
@@ -60,6 +66,7 @@ function check(name, ok, detail = "") {
   const settle = () => page.waitForTimeout(350);
 
   await page.goto(`${BASE}${ROUTE}`, { waitUntil: "networkidle" });
+  await openFiles(page);
   await page.getByRole("button", { name: "Ejemplo: vivienda" }).waitFor();
   check("La página carga y enseña el formulario", true);
 
@@ -175,6 +182,7 @@ function check(name, ok, detail = "") {
   // ----- El borrador sigue al recargar -----
   await page.waitForTimeout(700);
   await page.reload({ waitUntil: "networkidle" });
+  await openFiles(page);
   await page.getByRole("button", { name: "Ejemplo: vivienda" }).waitFor();
   await openSection("circuitos");
   check("Al recargar sigue el borrador", (await page.locator("#circuitos li[id^=circuito-]").count()) === 6);

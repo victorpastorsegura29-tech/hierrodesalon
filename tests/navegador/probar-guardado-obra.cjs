@@ -18,6 +18,12 @@ async function goToHolder(page) {
   await target.click();
 }
 
+/** En el móvil, los ejemplos, las copias y el proyecto van plegados. */
+async function openFiles(page) {
+  const toggle = page.getByRole("button", { name: "Ejemplos y copias", expanded: false });
+  if (await toggle.isVisible()) await toggle.click();
+}
+
 async function interruptions(page) {
   for (const [url, label, key, create, remove] of [
     ["/documentos", holder, draft],
@@ -107,12 +113,14 @@ async function documents(page, width) {
   await button(page, "Reintentar").click();
   await alert.waitFor({ state: "hidden" });
   assert.equal((await read(page, draft)).holder.name, "Pendiente");
+  await openFiles(page);
   await button(page, "Ejemplo: vivienda").click();
   await page.getByRole("note").getByText("Datos de ejemplo").waitFor();
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).holder.name !== "Pendiente", draft);
   await page.locator('input[type="file"][accept*="json"]').setInputFiles(path);
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k))?.holder.name === "Pendiente", draft);
   await result.getByText(/Expediente incompleto/).waitFor();
+  await openFiles(page);
   await button(page, "Ejemplo: vivienda").click();
   await page.getByRole("note").getByText("Datos de ejemplo").waitFor();
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).holder.name !== "Pendiente", draft);
