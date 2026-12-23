@@ -70,15 +70,15 @@ function sampleReport(overrides: Partial<CalcReport> = {}): CalcReport {
   };
 }
 
-async function pdfText(bytes: Uint8Array): Promise<{ pages: number; text: string }> {
+async function pdfText(bytes: Uint8Array): Promise<{ pages: number; text: string; sheets: string[] }> {
   const document = await pdfjs.getDocument({ data: bytes.slice(), useSystemFonts: false }).promise;
-  let text = "";
+  const sheets: string[] = [];
   for (let number = 1; number <= document.numPages; number += 1) {
     const page = await document.getPage(number);
     const content = await page.getTextContent();
-    text += content.items.map((item) => ("str" in item ? item.str : "")).join("") + "\n";
+    sheets.push(content.items.map((item) => ("str" in item ? item.str : "")).join("").replace(/\s+/g, " "));
   }
-  return { pages: document.numPages, text: text.replace(/\s+/g, " ") };
+  return { pages: document.numPages, text: sheets.join(" "), sheets };
 }
 
 describe("código de verificación", () => {
@@ -247,6 +247,23 @@ describe("PDF del informe", () => {
     expect(pages).toBeGreaterThan(1);
     expect(text).toContain(`Página ${pages} de ${pages}`);
     expect(text).toContain("C90");
+  });
+
+  it("ningún título se queda solo al pie: va en la hoja de su recuadro o de su tabla", async () => {
+    const steps = sampleReport().steps;
+    let paged = 0;
+    for (let extra = 1; extra <= 24; extra += 1) {
+      const inputs = Array.from({ length: extra }, (_, index) => ({ kind: "value" as const, label: `Dato ${index + 1}`, value: "1", unit: "" }));
+      const bytes = await calcReportPdf(sampleReport({ inputs, steps: [...steps, ...steps, ...steps] }), undefined, { code: "K7Q2M9XA3B" });
+      const { sheets } = await pdfText(bytes);
+      const sheetOf = (needle: string) => sheets.findIndex((sheet) => sheet.includes(needle));
+      expect(sheetOf("4. Resultado y conclusión"), `${extra} datos`).toBe(sheetOf("CUMPLE"));
+      expect(sheetOf("5. Circuitos"), `${extra} datos`).toBe(sheetOf("1,5 mm²"));
+      if (sheetOf("4. Resultado y conclusión") > 0) paged += 1;
+    }
+    // Que la prueba pase de verdad por el salto de hoja
+    expect(paged).toBeGreaterThan(0);
+    expect(paged).toBeLessThan(24);
   });
 
   it("con el resultado de verdad de la calculadora E1", async () => {

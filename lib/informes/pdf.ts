@@ -274,7 +274,7 @@ export async function calcReportPdf(report: CalcReport, branding: PdfBranding | 
   // ---- 6. Tablas de detalle ----
   for (const table of report.tables) {
     if (table.rows.length === 0) continue;
-    heading(table.caption || "Detalle");
+    heading(table.caption || "Detalle", 44);
     drawTable(table);
   }
 
