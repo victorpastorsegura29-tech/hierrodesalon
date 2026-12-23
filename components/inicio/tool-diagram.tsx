@@ -17,7 +17,7 @@ const groups: Array<{ title: string; tools: Tool[] }> = [
     tools: [
       { href: "/planos", title: "Planos en 3D", text: "Metros de cable y tubo desde un DXF o un PDF." },
       { href: "/documentos", title: "Memoria y boletín", text: "Con unifilar y cálculos, listos en PDF." },
-      { href: "/presupuesto", title: "Presupuesto", text: "A mano o con lo medido, y con tus precios." },
+      { href: "/presupuesto", title: "Presupuesto", text: "Con tus precios, a mano o desde el plano." },
     ],
   },
   {

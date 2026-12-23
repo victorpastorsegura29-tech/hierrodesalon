@@ -143,7 +143,7 @@ export function HeroDemo({ className }: { className?: string }) {
         {/* Formulario claro */}
         <div className="grid gap-3.5 px-[18px] pt-[18px] pb-5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5">
-            <p className="text-display text-[1.0625rem] leading-tight font-bold text-foreground [font-stretch:92%]">
+            <p className="text-display text-[1.0625rem] leading-tight font-bold text-foreground">
               Caída de tensión
             </p>
             <p className="label-instrument text-muted-foreground">Monofásica {demo.voltageV} V · cobre · PVC</p>

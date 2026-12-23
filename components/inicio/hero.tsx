@@ -38,7 +38,15 @@ export function Hero({ takeoffs }: { takeoffs: Record<"piso" | "edificio", Takeo
       <div className="h-fit max-w-[27rem] border-l-[3px] border-primary pl-3.5 text-sm leading-relaxed text-muted-foreground">
         <p className="text-base font-semibold text-foreground">Electricidad y telecomunicaciones</p>
         <p>Ejemplos y cálculos gratis sin cuenta, sin publicidad ni venta de datos.</p>
-        {features.payments ? <p>Tu primer plano propio en 3D con cuenta gratuita.</p> : null}
+        {features.payments ? (
+          <>
+            <p>Tu primer plano propio en 3D con cuenta gratuita.</p>
+            <p>
+              Medir tus planos y pasarlos a la memoria va en Pro con planos.{" "}
+              <Link href="/precios" className="font-semibold text-primary-text underline underline-offset-4">Ver precios</Link>
+            </p>
+          </>
+        ) : null}
       </div>
     </section>
   );

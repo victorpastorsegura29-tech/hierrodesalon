@@ -627,11 +627,29 @@ html[data-theme-switching] .site-header {
   contain-intrinsic-size: auto 48rem;
 }
 
-/* Regla con una marca cada 12 px, como la de un plano: cabeceras de sección */
-@utility ruler {
-  height: 7px;
-  background: repeating-linear-gradient(to right, var(--input) 0 1px, transparent 1px 12px);
-  opacity: 0.55;
+/* Marcas de esquina de 9 px a la derecha de la pantalla de estado de /cuadro */
+@utility screen-corners {
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    right: 9px;
+    width: 9px;
+    height: 9px;
+    border: 1.5px solid var(--on-display-muted);
+    opacity: 0.55;
+    pointer-events: none;
+  }
+  &::before {
+    top: 9px;
+    border-bottom: 0;
+    border-left: 0;
+  }
+  &::after {
+    bottom: 9px;
+    border-top: 0;
+    border-left: 0;
+  }
 }
 
 /* Marcas de la escala bajo la barra del resultado: diez divisiones */

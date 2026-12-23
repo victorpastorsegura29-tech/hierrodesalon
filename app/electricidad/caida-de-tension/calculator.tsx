@@ -244,7 +244,7 @@ export function VoltageDropCalculator({
       line = lengthM === null ? null : { voltageV: result.voltageV, dropPercent: result.dropPercent, limitPercent: VOLTAGE_DROP_LIMITS[stretch].percent, lengthM, sectionMm2, status: result.status };
     } else {
       const reach = "maxLengthM" in result ? result.maxLengthM : lengthM;
-      line = reach === null ? null : { voltageV: result.voltageV, dropPercent: result.limitPercent, limitPercent: result.limitPercent, lengthM: Math.round(reach * 10) / 10, sectionMm2, status: "limite" };
+      line = reach === null ? null : { voltageV: result.voltageV, dropPercent: result.limitPercent, limitPercent: result.limitPercent, lengthM: Math.round(reach * 10) / 10, sectionMm2, status: result.status };
     }
   }
 

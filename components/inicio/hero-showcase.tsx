@@ -68,8 +68,8 @@ export function HeroShowcase({ selected, onSelect, href, takeoff, className }: {
           <caption className="sr-only">Medición del {preview.title.charAt(0).toLowerCase() + preview.title.slice(1)}, con el margen de corte</caption>
           <thead className="text-sm text-muted-foreground">
             <tr>
-              <th scope="col" className="pb-1.5 text-left font-normal">Con margen de corte</th>
-              <th scope="col" className="pb-1.5 text-right align-bottom font-normal">Cable</th>
+              <th scope="col" className="pb-1.5 text-left font-normal">{byCircuit ? "Con margen de corte" : "Circuitos interiores, sin derivaciones individuales"}</th>
+              <th scope="col" className="pb-1.5 text-right align-bottom font-normal">{byCircuit ? "Cable" : "Metros"}</th>
               {byCircuit ? <th scope="col" className="pb-1.5 text-right align-bottom font-normal">Tubo</th> : null}
             </tr>
           </thead>
@@ -89,10 +89,16 @@ export function HeroShowcase({ selected, onSelect, href, takeoff, className }: {
           </tbody>
           <tfoot>
             <tr className="font-bold">
-              <th scope="row" className="py-2 text-left">Total</th>
+              <th scope="row" className="py-2 text-left">{byCircuit ? "Total" : "Total de cable"}</th>
               <td className="py-2 text-right whitespace-nowrap">{metres(takeoff.cableM)}</td>
               {byCircuit ? <td className="py-2 text-right whitespace-nowrap">{metres(takeoff.conduitM)}</td> : null}
             </tr>
+            {byCircuit ? null : (
+              <tr className="border-t border-border font-bold">
+                <th scope="row" className="py-2 text-left">Tubo</th>
+                <td className="py-2 text-right whitespace-nowrap">{metres(takeoff.conduitM)}</td>
+              </tr>
+            )}
           </tfoot>
         </table>
         <Link href={href} className="mt-1 inline-flex min-h-11 items-center font-semibold text-primary-text underline underline-offset-4">

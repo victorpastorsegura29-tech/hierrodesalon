@@ -48,9 +48,14 @@ export function VoltageLine({ data, className }: { data: VoltageLineData | null;
   const y = (percent: number) => TOP + (BOTTOM - TOP) * Math.min(1, percent / scale);
   const endY = y(dropPercent);
   const limitY = y(limitPercent);
-  const volts = (percent: number) => `${formatNumber(Math.max(0, voltageV * (1 - percent / 100)), 1)} V`;
-  // Los rótulos del final (la tensión que llega y el límite) se apartan si van a pisarse.
-  const endLabelAbove = dropPercent <= limitPercent;
+  // Con un decimal, 3,01 % y 3 % pueden dar los mismos voltios: si no son
+  // iguales, se escriben con los decimales que hagan falta para distinguirlos.
+  const voltsAt = (percent: number, decimals: number) => formatNumber(Math.max(0, voltageV * (1 - percent / 100)), decimals);
+  const decimals =
+    dropPercent === limitPercent ? 1 : ([1, 2, 3].find((count) => voltsAt(dropPercent, count) !== voltsAt(limitPercent, count)) ?? 3);
+  const volts = (percent: number) => `${voltsAt(percent, decimals)} V`;
+  // Si cumple, «Receptor» va debajo de la tensión; si no, encima, porque el cable acaba abajo.
+  const compliant = dropPercent <= limitPercent;
 
   return (
     <figure
@@ -79,22 +84,25 @@ export function VoltageLine({ data, className }: { data: VoltageLineData | null;
         <span className="absolute inset-x-0 top-0 text-center text-sm leading-none font-semibold whitespace-nowrap">
           {formatCompact(lengthM)} m, {formatCompact(sectionMm2)} mm²
         </span>
-        <span className="absolute left-0 text-xs whitespace-nowrap text-muted-foreground" style={{ top: `calc(${limitY}% + 0.3rem)` }}>
-          Límite {formatCompact(limitPercent)} %, {volts(limitPercent)}
-        </span>
       </div>
 
       {/* Receptor */}
-      <div aria-hidden className="relative w-[5.25rem]">
+      <div aria-hidden className={cn("relative", decimals > 1 ? "w-24" : "w-[5.25rem]")}>
         <span className="absolute left-0 size-3.5 rounded-full border-[3px] border-primary bg-card" style={{ top: `${endY}%`, translate: "-50% -50%" }} />
         <span
           className={cn("absolute left-3 text-lg leading-none font-bold whitespace-nowrap", endColor[status])}
-          style={{ top: `${endY}%`, translate: endLabelAbove ? "0 -85%" : "0 -50%" }}
+          style={{ top: `${endY}%`, translate: compliant ? "0 -85%" : "0 -50%" }}
         >
           {volts(dropPercent)}
         </span>
-        <span className="absolute left-3 text-xs text-muted-foreground" style={{ top: endLabelAbove ? `calc(${endY}% - 2.1rem)` : `calc(${endY}% - 1.7rem)` }}>Receptor</span>
+        <span className="absolute left-3 text-xs text-muted-foreground" style={{ top: compliant ? `calc(${endY}% + 0.35rem)` : `calc(${endY}% - 1.7rem)` }}>Receptor</span>
       </div>
+
+      {/* Leyenda aparte: junto a la raya, el cable la taparía cuando no cumple */}
+      <p aria-hidden className="col-span-2 col-start-2 mt-1.5 flex items-center gap-2 text-sm text-muted-foreground">
+        <span className="w-6 border-t-[1.5px] border-dashed border-muted-foreground" />
+        Límite {formatCompact(limitPercent)} %, {volts(limitPercent)}
+      </p>
     </figure>
   );
 }

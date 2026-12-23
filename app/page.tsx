@@ -8,7 +8,8 @@ import { Hero } from "@/components/inicio/hero";
 import { ContinueWork } from "@/components/inicio/continue-work";
 import { Section } from "@/components/inicio/section";
 import { ToolDiagram } from "@/components/inicio/tool-diagram";
-import { siteConfig } from "@/config/sitio";
+import { FREE_MONTHLY_DOCUMENTS } from "@/config/planes";
+import { features, siteConfig } from "@/config/sitio";
 import { GUIDES_PATH, guidePath, guides } from "@/content/guias/guias";
 import { calculateVoltageDrop } from "@/lib/calc/caida-tension";
 import { formatNumber } from "@/lib/formato";
@@ -91,6 +92,12 @@ export default function HomePage() {
               Los circuitos medidos en el plano pasan a la memoria técnica de diseño, con el esquema unifilar y los cálculos
               justificativos. En quince comunidades va sobre su impreso oficial y, en las demás, sobre el modelo general de la ITC-BT-04.
             </p>
+            {features.payments ? (
+              <p className="mt-3 max-w-[30rem] text-sm leading-relaxed text-muted-foreground">
+                Rellenar y ver la memoria no pide cuenta. Con una cuenta gratuita descargas {FREE_MONTHLY_DOCUMENTS} al mes; traer los
+                circuitos del plano va en Pro con planos.
+              </p>
+            ) : null}
             <Link href="/documentos" className={textLink + " mt-3"}>Hacer una memoria</Link>
           </div>
           <div className="relative h-72 sm:h-96 lg:h-full lg:min-h-[30rem]">
@@ -110,7 +117,7 @@ export default function HomePage() {
           <div className="min-w-0 lg:order-1">
             <h2 id="calculo-titulo" className="text-[2.5rem] leading-[0.95] font-extrabold text-balance sm:text-5xl">La cuenta, a la vista</h2>
             <p className="mt-4 max-w-[30rem] text-[1.0625rem] leading-relaxed text-pretty text-muted-foreground">
-              Cada calculadora enseña la fórmula con tus valores y el artículo del que sale el límite, para que puedas repetirla a mano.
+              Cada calculadora enseña la fórmula con tus valores y la norma en la que se basa, para que puedas repetirla a mano.
               Este es un circuito de vivienda de 3.000 W a 25 m del cuadro.
             </p>
             <Link href="/electricidad/caida-de-tension" className={textLink + " mt-3"}>Calcular una caída de tensión</Link>
