@@ -841,11 +841,12 @@ export function PlanWorkspace() {
       {analysis && building ? (
         <>
           {/* ----- Resumen ----- */}
-          <div className={cn("grid grid-cols-2 gap-3 transition-opacity", fullPlans ? "lg:grid-cols-6" : "lg:grid-cols-4", busy && "opacity-60")} aria-busy={busy}>
+          {/* En el móvil, cuatro cifras en una franja: el modelo tiene que verse al abrir el plano. */}
+          <div className={cn("grid grid-cols-4 gap-1.5 transition-opacity sm:grid-cols-2 sm:gap-3", fullPlans ? "lg:grid-cols-6" : "lg:grid-cols-4", busy && "opacity-60")} aria-busy={busy}>
             <Tile label="Superficie útil" value={formatNumber(analysis.usefulAreaM2, 1)} unit="m²" />
-            <Tile label="Estancias" value={String(analysis.rooms.length)} />
+            <Tile label="Estancias" value={String(analysis.rooms.length)} className={cn(fullPlans && "max-sm:hidden")} />
             <Tile label="Puntos" value={String(wiredPoints)} />
-            <Tile label="Circuitos" value={String(analysis.circuits.length)} />
+            <Tile label="Circuitos" value={String(analysis.circuits.length)} className={cn(fullPlans && "max-sm:hidden")} />
             {fullPlans ? (
               <>
                 <Tile label="Tubo" value={formatNumber(analysis.totals.conduitM, 0)} unit="m" />
@@ -854,7 +855,7 @@ export function PlanWorkspace() {
             ) : null}
           </div>
           {fullPlans && exportableUnits(building).length > 0 ? (
-            <p className="-mt-1 text-sm leading-snug text-muted-foreground">
+            <p className="-mt-1 text-sm leading-snug text-muted-foreground max-sm:hidden">
               Cuando esté bien leído,{" "}
               <a href="#llevar-a-documentos" className="font-semibold text-primary-text underline underline-offset-4">
                 haz el papeleo: memoria, boletín y presupuesto
@@ -865,6 +866,16 @@ export function PlanWorkspace() {
 
           {/* ----- Modelo ----- */}
           <PlanModel id={MODEL_CARD_ID} building={building} hidden={hidden} onToggleCircuit={toggleCircuit} selection={selection} onSelect={setSelection} editor={fullPlans ? (editor ?? undefined) : undefined} />
+          {/* En el móvil el aviso del papeleo va debajo del modelo. */}
+          {fullPlans && exportableUnits(building).length > 0 ? (
+            <p className="-mt-3 text-sm leading-snug text-muted-foreground sm:hidden">
+              Cuando esté bien leído,{" "}
+              <a href="#llevar-a-documentos" className="font-semibold text-primary-text underline underline-offset-4">
+                haz el papeleo: memoria, boletín y presupuesto
+              </a>{" "}
+              sin teclear lo medido.
+            </p>
+          ) : null}
 
           {/* ----- Correcciones a mano ----- */}
           {!fullPlans ? null : editCount > 0 ? (

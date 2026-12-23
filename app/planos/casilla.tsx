@@ -1,10 +1,10 @@
-// Casilla de un dato del resumen: título pequeño y la cifra grande.
+import { cn } from "@/lib/utils";
 
-export function Tile({ label, value, unit, detail }: { label: string; value: string; unit?: string; detail?: string }) {
+export function Tile({ label, value, unit, detail, className }: { label: string; value: string; unit?: string; detail?: string; className?: string }) {
   return (
-    <div className="rounded-control border border-border bg-card px-3 py-3 sm:px-4">
-      <p className="label-instrument text-muted-foreground">{label}</p>
-      <p className="mt-1 font-mono text-xl font-semibold text-foreground sm:text-2xl">
+    <div className={cn("rounded-control border border-border bg-card px-3 py-3 max-sm:px-2 max-sm:py-2 sm:px-4", className)}>
+      <p className="label-instrument text-muted-foreground max-sm:font-sans max-sm:text-xs max-sm:leading-tight max-sm:tracking-normal max-sm:normal-case">{label}</p>
+      <p className="mt-1 font-mono text-xl font-semibold text-foreground max-sm:text-base sm:text-2xl">
         {value}
         {unit ? <span className="ml-1 text-sm font-medium text-muted-foreground">{unit}</span> : null}
       </p>

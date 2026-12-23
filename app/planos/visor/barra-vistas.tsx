@@ -225,6 +225,31 @@ export function ViewToolbar({ className }: { className?: string }) {
   );
 }
 
+/**
+ * Móvil: la tarjeta del modelo deja en una fila la vista, los rayos X y este
+ * botón, que despliega lo demás. En pantallas anchas no sale: está todo a la vista.
+ */
+export function ToolsToggle({ open, onToggle, xray }: { open: boolean; onToggle: () => void; xray: boolean }) {
+  const { display } = useViewState();
+  const pressed = display === "xray";
+  const base = "inline-flex min-h-11 items-center gap-1 rounded-control border-[1.5px] px-2.5 text-sm font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:hidden";
+  const off = "border-input bg-card text-foreground";
+  return (
+    <>
+      {xray && !open ? (
+        <button type="button" aria-pressed={pressed} onClick={() => viewStore.setDisplay(pressed ? "normal" : "xray")} className={cn(base, pressed ? "border-primary bg-primary text-primary-foreground" : off)}>
+          Rayos X
+        </button>
+      ) : null}
+      <button type="button" aria-expanded={open} onClick={onToggle} className={cn(base, off, "ml-auto")}>
+        <span className="max-[374px]:hidden">Herramientas</span>
+        <span className="min-[375px]:hidden">Más</span>
+        <ChevronDown aria-hidden className={cn("size-4 transition-transform", open && "rotate-180")} />
+      </button>
+    </>
+  );
+}
+
 /** Media arista del cubo, en píxeles (las caras miden el doble). */
 const CUBE_HALF_PX = 24;
 
