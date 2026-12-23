@@ -178,7 +178,7 @@ describe("fachadas de edificios al azar", () => {
 });
 
 describe("qué se ve de la envolvente", () => {
-  const materials = (): ShellMaterials => ({ slabs: new THREE.MeshLambertMaterial(), facade: new THREE.MeshLambertMaterial(), rise: { uShellTop: { value: 0 }, uShellEdge: { value: new THREE.Color() }, uShellNear: { value: 0 } } });
+  const materials = (): ShellMaterials => ({ slabs: new THREE.MeshBasicMaterial(), facade: new THREE.MeshBasicMaterial(), rise: { uShellTop: { value: 0 }, uShellEdge: { value: new THREE.Color() }, uShellNear: { value: 0 } } });
   /** Vértices que se dibujan de cada malla del grupo: la fachada y los forjados. */
   const drawn = (shell: BuildingShell): [walls: number, slabs: number] => {
     const [walls, slabs] = shell.group.children.map((object) => {

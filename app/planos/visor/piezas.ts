@@ -35,13 +35,18 @@ export interface InstanceChunk {
   symbols: Float32Array;
   /** 4 números por copia: luz de día y de lámparas donde está (0–1), estancia de la que recibe la luz y canto matado en metros. */
   lights: Float32Array;
+  /** Ancho de cada copia en metros, si van de la más ancha a la más fina (ver `widestFirst`). */
+  widths?: Float32Array;
 }
 
 /** Tipos de copias: cada uno es una sola llamada de dibujo para todo el edificio. */
 export type InstanceKind = "litBox" | "litCylinder" | "socketFace" | "unlitBox" | "lampDome" | "glassBox" | "joinery" | FurnitureInstance;
 
-/** Copias de los muebles: van aparte (se piden después y se pueden quitar). Ver `muebles.ts`. */
-export type FurnitureInstance = "furnitureBox" | "furnitureRound" | "furnitureGlass";
+/** Copias de los muebles: van aparte (se piden después y se pueden quitar). `Soft` son las cajas mullidas, que de lejos aún enseñan su canto. Ver `muebles.ts`. */
+export type FurnitureInstance = "furnitureBox" | "furnitureSoft" | "furnitureRound" | "furnitureGlass";
+
+/** De qué está hecha cada parte de un mueble: brillo, veta, tejido y reflejo los pinta `materiales.ts`. */
+export const FINISH = { matt: 0, wood: 1, fabric: 2, metal: 3, gloss: 4, leaf: 5, mirror: 6 } as const;
 
 /** Estancias que caben en una fila de la tabla de lámparas. */
 export const ROOM_TABLE_WIDTH = 256;
@@ -168,6 +173,37 @@ export class Instances {
       lights: this.lights.done(),
     };
   }
+}
+
+/**
+ * Las mismas copias, de la más ancha a la más fina: de lejos basta con dibujar
+ * las primeras. El ancho es el segundo de sus tres lados: un tirador de un palmo
+ * es tan ancho como su grueso. `sides`, lo que mide la pieza sin estirar.
+ */
+export function widestFirst(chunk: InstanceChunk, sides: readonly [number, number, number]): InstanceChunk {
+  const { count, matrices } = chunk;
+  const widths = Array.from({ length: count }, (_, i) => {
+    const lengths = sides.map((side, axis) => side * Math.hypot(matrices[i * 16 + axis * 4], matrices[i * 16 + axis * 4 + 1], matrices[i * 16 + axis * 4 + 2]));
+    return lengths.sort((a, b) => b - a)[1];
+  });
+  const order = widths.map((_, i) => i).sort((a, b) => widths[b] - widths[a] || a - b);
+  const sorted = (from: Float32Array) => {
+    const size = from.length / count;
+    const to = new Float32Array(from.length);
+    order.forEach((old, i) => to.set(from.subarray(old * size, (old + 1) * size), i * size));
+    return to;
+  };
+  return {
+    count,
+    matrices: sorted(matrices),
+    colors: sorted(chunk.colors),
+    channels: sorted(chunk.channels),
+    floors: sorted(chunk.floors),
+    opacity: sorted(chunk.opacity),
+    symbols: sorted(chunk.symbols),
+    lights: sorted(chunk.lights),
+    widths: Float32Array.from(order, (i) => widths[i]),
+  };
 }
 
 export class InstanceSet {

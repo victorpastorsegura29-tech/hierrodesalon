@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { FOOTPRINT_STRIDE, type FloorFurniture } from "./amueblar";
 import { InstanceBatch } from "./capas";
-import { setFurnitureFaded, type FurnitureMaterials, type SurfaceFloor } from "./materiales";
+import { BEVEL_SEEN_PX, GRAIN_M, setFurnitureFaded, type FurnitureMaterials, type SurfaceFloor } from "./materiales";
 
 /** Cuánto se ven los muebles cuando se ha elegido un circuito o un punto. */
 const FAINT = 0.14;
@@ -16,10 +16,17 @@ const BLOCKING_M = 1.2;
 
 /** Orden de pintado: después de los tubos (5) y antes que los símbolos (6). */
 const ORDER = { depth: 5.4, solid: 5.5, over: 5.6, glass: 5.72 };
+/** Una parte (una pata, un tirador) que mide menos píxeles que esto de ancho no se dibuja: solo parpadearía. */
+const PART_PX = 0.7;
+
+/** Pasadas de las piezas macizas: la primera deja solo la profundidad. */
+const DEPTH_PASS = 0;
 
 interface FurnishedFloor {
   group: THREE.Group;
+  /** Todas las piezas y, de ellas, las macizas (las que no son de vidrio). */
   batches: InstanceBatch[];
+  solids: InstanceBatch[];
   footprints: Float32Array;
   surface: SurfaceFloor;
   shade: THREE.DataTexture;
@@ -56,16 +63,17 @@ export class FurnitureView {
 
   /** Guarda los muebles de una planta (sin enseñarlos) y devuelve su grupo, para preparar sus sombreadores. */
   add(data: FloorFurniture, surface: SurfaceFloor): THREE.Group {
-    const { depth, solid, over, glass } = this.materials;
-    const batches: InstanceBatch[] = [];
+    const { depth, solid, solidFar, over, overFar, glass } = this.materials;
+    const solids: InstanceBatch[] = [];
     const group = new THREE.Group();
-    for (const [kind, base] of [["furnitureBox", this.geometries.box], ["furnitureRound", this.geometries.cylinder]] as const) {
+    for (const [kind, base] of [["furnitureBox", this.geometries.box], ["furnitureSoft", this.geometries.box], ["furnitureRound", this.geometries.cylinder]] as const) {
       const chunk = data.instances[kind];
       if (!chunk) continue;
-      const batch = new InstanceBatch(base, [depth, solid, over], [ORDER.depth, ORDER.solid, ORDER.over]);
+      const batch = new InstanceBatch(base, [depth, solid, over], [ORDER.depth, ORDER.solid, ORDER.over], [depth, solidFar, overFar]);
       batch.append(chunk);
-      batches.push(batch);
+      solids.push(batch);
     }
+    const batches = [...solids];
     if (data.instances.furnitureGlass) {
       const batch = new InstanceBatch(this.geometries.box, [glass], [ORDER.glass]);
       batch.append(data.instances.furnitureGlass);
@@ -79,8 +87,22 @@ export class FurnitureView {
     surface.uFurnitureShade.value = shade;
     group.visible = false;
     this.group.add(group);
-    this.floors.set(data.floorIndex, { group, batches, footprints: data.footprints, surface, shade, ready: false });
+    this.floors.set(data.floorIndex, { group, batches, solids, footprints: data.footprints, surface, shade, ready: false });
     return group;
+  }
+
+  /**
+   * Cantos, veta, reflejos y partes finas, solo donde lleguen a verse: `seen`
+   * dice si algo de esos metros mide esos píxeles. De lejos sobra también la
+   * pasada de profundidad: donde un tubo cruza un mueble da igual qué parte se vea
+   * detrás. Aclarados hace falta siempre.
+   */
+  setDetail(seen: (sizeM: number, px: number) => boolean) {
+    const near = seen(GRAIN_M, 1);
+    for (const { batches, solids } of this.floors.values()) {
+      for (const batch of batches) batch.setDetail(seen(batch.maxBevel, BEVEL_SEEN_PX), near, (widthM) => seen(widthM, PART_PX));
+      for (const batch of solids) batch.setPassWanted(DEPTH_PASS, near || this.fade.value < 1);
+    }
   }
 
   /** Los de esa planta ya se pueden enseñar. */

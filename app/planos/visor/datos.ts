@@ -75,7 +75,18 @@ export interface SurfaceData {
    * (`FLAT_PIECE`) y, en los antepechos, su altura.
    */
   pieces: Float32Array;
+  /**
+   * La imagen, en bloques de `side` píxeles: qué hay que pintar en cada uno
+   * (`BLOCK`). Los remates de los muros y la sombra de apoyo ocupan poco: así no
+   * se recorre toda la planta para pintarlos.
+   */
+  blocks: { side: number; nx: number; ny: number; marks: Uint8Array };
 }
+
+/** Lo que puede haber en un bloque de la imagen: suelo o techo, remate de un muro, sombra en el terreno. */
+export const BLOCK = { floor: 1, wall: 2, ground: 4 } as const;
+/** Lado de cada bloque. */
+const BLOCK_M = 0.4;
 
 /** Piezas planas del suelo: huella de un antepecho, su remate al cortar y la pletina entre dos suelos distintos. */
 export const FLAT_PIECE = { footprint: 4, sillCap: 5, strip: 6 } as const;
@@ -451,6 +462,13 @@ function buildSurface(floor: BuildingFloor, scene: PlanScene, place: Placer): Su
     shades[index * 4 + 3] = packOutline(high[index], outlineReach);
     patch[index] = Math.round((roomIds[cell] > 0 ? sun.inside[index] : room > 0 ? 0 : Math.min(1, spread[index])) * 255);
   }
+  const blocks = blocksOf(width, height, texel, (index) => {
+    const wallHere = shades[index * 4 + 2] < 255;
+    const floorHere = places[index * 4] > 0 || wallHere;
+    // El terreno solo se ve alrededor de la planta, no debajo de sus muros.
+    const groundHere = !floorHere && spread[index] > 0;
+    return (floorHere ? BLOCK.floor : 0) | (shades[index * 4 + 3] < 255 ? BLOCK.wall : 0) | (groundHere ? BLOCK.ground : 0);
+  });
   const lintels = scene.faces.filter((face) => face.fromM > 0);
   return {
     width,
@@ -464,7 +482,36 @@ function buildSurface(floor: BuildingFloor, scene: PlanScene, place: Placer): Su
     unitKeys: floor.unitKeys,
     lintelM: lintels.reduce((lowest, face) => Math.min(lowest, face.fromM), scene.ceilingM),
     pieces: flatPieces(scene, place, wooden),
+    blocks,
   };
+}
+
+/** Reparte una imagen en bloques y apunta lo que toca cada uno, con un píxel de margen (el que mezcla la tarjeta gráfica al suavizar). */
+export function blocksOf(width: number, height: number, texel: number, markAt: (index: number) => number): SurfaceData["blocks"] {
+  const side = Math.max(4, Math.round(BLOCK_M / texel));
+  const nx = Math.ceil(width / side);
+  const ny = Math.ceil(height / side);
+  const marks = new Uint8Array(nx * ny);
+  for (let py = 0; py < height; py++) {
+    for (let px = 0; px < width; px++) {
+      const mark = markAt(py * width + px);
+      if (mark === 0) continue;
+      const toX = Math.min(nx - 1, Math.floor((px + 1) / side));
+      const toY = Math.min(ny - 1, Math.floor((py + 1) / side));
+      for (let by = Math.floor(Math.max(0, py - 1) / side); by <= toY; by++) {
+        for (let bx = Math.floor(Math.max(0, px - 1) / side); bx <= toX; bx++) marks[by * nx + bx] |= mark;
+      }
+    }
+  }
+  // La sombra del terreno queda por debajo del suelo: vista de lado asoma un poco más adentro.
+  const ground = marks.map((mark) => mark & BLOCK.ground);
+  for (let by = 0; by < ny; by++) {
+    for (let bx = 0; bx < nx; bx++) {
+      if (!ground[by * nx + bx]) continue;
+      for (let y = Math.max(0, by - 1); y <= Math.min(ny - 1, by + 1); y++) for (let x = Math.max(0, bx - 1); x <= Math.min(nx - 1, bx + 1); x++) marks[y * nx + x] |= BLOCK.ground;
+    }
+  }
+  return { side, nx, ny, marks };
 }
 
 /** El suelo sigue por el paso de las puertas de dentro: media puerta es de una estancia y media de la otra. */
@@ -975,6 +1022,7 @@ export function transferablesOf(data: FloorData): ArrayBuffer[] {
       add(item.opacity);
       add(item.symbols);
       add(item.lights);
+      add(item.widths);
     }
   };
   if (data.part === "base") {

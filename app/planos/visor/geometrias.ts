@@ -6,9 +6,13 @@
 // pieza.
 //
 // `aInset`: x, y, z = dirección en la que se mete el vértice; w = tono propio
-// (1 = el de la copia; menos, más oscuro, como el fondo de un enchufe).
+// (1 = el de la copia; menos, más oscuro, como el fondo de un enchufe) o cómo se
+// ilumina toda la pieza (`GLOW`).
 
 import * as THREE from "three";
+
+/** Piezas que no reciben la luz de su sitio: las de color propio (el filete de cada circuito) y el difusor de una lámpara. */
+export const GLOW = { own: 2, lamp: 3 } as const;
 
 class Builder {
   positions: number[] = [];
@@ -40,8 +44,12 @@ class Builder {
     this.triangle(a, c, d, outward);
   }
 
-  done(): THREE.BufferGeometry {
+  /** `plain`: dónde empiezan y cuántos son los índices de la pieza sin cantos, para verla de lejos (ver `InstanceBatch`). */
+  done(plain?: { start: number; count: number }): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
+    const range = plain ?? { start: 0, count: this.index.length };
+    // Los índices de la pieza sin cantos que sobran al dibujarla entera van detrás.
+    geometry.userData = { whole: { start: 0, count: range.start > 0 ? range.start : this.index.length }, plain: range };
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(this.positions, 3));
     geometry.setAttribute("normal", new THREE.Float32BufferAttribute(this.normals, 3));
     geometry.setAttribute("aInset", new THREE.Float32BufferAttribute(this.insets, 4));
@@ -55,7 +63,7 @@ class Builder {
  * una caja normal: cada uno lleva la normal de su cara, y las tiras de los
  * cantos pasan de una a otra, así que se ven redondeadas.
  */
-export function bevelBox(): THREE.BufferGeometry {
+export function bevelBox(tone = 1): THREE.BufferGeometry {
   const builder = new Builder();
   const signs = [-1, 1];
   const id = (x: number, y: number, z: number, axis: number) => (((x + 1) / 2) * 4 + ((y + 1) / 2) * 2 + (z + 1) / 2) * 3 + axis;
@@ -67,7 +75,7 @@ export function bevelBox(): THREE.BufferGeometry {
           const normal: [number, number, number] = [0, 0, 0];
           normal[axis] = corner[axis];
           const inset = corner.map((sign, k) => (k === axis ? 0 : -sign)) as [number, number, number];
-          builder.vertex([x / 2, y / 2, z / 2], normal, inset);
+          builder.vertex([x / 2, y / 2, z / 2], normal, inset, tone);
         }
       }
     }
@@ -79,6 +87,7 @@ export function bevelBox(): THREE.BufferGeometry {
     corner[(axis + 2) % 3] = q;
     return corner;
   };
+  // Primero las seis caras: de lejos basta con ellas.
   for (let axis = 0; axis < 3; axis++) {
     for (const sign of signs) {
       const outward: [number, number, number] = [0, 0, 0];
@@ -86,7 +95,10 @@ export function bevelBox(): THREE.BufferGeometry {
       const ring = [at(axis, sign, -1, -1), at(axis, sign, 1, -1), at(axis, sign, 1, 1), at(axis, sign, -1, 1)];
       builder.quad(...(ring.map((corner) => id(...corner, axis)) as [number, number, number, number]), outward);
     }
-    // Cantos: entre la cara de este eje y la del siguiente.
+  }
+  const faces = { start: 0, count: builder.index.length };
+  // Cantos: entre la cara de cada eje y la del siguiente.
+  for (let axis = 0; axis < 3; axis++) {
     const next = (axis + 1) % 3;
     const along = (axis + 2) % 3;
     for (const s of signs) {
@@ -106,7 +118,7 @@ export function bevelBox(): THREE.BufferGeometry {
     }
   }
   for (const x of signs) for (const y of signs) for (const z of signs) builder.triangle(id(x, y, z, 0), id(x, y, z, 1), id(x, y, z, 2), [x, y, z]);
-  return builder.done();
+  return builder.done(faces);
 }
 
 /** Cilindro de radio 1 y alto 1, con el eje en Y y los cantos matados. */
@@ -140,7 +152,15 @@ export function bevelCylinder(sides: number): THREE.BufferGeometry {
       if (i > 0 && j > 0) builder.triangle(cap[end][0], cap[end][i], cap[end][j], [0, sign, 0]);
     }
   }
-  return builder.done();
+  // De lejos, uno de cada dos lados y sin cantos.
+  const start = builder.index.length;
+  for (let i = 0; i < sides; i += 2) {
+    const j = (i + 2) % sides;
+    const middle = ((i + 1) / sides) * Math.PI * 2;
+    builder.quad(side[0][i], side[0][j], side[1][j], side[1][i], [Math.cos(middle), 0, Math.sin(middle)]);
+    if (i > 0 && j > 0) for (const [end, sign] of [[0, -1], [1, 1]]) builder.triangle(cap[end][0], cap[end][i], cap[end][j], [0, sign, 0]);
+  }
+  return builder.done({ start, count: builder.index.length - start });
 }
 
 /** Parte del grueso hasta la que se hunde el hueco del enchufe, y su radio respecto al lado. */
@@ -225,7 +245,7 @@ export function lampDome(sides = 24, rings = 5): THREE.BufferGeometry {
     for (let i = 0; i < sides; i++) {
       const angle = (i / sides) * Math.PI * 2;
       const n: [number, number, number] = [Math.sin(polar) * Math.cos(angle), -Math.cos(polar), Math.sin(polar) * Math.sin(angle)];
-      ring.push(builder.vertex(n, n, [0, 0, 0], 1));
+      ring.push(builder.vertex(n, n, [0, 0, 0], GLOW.lamp));
     }
     grid.push(ring);
   }

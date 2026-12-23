@@ -9,7 +9,7 @@ import { roomIdAt, type PlanScene } from "@/lib/planos/escena";
 import type { LightBake } from "@/lib/planos/luz";
 import { furnish, type FurniturePiece } from "@/lib/planos/mobiliario";
 import { addFurniture, SINK, type FurnitureSpot } from "./muebles";
-import { Floats, InstanceSet, type FurnitureInstance, type InstanceChunk } from "./piezas";
+import { Floats, InstanceSet, widestFirst, type FurnitureInstance, type InstanceChunk } from "./piezas";
 
 export interface FloorFurniture {
   floorIndex: number;
@@ -101,7 +101,19 @@ export function buildFurniture(work: FurnishWork): FloorFurniture {
     const standing = piece.baseM < 1.2 && piece.heightM > THIN_M && (!piece.loose || piece.kind === "chair" || piece.kind === "officeChair");
     if (standing) footprints.push(spot.x, spot.z, -facing.y, -facing.x, piece.widthM / 2, piece.depthM / 2, piece.baseM + piece.heightM);
   }
-  return { floorIndex, instances: instances.done(), shade: shade.done(), footprints: footprints.done() };
+  const { furnitureBox, furnitureSoft, furnitureRound, furnitureGlass } = instances.done();
+  return {
+    floorIndex,
+    instances: {
+      ...(furnitureBox && { furnitureBox: widestFirst(furnitureBox, [1, 1, 1]) }),
+      ...(furnitureSoft && { furnitureSoft: widestFirst(furnitureSoft, [1, 1, 1]) }),
+      // Los cilindros son de radio 1: a lo ancho miden el doble.
+      ...(furnitureRound && { furnitureRound: widestFirst(furnitureRound, [2, 1, 2]) }),
+      ...(furnitureGlass && { furnitureGlass }),
+    },
+    shade: shade.done(),
+    footprints: footprints.done(),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -146,7 +158,7 @@ class ShadeImage {
   add(instances: InstanceSet, before: ReadonlyMap<string, number>, piece: FurniturePiece) {
     const { place, sun } = this.work;
     const ground = place.y(0);
-    for (const [kind, corners] of [["furnitureBox", BOX_CORNERS], ["furnitureRound", ROUND_CORNERS]] as const) {
+    for (const [kind, corners] of [["furnitureBox", BOX_CORNERS], ["furnitureSoft", BOX_CORNERS], ["furnitureRound", ROUND_CORNERS]] as const) {
       const set = instances.of(kind);
       for (let i = before.get(kind) ?? 0; i < set.count; i++) {
         const m = set.matrices.array.subarray(i * 16, i * 16 + 16);

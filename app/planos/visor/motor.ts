@@ -8,7 +8,6 @@
 // se queda donde está salvo que se pida otra cosa.
 
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { formatNumber } from "@/lib/formato";
 import type { BuildingAnalysis, BuildingFloor } from "@/lib/planos/edificio";
 import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
@@ -21,32 +20,32 @@ import type { FloorFurniture } from "./amueblar";
 import { onStreet, STREET_FRAME_M, type FloorFacade } from "./fachada";
 import { CameraRig, isFlatView, ORTHO_MAX_SHARE, VIEW_ANGLES, type Pose } from "./camara";
 import { InstanceBatch, MergedLayer } from "./capas";
-import { buildingFrame, FLAT_PIECE, FLAT_PIECE_STRIDE, POINT_OUT_M, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorData, type FloorInstall, type InstanceKind, type ModelKind, type PointPick, type SurfaceData } from "./datos";
+import { buildingFrame, POINT_OUT_M, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorData, type FloorInstall, type InstanceKind, type ModelKind, type PointPick } from "./datos";
 import { DISPLAY_NAMES, NO_MEASURE, VIEW_NAMES, VIEW_ORDER, viewStore, type DisplayMode, type PlanLink, type ViewName, type ViewState } from "./estado";
 import { requestFloorData } from "./fuente";
 import { drawSymbolAtlas, SYMBOL_KEYS } from "../simbolos-mecanismos";
 import { TOUCH_ORBIT_RAD_PER_PX, twistTurn, wrapAngle } from "./gestos";
-import { bevelBox, bevelCylinder, lampDome, socketFace } from "./geometrias";
+import { bevelBox, bevelCylinder, GLOW, lampDome, socketFace } from "./geometrias";
 import { BuildingShell, createShellMaterials } from "./fachada-vista";
 import type { ViewerSnapshot } from "./imagen";
 import {
   applySurfaceTheme,
   BAKE_INSIDE,
   BAKE_OUTSIDE,
+  BEVEL_SEEN_PX,
   CHANNEL_TABLE_WIDTH,
   CONDUIT_MIN_RADIUS_PX,
   createChannelTable,
   createConduitMaterial,
   createDotsMaterial,
+  createFarConduitMaterial,
   createFurnitureMaterials,
   createSymbolAtlas,
   createGlassMaterial,
-  createGroundShadowMaterial,
   createHaloMaterial,
   createInstanceMaterials,
   createLineMaterial,
   createSharedUniforms,
-  createSurfaceMaterial,
   createSurfaceTheme,
   createWallMaterials,
   createWireMaterial,
@@ -58,15 +57,15 @@ import {
   type FlowUniforms,
   type LineStyles,
   type SkyColors,
-  type SurfaceFloor,
 } from "./materiales";
 import { cornersOf, flatten, measureOf, MIN_MEASURE_M, MOUSE_REACH, snapAt, TOUCH_REACH, type Measure, type MeasurePoint, type NamedPoint, type SurfacePoint, type Vec3, type WallCorner } from "./medir";
 import { layoutMeasures, MARK_PX, MeasureLayer, metersText, type MeasureDrawing } from "./medir-vista";
 import { bestViewpoint, type Viewpoint } from "./mirador";
-import { FurnitureView, NO_FURNITURE_SHADE } from "./muebles-vista";
+import { FurnitureView } from "./muebles-vista";
 import { ROOM_TABLE_WIDTH, roomSlot, type FurnitureInstance } from "./piezas";
 import { floorPlanMap, SIGHT_CONE_M, type FloorPlanMap } from "./plano-situacion";
 import { hiddenByWalls, SymbolSight } from "./simbolos-vista";
+import { FloorSurface } from "./suelo-vista";
 import { floorLabelText, LabelLayer, roomLabelText, unitFloorAreaM2, unitLabelRoom, unitLabelText, type Box, type LabelSpec } from "./rotulos";
 
 // ---------------------------------------------------------------------------
@@ -86,14 +85,21 @@ const WALK_PIVOT_M = 0.01;
 const HOME = { dwelling: { direction: new THREE.Vector3(-0.32, 1, 0.8), fill: 0.86 }, building: { direction: new THREE.Vector3(-0.5, 0.72, 0.9), fill: 0.88 } };
 /**
  * Luces que dan forma a las piezas, desde fuera (maqueta), por dentro y de
- * noche. La claridad de cada sitio no sale de aquí: la trae calculada cada
- * planta (`luz.ts`).
+ * noche: la claridad que da cada una a una cara blanca que le mira de frente.
+ * La claridad de cada sitio no sale de aquí: la trae calculada cada planta
+ * (`luz.ts`).
  */
 const LIGHTING = {
-  outside: { sky: 1.6, sun: 1.75, bounce: 0.6 },
-  inside: { sky: 2.55, sun: 0.6, bounce: 0.65 },
-  night: { sky: 2.3, sun: 0.75, bounce: 0.75 },
-  environment: 0.12,
+  outside: { sky: 0.51, sun: 0.557, bounce: 0.191 },
+  inside: { sky: 0.812, sun: 0.191, bounce: 0.207 },
+  night: { sky: 0.732, sun: 0.239, bounce: 0.239 },
+  /** La que rebota en todas partes: la de base, lo que sube hacia arriba y lo que cambia hacia la derecha (x) y hacia delante (z). */
+  fill: { base: 0.124, up: 0.068, right: 0.01, front: 0.061 },
+  skyColor: new THREE.Color(0xf4f7ff),
+  groundColor: new THREE.Color(0xe9edf3),
+  sunColor: new THREE.Color(0xfff3e0),
+  sunTo: new THREE.Vector3(-0.38, 1, 0.3).normalize(),
+  bounceTo: new THREE.Vector3(0.3, -1, -0.25).normalize(),
   /** Sombra del sol en la maqueta y mancha de sol de las ventanas por dentro. */
   sunShadow: 0.36,
   sunPatch: 0.42,
@@ -109,6 +115,8 @@ const BAKE_MS = 260;
 const CLOSE_UP_TUBE_PX = 92;
 /** Una imagen que tarda más que esto mientras se mueve es lenta (no da para ir suave). */
 const SLOW_FRAME_MS = 40;
+/** Tantas imágenes lentas seguidas que el equipo no da más: se dibuja con aún menos píxeles y se anima menos. */
+const SLOW_FRAMES_MANY = 4;
 
 /** Calidad de dibujo del visor, decidida una vez según el equipo. */
 interface RenderQuality {
@@ -116,19 +124,17 @@ interface RenderQuality {
   maxPixelRatio: number;
   /** Suavizado de bordes (MSAA): solo cuando la resolución es baja y hace falta. */
   antialias: boolean;
-  /** Reflejos de un entorno en tubos, conductores y mecanismos. */
-  environment: boolean;
   /** Nombre para las pruebas (`data-quality` en el visor). */
   name: "normal" | "movil" | "ligera";
 }
 
 /**
  * Elige la calidad según el equipo:
- * - Ordenador (ratón o panel táctil): como siempre (resolución hasta 2, MSAA y reflejos).
+ * - Ordenador (ratón o panel táctil): resolución hasta 2 y MSAA.
  * - Móvil o tableta: sin MSAA a partir de resolución 1,5 (los dientes casi no se
  *   ven y es lo que más le cuesta a su tarjeta gráfica).
  * - Móvil o tableta con pocos núcleos o poca memoria: además, resolución como
- *   mucho 1,5 y sin reflejos.
+ *   mucho 1,5.
  */
 function chooseRenderQuality(): RenderQuality {
   // Para probar en un equipo concreto: localStorage «instalacalc-visor-calidad» = normal, movil o ligera.
@@ -138,17 +144,17 @@ function chooseRenderQuality(): RenderQuality {
   } catch {
     forced = null;
   }
-  if (forced === "ligera") return { maxPixelRatio: 1.5, antialias: window.devicePixelRatio < 1.5, environment: false, name: "ligera" };
-  if (forced === "movil") return { maxPixelRatio: 2, antialias: window.devicePixelRatio < 1.5, environment: true, name: "movil" };
-  if (forced === "normal") return { maxPixelRatio: 2, antialias: true, environment: true, name: "normal" };
+  if (forced === "ligera") return { maxPixelRatio: 1.5, antialias: window.devicePixelRatio < 1.5, name: "ligera" };
+  if (forced === "movil") return { maxPixelRatio: 2, antialias: window.devicePixelRatio < 1.5, name: "movil" };
+  if (forced === "normal") return { maxPixelRatio: 2, antialias: true, name: "normal" };
   const touchOnly = window.matchMedia("(pointer: coarse)").matches && !window.matchMedia("(any-pointer: fine)").matches;
-  if (!touchOnly) return { maxPixelRatio: 2, antialias: true, environment: true, name: "normal" };
+  if (!touchOnly) return { maxPixelRatio: 2, antialias: true, name: "normal" };
   const cores = navigator.hardwareConcurrency || 8;
   const memoryGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
   const weak = cores <= 4 || memoryGb <= 4;
   const maxPixelRatio = weak ? 1.5 : 2;
   const pixelRatio = Math.min(window.devicePixelRatio, maxPixelRatio);
-  return { maxPixelRatio, antialias: pixelRatio < 1.5, environment: !weak, name: weak ? "ligera" : "movil" };
+  return { maxPixelRatio, antialias: pixelRatio < 1.5, name: weak ? "ligera" : "movil" };
 }
 /** Ancho del tubo en pantalla a partir del cual se aclara y se ven los conductores. */
 const WIRE_REVEAL_PX = 16;
@@ -189,9 +195,10 @@ const TOUCH_TOLERANCE_PX = 20;
 const TAP_MOVE_PX = 7;
 const TAP_TIME_MS = 450;
 const DOUBLE_TAP_MS = 320;
-/** Pulso del circuito elegido: metros de tubo por segundo y cuánto dura. */
+/** Pulso del circuito elegido: metros de tubo por segundo y cuánto dura (menos donde cada imagen cuesta, para que la página se pueda mover). */
 const FLOW_SPEED_M = 3.4;
 const FLOW_TIME_S = 7;
+const FLOW_SHORT_S = 2.5;
 /** Velocidad de giro al arrastrar con el ratón: una pantalla de alto son 0,9 vueltas. */
 const ORBIT_SPEED = 0.9;
 const KEY_ZOOM = 1.5;
@@ -322,7 +329,7 @@ interface FloorSlot {
   base: FloorBase | null;
   /** Caja de la planta (aproximada hasta que llega su base). */
   bounds: THREE.Box3;
-  surface: { mesh: THREE.Mesh; shadow: THREE.Mesh; uniforms: SurfaceFloor; tints: THREE.DataTexture } | null;
+  surface: FloorSurface | null;
   installs: Partial<Record<ModelKind, { segments: Float32Array; points: FloorInstall["points"] }>>;
   doors: number[];
   requested: Set<string>;
@@ -394,8 +401,6 @@ class Content {
       object.renderOrder = order;
       return object;
     };
-    const wallSolid = mesh(m.wallSolid, 0);
-    const wallVeil = mesh(m.wallVeil, 5.65);
     const lines = new THREE.LineSegments(new THREE.BufferGeometry(), [m.lines]);
     lines.frustumCulled = false;
     lines.renderOrder = 1;
@@ -410,7 +415,7 @@ class Content {
       return object;
     };
     this.layers = {
-      walls: new MergedLayer({ position: 3, normal: 3, aWall: 4, aLight: 4, aFloor: 1 }, true, [wallSolid, wallVeil]),
+      walls: new MergedLayer({ position: 3, normal: 3, aWall: 4, aLight: 4, aFloor: 1 }, true, [mesh(m.walls.outside, 0), mesh(m.walls.inside, 0), mesh(m.walls.veil, 5.65), mesh(m.walls.xray, 5.65)]),
       lines: new MergedLayer({ position: 3, aRole: 1, aFloor: 1 }, false, [lines]),
       glass: new MergedLayer({ position: 3, aPane: 1, aFloor: 1 }, true, [mesh(m.glass, 5.7)]),
       conduits: new MergedLayer({ position: 3, normal: 3, aAxis: 3, aAlong: 1, aChannel: 1, aFloors: 1 }, true, [conduitA, conduitB]),
@@ -425,8 +430,8 @@ class Content {
       litBox: new InstanceBatch(g.box, [m.instances.lit], [0.5]),
       litCylinder: new InstanceBatch(g.cylinder, [m.instances.lit], [0.5]),
       socketFace: new InstanceBatch(g.socket, [m.instances.lit], [0.5]),
-      unlitBox: new InstanceBatch(g.box, [m.instances.unlit], [0.5]),
-      lampDome: new InstanceBatch(g.dome, [m.instances.lamp], [0.5]),
+      unlitBox: new InstanceBatch(g.ownBox, [m.instances.lit], [0.5]),
+      lampDome: new InstanceBatch(g.dome, [m.instances.lit], [0.5]),
       glassBox: new InstanceBatch(g.box, [m.instances.glass], [3]),
       joinery: new InstanceBatch(g.box, [m.instances.joinery, m.instances.joineryGhost], [0, 5.66]),
     };
@@ -437,6 +442,13 @@ class Content {
     for (const batch of Object.values(this.batches)) for (const item of batch.meshes) this.inside.add(item);
     this.group.add(this.shell.group, this.inside);
     this.buildLabels();
+  }
+
+  /** Lo que siempre sale en la primera imagen, aún sin nada dentro: para ir preparando sus sombreadores. */
+  openingPieces(): THREE.Object3D[] {
+    const { walls, lines, glass, conduitsFar, dots, halos } = this.layers;
+    const { litBox, joinery } = this.batches;
+    return [walls.objects[0], walls.objects[2], ...[lines, glass, conduitsFar, dots, halos].map((layer) => layer.objects[0]), ...[litBox, joinery].map((batch) => batch.meshes[0])];
   }
 
   /** Índice de un canal en las tablas del visor (lo registra si es nuevo). */
@@ -470,47 +482,9 @@ class Content {
       for (let j = 0; j < joinery.count; j++) if (joinery.channels[j] >= 0) this.doors[doorStart + joinery.channels[j]]?.pieces.push(start + j);
     }
     if (base.shell) this.shell.addSlab(base.floorIndex, base.shell);
-    // Suelo, techo y remates de esta planta, con sus imágenes de datos.
-    const surface = base.surface;
-    const places = new THREE.DataTexture(surface.places, surface.width, surface.height, THREE.RGBAFormat);
-    const tints = new THREE.DataTexture(new Uint8Array(256 * 4), 256, 1, THREE.RGBAFormat);
-    const shades = new THREE.DataTexture(surface.shades, surface.width, surface.height, THREE.RGBAFormat);
-    const sun = new THREE.DataTexture(surface.sun, surface.width, surface.height, THREE.RedFormat);
-    const light = new THREE.DataTexture(base.light.data, base.light.width, base.light.height, THREE.RGBAFormat);
-    for (const texture of [places, tints, shades, sun, light]) {
-      const filter = texture === places || texture === tints ? THREE.NearestFilter : THREE.LinearFilter;
-      texture.magFilter = filter;
-      texture.minFilter = filter;
-      texture.generateMipmaps = false;
-      texture.needsUpdate = true;
-    }
-    const sizeX = surface.width * surface.texel;
-    const sizeZ = surface.height * surface.texel;
-    const uniforms: SurfaceFloor = {
-      uLight: { value: light },
-      uLightScale: { value: new THREE.Vector2(sizeX / (base.light.width * base.light.texel), sizeZ / (base.light.height * base.light.texel)) },
-      uPlaces: { value: places },
-      uShades: { value: shades },
-      uSun: { value: sun },
-      uUnitTints: { value: tints },
-      uSurfaceSize: { value: new THREE.Vector2(sizeX, sizeZ) },
-      uFurnitureShade: { value: NO_FURNITURE_SHADE },
-      uFurnished: { value: 0 },
-      uSectionY: { value: -1e6 },
-      uSectionH: { value: 0 },
-      uLintelH: { value: surface.lintelM },
-    };
-    const geometry = surfaceGeometry(surface, base.elevation, base.ceilingM, base.floorIndex);
-    const meshObject = new THREE.Mesh(geometry, createSurfaceMaterial(this.engine.shared, this.engine.surfaceTheme, uniforms));
-    meshObject.frustumCulled = false;
-    const shadowGeometry = surfaceGeometry(surface, base.elevation - 0.03, 0, base.floorIndex, true);
-    const shadow = new THREE.Mesh(shadowGeometry, createGroundShadowMaterial(this.engine.shared, this.engine.surfaceTheme, uniforms));
-    shadow.frustumCulled = false;
-    shadow.renderOrder = -1;
-    shadow.visible = false;
-    this.inside.add(meshObject);
-    this.group.add(shadow);
-    slot.surface = { mesh: meshObject, shadow, uniforms, tints };
+    slot.surface = new FloorSurface(base, this.engine.shared, this.engine.surfaceTheme);
+    this.inside.add(slot.surface.mesh);
+    this.group.add(slot.surface.shadow);
   }
 
   addInstall(install: FloorInstall) {
@@ -593,16 +567,7 @@ class Content {
     for (const batch of Object.values(this.batches)) batch.dispose();
     this.furniture.dispose();
     this.shell.dispose();
-    for (const slot of this.slots) {
-      if (!slot.surface) continue;
-      slot.surface.mesh.geometry.dispose();
-      (slot.surface.mesh.material as THREE.Material).dispose();
-      slot.surface.shadow.geometry.dispose();
-      (slot.surface.shadow.material as THREE.Material).dispose();
-      const { uLight, uPlaces, uShades, uSun } = slot.surface.uniforms;
-      for (const image of [uLight, uPlaces, uShades, uSun]) image.value.dispose();
-      slot.surface.tints.dispose();
-    }
+    for (const slot of this.slots) slot.surface?.dispose();
     this.group.removeFromParent();
   }
 }
@@ -635,62 +600,20 @@ function footprintOf(floor: BuildingFloor, frame: BuildingFrame): THREE.Box3 {
   return new THREE.Box3(new THREE.Vector3(x(minX), y, z(maxY + 4)), new THREE.Vector3(x(maxX + 4), y + floor.clearHeightM, z(minY)));
 }
 
-/** Suelo, techo y remates de una planta, y sus piezas planas (antepechos y pletinas). `aKind` dice qué es cada cara. */
-function surfaceGeometry(surface: SurfaceData, elevation: number, ceiling: number, floorIndex: number, single = false): THREE.BufferGeometry {
-  const { x0, z0, pieces } = surface;
-  const sizeX = surface.width * surface.texel;
-  const sizeZ = surface.height * surface.texel;
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const kinds: number[] = [];
-  const index: number[] = [];
-  // Esquinas en el mundo (x, z), en el orden de la imagen: la V crece hacia la Y del plano (−Z).
-  const quad = (corners: ReadonlyArray<readonly [number, number]>, y: number, kind: number, down: boolean) => {
-    const first = positions.length / 3;
-    for (const [x, z] of corners) {
-      positions.push(x, y, z);
-      normals.push(0, down ? -1 : 1, 0);
-      uvs.push((x - x0) / sizeX, (z0 - z) / sizeZ);
-      kinds.push(kind);
-    }
-    if (down) index.push(first, first + 2, first + 1, first, first + 3, first + 2);
-    else index.push(first, first + 1, first + 2, first, first + 2, first + 3);
-  };
-  const whole = [
-    [x0, z0],
-    [x0 + sizeX, z0],
-    [x0 + sizeX, z0 - sizeZ],
-    [x0, z0 - sizeZ],
-  ] as const;
-  quad(whole, elevation, 0, false);
-  if (!single) {
-    quad(whole, elevation + ceiling, 1, true);
-    quad(whole, elevation + ceiling + 0.003, 2, false);
-    quad(whole, elevation, 3, false);
-    for (let i = 0; i < pieces.length; i += FLAT_PIECE_STRIDE) {
-      let corners: Array<[number, number]> = [0, 2, 4, 6].map((k) => [pieces[i + k], pieces[i + k + 1]]);
-      // Vista desde arriba, siempre en el mismo sentido.
-      const turn = (corners[1][0] - corners[0][0]) * (corners[2][1] - corners[0][1]) - (corners[1][1] - corners[0][1]) * (corners[2][0] - corners[0][0]);
-      if (turn > 0) corners = corners.reverse();
-      const kind = pieces[i + 8];
-      quad(corners, elevation + (kind === FLAT_PIECE.strip ? 0.003 : 0.0015), kind + (kind === FLAT_PIECE.sillCap ? pieces[i + 9] / 10 : 0), false);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setAttribute("aKind", new THREE.Float32BufferAttribute(kinds, 1));
-  geometry.setAttribute("aFloor", new THREE.Float32BufferAttribute(new Array(kinds.length).fill(floorIndex), 1));
-  geometry.setIndex(index);
-  return geometry;
-}
-
 // ---------------------------------------------------------------------------
 // Motor
 // ---------------------------------------------------------------------------
 
+/** Unas piezas que se recorren como si fueran una escena, sin sacarlas de la suya. */
+class PieceList extends THREE.Object3D {
+  constructor(private pieces: readonly THREE.Object3D[]) {
+    super();
+  }
+  override traverse(visit: (object: THREE.Object3D) => void) {
+    for (const piece of this.pieces) visit(piece);
+  }
+  override traverseVisible() {}
+}
 
 export class Engine {
   renderer: THREE.WebGLRenderer | null = null;
@@ -706,6 +629,7 @@ export class Engine {
   readonly materials;
   readonly unitGeometries = {
     box: bevelBox(),
+    ownBox: bevelBox(GLOW.own),
     cylinder: bevelCylinder(24),
     socket: socketFace(),
     dome: lampDome(),
@@ -716,7 +640,6 @@ export class Engine {
   private events: VisorEvents | null = null;
   private dom: VisorDom | null = null;
   private labels = new LabelLayer();
-  private lights = { sky: new THREE.HemisphereLight(0xf4f7ff, 0xe9edf3, 1), sun: new THREE.DirectionalLight(0xfff3e0, 1), bounce: new THREE.DirectionalLight(0xffffff, 1) };
   // Estado de la escena.
   private lifts: number[] = [];
   private liftGoal: number[] = [];
@@ -748,6 +671,7 @@ export class Engine {
   // Sombreadores preparándose en segundo plano (ver `warmUp`).
   private warming = false;
   private warmAgain = false;
+  private restTimer = 0;
   private animations = new Set<(dt: number) => boolean>();
   private resizeObserver: ResizeObserver | null = null;
   private themeObserver: MutationObserver | null = null;
@@ -822,25 +746,21 @@ export class Engine {
 
   constructor() {
     const instances = createInstanceMaterials(this.shared);
-    const walls = createWallMaterials(this.shared, this.surfaceTheme);
     this.materials = {
-      wallSolid: walls.solid,
-      wallVeil: walls.veil,
+      walls: createWallMaterials(this.shared, this.surfaceTheme),
       lines: createLineMaterial(this.shared, this.lineStyles),
       glass: createGlassMaterial(this.shared, this.sky),
       instances,
       conduitA: createConduitMaterial(this.shared, this.flow, 0),
       conduitB: createConduitMaterial(this.shared, this.flow, 1),
-      conduitFarA: createConduitMaterial(this.shared, this.flow, 0, true),
-      conduitFarB: createConduitMaterial(this.shared, this.flow, 1, true),
+      conduitFarA: createFarConduitMaterial(this.shared, this.flow, 0),
+      conduitFarB: createFarConduitMaterial(this.shared, this.flow, 1),
       wire: createWireMaterial(this.shared),
       dots: createDotsMaterial(this.shared, createSymbolAtlas(drawSymbolAtlas)),
       halos: createHaloMaterial(this.shared),
       furniture: createFurnitureMaterials(this.shared, this.furnitureFade),
       shell: createShellMaterials(this.shared, this.sky),
     };
-    this.lights.bounce.position.set(0.3, -1, -0.25);
-    this.scene.add(this.lights.sky, this.lights.sun, this.lights.bounce);
     this.lifts = new Array(FLOOR_TABLE_SIZE).fill(0);
     this.liftGoal = new Array(FLOOR_TABLE_SIZE).fill(0);
   }
@@ -878,15 +798,6 @@ export class Engine {
       this.renderer.domElement.style.touchAction = "none";
       this.renderer.domElement.style.width = "100%";
       this.renderer.domElement.style.height = "100%";
-      // Reflejos suaves para tubos, conductores y mecanismos (una sola vez). En
-      // equipos lentos no: cuesta al arrancar y en cada imagen, y casi no se nota.
-      if (this.quality.environment) {
-        const pmrem = new THREE.PMREMGenerator(this.renderer);
-        const room = new RoomEnvironment();
-        this.scene.environment = pmrem.fromScene(room, 0.04).texture;
-        room.dispose();
-        pmrem.dispose();
-      }
     }
     this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.dom = dom;
@@ -942,6 +853,8 @@ export class Engine {
     if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
     if (this.settleTimer) window.clearTimeout(this.settleTimer);
     this.settleTimer = 0;
+    if (this.restTimer) window.clearTimeout(this.restTimer);
+    this.restTimer = 0;
     this.cancelPendingTap();
     this.frame = 0;
     this.keys.clear();
@@ -994,6 +907,8 @@ export class Engine {
     this.content?.dispose();
     this.content = new Content(building, this);
     this.scene.add(this.content.group);
+    // Mientras el trabajador prepara la primera planta, la tarjeta gráfica ya va por sus sombreadores.
+    this.compile(this.content.openingPieces()).catch(() => undefined);
     // Las capas nuevas empiezan con todo: el detalle se decide otra vez en la primera imagen.
     this.wiresShown = null;
     this.nearConduits = null;
@@ -1351,9 +1266,10 @@ export class Engine {
     this.shared.uNight.value = night;
     const palette = paletteAt(night);
     applySurfaceTheme(this.surfaceTheme, palette);
-    this.materials.wallSolid.color.copy(palette.wall);
-    this.materials.wallVeil.color.copy(palette.veil);
-    this.materials.wallVeil.opacity = palette.veilAlpha;
+    const { outside, inside, veil, xray } = this.materials.walls;
+    for (const material of [outside, inside]) material.color.copy(palette.wall);
+    for (const material of [veil, xray]) material.color.copy(palette.veil);
+    veil.opacity = palette.veilAlpha;
     this.materials.glass.color.copy(palette.glass);
     this.sky.uSkyLow.value.copy(palette.skyLow);
     this.sky.uSkyHigh.value.copy(palette.skyHigh);
@@ -1374,14 +1290,16 @@ export class Engine {
     const night = this.nightNow;
     const day = this.interior ? LIGHTING.inside : LIGHTING.outside;
     const mix = (from: number, to: number) => from + (to - from) * night;
-    this.lights.sky.intensity = mix(day.sky, LIGHTING.night.sky);
-    this.lights.sun.intensity = mix(day.sun, LIGHTING.night.sun);
-    this.lights.bounce.intensity = mix(day.bounce, LIGHTING.night.bounce);
-    this.lights.sky.color.set(0xf4f7ff);
-    this.lights.sky.groundColor.set(0xe9edf3);
-    this.lights.sun.color.set(0xfff3e0).lerp(WHITE, night);
-    this.lights.sun.position.set(-0.38, 1, 0.3).normalize();
-    this.scene.environmentIntensity = LIGHTING.environment;
+    const sky = mix(day.sky, LIGHTING.night.sky);
+    const { fill, sunTo, bounceTo } = LIGHTING;
+    const { uSkyLight, uGroundLight, uSideLight, uSunLight, uSunTo, uBounceLight, uBounceTo } = this.shared;
+    uSkyLight.value.copy(LIGHTING.skyColor).multiplyScalar(sky).addScalar(fill.base + fill.up);
+    uGroundLight.value.copy(LIGHTING.groundColor).multiplyScalar(sky).addScalar(fill.base - fill.up);
+    uSideLight.value.set(fill.right, 0, fill.front);
+    uSunLight.value.copy(LIGHTING.sunColor).lerp(WHITE, night).multiplyScalar(mix(day.sun, LIGHTING.night.sun));
+    uSunTo.value.copy(sunTo);
+    uBounceLight.value.setScalar(mix(day.bounce, LIGHTING.night.bounce));
+    uBounceTo.value.copy(bounceTo);
     const flat = isFlatView(this.viewState.view);
     this.surfaceTheme.uSunShadow.value = this.interior || flat ? 0 : LIGHTING.sunShadow * (1 - night);
     this.surfaceTheme.uSunPatch.value = this.interior ? LIGHTING.sunPatch * (1 - night) : 0;
@@ -1433,11 +1351,13 @@ export class Engine {
     const surface = content.slots[furniture.floorIndex].surface;
     if (!surface || !this.renderer || content.furniture.has(furniture.floorIndex)) return;
     const group = content.furniture.add(furniture, surface.uniforms);
+    this.updateDetail();
     const show = () => {
       content.furniture.release(furniture.floorIndex);
       this.invalidate();
+      if (this.content === content) this.prepareRest();
     };
-    this.renderer.compileAsync(group, this.rig.camera, this.scene).then(show, show);
+    this.compile(group.children.filter((mesh) => mesh.visible)).then(show, show);
   }
 
   // ----- Fachada -----
@@ -1553,13 +1473,16 @@ export class Engine {
     this.flow.uFlowOn.value = 0;
     if (!chosen || this.reducedMotion || !this.dom) return;
     let elapsed = 0;
+    let left = FLOW_TIME_S;
     this.animations.add((dt) => {
       if (this.flowChannel !== chosen) return false;
       elapsed += dt;
+      left -= dt;
+      if (this.slowFrames >= SLOW_FRAMES_MANY) left = Math.min(left, FLOW_SHORT_S);
       this.flow.uFlow.value = elapsed * FLOW_SPEED_M;
-      this.flow.uFlowOn.value = Math.min(1, elapsed / 0.3, Math.max(0, (FLOW_TIME_S - elapsed) / 0.8));
+      this.flow.uFlowOn.value = Math.min(1, elapsed / 0.3, Math.max(0, left / 0.8));
       this.needsRender = true;
-      return elapsed < FLOW_TIME_S;
+      return left > 0;
     });
   }
 
@@ -1645,7 +1568,19 @@ export class Engine {
     content.batches.joinery.setWanted(structure);
     this.showStructure();
     this.refreshGlass();
+    this.refreshWalls();
     this.doorsChanged = true;
+  }
+
+  /** Cómo se pintan los muros: macizos desde fuera (con el velo de los que quedan delante), macizos desde dentro o con rayos X. */
+  private refreshWalls() {
+    const walls = this.content?.layers.walls;
+    if (!walls) return;
+    const mode = this.viewState.display === "xray" ? "xray" : this.interior ? "inside" : "outside";
+    walls.setObjectWanted(0, mode === "outside");
+    walls.setObjectWanted(1, mode === "inside");
+    walls.setObjectWanted(2, mode === "outside");
+    walls.setObjectWanted(3, mode === "xray");
   }
 
   private refreshGlass() {
@@ -1884,7 +1819,8 @@ export class Engine {
    * navegador los compila en paralelo (KHR_parallel_shader_compile, casi todos
    * los móviles y ordenadores con tarjeta gráfica) la página no se queda parada
    * mientras tanto; donde no, se compilan como siempre en la primera imagen.
-   * Mientras se preparan no se dibuja (el lienzo sigue con lo de antes).
+   * Mientras se preparan no se dibuja (el lienzo sigue con lo de antes). Solo se
+   * espera a los de lo que se va a ver; los demás, después (`prepareRest`).
    */
   private warmUp() {
     const renderer = this.renderer;
@@ -1895,7 +1831,10 @@ export class Engine {
     }
     this.warming = true;
     this.warmAgain = false;
+    if (this.homePending && this.rig.width > 1) this.goHome(0);
     this.rig.apply();
+    this.updateSurroundings();
+    this.fadeDoors(0);
     this.updateDetail();
     const done = () => {
       this.warming = false;
@@ -1905,8 +1844,50 @@ export class Engine {
       }
       this.requestVisible();
       this.invalidate();
+      if (this.allVisibleLoaded()) this.prepareRest();
     };
-    renderer.compileAsync(this.scene, this.rig.camera).then(done, done);
+    const seen: THREE.Object3D[] = [];
+    this.scene.traverseVisible((object) => {
+      const { geometry, material } = object as Partial<THREE.Mesh>;
+      // De un suelo, solo las caras que se ven.
+      seen.push(Array.isArray(material) ? new THREE.Mesh(geometry, material.filter((part) => part.visible)) : object);
+    });
+    const floors = this.content?.slots.flatMap(({ surface }) => (surface?.mesh.visible ? surface.prepare(renderer) : [])) ?? [];
+    Promise.all([this.compile(seen), ...floors]).then(done, done);
+  }
+
+  /** Prepara los sombreadores de unas piezas, sin sacarlas de su sitio en la escena. */
+  private compile(pieces: readonly THREE.Object3D[]): Promise<unknown> {
+    return this.renderer!.compileAsync(new PieceList(pieces), this.rig.camera, this.scene);
+  }
+
+  /**
+   * Lo que aún no se ve (el interior, los tubos de cerca, los rayos X) se prepara
+   * con el modelo ya en pantalla, de uno en uno y sin estorbar a ningún gesto:
+   * así se abre antes y tampoco hay un tirón la primera vez que se mira.
+   */
+  private prepareRest() {
+    const content = this.content;
+    if (!content) return;
+    const known = new Set<THREE.Material>();
+    const pending: THREE.Object3D[] = [];
+    this.scene.traverse((object) => {
+      const { material = [] } = object as Partial<THREE.Mesh>;
+      const fresh = [material].flat().filter((item) => !known.has(item));
+      if (fresh.length > 0) pending.push(object);
+      for (const item of fresh) known.add(item);
+    });
+    for (const { surface } of content.slots) if (surface) pending.push(...surface.pieces());
+    if (this.restTimer) window.clearTimeout(this.restTimer);
+    const step = () => {
+      this.restTimer = 0;
+      if (!this.dom || !this.renderer || this.content !== content) return;
+      const busy = this.warming || this.frame !== 0 || this.drag !== null || this.twoFinger !== null;
+      const next = busy ? undefined : pending.shift();
+      if (next) this.compile([next]).catch(() => undefined);
+      if (pending.length > 0) this.restTimer = window.setTimeout(step, busy ? 240 : 40);
+    };
+    this.restTimer = window.setTimeout(step, 240);
   }
 
   invalidate() {
@@ -1949,7 +1930,7 @@ export class Engine {
       this.adaptResolution(now, active || this.drag !== null || this.twoFinger !== null || this.keys.size > 0);
       this.rig.apply();
       this.updateDetail();
-      renderer.render(this.scene, this.rig.camera);
+      this.draw(renderer);
       this.drawMeasures();
       this.layoutLabels();
       this.updateHud();
@@ -1957,6 +1938,11 @@ export class Engine {
     if (active && !this.frame) this.frame = requestAnimationFrame(this.tick);
     if (!active) this.lastTime = 0;
   };
+
+  private draw(renderer: THREE.WebGLRenderer) {
+    for (const { surface } of this.content?.slots ?? []) surface?.refresh(renderer);
+    renderer.render(this.scene, this.rig.camera);
+  }
 
   /**
    * En móviles se empieza el movimiento con menos píxeles para que el dedo
@@ -1982,7 +1968,7 @@ export class Engine {
     if (!this.lowRes) return;
     // Conserva al menos un píxel por píxel CSS para las líneas finas.
     // Si hay varios fotogramas lentos, baja un escalón más hasta soltar.
-    const scale = this.slowFrames >= 4 ? 0.6 : 0.75;
+    const scale = this.slowFrames >= SLOW_FRAMES_MANY ? 0.6 : 0.75;
     // En el lienzo pequeño de portada conservamos el muestreo de las líneas
     // finas. El visor grande mantiene su presupuesto de píxeles habitual.
     const compact = mobile && this.props?.preview && this.rig.width * this.rig.height <= 160_000;
@@ -2028,7 +2014,8 @@ export class Engine {
     if (!content) return;
     // En móviles, el detalle sigue la resolución del movimiento y se
     // recupera al volver a la imagen nítida. En escritorio se conserva.
-    const ratio = this.quality?.name === "normal" ? this.pixelRatio : (this.renderer?.getPixelRatio() ?? this.pixelRatio);
+    const drawn = this.renderer?.getPixelRatio() ?? this.pixelRatio;
+    const ratio = this.quality?.name === "normal" ? Math.max(this.pixelRatio, drawn) : drawn;
     const heightPx = Math.max(1, this.rig.height) * ratio;
     const tan = Math.tan(THREE.MathUtils.degToRad(this.rig.fov) / 2);
     const inside = this.viewMode === "walk" || this.interior;
@@ -2075,6 +2062,11 @@ export class Engine {
       content.batches.unlitBox.setWanted(parts);
       content.batches.lampDome.setWanted(parts);
     }
+    // Cantos matados y reflejos: solo donde llegan a verse.
+    const seen = (sizeM: number, px: number) => !movingBlock && reaches(sizeM / 2, px);
+    for (const batch of Object.values(content.batches)) batch.setDetail(seen(batch.maxBevel, BEVEL_SEEN_PX));
+    content.furniture.setDetail(seen);
+    for (const { surface } of content.slots) surface?.setDetail(seen);
     if (this.dom) this.setData(this.dom.root, "detalle", `${near ? "cerca" : "lejos"}${wires ? "+conductores" : ""}${parts ? "" : "+sin-piezas"}`);
   }
 
@@ -2139,9 +2131,23 @@ export class Engine {
       this.applyLighting();
       this.settleBake(inside);
       this.refreshGlass();
+      this.refreshWalls();
       dom.root.dataset.interior = String(inside);
     }
     this.rig.walkNear = this.viewMode === "walk";
+    this.showSurfaceParts(content);
+  }
+
+  /** De cada planta, solo las caras que se pueden ver: desde arriba, el suelo y los remates de los muros; desde abajo, el techo. */
+  private showSurfaceParts(content: Content) {
+    const { ortho, position } = this.rig;
+    const above = (height: number) => ortho || position.y > height;
+    content.slots.forEach(({ base, surface }, index) => {
+      if (!base || !surface) return;
+      const bottom = base.elevation + this.lifts[index];
+      const top = bottom + base.ceilingM;
+      surface.showParts(above(bottom), !above(top), this.viewState.display !== "xray" && above(Math.min(top, this.cutWorldAt(index))));
+    });
   }
 
   /** Al entrar o salir de la casa, la luz de cada sitio pasa a notarse más o menos, sin saltos. */
@@ -2813,9 +2819,10 @@ export class Engine {
     // La pasada translúcida de las puertas solo se pinta si hay alguna aclarada.
     const anyGhost = this.viewState.display === "xray" || content.doors.some((door) => door.opacity <= 0.98);
     const structure = this.viewState.display !== "install";
-    const joinery = content.batches.joinery;
-    joinery.meshes[0].visible = structure && joinery.count > 0 && this.viewState.display !== "xray";
-    joinery.meshes[1].visible = structure && joinery.count > 0 && anyGhost;
+    const { joinery } = content.batches;
+    joinery.setWanted(structure);
+    joinery.setPassWanted(0, this.viewState.display !== "xray");
+    joinery.setPassWanted(1, anyGhost);
     this.doorsChanged = false;
     return changing;
   }
@@ -3333,7 +3340,7 @@ export class Engine {
       this.shared.uViewportHeight.value = area.height;
       this.updateDetail();
       rig.window(area);
-      renderer.render(this.scene, rig.camera);
+      this.draw(renderer);
       picture.width = Math.round(area.width * scale);
       picture.height = Math.round(area.height * scale);
       const context = picture.getContext("2d");

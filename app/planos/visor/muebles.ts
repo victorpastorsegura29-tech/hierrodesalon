@@ -10,10 +10,7 @@
 
 import type { Light } from "@/lib/planos/luz";
 import { TV, type FurniturePiece } from "@/lib/planos/mobiliario";
-import { Assembly, type InstanceKind, type InstanceLook, type InstanceSet } from "./piezas";
-
-/** De qué está hecha cada parte: brillo, veta, tejido y reflejo los pinta `materiales.ts`. */
-export const FINISH = { matt: 0, wood: 1, fabric: 2, metal: 3, gloss: 4, leaf: 5, mirror: 6 } as const;
+import { Assembly, FINISH, type InstanceKind, type InstanceLook, type InstanceSet } from "./piezas";
 
 const TONE = {
   white: "#f3f2ee",
@@ -65,6 +62,9 @@ export interface FurnitureSpot {
 
 type Look = Partial<InstanceLook> & { finish?: number; bevel?: number };
 
+/** Con un canto desde este, la pieza es mullida (un cojín, un colchón, el brazo de un sofá). */
+const SOFT_BEVEL_M = 0.02;
+
 /** Partes de un mueble. La altura de cada una se mide desde abajo. */
 class Parts {
   constructor(
@@ -88,7 +88,7 @@ class Parts {
     this.group.put(kind, x, y + h / 2, z, w, h, d, color, { channel: finish, symbol: this.piece.baseM + this.from[1] + y + h / 2, bevel, ...rest });
   }
   box(x: number, y: number, z: number, w: number, h: number, d: number, color: string, look: Look = {}) {
-    this.part("furnitureBox", x, y, z, w, h, d, color, look);
+    this.part((look.bevel ?? 0) >= SOFT_BEVEL_M ? "furnitureSoft" : "furnitureBox", x, y, z, w, h, d, color, look);
   }
   /** Cilindro (o elipse) de pie, de radios `rx` y `rz`. */
   round(x: number, y: number, z: number, rx: number, h: number, rz: number, color: string, look: Look = {}) {

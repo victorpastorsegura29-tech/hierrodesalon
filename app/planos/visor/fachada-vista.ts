@@ -201,13 +201,14 @@ const FRAGMENT = /* glsl */ `
   diffuseColor.rgb = tone;`;
 
 /** Material de la envolvente, levantada hasta donde diga `rise`. */
-function createShellMaterial(shared: SharedUniforms, sky: SkyColors, rise: ShellRise): THREE.MeshLambertMaterial {
-  const material = new THREE.MeshLambertMaterial({ color: 0xffffff, dithering: true });
+function createShellMaterial(shared: SharedUniforms, sky: SkyColors, rise: ShellRise): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff, dithering: true });
   const colors = (Object.keys(SHELL_ROLE) as Array<keyof typeof SHELL_ROLE>).sort((a, b) => SHELL_ROLE[a] - SHELL_ROLE[b]).map((name) => new THREE.Color(COLORS[name]));
   patch(material, shared, "shell", {
     floors: "single",
     channel: false,
     solid: true,
+    shade: "front",
     nearer: "shellNear",
     ...VERTEX,
     fragmentPars: FRAGMENT_PARS,
@@ -232,9 +233,9 @@ function createShellMaterial(shared: SharedUniforms, sky: SkyColors, rise: Shell
 
 export interface ShellMaterials {
   /** Forjados, petos y acera: siempre levantados. */
-  slabs: THREE.MeshLambertMaterial;
+  slabs: THREE.MeshBasicMaterial;
   /** Fachadas y cubierta. */
-  facade: THREE.MeshLambertMaterial;
+  facade: THREE.MeshBasicMaterial;
   rise: ShellRise;
 }
 
