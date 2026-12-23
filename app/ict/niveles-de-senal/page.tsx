@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export default function SignalLevelsPage() {
-  const related = calculators.filter((calculator) => ["T5", "T2", "E1"].includes(calculator.code));
+  const related = calculators.filter((calculator) => ["T5", "T2", "T3"].includes(calculator.code));
 
   return (
     <CalculatorPage

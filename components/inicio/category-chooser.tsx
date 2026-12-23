@@ -14,13 +14,13 @@ const choices: Record<
     icon: Zap,
     title: "Cálculos eléctricos",
     shortTitle: "Eléctricos",
-    text: "Baja tensión según el REBT: líneas, cuadros, viviendas, recarga y autoconsumo.",
+    text: "Baja tensión según el REBT: líneas, cuadros, tierra, viviendas, recarga y autoconsumo.",
   },
   ict: {
     icon: RadioTower,
     title: "Cálculos de teleco",
     shortTitle: "Teleco",
-    text: "Telecomunicaciones según la ICT: señal en tomas, registros, unidades y parabólicas.",
+    text: "Telecomunicaciones según la ICT: señal en tomas, canalizaciones, fibra y parabólicas.",
   },
 };
 

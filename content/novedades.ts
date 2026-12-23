@@ -14,6 +14,20 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-23",
+    title: "Cuatro calculadoras nuevas, y la de sección de cable mucho más completa",
+    href: "/calculadoras",
+    items: [
+      "Puesta a tierra: elige el terreno o mete una pica de prueba, y te dice la resistencia que tendrás y cuántas picas faltan para llegar a la que buscas.",
+      "Factor de potencia: los kvar de la batería de condensadores con tus medidas o con la factura, y lo que dejas de pagar de reactiva.",
+      "Canalizaciones de la ICT: tubos de cada tramo, arquetas, recintos y registros según los usuarios del edificio.",
+      "Fibra óptica: atenuación del edificio, potencia que llega con divisores y cuántas fibras lleva el cable.",
+      "Sección de cable: ahora también enterrado, en aluminio, con calor, con varios circuitos juntos y para motores y lámparas de descarga.",
+      "Las memorias y los planos usan ese mismo cálculo: las derivaciones y la línea general se eligen también por intensidad, y la línea general comprueba su fusible.",
+      "En las casillas que admiten números negativos, como los dBm, hay un botón para cambiar el signo desde el móvil.",
+    ],
+  },
+  {
+    date: "2026-12-23",
     title: "Vuelve a una versión anterior, y menos que bajar en el móvil",
     href: "/presupuesto",
     items: [

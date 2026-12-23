@@ -18,7 +18,9 @@
 // y el factor de desplazamiento mínimo de los LED (Reglamento (UE) 2019/2020), leídos en boe.es el 16/12/2026.
 // 0.7.0: leído el 23/12/2026 en boe.es y en las guías del Ministerio (industria.gob.es): cables enterrados y
 // factores de corrección (ITC-BT-07 y GUÍA-BT-19), reactancia por encima de 120 mm² (Guía, Anexo 2), regla de los
-// fusibles (GUÍA-BT-22) y límites con transformador propio (ITC-BT-19).
+// fusibles (GUÍA-BT-22) y límites con transformador propio (ITC-BT-19). El mismo día, para las calculadoras nuevas:
+// puesta a tierra (ITC-BT-18, GUÍA-BT-18 y GUÍA-BT-26), condensadores (ITC-BT-43 y 48) y precio de la reactiva en
+// 2026 (CNMC), y canalizaciones y fibra de la ICT (RD 346/2011, Anexos II y III).
 export const NORMATIVE_VERSION = "0.7.0-revision-parcial";
 
 /**

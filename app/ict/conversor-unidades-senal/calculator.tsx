@@ -61,6 +61,7 @@ export function SignalUnitsCalculator() {
             unit={from}
             value={value}
             onChange={setValue}
+            signed={from !== "mW"}
             help="Nivel que quieres convertir. En decibelios puede ser negativo; en mW tiene que ser mayor que cero."
             warning={mustBePositive ? "La potencia en mW tiene que ser mayor que cero." : undefined}
           />
