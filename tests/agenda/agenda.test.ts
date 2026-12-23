@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { buildAlerts, urgencyFor } from "@/lib/agenda/avisos";
-import { loadAgenda, parseAgenda, saveAgenda, serializeAgenda, STORAGE_KEY } from "@/lib/agenda/almacen";
-import { addMonths, addYears, daysBetween, isIsoDate, relativeLabel, weekdayMondayFirst } from "@/lib/agenda/fechas";
+import { DAMAGED_COPY_KEY, loadAgenda, parseAgenda, saveAgenda, serializeAgenda, STORAGE_KEY } from "@/lib/agenda/almacen";
+import { addDays, addMonths, addYears, daysBetween, isIsoDate, relativeLabel, weekdayMondayFirst } from "@/lib/agenda/fechas";
 import { buildIcs, escapeIcsText, foldIcsLine } from "@/lib/agenda/ics";
 import { initialInspection, periodicInspection } from "@/lib/agenda/inspecciones";
-import { whatsappNumber } from "@/lib/agenda/mensajes";
+import { greetingFor, whatsappNumber } from "@/lib/agenda/mensajes";
 import { emptyAgenda, type AgendaData, type Installation } from "@/lib/agenda/tipos";
 
 function installation(overrides: Partial<Installation> = {}): Installation {
@@ -41,6 +41,12 @@ describe("fechas", () => {
     expect(weekdayMondayFirst("2026-12-15")).toBe(1); // martes
     expect(relativeLabel("2026-12-16", "2026-12-15")).toBe("mañana");
     expect(relativeLabel("2026-12-05", "2026-12-15")).toBe("hace 10 días");
+  });
+  it("nunca dice «1 meses» ni «1 años»", () => {
+    expect(relativeLabel("2027-01-29", "2026-12-15")).toBe("en 45 días");
+    expect(relativeLabel("2028-12-14", "2026-12-15")).toBe("en 2 años"); // 730 días justos
+    expect(relativeLabel("2031-12-15", "2026-12-15")).toBe("en 5 años");
+    for (let days = 2; days < 4000; days += 1) expect(relativeLabel(addDays("2026-12-15", days), "2026-12-15")).not.toMatch(/ 1 (días|meses|años)$/);
   });
 });
 
@@ -177,6 +183,20 @@ describe("guardado", () => {
     expect(store.has(STORAGE_KEY)).toBe(true);
     expect(loadAgenda(storage).data).toEqual(data);
   });
+  it("una ficha dañada no se lleva por delante las demás, y lo que había se aparta antes de guardar encima", () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const good = { id: "c1", name: "Ana", phone: "", email: "", idNumber: "", address: "", postalCode: "", town: "", province: "", notes: "", createdAt: "2026-12-15" };
+    const damaged = JSON.stringify({ version: 1, clients: [good, { id: "c2", name: "", createdAt: "ayer" }], installations: [installation()], appointments: "?" });
+    store.set(STORAGE_KEY, damaged);
+    const loaded = loadAgenda(storage);
+    expect(loaded.data.clients).toEqual([good]);
+    expect(loaded.data.installations).toHaveLength(1);
+    expect(loaded.error).toContain("Se ha recuperado el resto");
+    expect(saveAgenda(storage, loaded.data)).toBe(true);
+    expect(store.get(DAMAGED_COPY_KEY)).toBe(damaged);
+    expect(loadAgenda(storage)).toEqual({ data: loaded.data, error: null });
+  });
   it("rechaza archivos que no son de la agenda", () => {
     expect(parseAgenda("hola").ok).toBe(false);
     expect(parseAgenda('{"version":2}').ok).toBe(false);
@@ -190,6 +210,16 @@ describe("guardado", () => {
     const result = parseAgenda(text);
     expect(result.ok && result.data.installations).toEqual([]);
     expect(result.ok && result.data.appointments[0].clientId).toBeNull();
+  });
+});
+
+describe("saludo del mensaje al cliente", () => {
+  it("por su nombre si es una persona, sin nombre si es una comunidad o una empresa", () => {
+    expect(greetingFor("Ana Ruiz")).toBe("Hola, Ana.");
+    expect(greetingFor("Luisa")).toBe("Hola, Luisa.");
+    for (const name of ["Comunidad de Propietarios Mayor 3", "C.P. Alameda", "Bar Paco", "Reformas López, S.L.", "Talleres Gil S.A.", "Mayor 12"]) {
+      expect(greetingFor(name)).toBe("Hola.");
+    }
   });
 });
 
