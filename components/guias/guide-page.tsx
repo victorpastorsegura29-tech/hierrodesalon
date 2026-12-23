@@ -123,7 +123,7 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
 
       {faqs.length > 0 ? (
         <section aria-labelledby="preguntas-guia" className="mt-12 lg:mt-16">
-          <h2 id="preguntas-guia" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+          <h2 id="preguntas-guia" className="text-2xl font-extrabold text-foreground">
             Preguntas frecuentes
           </h2>
           <FaqList items={faqs} className="mt-4" />
@@ -132,7 +132,7 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
 
       {related.length > 0 ? (
         <section aria-labelledby="otras-guias" className="mt-12 lg:mt-16">
-          <h2 id="otras-guias" className="text-xl font-extrabold tracking-[-0.02em] text-foreground">
+          <h2 id="otras-guias" className="text-xl font-extrabold text-foreground">
             Más guías de {GUIDE_CATEGORY_NAMES[guide.category]}
           </h2>
           <GuideList items={related} className="mt-4" />

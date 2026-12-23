@@ -36,11 +36,11 @@ export function SegmentedField<T extends string>({ label, options, value, onChan
         className="relative grid rounded-control border-[1.5px] border-input bg-card p-[3px]"
         style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
       >
-        {/* Pastilla de tinta que se desliza hasta la opción elegida */}
+        {/* Marco que se desliza hasta la opción elegida */}
         {selectedIndex >= 0 ? (
           <span
             aria-hidden
-            className="pointer-events-none absolute top-[3px] bottom-[3px] left-[3px] rounded-thumb bg-primary transition-transform duration-200 ease-out"
+            className="pointer-events-none absolute top-[3px] bottom-[3px] left-[3px] rounded-thumb border-2 border-primary bg-primary-soft transition-transform duration-200 ease-out"
             style={{
               width: `calc((100% - 6px) / ${options.length})`,
               transform: `translateX(${selectedIndex * 100}%)`,
@@ -54,7 +54,7 @@ export function SegmentedField<T extends string>({ label, options, value, onChan
               key={option.value}
               className={cn(
                 "relative z-10 flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-thumb px-2 py-1 text-center text-[0.9375rem] leading-tight font-medium transition-colors duration-200 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
-                checked ? "text-primary-foreground" : "text-foreground hover:bg-muted",
+                checked ? "font-bold text-foreground" : "text-foreground hover:bg-muted",
               )}
             >
               <input
@@ -67,7 +67,7 @@ export function SegmentedField<T extends string>({ label, options, value, onChan
               />
               {option.label}
               {option.detail ? (
-                <span className={cn("font-mono text-xs", checked ? "text-primary-foreground/85" : "text-muted-foreground")}>
+                <span className={"font-mono text-xs font-medium text-muted-foreground"}>
                   {option.detail}
                 </span>
               ) : null}

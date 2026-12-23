@@ -12,20 +12,13 @@ async function check(browser, width) {
     page.on("pageerror", error => errors.push(error.message));
     const history = () => page.evaluate(() => JSON.parse(localStorage.getItem("instalacalc:historial:v1") || "[]"));
     await page.goto("/");
-    const quick = page.getByRole("navigation", { name: "Accesos rápidos" });
+    // Todas las herramientas están en el unifilar de la portada, también en el móvil.
+    const tools = page.getByRole("navigation", { name: "Herramientas", exact: true });
     await page.getByText("Tu primer plano propio en 3D con cuenta gratuita.").waitFor();
-    if (width < 1024) {
-      // En el móvil los accesos no salen (el visor 3D asoma en la primera pantalla): las cuatro entradas están en las tarjetas
-      assert.equal(await quick.isVisible(), false);
-      for (const href of ["/calculadoras", "/presupuesto", "/documentos", "/en-la-obra"]) {
-        await page.locator(`main a[href="${href}"]:visible`).first().waitFor();
-      }
-      await page.locator('main a[href="/calculadoras"]:visible').first().click();
-    } else {
-      await quick.getByRole("link", { name: "Memoria y boletín" }).waitFor();
-      assert.equal(await quick.getByRole("link").count(), 4);
-      await quick.getByRole("link", { name: "Calcular", exact: true }).click();
+    for (const href of ["/planos", "/presupuesto", "/documentos", "/en-la-obra"]) {
+      await tools.locator(`a[href="${href}"]:visible`).waitFor();
     }
+    await tools.locator('a[href="/calculadoras"]').click();
     const search = page.getByRole("searchbox", { name: "Buscar calculadora o herramienta" });
     await search.waitFor();
     assert.ok((await search.boundingBox()).y < 600);

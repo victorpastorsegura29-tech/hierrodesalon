@@ -12,6 +12,8 @@ interface CalculatorWorkspaceProps {
   inputs: unknown;
   origin?: "Ejemplo" | "Guardado" | "Datos recibidos";
   clearExample?: () => void;
+  /** Dibujo de la instalación con los datos de ahora, encima de los campos. */
+  figure?: ReactNode;
   /** Campos de datos de la calculadora. */
   form: ReactNode;
   /** Normalmente un <ResultPanel />. */
@@ -29,7 +31,7 @@ interface CalculatorWorkspaceProps {
  * Escritorio: datos a la izquierda y resultado fijo a la derecha.
  * Móvil: datos arriba y barra de resultado pegada abajo.
  */
-export function CalculatorWorkspace({ form, result, notice, detail, detailTitle = "Detalle", inputs, origin = "Ejemplo", clearExample }: CalculatorWorkspaceProps) {
+export function CalculatorWorkspace({ figure, form, result, notice, detail, detailTitle = "Detalle", inputs, origin = "Ejemplo", clearExample }: CalculatorWorkspaceProps) {
   const fields = useRef<HTMLDivElement>(null);
   const key = JSON.stringify(inputs);
   const [initial] = useState(key);
@@ -51,6 +53,7 @@ export function CalculatorWorkspace({ form, result, notice, detail, detailTitle 
       <div {...{ [WORKSPACE_ATTRIBUTE]: "" }} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] lg:gap-8">
         <div className="grid min-w-0 gap-6">
           {notice}
+          {figure}
           <Card className="p-4 sm:p-6">
             <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-x-2">
               <h2 className="label-instrument text-muted-foreground">{source === "Ejemplo" ? "Datos de ejemplo" : "Datos"}</h2>

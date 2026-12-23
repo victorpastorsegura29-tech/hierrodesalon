@@ -99,10 +99,10 @@ function useIsDesktop(): boolean {
  * en el escritorio deja sitio al sello a su derecha.
  */
 function valueSizeClass(text: string): string {
-  if (text.length > 9) return "text-xl lg:text-[1.75rem]";
-  if (text.length > 6) return "text-2xl lg:text-[2.25rem]";
-  if (text.length > 4) return "text-[2rem] lg:text-[3rem]";
-  return "text-[2rem] lg:text-[3.5rem]";
+  if (text.length > 9) return "text-2xl lg:text-[2.25rem]";
+  if (text.length > 6) return "text-[1.75rem] lg:text-[3rem]";
+  if (text.length > 4) return "text-[2.25rem] lg:text-[4rem]";
+  return "text-[2.25rem] lg:text-[4.75rem]";
 }
 
 /**
@@ -114,7 +114,7 @@ function valueSizeClass(text: string): string {
  *  - Móvil: la franja de arriba de la pantalla es una barra pegada abajo con
  *    la cifra y el sello; al tocarla se despliega hacia arriba.
  *
- * Gesto de la casa cada vez que sale un resultado: una línea flúor recorre la
+ * Gesto de la casa cada vez que sale un resultado: una línea azul recorre la
  * pantalla, la cifra cuenta hasta el valor nuevo, la barra se llena, el sello
  * cae si cambia el estado y, si cumple, el contacto del logo se cierra. El
  * resultado se escribe al instante y la animación va detrás.
@@ -275,9 +275,9 @@ export function ResultPanel({
           !expanded && "max-lg:translate-y-[calc(100%-5.25rem-env(safe-area-inset-bottom))]",
         )}
       >
-        <div className="max-h-[86dvh] overflow-y-auto overscroll-contain rounded-t-[20px] border border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-raised lg:max-h-[calc(100dvh-7.5rem)] lg:rounded-card lg:pb-0 lg:shadow-none">
+        <div className="max-h-[86dvh] overflow-y-auto overscroll-contain rounded-t-xl border border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-raised lg:max-h-[calc(100dvh-7.5rem)] lg:rounded-card lg:pb-0 lg:shadow-none">
           {/* Pantalla oscura del resultado: oscura en los dos temas */}
-          <div data-theme="dark" className="screen-corners relative overflow-hidden bg-display text-on-display">
+          <div data-theme="dark" className="relative overflow-hidden bg-display text-on-display">
             <span
               key={gesture.traceRun}
               aria-hidden
@@ -302,8 +302,8 @@ export function ResultPanel({
                 >
                   {result ? result.label : "Resultado"}
                 </p>
-                <p className="mt-0.5 flex min-w-0 items-baseline gap-1.5 font-mono font-bold text-on-display lg:mt-3" aria-live="off">
-                  <span className={cn("truncate leading-[0.95] tracking-[-0.045em]", valueSizeClass(finalValueText))} aria-hidden>
+                <p className="mt-0.5 flex min-w-0 items-baseline gap-1.5 text-display font-extrabold text-on-display tabular-nums lg:mt-3" aria-live="off">
+                  <span className={cn("truncate leading-[0.95]", valueSizeClass(finalValueText))} aria-hidden>
                     {valueText}
                   </span>
                   {result ? (
@@ -339,7 +339,7 @@ export function ResultPanel({
                 aria-expanded={expanded}
                 aria-controls={`${screenId} ${actionsId}`}
                 onClick={() => setExpanded((value) => !value)}
-                className="absolute inset-0 rounded-t-[20px] lg:hidden"
+                className="absolute inset-0 rounded-t-xl lg:hidden"
               >
                 <span className="sr-only">{expanded ? "Ocultar el detalle del resultado" : "Ver el detalle del resultado"}</span>
               </button>

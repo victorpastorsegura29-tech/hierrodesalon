@@ -44,7 +44,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         className="pointer-events-none fixed inset-x-0 bottom-28 z-50 flex justify-center px-4 lg:bottom-8"
       >
         {toast ? (
-          // Pantalla oscura en los dos temas, para que el icono flúor se vea siempre
+          // Pantalla oscura en los dos temas, para que el icono azul se vea siempre
           <div
             key={toast.id}
             data-theme="dark"

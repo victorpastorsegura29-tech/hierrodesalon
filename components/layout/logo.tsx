@@ -14,7 +14,7 @@ const DOT_RADIUS = 7;
 
 /**
  * Símbolo de la marca. Los colores salen de las variables --logo-* de
- * app/globals.css: caja de tinta con punto flúor en claro y caja flúor con
+ * app/globals.css: caja de tinta con punto azul en claro y caja azul con
  * trazo de tinta sobre oscuro (también en el pie, que siempre es oscuro).
  *
  * La cuchilla se dibuja tumbada y se abre con CSS (.logo-blade), para poder

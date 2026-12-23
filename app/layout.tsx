@@ -8,24 +8,23 @@ import { siteConfig } from "@/config/sitio";
 import "./globals.css";
 
 // Tipografías servidas desde la propia web (sin peticiones a Google).
-// Archivo para los titulares, Inter para los textos y JetBrains Mono para
-// cifras y resultados. Cómo se han preparado los archivos: app/fonts/LEEME.md.
-const archivo = localFont({
-  src: "./fonts/archivo-latin.woff2",
-  variable: "--font-archivo",
-  weight: "500 900",
+// Sofia Sans Condensed para titulares y cifras grandes, Atkinson Hyperlegible
+// para textos y datos, y JetBrains Mono para las fórmulas de las
+// explicaciones. Cómo se han preparado los archivos: app/fonts/LEEME.md.
+const sofia = localFont({
+  src: "./fonts/sofia-condensed-latin.woff2",
+  variable: "--font-sofia",
+  weight: "600 900",
   display: "swap",
-  // La fuente de reserva es propia («Archivo reserva», en app/globals.css),
+  // La fuente de reserva es propia («Sofia reserva», en app/globals.css),
   // ajustada al ancho de los titulares para que nada salte al cargar.
   adjustFontFallback: false,
-  // El archivo lleva también el eje de ancho: los titulares van al 88 %.
-  declarations: [{ prop: "font-stretch", value: "85% 100%" }],
 });
 
-const inter = localFont({
-  src: "./fonts/inter-latin.woff2",
-  variable: "--font-inter",
-  weight: "100 900",
+const atkinson = localFont({
+  src: "./fonts/atkinson-next-latin.woff2",
+  variable: "--font-atkinson",
+  weight: "200 800",
   display: "swap",
 });
 
@@ -34,7 +33,7 @@ const jetbrainsMono = localFont({
   variable: "--font-jetbrains",
   weight: "100 800",
   display: "swap",
-  preload: false, // no bloquea la carga: solo se usa en cifras
+  preload: false, // no bloquea la carga: solo se usa en fórmulas
 });
 
 // Letras griegas y símbolos de fórmula (γ, Ω, φ, Δ, ≤, ≥, √, →...), que no
@@ -73,7 +72,7 @@ const jetbrainsMonoTechnical = localFont({
   ],
 });
 
-const fontVariables = [archivo, inter, jetbrainsMono, interTechnical, jetbrainsMonoTechnical]
+const fontVariables = [sofia, atkinson, jetbrainsMono, interTechnical, jetbrainsMonoTechnical]
   .map((font) => font.variable)
   .join(" ");
 
@@ -109,8 +108,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f4f5f0" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b0d0c" },
+    { media: "(prefers-color-scheme: light)", color: "#e8eced" },
+    { media: "(prefers-color-scheme: dark)", color: "#17100c" },
   ],
 };
 

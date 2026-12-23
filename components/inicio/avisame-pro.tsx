@@ -76,7 +76,7 @@ export function AvisamePro({ className }: { className?: string }) {
             <BellRing aria-hidden className="size-4" />
             Planes de pago
           </p>
-          <h2 id={`${id}-title`} className="mt-2 text-2xl font-extrabold tracking-[-0.02em] text-balance text-foreground">
+          <h2 id={`${id}-title`} className="mt-2 text-2xl font-extrabold text-balance text-foreground">
             Avísame cuando salga Pro
           </h2>
           <p className="mt-3 max-w-xl text-lg leading-relaxed text-pretty text-muted-foreground">

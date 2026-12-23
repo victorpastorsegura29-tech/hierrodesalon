@@ -5,7 +5,6 @@ import { NormSources } from "@/components/confianza/norm-sources";
 import { NormTag } from "@/components/confianza/norm-tag";
 import { ToolStructuredData, type Breadcrumb } from "@/components/confianza/tool-structured-data";
 import { CalculatorCard, calculatorTransitionName } from "@/components/inicio/calculator-card";
-import { CalculatorIcon } from "@/components/inicio/calculator-icon";
 import { GuideList } from "@/components/guias/guide-page";
 import { FaqList } from "@/components/inicio/faq-list";
 import { NextSteps, type NextStep } from "@/components/inicio/next-steps";
@@ -96,15 +95,8 @@ export function CalculatorPage({
       </nav>
 
       <header className={cn("mt-2 mb-6 max-w-3xl lg:mb-8", compactOnMobile && "max-sm:mt-0 max-sm:mb-4")}>
-        {entry ? (
-          <ViewTransition name={calculatorTransitionName(entry, "icon")} share="calc-morph" default="none">
-            <span className="mb-4 flex size-12 items-center justify-center rounded-control bg-muted text-foreground">
-              <CalculatorIcon name={entry.icon} className="size-6" />
-            </span>
-          </ViewTransition>
-        ) : null}
         <ViewTransition name={entry ? calculatorTransitionName(entry, "title") : undefined} share="calc-morph" default="none">
-          <h1 className={cn("w-fit text-[clamp(2rem,4vw,3rem)] leading-[1.02] font-extrabold text-balance text-foreground", compactOnMobile && "max-sm:text-[1.5rem] max-sm:leading-tight")}>
+          <h1 className={cn("w-fit text-[clamp(2.375rem,5vw,3.75rem)] leading-[0.95] font-extrabold text-balance text-foreground", compactOnMobile && "max-sm:text-[2rem]")}>
             {title}
           </h1>
         </ViewTransition>
@@ -119,7 +111,7 @@ export function CalculatorPage({
 
       {faqs.length > 0 ? (
         <section aria-labelledby="preguntas-calculadora" className="mt-12 lg:mt-16">
-          <h2 id="preguntas-calculadora" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+          <h2 id="preguntas-calculadora" className="text-2xl font-extrabold text-foreground">
             Preguntas frecuentes
           </h2>
           <FaqList items={faqs} className="mt-4" />
@@ -130,7 +122,7 @@ export function CalculatorPage({
 
       {guides.length > 0 ? (
         <section aria-labelledby="guias-calculadora" className="mt-12 lg:mt-16">
-          <h2 id="guias-calculadora" className="text-xl font-extrabold tracking-[-0.02em] text-foreground">
+          <h2 id="guias-calculadora" className="text-xl font-extrabold text-foreground">
             Guías con casos resueltos
           </h2>
           <GuideList items={guides} className="mt-4" />
@@ -139,7 +131,7 @@ export function CalculatorPage({
 
       {related.length > 0 ? (
         <section aria-labelledby="relacionadas" className="mt-12 lg:mt-16">
-          <h2 id="relacionadas" className="text-xl font-extrabold tracking-[-0.02em] text-foreground">
+          <h2 id="relacionadas" className="text-xl font-extrabold text-foreground">
             Calculadoras relacionadas
           </h2>
           <ul className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">

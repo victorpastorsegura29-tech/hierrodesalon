@@ -45,7 +45,7 @@ const finalState: DemoState = {
  * Demostración en bucle de la portada, como en la lámina: formulario claro
  * arriba y pantalla oscura abajo. Los campos se rellenan solos, la pastilla
  * del selector se desliza hasta la sección y el resultado sale con el gesto de
- * la casa: la línea flúor recorre la pantalla, la cifra cuenta, la barra se
+ * la casa: la línea azul recorre la pantalla, la cifra cuenta, la barra se
  * llena y el sello CUMPLE cae.
  *
  * Es decorativa (los lectores de pantalla reciben una descripción breve) y se
@@ -143,7 +143,7 @@ export function HeroDemo({ className }: { className?: string }) {
         {/* Formulario claro */}
         <div className="grid gap-3.5 px-[18px] pt-[18px] pb-5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5">
-            <p className="text-display text-[1.0625rem] leading-tight font-bold tracking-[-0.01em] text-foreground [font-stretch:92%]">
+            <p className="text-display text-[1.0625rem] leading-tight font-bold text-foreground [font-stretch:92%]">
               Caída de tensión
             </p>
             <p className="label-instrument text-muted-foreground">Monofásica {demo.voltageV} V · cobre · PVC</p>
@@ -199,7 +199,7 @@ export function HeroDemo({ className }: { className?: string }) {
         {/* Pantalla oscura del resultado */}
         <div
           data-theme="dark"
-          className="screen-corners relative overflow-hidden border-t border-display-line bg-display px-5 pt-5 pb-[18px] text-on-display"
+          className="relative overflow-hidden border-t border-display-line bg-display px-5 pt-5 pb-[18px] text-on-display"
         >
           <span key={gesture.traceRun} className={cn("display-trace", gesture.traceRun > 0 && "is-running")} />
           <p className="label-instrument text-on-display-muted">Caída de tensión · {demo.norm}</p>
@@ -207,7 +207,7 @@ export function HeroDemo({ className }: { className?: string }) {
           <div className="mt-3.5 mb-4 flex min-h-[3.75rem] items-end justify-between gap-3">
             <p
               className={cn(
-                "font-mono text-[3.25rem] leading-[0.9] font-bold tracking-[-0.045em] transition-opacity duration-200 sm:text-[3.875rem]",
+                "font-mono text-[3.25rem] leading-[0.9] font-bold transition-opacity duration-200 sm:text-[3.875rem]",
                 done ? "opacity-100" : "opacity-30",
               )}
             >

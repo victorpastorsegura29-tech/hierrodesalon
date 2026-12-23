@@ -1,47 +1,53 @@
 import type { Metadata } from "next";
-import { BookOpenCheck, EyeOff, ListChecks, UserX } from "lucide-react";
+import Link from "next/link";
 import { JsonLd } from "@/components/confianza/json-ld";
+import { VoltageLine } from "@/components/esquemas/voltage-line";
 import { RecentCalcsStrip } from "@/components/historial/saved-list";
+import { homeImages } from "@/components/inicio/home-images";
 import { Hero } from "@/components/inicio/hero";
 import { ContinueWork } from "@/components/inicio/continue-work";
 import { Section } from "@/components/inicio/section";
-import { StartHere } from "@/components/inicio/start-here";
-import { Reveal } from "@/components/ui/reveal";
+import { ToolDiagram } from "@/components/inicio/tool-diagram";
 import { siteConfig } from "@/config/sitio";
+import { GUIDES_PATH, guidePath, guides } from "@/content/guias/guias";
+import { calculateVoltageDrop } from "@/lib/calc/caida-tension";
+import { formatNumber } from "@/lib/formato";
+import { exampleTakeoffs } from "@/lib/planos/medicion-portada";
 
 export const metadata: Metadata = {
-  title: { absolute: `${siteConfig.name} · Planos, memorias y cálculos para instaladores` },
+  title: { absolute: `Memoria técnica, planos y cálculos REBT | ${siteConfig.name}` },
   description: siteConfig.description,
   alternates: { canonical: "/" },
 };
 
-const trustPoints = [
-  {
-    icon: BookOpenCheck,
-    title: "Normativa a la vista",
-    text: "Cada herramienta indica la norma y el artículo en que se basa.",
-  },
-  {
-    icon: ListChecks,
-    title: "Paso a paso completo",
-    text: "Fórmula y valores sustituidos, para que compruebes el cálculo.",
-  },
-  {
-    icon: UserX,
-    title: "Sin registro",
-    text: "Usa las calculadoras y prueba los planos de ejemplo sin cuenta.",
-  },
-  {
-    icon: EyeOff,
-    title: "Sin publicidad",
-    text: "Ni anuncios ni venta de datos a terceros.",
-  },
+/** El ejemplo de la portada: los mismos datos con los que se abre la calculadora. */
+const example = { lengthM: 25, sectionMm2: 2.5 };
+const drop = calculateVoltageDrop({
+  lineType: "singlePhase",
+  load: { kind: "power", powerW: 3000 },
+  ...example,
+  material: "copper",
+  insulation: "PVC",
+  stretch: "dwelling",
+});
+
+/** Guías enlazadas desde la portada. */
+const FEATURED_GUIDES = [
+  "circuitos-vivienda-electrificacion-basica-elevada",
+  "caida-de-tension-cable-2-5-mm2",
+  "cuadro-electrico-vivienda-que-lleva",
+  "longitud-maxima-cable-segun-seccion",
+  "inspeccion-periodica-instalacion-electrica",
+  "punto-de-recarga-coche-electrico-garaje",
 ];
+const featuredGuides = FEATURED_GUIDES.flatMap((slug) => guides.filter((guide) => guide.slug === slug));
+
+const textLink = "inline-flex min-h-11 items-center font-semibold text-primary-text underline underline-offset-4";
 
 /**
- * Portada corta: qué es la web y para quién, por qué fiarse y por dónde
- * empezar. Cada apartado (calculadoras, en la obra, precios, preguntas) vive
- * en su propia página; aquí solo se enseña y se enlaza.
+ * Portada corta: el plano de ejemplo con su medición, el índice de herramientas
+ * en forma de unifilar y dos muestras de lo que sale (la memoria y un cálculo).
+ * Cada apartado vive en su propia página; aquí solo se enseña y se enlaza.
  */
 export default function HomePage() {
   return (
@@ -67,35 +73,78 @@ export default function HomePage() {
         }}
       />
       <ContinueWork compact />
-      <Hero />
+      <Hero takeoffs={exampleTakeoffs()} />
 
       {/* Solo aparece si ya hay cálculos guardados en este dispositivo */}
       <RecentCalcsStrip />
 
-      {/* Motivos de confianza: solo afirmaciones comprobables */}
-      <section aria-label="Por qué fiarte" className="border-y border-border bg-card">
-        <ul className="mx-auto grid max-w-6xl grid-cols-2 gap-x-4 gap-y-5 px-4 py-6 sm:gap-x-8 sm:gap-y-6 sm:px-6 sm:py-8 lg:grid-cols-4">
-          {trustPoints.map((point, index) => (
-            <Reveal as="li" key={point.title} delay={index * 60} className="flex flex-col items-start gap-2 sm:flex-row sm:gap-3">
-              <span className="flex size-9 shrink-0 sm:size-10 items-center justify-center rounded-control bg-muted text-foreground">
-                <point.icon aria-hidden className="size-5" />
-              </span>
-              <div>
-                <p className="text-sm font-semibold text-foreground sm:text-[0.9375rem]">{point.title}</p>
-                <p className="mt-0.5 text-[0.8125rem] leading-snug text-muted-foreground sm:text-sm">{point.text}</p>
-              </div>
-            </Reveal>
-          ))}
-        </ul>
+      <Section id="por-donde-empezar" title="Elige lo que necesitas hoy" className="pt-2 sm:pt-4 lg:pt-6">
+        <ToolDiagram />
+      </Section>
+
+      {/* La memoria: dos hojas de verdad, hechas con la web */}
+      <section aria-labelledby="memoria-titulo" className="overflow-hidden bg-card">
+        <div className="mx-auto grid max-w-6xl items-center gap-x-14 px-4 sm:px-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          <div className="pt-12 pb-8 lg:py-20">
+            <h2 id="memoria-titulo" className="text-[2.5rem] leading-[0.95] font-extrabold text-balance sm:text-5xl">La memoria sale rellena</h2>
+            <p className="mt-4 max-w-[30rem] text-[1.0625rem] leading-relaxed text-pretty text-muted-foreground">
+              Los circuitos medidos en el plano pasan a la memoria técnica de diseño, con el esquema unifilar y los cálculos
+              justificativos. En quince comunidades va sobre su impreso oficial y, en las demás, sobre el modelo general de la ITC-BT-04.
+            </p>
+            <Link href="/documentos" className={textLink + " mt-3"}>Hacer una memoria</Link>
+          </div>
+          <div className="relative h-72 sm:h-96 lg:h-full lg:min-h-[30rem]">
+            {/* eslint-disable-next-line @next/next/no-img-element -- web estática: las imágenes ya van optimizadas en /public */}
+            <img {...homeImages.reportCover} alt="Primera hoja de una memoria técnica de diseño hecha con la web, con titular, emplazamiento y circuitos" loading="lazy" decoding="async"
+              className="absolute top-2 left-0 w-[74%] max-w-md border border-border lg:top-14" />
+            {/* eslint-disable-next-line @next/next/no-img-element -- web estática: las imágenes ya van optimizadas en /public */}
+            <img {...homeImages.singleLine} alt="Esquema unifilar de esa misma memoria" loading="lazy" decoding="async"
+              className="absolute top-32 right-0 w-[62%] max-w-sm border border-border shadow-raised sm:top-44 lg:top-60" />
+          </div>
+        </div>
       </section>
 
-      <Section
-        id="por-donde-empezar"
-        title="Elige lo que necesitas hoy"
-        intro="Cada herramienta tiene su página. Empieza por el plano, por la memoria o por un solo cálculo."
-      >
-        <StartHere />
-      </Section>
+      {/* Un cálculo entero: el dibujo, la cuenta y la norma */}
+      <section aria-labelledby="calculo-titulo" className="py-12 sm:py-16 lg:py-24">
+        <div className="mx-auto grid max-w-6xl gap-x-14 gap-y-8 px-4 sm:px-6 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
+          <div className="min-w-0 lg:order-1">
+            <h2 id="calculo-titulo" className="text-[2.5rem] leading-[0.95] font-extrabold text-balance sm:text-5xl">La cuenta, a la vista</h2>
+            <p className="mt-4 max-w-[30rem] text-[1.0625rem] leading-relaxed text-pretty text-muted-foreground">
+              Cada calculadora enseña la fórmula con tus valores y el artículo del que sale el límite, para que puedas repetirla a mano.
+              Este es un circuito de vivienda de 3.000 W a 25 m del cuadro.
+            </p>
+            <Link href="/electricidad/caida-de-tension" className={textLink + " mt-3"}>Calcular una caída de tensión</Link>
+          </div>
+          <div className="min-w-0">
+            <VoltageLine data={{ ...example, voltageV: drop.voltageV, dropPercent: drop.dropPercent, limitPercent: drop.limit!.value, status: drop.status }} />
+            <ol className="mt-6 grid gap-3 border-t border-border pt-4">
+              {drop.steps.slice(1, 4).map((step) => (
+                <li key={step.title}>
+                  <p className="text-sm text-muted-foreground">{step.title}</p>
+                  <p className="leading-snug font-semibold tabular-nums">{step.substitution}{step.formula.includes("≤") ? "" : ` = ${step.result}`}</p>
+                </li>
+              ))}
+            </ol>
+            <p className="mt-3 font-bold text-ok-text">Cumple con {formatNumber(drop.limit!.value - drop.dropPercent, 2)} puntos de margen.</p>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="guias-titulo" className="border-t border-border pt-10 pb-14 sm:pt-14 lg:pb-20">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <h2 id="guias-titulo" className="text-3xl leading-none font-extrabold sm:text-4xl">Dudas de obra, resueltas con un caso</h2>
+          <ul className="mt-5 grid gap-x-12 md:grid-cols-2">
+            {featuredGuides.map((guide) => (
+              <li key={guide.slug} className="border-b border-border">
+                <Link href={guidePath(guide)} className="flex min-h-14 items-center py-2.5 text-[1.0625rem] leading-snug underline-offset-4 hover:text-primary-text hover:underline">
+                  {guide.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <Link href={GUIDES_PATH} className={textLink + " mt-3"}>Ver las {guides.length} guías</Link>
+        </div>
+      </section>
     </>
   );
 }

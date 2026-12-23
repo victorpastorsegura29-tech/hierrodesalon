@@ -19,7 +19,7 @@ export function PricingCards({ className }: { className?: string }) {
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {plans.map((plan, index) => (
           <Reveal as="li" key={plan.id} delay={Math.min(index, 4) * 60} className="grid">
-            {/* El plan recomendado va en una tarjeta de tinta con una etiqueta flúor; los demás, con borde fino */}
+            {/* El plan recomendado va en una tarjeta de tinta con una etiqueta azul; los demás, con borde fino */}
             <div
               data-theme={plan.highlighted ? "dark" : undefined}
               className={cn(
@@ -135,7 +135,7 @@ function PlanPriceBlock({ plan }: { plan: Plan }) {
       ) : null}
       <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
         {plan.packOptions ? <span className="text-sm text-muted-foreground">desde</span> : null}
-        <span className="font-mono text-[2rem] leading-none font-bold tracking-[-0.03em] text-foreground">
+        <span className="font-mono text-[2rem] leading-none font-bold text-foreground">
           {formatPrice(price.monthly)}
         </span>
         {onOffer ? (

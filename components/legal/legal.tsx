@@ -33,7 +33,7 @@ export function Strong({ children }: { children: ReactNode }) {
 export function LegalSection({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
     <section id={id} className="scroll-mt-24">
-      <h2 className="text-xl font-extrabold tracking-[-0.02em] text-foreground">{title}</h2>
+      <h2 className="text-xl font-extrabold text-foreground">{title}</h2>
       <div className="mt-3 grid gap-3 text-base leading-relaxed text-pretty text-muted-foreground">{children}</div>
     </section>
   );

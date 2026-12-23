@@ -23,7 +23,7 @@ export function NextSteps({ steps, guides = [], className }: { steps: NextStep[]
     <div className={cn("grid gap-12 lg:gap-16", className)}>
       {steps.length > 0 ? (
         <section aria-labelledby="siguiente-paso">
-          <h2 id="siguiente-paso" className="text-xl font-extrabold tracking-[-0.02em] text-foreground">
+          <h2 id="siguiente-paso" className="text-xl font-extrabold text-foreground">
             Siguiente paso
           </h2>
           <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -46,7 +46,7 @@ export function NextSteps({ steps, guides = [], className }: { steps: NextStep[]
       ) : null}
       {guides.length > 0 ? (
         <section aria-labelledby="guias-relacionadas">
-          <h2 id="guias-relacionadas" className="text-xl font-extrabold tracking-[-0.02em] text-foreground">
+          <h2 id="guias-relacionadas" className="text-xl font-extrabold text-foreground">
             Guías relacionadas
           </h2>
           <GuideList items={guides} className="mt-4" />

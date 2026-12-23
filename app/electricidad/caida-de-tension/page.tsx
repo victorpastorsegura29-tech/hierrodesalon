@@ -26,6 +26,7 @@ export default function VoltageDropPage() {
       description={description}
       norm="REBT · ITC-BT-19 · ITC-BT-15 · ITC-BT-14"
       path={path}
+      compactOnMobile
       breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/calculadoras", label: "Calculadoras" }, { href: "/electricidad", label: "Electricidad" }, { label: entry.name }]}
       content={<VoltageDropContent />}
       faqs={voltageDropFaqs}

@@ -54,7 +54,7 @@ export function CategoryChooser() {
                 </span>
                 <NormTag className="max-sm:hidden">{info.norm}</NormTag>
               </div>
-              <h2 className="mt-3 text-[1.0625rem] leading-[1.15] font-extrabold tracking-[-0.02em] text-balance text-foreground sm:mt-5 sm:text-[1.5rem] sm:leading-[1.1]">
+              <h2 className="mt-3 text-[1.0625rem] leading-[1.15] font-extrabold text-balance text-foreground sm:mt-5 sm:text-[1.5rem] sm:leading-[1.1]">
                 {choice.title}
               </h2>
               <p className="mt-1.5 text-[0.8125rem] leading-snug text-pretty text-muted-foreground sm:mt-2 sm:text-base sm:leading-relaxed">

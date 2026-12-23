@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
+import { VoltageLine, type VoltageLineData } from "@/components/esquemas/voltage-line";
 import { FromQuery } from "@/components/calculadora/from-query";
 import { PrefillNotice } from "@/components/calculadora/prefill-notice";
 import { NumberField } from "@/components/calculadora/number-field";
@@ -236,6 +237,17 @@ export function VoltageDropCalculator({
     }
   }
 
+  // La línea dibujada. Al buscar los metros o la potencia, el cable llega justo al límite.
+  let line: VoltageLineData | null = null;
+  if (result && sectionMm2 !== null) {
+    if ("dropPercent" in result) {
+      line = lengthM === null ? null : { voltageV: result.voltageV, dropPercent: result.dropPercent, limitPercent: VOLTAGE_DROP_LIMITS[stretch].percent, lengthM, sectionMm2, status: result.status };
+    } else {
+      const reach = "maxLengthM" in result ? result.maxLengthM : lengthM;
+      line = reach === null ? null : { voltageV: result.voltageV, dropPercent: result.limitPercent, limitPercent: result.limitPercent, lengthM: Math.round(reach * 10) / 10, sectionMm2, status: "limite" };
+    }
+  }
+
   // Para volver a abrir el cálculo desde «Guardados» con los mismos datos
   const reopenQuery = [
     savedLineQuery({
@@ -302,6 +314,7 @@ export function VoltageDropCalculator({
           <PrefillNotice prefill={prefill} missingLength={question !== "length" && length.trim() === ""} />
         ) : undefined
       }
+      figure={<VoltageLine data={line} />}
       form={
         <>
           <SegmentedField

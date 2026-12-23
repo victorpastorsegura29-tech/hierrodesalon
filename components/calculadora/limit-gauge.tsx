@@ -23,7 +23,7 @@ function niceCeil(value: number): number {
 
 /**
  * Barra del resultado que lo compara con el límite de la norma, para la
- * pantalla oscura: el límite va marcado en flúor y la escala lleva marcas
+ * pantalla oscura: el límite va marcado en azul y la escala lleva marcas
  * como la de un medidor. La barra crece con `transform: scaleX` en 420 ms,
  * 120 ms después de que cambie la cifra.
  */
@@ -61,7 +61,7 @@ export function LimitGauge({ value, limit, unit, decimals, status, className }: 
 
       <div
         aria-hidden
-        className="relative mt-[7px] flex justify-between font-mono text-[0.65625rem] leading-none tracking-[0.08em] text-on-display-muted uppercase"
+        className="relative mt-[7px] flex justify-between text-xs leading-none text-on-display-muted tabular-nums"
       >
         <span>0</span>
         <span

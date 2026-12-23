@@ -21,7 +21,7 @@ export function CalculatorGrid({ category, withHeading = false }: CalculatorGrid
       {withHeading ? (
         <Reveal className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="flex flex-wrap items-center gap-3">
-            <h3 className="text-xl font-extrabold tracking-[-0.02em] text-foreground">{info.name}</h3>
+            <h3 className="text-xl font-extrabold text-foreground">{info.name}</h3>
             <NormTag>{info.norm}</NormTag>
           </div>
           <Link
