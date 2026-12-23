@@ -152,6 +152,7 @@ function buildBaseArticles(): BaseArticle[] {
 
   for (const rating of MAIN_RATINGS) add(`main:${rating}`, "board", `Interruptor general automático (IGA) de ${rating} A`, "ud");
   add("rcd", "board", "Interruptor diferencial 2P 40 A 30 mA", "ud");
+  add("rcd:63", "board", "Interruptor diferencial 2P 63 A 30 mA", "ud");
   add("base-rcd-si", "board", "Interruptor diferencial 2P 40 A 30 mA superinmunizado", "ud");
   add("base-rcd-4p", "board", "Interruptor diferencial 4P 40 A 30 mA", "ud");
   for (const rating of BREAKER_RATINGS) add(`breaker:${rating}`, "board", `Interruptor automático 1P+N de ${rating} A`, "ud");

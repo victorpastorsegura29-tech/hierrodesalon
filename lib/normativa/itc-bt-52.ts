@@ -56,6 +56,10 @@ export const COLLECTIVE_EV_STEPS: readonly EvPowerStep[] = [
  */
 export const REFERENCE_STATION_POWER_W = 3680;
 
+/** Interruptor automático del circuito de esa estación (ITC-BT-52, apdo. 3.1, tabla 1: monofásica de 3.680 W), en A. */
+export const REFERENCE_STATION_BREAKER_A =
+  DWELLING_EV_STEPS.find((step) => step.supply === "singlePhase" && step.powerW === REFERENCE_STATION_POWER_W)?.breakerA ?? 16;
+
 /** Potencia instalada máxima de un C13 monofásico, en W (evita desequilibrios). ITC-BT-52, apdo. 3.1. */
 export const SINGLE_PHASE_C13_MAX_W = 9200;
 

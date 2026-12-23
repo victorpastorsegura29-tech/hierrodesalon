@@ -84,6 +84,7 @@ import {
   BUDGET_STORAGE_KEY,
   BUDGET_UNITS,
   budgetChapterName,
+  budgetGaps,
   buildBudget,
   defaultPrice,
   deliverableBudget,
@@ -265,6 +266,7 @@ function Editor() {
   const { settings, extract } = budget;
   const manual = extract === null;
   const totals = useMemo(() => buildBudget(extract, settings), [extract, settings]);
+  const gaps = extract ? budgetGaps(extract) : [];
   const signed = isSigned(budget);
   const budgets = useMemo(() => onlyBudgets(list), [list]);
   const templates = useMemo(() => templatesIn(list), [list]);
@@ -739,7 +741,8 @@ function Editor() {
           {extract.files.join(", ")} · {formatNumber(extract.areaM2, 2)} m² · {extract.circuits.length} circuitos
           {extract.copies > 1 ? ` · se repite ${extract.copies} veces (el presupuesto es de una)` : ""}. Las cantidades salen del plano con un margen del{" "}
           {formatNumber(extract.marginPercent, 0)} %; puedes cambiarlas. Los precios son sin IVA y salen de tu catálogo; los de partida son orientativos. Pon los
-          tuyos o elige el material de cada partida, y valdrán también para los presupuestos siguientes.{" "}
+          tuyos o elige el material de cada partida, y valdrán también para los presupuestos siguientes.
+          {gaps.length > 0 ? ` No están en las partidas: ${gaps.join("; ")}. Añádelo si entra en la obra.` : ""}{" "}
           <Link href="/planos" className="font-semibold text-primary-text underline underline-offset-2">
             Medir otro plano
           </Link>

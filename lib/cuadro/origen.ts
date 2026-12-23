@@ -19,10 +19,10 @@ import {
   NOMINAL_VOLTAGE,
   type DwellingCircuitCode,
 } from "@/lib/normativa/rebt";
-import { DWELLING_EV_STEPS, EV_MIN_SECTION_MM2, REFERENCE_STATION_POWER_W } from "@/lib/normativa/itc-bt-52";
+import { EV_MIN_SECTION_MM2, REFERENCE_STATION_BREAKER_A } from "@/lib/normativa/itc-bt-52";
 import { roomMinimum, type DwellingRoomKind } from "@/lib/normativa/itc-bt-25";
 import { determineGrade, GRADE_CONDITION_LABELS } from "@/lib/calc/grado-electrificacion";
-import { assignDwellingRcds, CONFLICTIVE_DWELLING_CODES } from "@/lib/documentos/expediente";
+import { assignDwellingRcds, CONFLICTIVE_DWELLING_CODES } from "@/lib/calc/reparto-diferenciales";
 import { nextBreaker } from "@/lib/presupuesto/presupuesto";
 import type { PlanExtract } from "@/lib/planos/extracto";
 import { defaultRcdRating, type CircuitBase, type PanelCircuit, type PanelSetup } from "./modelo";
@@ -85,7 +85,7 @@ export function dwellingMinimums(rooms: readonly RoomEntry[]): { light: number; 
 const SPLIT_C4 = { breakerA: 16, sectionMm2: 2.5, conduitMm: 20 } as const;
 /** Recarga de coche: el PIA del punto de 3.680 W de referencia y la sección mínima de cobre (ITC-BT-52). El tubo de 20 mm es criterio. */
 const EV_CIRCUIT = {
-  breakerA: DWELLING_EV_STEPS.find((step) => step.supply === "singlePhase" && step.powerW === REFERENCE_STATION_POWER_W)?.breakerA ?? 16,
+  breakerA: REFERENCE_STATION_BREAKER_A,
   sectionMm2: EV_MIN_SECTION_MM2.copper,
   conduitMm: 20,
 } as const;
