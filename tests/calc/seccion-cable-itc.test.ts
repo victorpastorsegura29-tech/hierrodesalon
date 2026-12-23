@@ -259,7 +259,7 @@ describe("calculateCableSection · ejemplos con la tabla 1 de la ITC-BT-19", () 
 
 describe("calculateCableSection · lo que la tabla 1 no cubre", () => {
   it("aluminio al aire: no está en ninguna tabla gratuita", () => {
-    const outcome = failure({ ...dwelling, material: "aluminium" });
+    const outcome = failure({ ...dwelling, stretch: "otherPower", material: "aluminium" });
     expect(outcome.code).toBe("missing-table");
     expect(outcome.message).toContain("método B1 con aluminio");
   });

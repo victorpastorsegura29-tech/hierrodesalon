@@ -94,9 +94,24 @@ describe("número de fibras (Anexo II, apdos. 3.1.4 y 3.3.4)", () => {
   });
 
   it("local sin distribución: una acometida cada 33 m² o fracción", () => {
-    expect(count({ undefinedPremisesM2: 33 }).drops).toBe(1);
-    expect(count({ undefinedPremisesM2: 34 }).drops).toBe(2);
-    expect(count({ undefinedPremisesM2: 100 }).drops).toBe(4);
+    // Con una vivienda (1 acometida): es un edificio de viviendas
+    expect(count({ dwellings: 1, undefinedPremisesM2: 33 }).drops).toBe(1 + 1);
+    expect(count({ dwellings: 1, undefinedPremisesM2: 34 }).drops).toBe(1 + 2);
+    expect(count({ dwellings: 1, undefinedPremisesM2: 100 }).drops).toBe(1 + 4);
+  });
+
+  it("la fracción se cuenta en cada planta", () => {
+    // 80 m² en una planta: 80 / 33 → 3 · en dos plantas de 40 m²: 2 + 2
+    expect(count({ dwellings: 1, undefinedPremisesM2: 80 }).drops).toBe(1 + 3);
+    expect(count({ dwellings: 1, undefinedPremisesM2: 80, undefinedFloors: 2 }).drops).toBe(1 + 4);
+  });
+
+  it("edificio de locales u oficinas: 2 por local y 2 cada 100 m² o fracción (apdo. 3.1.4.a.iii)", () => {
+    // 10 · 2 + 2 comunes = 22 acometidas · 2 = 44 fibras · 1,2 = 52,8 → 53
+    expect(count({ premises: 10, commonAreas: true })).toMatchObject({ offices: true, drops: 22, demand: 44, fibers: 53 });
+    expect(count({ undefinedPremisesM2: 1000, commonAreas: true })).toMatchObject({ drops: 22, fibers: 53 });
+    expect(count({ undefinedPremisesM2: 101 }).drops).toBe(4);
+    expect(count({ dwellings: 1, premises: 10, commonAreas: true })).toMatchObject({ offices: false, drops: 13 });
   });
 
   it("sin usuarios no hay resultado", () => {

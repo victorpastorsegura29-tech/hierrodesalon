@@ -20,7 +20,7 @@ import {
   INSTALLATION_METHODS,
   type CableSectionResult,
 } from "@/lib/calc/seccion-cable";
-import { isGeneralLine, stretchMinimum } from "@/lib/calc/tramos";
+import { isGeneralLine, isIndividualLine, stretchAllowsMaterial, stretchAllowsMethod, stretchMinimum } from "@/lib/calc/tramos";
 import { dischargeMinimumCurrent, dischargeMinimumVA } from "@/lib/cargas/tipos-de-carga";
 import { lineFromQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
 import { savedLineOptions, savedLineQuery, type SavedLineOptions } from "@/lib/enlaces/linea-guardada";
@@ -80,6 +80,8 @@ const buriedCableOptions = [
   { value: "multiCore", label: "Multiconductor", detail: "un solo cable" },
 ] as const;
 
+/** Mínimo del alumbrado exterior en redes subterráneas. ITC-BT-09, apdo. 5.2.1. */
+const OUTDOOR_LIGHTING_HINT = "Si es alumbrado exterior enterrado, 6 mm² de cobre como mínimo (ITC-BT-09).";
 const MUST_BE_POSITIVE = "Tiene que ser mayor que cero.";
 const REFERENCE = "ref";
 /** Potencia de ejemplo para explicar el 1,8 de las lámparas de descarga (ITC-BT-44). */
@@ -127,7 +129,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
     saved?.length ?? (prefill?.lengthM !== undefined ? toFieldText(prefill.lengthM) : prefill ? "" : "25"),
   );
   const [material, setMaterial] = useState<ConductorMaterial>(saved?.material ?? "copper");
-  const [insulation, setInsulation] = useState<Insulation>(saved?.insulation ?? "PVC");
+  const [insulationChoice, setInsulation] = useState<Insulation>(saved?.insulation ?? "PVC");
   const [stretch, setStretch] = useState<InstallationStretch>(prefill?.stretch ?? "dwelling");
   const [method, setMethod] = useState<InstallationMethod>(INSTALLATION_METHODS.find(item => item === saved?.method) ?? "B1");
   const [ambient, setAmbient] = useState(saved?.ambient ?? REFERENCE);
@@ -139,24 +141,34 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
 
   // Solo se ofrecen los materiales y los métodos que tienen tabla cargada.
   // Si al cambiar otro dato la opción elegida deja de existir, se toma la primera que quede.
-  const materials = materialOptions.filter((option) => data.tables.some((table) => table.material === option.value));
+  const materials = materialOptions.filter((option) => stretchAllowsMaterial(stretch, option.value) && data.tables.some((table) => table.material === option.value));
   const materialValue: ConductorMaterial = materials.some((option) => option.value === material)
     ? material
     : (materials[0]?.value ?? material);
   const loadedConductors = lineType === "singlePhase" ? 2 : 3;
-  const methods = INSTALLATION_METHODS.filter((candidate) =>
-    data.tables.some(
-      (table) =>
-        table.method === candidate &&
-        table.material === materialValue &&
-        table.insulation === insulation &&
-        table.loadedConductors === loadedConductors &&
-        table.rows.length > 0,
-    ),
-  );
+  const methodsFor = (candidateInsulation: Insulation) =>
+    INSTALLATION_METHODS.filter(
+      (candidate) =>
+        stretchAllowsMethod(stretch, candidate) &&
+        data.tables.some(
+          (table) =>
+            table.method === candidate &&
+            table.material === materialValue &&
+            table.insulation === candidateInsulation &&
+            table.loadedConductors === loadedConductors &&
+            table.rows.length > 0,
+        ),
+    );
+  // Con aluminio, la línea general y la derivación solo tienen tabla con XLPE (enterradas bajo tubo)
+  const insulations = insulationOptions.filter((option) => methodsFor(option.value).length > 0);
+  const insulation: Insulation = insulations.some((option) => option.value === insulationChoice)
+    ? insulationChoice
+    : (insulations[0]?.value ?? insulationChoice);
+  const methods = methodsFor(insulation);
   // La tabla 1 de la ITC-BT-19 solo da los cables unipolares al aire (F y G) con 3 conductores cargados.
   const singleCoreOnlyThreePhase =
     loadedConductors === 2 &&
+    stretchAllowsMethod(stretch, "F") &&
     data.tables.some((table) => table.method === "F" || table.method === "G") &&
     !methods.includes("F") &&
     !methods.includes("G");
@@ -268,7 +280,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
     } else if (result.governing === "ampacity") {
       recommendation = { text: `Por caída de tensión bastaría con ${byDrop} mm², pero la intensidad admisible obliga a ${chosen} mm².` };
     } else if (result.governing === "stretchMinimum") {
-      const minimum = stretchMinimum(stretch, materialValue);
+      const minimum = stretchMinimum(stretch, materialValue, buried);
       recommendation = {
         text: `Por el cálculo bastaría con ${formatCompact(Math.max(result.sectionByAmpacityMm2, result.sectionByVoltageDropMm2))} mm², pero la ${minimum?.reference} pide ${chosen} mm² como mínimo en ${minimum?.subject}.`,
       };
@@ -293,12 +305,20 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
         : `Como das la intensidad, que sea ya la de esos voltamperios: ${lampsVA} VA son ${lampsCurrent} A${lineType === "threePhase" ? " por fase" : ""}.`;
 
   // Por qué no salen todos los métodos con este material, aislamiento y tipo de línea
+  const enclosedOnly = isGeneralLine(stretch) ? "La línea general" : isIndividualLine(stretch) ? "La derivación individual" : null;
   const methodHints = [
+    enclosedOnly ? `${enclosedOnly} solo puede ir en tubo, en canal o en conducto de obra (${isGeneralLine(stretch) ? "ITC-BT-14" : "ITC-BT-15"}): los demás métodos no salen.` : "",
     `Cómo va instalado el cable. Se consideran ${lineType === "singlePhase" ? "2 conductores cargados (monofásica)" : "3 conductores cargados (trifásica)"}.`,
     materialValue === "aluminium" && !demo ? "Con aluminio, el reglamento y su guía solo dan intensidades para cables enterrados." : "",
     materialValue === "copper" && singleCoreOnlyThreePhase ? "Los cables unipolares al aire (F y G) solo están en trifásica." : "",
-    insulation === "PVC" && !demo ? "Enterrado bajo tubo (D1) solo está con XLPE." : "",
+    insulation === "PVC" && insulations.length > 1 && !demo ? "Enterrado bajo tubo (D1) solo está con XLPE." : "",
   ].filter(Boolean);
+
+  const stretchHint = [
+    "El tramo decide el límite de caída de tensión que se aplica.",
+    stretch === "dwelling" ? "En una vivienda los conductores son de cobre (ITC-BT-25)." : "",
+    stretch === "otherLighting" || stretch === "ownTransformerLighting" ? OUTDOOR_LIGHTING_HINT : "",
+  ].filter(Boolean).join(" ");
 
   const notPositive = (value: number | null) => (value !== null && value <= 0 ? MUST_BE_POSITIVE : undefined);
 
@@ -365,14 +385,14 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
 
           <SegmentedField label="Material del conductor" options={materials} value={materialValue} onChange={setMaterial} />
 
-          <SegmentedField label="Aislamiento" options={insulationOptions} value={insulation} onChange={setInsulation} />
+          <SegmentedField label="Aislamiento" options={insulations} value={insulation} onChange={setInsulation} />
 
           <SelectField
             label="Tramo de la instalación"
             groups={stretchGroups}
             value={stretch}
             onChange={setStretch}
-            hint="El tramo decide el límite de caída de tensión que se aplica."
+            hint={stretchHint}
           />
 
           <SelectField

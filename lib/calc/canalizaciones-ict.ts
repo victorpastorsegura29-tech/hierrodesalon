@@ -57,6 +57,8 @@ export const ictConduitInputSchema = z.discriminatedUnion("building", [
     pauPerFloor: count.max(100),
     /** Escaleras o verticales, cada una con su canalización principal. */
     verticals: count.max(50),
+    /** Usuarios de la vertical que más tiene. Sin él, se reparten por igual. */
+    pauLargestVertical: count.max(2000).optional(),
   }),
   z.object({
     building: z.literal("houses"),
@@ -108,7 +110,7 @@ export interface ConduitGroup {
 export interface IctConduitResult extends CalcResult {
   /** Tubos de la canalización principal en cada vertical (igual que `value`). */
   main: MainConduits;
-  /** Usuarios que atiende cada vertical. */
+  /** Usuarios que atiende la vertical que más tiene. */
   pauPerVertical: number;
   externalConduits: number;
   secondary: SecondaryConduits;
@@ -241,7 +243,10 @@ export function calculateIctConduits(input: IctConduitInput): IctConduitResult {
   const { pau } = input;
   const isFlats = input.building === "flats";
   const verticals = isFlats ? input.verticals : 1;
-  const pauPerVertical = Math.ceil(pau / verticals);
+  const evenShare = Math.ceil(pau / verticals);
+  // La vertical mayor no puede tener menos que el reparto por igual ni más que el total
+  const largest = isFlats && verticals > 1 ? input.pauLargestVertical : undefined;
+  const pauPerVertical = largest === undefined ? evenShare : Math.min(pau, Math.max(evenShare, largest));
   const main = mainConduits(pauPerVertical);
   const external = rowFor(EXTERNAL_CONDUIT.rows, pau);
   const externalConduits = external.service + external.spare;
@@ -337,7 +342,7 @@ export function calculateIctConduits(input: IctConduitInput): IctConduitResult {
     "Registros secundarios",
     sizeText(register),
     isFlats
-      ? `Uno en cada planta${verticals > 1 ? " y vertical" : ""}, en cada cambio de dirección de la principal y cada ${SECONDARY_REGISTER.everyM} m.`
+      ? `Uno en cada planta${verticals > 1 ? " y vertical" : ""}. ${register === SECONDARY_REGISTER.small ? "También" : `Con ${sizeText(SECONDARY_REGISTER.small)} basta`} en cada cambio de dirección de la principal y cada ${SECONDARY_REGISTER.everyM} m.`
       : `Uno en cada punto del que salen viviendas, en cada cambio de dirección y cada ${SECONDARY_REGISTER.everyM} m. En canalización subterránea, arquetas de ${sizeText(SECONDARY_REGISTER.chamber)}.`,
     "5.8",
   );
@@ -378,6 +383,12 @@ export function calculateIctConduits(input: IctConduitInput): IctConduitResult {
 
   // ----- Avisos -----
   const warnings: CalcWarning[] = [];
+  if (largest !== undefined && pauPerVertical !== largest) {
+    warnings.push({
+      code: "largest-vertical-mismatch",
+      message: `Con ${pau} usuarios en ${verticals} verticales, la que más tiene está entre ${evenShare} y ${pau}, y has puesto ${largest}. Se calcula con ${pauPerVertical}.`,
+    });
+  }
   if (isFlats) {
     const maxInFloors = input.pauPerFloor * input.floors * input.verticals;
     if (pau > maxInFloors) {
@@ -405,7 +416,7 @@ export function calculateIctConduits(input: IctConduitInput): IctConduitResult {
     {
       title: `Canalización principal (${ANNEX}, apdo. 5.7.1)`,
       formula: specific ? "1 RTV + 1 cada 20 usuarios de pares + 1 coaxial + 1 fibra + 1 de reserva cada 15 (mínimo 3)" : "RTV + pares + coaxial + fibra + reserva",
-      substitution: `${verticals > 1 ? `${pau} / ${verticals} = ${pauPerVertical} usuarios por vertical: ` : ""}${main.rtv} + ${main.pairs} + ${main.coax} + ${main.fiber} + ${main.spare}`,
+      substitution: `${verticals > 1 ? (largest === undefined ? `${pau} / ${verticals} = ${pauPerVertical} usuarios por vertical: ` : `${pauPerVertical} usuarios en la vertical mayor: `) : ""}${main.rtv} + ${main.pairs} + ${main.coax} + ${main.fiber} + ${main.spare}`,
       result: conduitsText(main.total, MAIN_CONDUIT.diameterMm),
     },
     {

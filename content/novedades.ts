@@ -22,6 +22,7 @@ export const releaseNotes: ReadonlyArray<ReleaseNote> = [
       "Canalizaciones de la ICT: tubos de cada tramo, arquetas, recintos y registros según los usuarios del edificio.",
       "Fibra óptica: atenuación del edificio, potencia que llega con divisores y cuántas fibras lleva el cable.",
       "Sección de cable: ahora también enterrado, en aluminio, con calor, con varios circuitos juntos y para motores y lámparas de descarga.",
+      "Línea general y derivación individual: solo salen las formas de instalación que admite el reglamento, y en las viviendas, solo cobre.",
       "Previsión de cargas: también para edificios de oficinas y naves, con tarifa nocturna y con la recarga de coches del garaje sumada.",
       "Las memorias y los planos usan ese mismo cálculo: las derivaciones y la línea general se eligen también por intensidad, y la línea general comprueba su fusible.",
       "En las casillas que admiten números negativos, como los dBm, hay un botón para cambiar el signo desde el móvil.",

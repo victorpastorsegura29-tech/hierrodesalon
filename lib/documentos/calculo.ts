@@ -18,8 +18,10 @@
 import { NEAR_LIMIT_RATIO } from "@/lib/calc/caida-tension";
 import { LIMIT_TOLERANCE, reactanceFactor, SQRT3 } from "@/lib/calc/comun";
 import type { ComplianceStatus } from "@/lib/calc/tipos";
+import { isGeneralLine, stretchAllowsMaterial, stretchAllowsMethod } from "@/lib/calc/tramos";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { INDIVIDUAL_LINE, LGA_MIN_SECTION_MM2 } from "@/lib/normativa/edificios";
+import type { InstallationMethod } from "@/lib/normativa/intensidades";
 import { BT19_INSULATION_MIN_MEGAOHM_LV } from "@/lib/normativa/itc-bt-19";
 import { minimumConduitDiameter } from "@/lib/normativa/itc-bt-21";
 import {
@@ -41,7 +43,7 @@ import {
   type LineType,
 } from "@/lib/normativa/rebt";
 import { isBuriedMethod, LINE_METHODS, lineTableAmpacity, METHOD_REFERENCES } from "./metodos";
-import type { Circuit, Dossier, InstallationKind, Line } from "./tipos";
+import type { Circuit, Dossier, InstallationKind, Line, LineMethod } from "./tipos";
 
 // ---------------------------------------------------------------------------
 // Resultado
@@ -444,6 +446,23 @@ function kiloamps(currentA: number): string {
   return `${formatNumber(currentA / 1000, 2)} kA`;
 }
 
+/** Aviso si la LGA o la derivación individual van con un montaje que su instrucción no recoge. */
+function linkMethodChecks(line: { method: LineMethod }, stretch: InstallationStretch): Check[] {
+  const letters: Partial<Record<LineMethod, InstallationMethod>> = { A: "A1", B: "B1" };
+  if (stretchAllowsMethod(stretch, letters[line.method] ?? (line.method as InstallationMethod))) return [];
+  const general = isGeneralLine(stretch);
+  return [
+    {
+      code: general ? "lga-method" : "di-method",
+      status: "limite",
+      subject: general ? "Línea general de alimentación" : "Derivación individual",
+      message: `Revisa la forma de instalación: el reglamento pide esta línea en tubo, en canal o en conducto de obra, y en tubo si va enterrada${general ? ", con cables unipolares" : ""}.`,
+      reference: `${general ? "ITC-BT-14, apdos. 1 y 3" : "ITC-BT-15, apdo. 1"}`,
+      section: "enlace",
+    },
+  ];
+}
+
 /** Calcula todas las líneas del expediente y reúne sus comprobaciones. */
 export function calculateDossier(dossier: Dossier): DossierResult {
   const dwelling = isDwelling(dossier.kind);
@@ -496,6 +515,7 @@ export function calculateDossier(dossier: Dossier): DossierResult {
       reference: "ITC-BT-14, apdo. 3",
       section: "enlace",
     });
+    lga.checks.push(...linkMethodChecks(link.lga, stretches.lga));
     if (lga.suggestedSectionMm2 !== null) lga.suggestedSectionMm2 = Math.max(minimum, lga.suggestedSectionMm2);
     closeLine(lga, { subject: "Línea general de alimentación", section: "enlace" });
     checks.push(...lga.checks);
@@ -514,6 +534,7 @@ export function calculateDossier(dossier: Dossier): DossierResult {
       protection: { ratedA: board.mainBreakerA, name: "interruptor general" },
     },
   );
+  di.checks.push(...linkMethodChecks(link.di, stretches.di));
   if (link.di.sectionMm2 !== null) {
     const ok = link.di.sectionMm2 >= INDIVIDUAL_LINE.minSectionMm2;
     di.checks.push({
@@ -707,6 +728,10 @@ export function calculateDossier(dossier: Dossier): DossierResult {
     });
     const add = (code: string, status: ComplianceStatus, message: string, reference: string) =>
       line.checks.push({ code, status, subject, message, reference, section: "circuitos", circuitId: circuit.id });
+
+    if (!stretchAllowsMaterial(stretch, circuit.material)) {
+      add("dwelling-aluminium", "no-cumple", "En una vivienda los conductores son de cobre, y este circuito está en aluminio.", "ITC-BT-25, apdo. 3, e ITC-BT-26, apdo. 6.1.1");
+    }
 
     // Circuitos de vivienda: mínimos de la tabla 1 de la ITC-BT-25
     if (dwelling && circuit.dwellingCode) {

@@ -53,6 +53,23 @@ describe("canalización principal (Anexo III, apdo. 5.7.1)", () => {
     expect(result.value).toBe(6);
     expect(item(result, "main")!.name).toContain("en cada vertical");
   });
+
+  it("escaleras desiguales: manda la que más usuarios tiene", () => {
+    // 30 usuarios en 22 y 8: por igual saldrían 15 (6 tubos), pero la de 22 pide 7
+    expect(calcFlats({ pau: 30, verticals: 2 }).value).toBe(6);
+    const result = calcFlats({ pau: 30, verticals: 2, pauLargestVertical: 22 });
+    expect([result.pauPerVertical, result.value]).toEqual([22, 7]);
+    expect(result.warnings.map((warning) => warning.code)).not.toContain("largest-vertical-mismatch");
+  });
+
+  it("un dato imposible de la escalera mayor se corrige y se avisa", () => {
+    const low = calcFlats({ pau: 30, verticals: 2, pauLargestVertical: 10 });
+    expect(low.pauPerVertical).toBe(15);
+    expect(low.warnings.map((warning) => warning.code)).toContain("largest-vertical-mismatch");
+    expect(calcFlats({ pau: 30, verticals: 2, pauLargestVertical: 40 }).pauPerVertical).toBe(30);
+    // Con una sola vertical no se usa
+    expect(calcFlats({ pau: 14, pauLargestVertical: 3 }).pauPerVertical).toBe(14);
+  });
 });
 
 describe("arqueta de entrada y canalización externa (apdos. 5.1 y 5.2)", () => {

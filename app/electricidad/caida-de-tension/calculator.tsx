@@ -427,7 +427,11 @@ export function VoltageDropCalculator({
             groups={stretchGroups}
             value={stretch}
             onChange={setStretch}
-            hint="El tramo decide el límite de caída de tensión que se aplica."
+            hint={
+              stretch === "otherLighting" || stretch === "ownTransformerLighting"
+                ? "El tramo decide el límite de caída de tensión. Si es alumbrado exterior enterrado, 6 mm² de cobre como mínimo (ITC-BT-09)."
+                : "El tramo decide el límite de caída de tensión que se aplica."
+            }
           />
         </>
       }

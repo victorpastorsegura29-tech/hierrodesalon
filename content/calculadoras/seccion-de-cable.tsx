@@ -73,7 +73,7 @@ export const cableSectionFaqs: Faq[] = [
   {
     question: "¿Sirve para cables de aluminio y para cables enterrados?",
     answer:
-      "Los enterrados sí, en cobre y en aluminio: directamente en el terreno, con las tablas de la ITC-BT-07, o bajo tubo, con la tabla de la guía del Ministerio. El aluminio al aire (en tubo por la pared o en bandeja) no está, porque el reglamento lo deja en la norma UNE-HD 60364-5-52, que es de pago: ahí hay que usar la tabla del fabricante.",
+      "Los enterrados sí, en cobre y en aluminio: directamente en el terreno, con las tablas de la ITC-BT-07, o bajo tubo, con la tabla de la guía del Ministerio. El aluminio al aire (en tubo por la pared o en bandeja) no está, porque el reglamento lo deja en la norma UNE-HD 60364-5-52, que es de pago: ahí hay que usar la tabla del fabricante. En una vivienda solo sale el cobre, que es lo que pide la ITC-BT-25.",
   },
   {
     question: "¿Y si la línea alimenta un motor o lámparas de descarga?",
@@ -127,7 +127,9 @@ export function CableSectionContent() {
         </li>
         <li>
           <strong>Mínimo del tramo.</strong> 6 mm² en una derivación individual (ITC-BT-15) y 10 mm² de cobre o 16 mm²
-          de aluminio en la línea general de alimentación (ITC-BT-14).
+          de aluminio en la línea general de alimentación (ITC-BT-14). La derivación de aluminio enterrada bajo tubo
+          sube a 16 mm², el mínimo de la ITC-BT-07. Estas dos líneas solo pueden ir en tubo, en canal o en conducto de
+          obra.
         </li>
         <li>
           <strong>Se elige la mayor de todas.</strong>

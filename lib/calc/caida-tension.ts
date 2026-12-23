@@ -26,7 +26,7 @@ import {
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import { LIMIT_TOLERANCE, positiveNumber, powerFactorNumber, reactanceFactor, reactanceStep } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning, ComplianceStatus } from "./tipos";
-import { stretchMinimum, type StretchMinimum } from "./tramos";
+import { isIndividualLine, stretchAllowsMaterial, stretchMinimum, type StretchMinimum } from "./tramos";
 
 // ---------------------------------------------------------------------------
 // Datos de entrada
@@ -273,6 +273,7 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
   // ----- Avisos (no bloquean el cálculo) -----
   const warnings: CalcWarning[] = [];
   if (belowStretchMinimum) warnings.push(belowMinimumWarning(sectionMm2, belowStretchMinimum));
+  warnings.push(...aluminiumWarnings(stretch, material, sectionMm2));
   if (load.powerFactor === undefined && needsPowerFactorForDrop(Math.max(sectionMm2, minimumSection?.sectionMm2 ?? 0))) {
     warnings.push(REACTANCE_WITHOUT_POWER_FACTOR);
   }
@@ -424,16 +425,29 @@ function reverseBase(input: { lineType: VoltageDropInput["lineType"]; material: 
   return { voltageV, temperatureC, conductivity, limit, maxDropV, steps };
 }
 
+/** Aluminio donde no se admite, o por debajo del mínimo si va enterrado (esta calculadora no sabe cómo va el cable). */
+function aluminiumWarnings(stretch: InstallationStretch, material: VoltageDropInput["material"], sectionMm2: number): CalcWarning[] {
+  if (!stretchAllowsMaterial(stretch, material)) {
+    return [{ code: "dwelling-aluminium", message: "En una vivienda los conductores son de cobre (ITC-BT-25 e ITC-BT-26): el aluminio no se admite." }];
+  }
+  const buried = isIndividualLine(stretch) ? stretchMinimum(stretch, material, true) : null;
+  const usual = stretchMinimum(stretch, material);
+  if (buried && usual && sectionMm2 >= usual.sectionMm2 && sectionMm2 < buried.sectionMm2) {
+    return [{ code: "buried-aluminium-minimum", message: `Si va enterrada bajo tubo, la ITC-BT-07 pide ${formatCompact(buried.sectionMm2)} mm² como mínimo en aluminio.` }];
+  }
+  return [];
+}
+
 const ONLY_VOLTAGE_DROP: CalcWarning = {
   code: "only-voltage-drop",
   message:
     "Este resultado solo cuenta la caída de tensión. Comprueba también que el cable aguanta la intensidad y que la protección es la adecuada (calculadora de sección de cable).",
 };
 
-/** Aviso del mínimo fijo del tramo, si la sección no llega. */
+/** Avisos del tramo en los cálculos al revés: mínimo fijo y material. */
 function minimumWarnings(stretch: InstallationStretch, material: VoltageDropInput["material"], sectionMm2: number): CalcWarning[] {
   const minimum = stretchMinimum(stretch, material);
-  return minimum && sectionMm2 < minimum.sectionMm2 ? [belowMinimumWarning(sectionMm2, minimum)] : [];
+  return [...(minimum && sectionMm2 < minimum.sectionMm2 ? [belowMinimumWarning(sectionMm2, minimum)] : []), ...aluminiumWarnings(stretch, material, sectionMm2)];
 }
 
 /** Longitud máxima de la línea para no pasar del límite de caída de su tramo. */
