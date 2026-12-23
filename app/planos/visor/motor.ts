@@ -1561,9 +1561,10 @@ export class Engine {
     };
     // Al acercar un bloque, la cámara roza su caja antes de llegar a los
     // tubos. Evita activar de golpe el detalle de todas las plantas durante
-    // el gesto. Al recuperar resolución se evalúa la distancia real.
+    // todo el movimiento: el gesto, la inercia al soltar, los botones y la
+    // separación de plantas. Al recuperar resolución se evalúa la distancia real.
     const movingBlock = this.lowRes && this.quality?.name !== "normal" &&
-      this.visibleFloors.size > 1 && !inside && !this.rig.ortho && (this.twoFinger !== null || this.drag !== null);
+      this.visibleFloors.size > 1 && !inside && !this.rig.ortho;
     const near = !movingBlock && reaches(content.maxConduitRadius, NEAR_CONDUIT_PX);
     if (near !== this.nearConduits) {
       this.nearConduits = near;
