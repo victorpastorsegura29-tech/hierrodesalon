@@ -10,12 +10,14 @@
 //   node tests/navegador/probar-visor.cjs --url http://localhost:3000 --movil
 //
 // Opciones: --movil (390 × 844, CPU cuatro veces más lenta y toques de
-// verdad con uno y dos dedos), --solo vivienda|edificio (una sola parte) y
+// verdad con uno y dos dedos), --solo vivienda|edificio|herramientas (una sola
+// parte: herramientas es medir, el plano de situación y guardar la imagen) y
 // --cabeza (abre la ventana del navegador). Escribe «bien» o «FALLO» en cada
 // comprobación y termina con error si alguna falla. En un equipo sin tarjeta
 // gráfica el 3D va con SwiftShader: es lento, pero las comprobaciones no
 // dependen del tiempo de cada imagen.
 
+const { readFileSync } = require("node:fs");
 const { chromium } = require("playwright");
 
 function option(name, fallback) {
@@ -845,6 +847,160 @@ async function buildingPlan(page, viewer) {
 }
 
 // ---------------------------------------------------------------------------
+// Herramientas: medir, plano de situación del recorrido e imagen para guardar
+// ---------------------------------------------------------------------------
+
+/** Punto del plano de ejemplo que queda en el centro del modelo (centro de su cuadrícula). */
+const EXAMPLE_ORIGIN = { x: 5.21, y: 4.31 };
+
+/** Dónde se ve en la página un sitio del piso de ejemplo: X e Y del plano y altura desde el suelo, en metros. */
+async function pixelOf(viewer, x, y, h) {
+  const camera = await viewer.camera();
+  const fov = Number(await viewer.data("fov"));
+  const box = await viewer.box();
+  const cos = Math.cos(camera.pitch);
+  const forward = [-Math.sin(camera.yaw) * cos, -Math.sin(camera.pitch), -Math.cos(camera.yaw) * cos];
+  const right = [Math.cos(camera.yaw), 0, -Math.sin(camera.yaw)];
+  const up = [right[1] * forward[2] - right[2] * forward[1], right[2] * forward[0] - right[0] * forward[2], right[0] * forward[1] - right[1] * forward[0]];
+  const to = [x - EXAMPLE_ORIGIN.x - camera.x, h - camera.y, EXAMPLE_ORIGIN.y - y - camera.z];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const scale = box.height / 2 / (camera.half === null ? Math.tan((fov * Math.PI) / 360) * dot(to, forward) : camera.half);
+  return { x: box.x + box.width / 2 + dot(to, right) * scale, y: box.y + box.height / 2 - dot(to, up) * scale };
+}
+
+/** Última cota puesta: recta, en horizontal y en vertical, en metros. */
+async function lastMeasure(viewer) {
+  const all = ((await viewer.data("measures")) ?? "").split(" ").filter(Boolean);
+  return { count: all.length, values: (all[all.length - 1] ?? "").split("/").map(Number) };
+}
+
+/** Guarda la imagen y dice cómo es el PNG que se descarga. */
+async function savedImage(page, press) {
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 40000 }), press()]);
+  const bytes = readFileSync(await download.path());
+  return { name: download.suggestedFilename(), png: bytes.subarray(1, 4).toString() === "PNG", width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), kilobytes: Math.round(bytes.length / 1024) };
+}
+
+async function dwellingTools(page) {
+  const viewer = await openExample(page, DWELLING_EXAMPLE, "#modelo-de-la-instalacion");
+  const { card, root } = viewer;
+  const press = (locator) => (MOBILE ? locator.tap() : locator.click());
+  const tapAt = async (point, off = [0, 0]) => {
+    if (MOBILE) await page.touchscreen.tap(point.x + off[0], point.y + off[1]);
+    else await page.mouse.click(point.x + off[0], point.y + off[1]);
+    // Dos toques seguidos en el mismo sitio serían un doble toque.
+    await page.waitForTimeout(420);
+  };
+  const ruler = card.getByRole("button", { name: "Medir", exact: true });
+  const panel = root.getByRole("region", { name: "Medir" });
+  const off = MOBILE ? [6, -5] : [4, -3];
+
+  // Medir el ancho del salón en planta: 4,65 m. En el móvil, el de la cocina (3,25 m): a la derecha están los botones.
+  const [name, from, to, width] = MOBILE ? ["La cocina", 0.075, 3.325, 3.25] : ["El salón", 5.675, 10.325, 4.65];
+  const written = `${width.toFixed(2).replace(".", ",")} m`;
+  await viewer.key("2");
+  await viewer.settle();
+  await press(ruler);
+  check("«Medir» pide el primer punto", (await viewer.data("measuring")) === "first" && /primer punto/.test(await panel.innerText()) && (await ruler.getAttribute("aria-pressed")) === "true");
+  await tapAt(await pixelOf(viewer, from, 8.525, 0), off);
+  check("Puesto el primero, pide el segundo", (await viewer.data("measuring")) === "second" && /segundo punto/.test(await panel.innerText()), (await panel.innerText()).replace(/\n/g, " · "));
+  await tapAt(await pixelOf(viewer, to, 8.525, 0), [-off[0], off[1]]);
+  const wide = await lastMeasure(viewer);
+  check(`${name} mide ${written} de ancho (menos de 2 cm de error)`, near(wide.values[0], width, 0.02) && near(wide.values[2], 0, 0.001), wide.values.join(" / "));
+  check("La medida se lee en la ficha y sobre el modelo", (await panel.innerText()).includes(written) && (await root.locator(".font-mono", { hasText: written }).count()) >= 2);
+  check("Al medir no se elige nada", ((await viewer.data("selected")) ?? "") === "");
+
+  // La altura de una esquina del salón, en perspectiva: 2,50 m.
+  if (!MOBILE) {
+    await viewer.key("1");
+    await viewer.key("Home");
+    await viewer.settle();
+    await tapAt(await pixelOf(viewer, 10.325, 8.525, 0), off);
+    await tapAt(await pixelOf(viewer, 10.325, 8.525, 2.5), off);
+    const tall = await lastMeasure(viewer);
+    check("La altura del techo es de 2,50 m (menos de 2 cm de error)", tall.count === 2 && near(tall.values[0], 2.5, 0.02) && near(tall.values[1], 0, 0.02) && near(tall.values[2], 2.5, 0.02), tall.values.join(" / "));
+    await press(panel.getByRole("button", { name: "Quitar la última medida" }));
+    check("«Quitar la última medida» deja la anterior", (await lastMeasure(viewer)).count === 1);
+    // Escape suelta primero el punto a medias y luego deja de medir.
+    await tapAt(await pixelOf(viewer, 10.325, 8.525, 0), off);
+    await viewer.key("Escape");
+    const dropped = await viewer.data("measuring");
+    await viewer.key("Escape");
+    check("Esc suelta el punto a medias y, otra vez, deja de medir", dropped === "first" && (await viewer.data("measuring")) === "" && (await panel.count()) === 0 && (await lastMeasure(viewer)).count === 0);
+  } else {
+    await press(panel.getByRole("button", { name: "Dejar de medir" }));
+    check("«Dejar de medir» quita las cotas y la ficha", (await viewer.data("measuring")) === "" && (await panel.count()) === 0 && (await lastMeasure(viewer)).count === 0);
+    await viewer.key("1");
+    await viewer.key("Home");
+    await viewer.settle();
+  }
+
+  // La imagen: grande, con nombre y sin tocar lo que se ve.
+  {
+    const canvas = () => root.locator("canvas").first().evaluate((element) => `${element.width}×${element.height}`);
+    const before = await canvas();
+    const image = await savedImage(page, () => press(card.getByRole("button", { name: "Guardar imagen" })));
+    check("«Guardar imagen» descarga un PNG grande con su nombre", image.png && Math.max(image.width, image.height) >= 2000 && image.kilobytes > 150 && /^modelo-ejemplo-piso-3-dormitorios-perspectiva\.png$/.test(image.name), `${image.name}, ${image.width}×${image.height}, ${image.kilobytes} kB`);
+    await viewer.frames(3);
+    check("Guardar la imagen no cambia lo que se ve", (await canvas()) === before && (await page.evaluate(() => window.__prueba.contexts)) === 1, `${before} → ${await canvas()}`);
+  }
+
+  // Recorrido: el plano dice dónde se está y desde él se llega a cualquier estancia.
+  if (MOBILE) {
+    await press(page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first());
+    const walk = page.getByRole("menuitem", { name: "Recorrer por dentro" });
+    if (await walk.count()) await press(walk);
+    else {
+      await page.keyboard.press("Escape");
+      await press(card.getByRole("button", { name: "Recorrer por dentro" }));
+    }
+  } else await card.getByRole("button", { name: "Recorrer por dentro" }).click();
+  await viewer.settle(900);
+  const map = root.getByRole("group", { name: "Plano de situación" });
+  const places = await map.getByRole("button").evaluateAll((rooms) => rooms.map((room) => /^Ir a (.+), [\d,]+ metros/.exec(room.getAttribute("aria-label") ?? "")?.[1] ?? ""));
+  check("Al recorrer sale el plano con las siete estancias", places.length === 7 && places.every(Boolean), places.join(", "));
+  check("Se empieza en la estancia más grande", (await viewer.data("room")) === "Salón" && /Salón/.test((await map.locator("[aria-current=location]").getAttribute("aria-label")) ?? ""), await viewer.data("room"));
+  check("Al recorrer no sale el cubo de orientación", !(await card.locator('[title="Planta"]').first().isVisible().catch(() => false)));
+  const missed = [];
+  for (const name of places) {
+    const room = root.getByRole("button", { name: new RegExp(`^Ir a ${name},`) });
+    // Con el dedo, el primer toque agranda el plano.
+    if (MOBILE) {
+      await room.tap();
+      await root.getByRole("region", { name: "Elegir estancia" }).waitFor({ timeout: 5000 });
+    }
+    await press(room);
+    await viewer.settle(500);
+    const [where, marked] = [await viewer.data("room"), (await map.locator("[aria-current=location]").getAttribute("aria-label")) ?? ""];
+    if (where !== name || !marked.includes(name)) missed.push(`${name} → ${where}`);
+  }
+  check(MOBILE ? "Con dos toques en el plano se va a cualquier estancia" : "Con un clic en el plano se va a cualquier estancia", places.length > 0 && missed.length === 0, missed.join(", ") || `${places.length} de ${places.length}`);
+  await press(card.getByRole("button", { name: "Salir", exact: true }));
+  await viewer.settle();
+  check("Al salir del recorrido se va el plano", (await map.count()) === 0);
+}
+
+async function buildingTools(page) {
+  const viewer = await openExample(page, BUILDING_EXAMPLE, "#modelo-del-edificio");
+  const { card, root } = viewer;
+  await card.getByRole("button", { name: "Recorrer por dentro" }).click();
+  await viewer.settle(900);
+  // En un edificio, el plano grande deja elegir también la planta.
+  await root.getByRole("button", { name: "Agrandar el plano para elegir estancia" }).click();
+  const picker = root.getByRole("region", { name: "Elegir estancia" });
+  await picker.getByRole("button", { name: "Planta 1ª", exact: true }).click();
+  const room = picker.getByRole("button", { name: /^Ir a Salón/ }).first();
+  await room.click();
+  await viewer.settle(900);
+  const height = (await viewer.camera()).y;
+  check("Desde el plano se va a una estancia de otra planta", (await viewer.data("room")) === "Salón" && (await picker.count()) === 0 && height > 4 && height < 6.5, `${await viewer.data("room")}, ojos a ${height.toFixed(2)} m`);
+  await card.getByRole("button", { name: "Salir", exact: true }).click();
+  await viewer.settle();
+  const image = await savedImage(page, () => card.getByRole("button", { name: "Guardar imagen" }).click());
+  check("La imagen del edificio dice qué se ve", image.png && /edificio-perspectiva\.png$/.test(image.name), image.name);
+}
+
+// ---------------------------------------------------------------------------
 // Móvil: toques de uno y dos dedos y la página que se desplaza fuera del visor
 // ---------------------------------------------------------------------------
 
@@ -946,23 +1102,45 @@ async function dwellingMobile(page, cdp) {
   // Doble toque en el vacío: vuelve al encuadre de la vista.
   await viewer.key("1");
   await viewer.settle();
-  // En el móvil, el resto de opciones va en un menú.
+  // En el móvil, el resto de opciones va en un menú (con la barra plegada, primero se despliega).
   {
-    await page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first().tap();
-    await page.getByRole("menuitemcheckbox", { name: "De noche" }).tap();
+    const scrolled = await page.evaluate(() => window.scrollY);
+    const folded = (expanded) => page.getByRole("button", { name: /^(Herramientas|Más)$/, expanded }).locator("visible=true").first();
+    const foldable = (await folded(false).count()) > 0;
+    if (foldable) await folded(false).tap();
+    const option = async (name) => {
+      await page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first().tap();
+      await page.getByRole("menuitemcheckbox", { name }).tap();
+    };
+    await option("De noche");
     await page.waitForTimeout(900);
     const night = await viewer.data("night");
-    await page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first().tap();
-    await page.getByRole("menuitemcheckbox", { name: "De noche" }).tap();
+    await option("De noche");
     await page.waitForTimeout(900);
     check("El menú del móvil pone la noche y la quita", night === "true" && (await viewer.data("night")) === "false" && (await page.getByRole("menu").count()) === 0);
     await viewer.until("furniture", "on");
-    await page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first().tap();
-    await page.getByRole("menuitemcheckbox", { name: "Muebles" }).tap();
+    await option("Muebles");
     const bare = await viewer.until("furniture", "");
-    await page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first().tap();
-    await page.getByRole("menuitemcheckbox", { name: "Muebles" }).tap();
+    await option("Muebles");
     check("El menú del móvil quita los muebles y los pone", bare && (await viewer.until("furniture", "on")));
+    // En la pantalla más estrecha, el menú también cabe entero.
+    const size = page.viewportSize();
+    const outside = [];
+    for (const width of [320, 340]) {
+      await page.setViewportSize({ width, height: size.height });
+      await page.waitForTimeout(400);
+      const trigger = page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first();
+      await trigger.scrollIntoViewIfNeeded();
+      await trigger.tap();
+      const box = await page.getByRole("menu").boundingBox();
+      if (!box || box.x < 0 || box.x + box.width > width) outside.push(`${width}: ${box ? `${Math.round(box.x)} a ${Math.round(box.x + box.width)}` : "sin menú"}`);
+      await page.keyboard.press("Escape");
+    }
+    await page.setViewportSize(size);
+    check("A 320 y 340 px, el menú del móvil cabe entero en la pantalla", outside.length === 0, outside.join("; "));
+    if (foldable) await folded(true).tap();
+    await page.evaluate((y) => window.scrollTo(0, y), scrolled);
+    await viewer.settle();
     await viewer.key("Home");
     await viewer.settle();
   }
@@ -1005,19 +1183,15 @@ async function dwellingMobile(page, cdp) {
       watch(page);
       const cdp = await context.newCDPSession(page);
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-      if (ONLY !== "edificio") await dwellingMobile(page, cdp);
+      if (ONLY === null || ONLY === "vivienda") await dwellingMobile(page, cdp);
+      if (ONLY === null || ONLY === "herramientas") await dwellingTools(page);
       await page.close();
     } else {
-      if (ONLY !== "edificio") {
+      const parts = { vivienda: [dwellingDesktop], edificio: [buildingDesktop], herramientas: [dwellingTools, buildingTools] };
+      for (const run of ONLY === null ? Object.values(parts).flat() : (parts[ONLY] ?? [])) {
         const page = await context.newPage();
         watch(page);
-        await dwellingDesktop(page);
-        await page.close();
-      }
-      if (ONLY !== "vivienda") {
-        const page = await context.newPage();
-        watch(page);
-        await buildingDesktop(page);
+        await run(page);
         await page.close();
       }
     }

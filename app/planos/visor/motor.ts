@@ -20,12 +20,13 @@ import type { ModelSelection, ViewMode } from "../visor-tipos";
 import type { FloorFurniture } from "./amueblar";
 import { CameraRig, isFlatView, ORTHO_MAX_SHARE, VIEW_ANGLES, type Pose } from "./camara";
 import { InstanceBatch, MergedLayer } from "./capas";
-import { buildingFrame, FLAT_PIECE, FLAT_PIECE_STRIDE, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorData, type FloorInstall, type InstanceKind, type ModelKind, type PointPick, type SurfaceData } from "./datos";
-import { VIEW_ORDER, viewStore, type DisplayMode, type PlanLink, type ViewName, type ViewState } from "./estado";
+import { buildingFrame, FLAT_PIECE, FLAT_PIECE_STRIDE, POINT_OUT_M, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorData, type FloorInstall, type InstanceKind, type ModelKind, type PointPick, type SurfaceData } from "./datos";
+import { DISPLAY_NAMES, NO_MEASURE, VIEW_NAMES, VIEW_ORDER, viewStore, type DisplayMode, type PlanLink, type ViewName, type ViewState } from "./estado";
 import { requestFloorData } from "./fuente";
 import { drawSymbolAtlas, SYMBOL_KEYS } from "../simbolos-mecanismos";
 import { TOUCH_ORBIT_RAD_PER_PX, twistTurn, wrapAngle } from "./gestos";
 import { bevelBox, bevelCylinder, lampDome, socketFace } from "./geometrias";
+import type { ViewerSnapshot } from "./imagen";
 import {
   applySurfaceTheme,
   BAKE_INSIDE,
@@ -57,10 +58,14 @@ import {
   type SkyColors,
   type SurfaceFloor,
 } from "./materiales";
+import { cornersOf, flatten, measureOf, MIN_MEASURE_M, MOUSE_REACH, snapAt, TOUCH_REACH, type Measure, type MeasurePoint, type NamedPoint, type SurfacePoint, type Vec3, type WallCorner } from "./medir";
+import { layoutMeasures, MARK_PX, MeasureLayer, metersText, type MeasureDrawing } from "./medir-vista";
+import { bestViewpoint, type Viewpoint } from "./mirador";
 import { FurnitureView, NO_FURNITURE_SHADE } from "./muebles-vista";
 import { ROOM_TABLE_WIDTH, roomSlot, type FurnitureInstance } from "./piezas";
+import { floorPlanMap, SIGHT_CONE_M, type FloorPlanMap } from "./plano-situacion";
 import { SymbolSight } from "./simbolos-vista";
-import { floorLabelText, LabelLayer, roomLabelText, unitLabelRoom, unitLabelText, type LabelSpec } from "./rotulos";
+import { floorLabelText, LabelLayer, roomLabelText, unitLabelRoom, unitLabelText, type Box, type LabelSpec } from "./rotulos";
 
 // ---------------------------------------------------------------------------
 // Criterios del visor (solo dibujo)
@@ -155,6 +160,22 @@ const MECHANISM_PART_PX = 3;
 /** Al cambiar de vista se sigue en la zona mirada si se ve menos de esta parte de lo que se vería entero. */
 const KEEP_FOCUS_SHARE = 0.6;
 const DOOR_GHOST_RANGE_M = 2.5;
+/** Al recorrer por dentro se mira un poco hacia abajo: así entran el suelo y los enchufes. */
+const WALK_PITCH = 0.07;
+/** Medio ángulo a lo ancho con el que se busca la mejor vista de una estancia: más allá, los bordes salen estirados. */
+const WALK_VIEW_HALF_MAX = 0.95;
+/** Lo que cuenta que en esa vista salga una ventana, el cuadro u otro mecanismo. */
+const SIGHT_WEIGHT = { window: 0.4, panel: 0.35, point: 0.06 };
+/** Un punto a menos de esto de lo que hay delante no está tapado. */
+const HIDDEN_BY_M = 0.04;
+/** Cada cuánto se mira un tubo para saber si algo suyo sale en la imagen. */
+const SIGHT_STEP_M = 0.25;
+/** Cotas que se guardan a la vez. */
+const MAX_MEASURES = 20;
+/** Lo que se aparta el ratón de un punto recién puesto para volver a enseñar la ficha del cursor. */
+const REST_PX = 10;
+/** Imagen que se guarda: ancho de la vista en la que se compone, aire alrededor del modelo y formas que puede tener. */
+const PICTURE = { viewPx: 760, airPx: 28, airShare: 0.06, minAspect: 0.8, maxAspect: 2.2 } as const;
 /** Altura del corte cuando no hay corte (más que cualquier edificio). */
 const NO_CUT = 1e6;
 const HOVER_TOLERANCE_PX = 7;
@@ -252,15 +273,29 @@ interface Pick {
   depth: number;
 }
 
-interface SurfaceHit {
+interface SolidHit {
   at: THREE.Vector3;
   depth: number;
   floorIndex: number;
   onFloor: boolean;
+  /** Hacia dónde mira la pared, o `null` en el suelo y el techo. */
+  normal: { x: number; z: number } | null;
+}
+
+interface SurfaceHit extends SolidHit {
   pick: Pick | null;
 }
 
 const WHITE = new THREE.Color(0xffffff);
+
+/** Lo que no es un circuito: qué es y de dónde a dónde va. */
+const CHANNEL_NAMES: Record<string, [string, string]> = {
+  "link:individual": ["Derivación individual", "Del contador al cuadro de cada unidad"],
+  "link:shaft": ["Canaladura de las derivaciones", "Sube entre plantas"],
+  "link:general": ["Línea general de alimentación", "De la caja general a los contadores"],
+  "tel:secondary": ["Canalización secundaria", "Del registro secundario al PAU"],
+  "tel:principal": ["Canalización principal", "Une los recintos de telecomunicaciones"],
+};
 
 const easeInOut = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
@@ -283,6 +318,9 @@ interface FloorSlot {
   installs: Partial<Record<ModelKind, { segments: Float32Array; points: FloorInstall["points"] }>>;
   doors: number[];
   requested: Set<string>;
+  /** Esquinas de sus muros (para medir) y su plano de situación: se calculan la primera vez que hacen falta. */
+  corners: WallCorner[] | null;
+  planMap: FloorPlanMap | null;
 }
 
 interface DoorState {
@@ -331,7 +369,7 @@ class Content {
     this.frame = buildingFrame(building);
     for (const circuit of building.circuits) this.circuitCode.set(circuit.id, circuit.code);
     this.lowest = Math.min(...building.floors.map((floor) => floor.elevationM));
-    this.slots = building.floors.map((floor) => ({ floor, base: null, bounds: footprintOf(floor, this.frame), surface: null, installs: {}, doors: [], requested: new Set() }));
+    this.slots = building.floors.map((floor) => ({ floor, base: null, bounds: footprintOf(floor, this.frame), surface: null, installs: {}, doors: [], requested: new Set(), corners: null, planMap: null }));
     const whole = new THREE.Box3();
     for (const slot of this.slots) whole.union(slot.bounds);
     const size = whole.getSize(new THREE.Vector3());
@@ -725,6 +763,13 @@ export class Engine {
   // Recorrido interior.
   private keys = new Set<string>();
   private walkGoal: THREE.Vector3 | null = null;
+  // Cotas.
+  private measureLayer = new MeasureLayer();
+  private measures: Measure[] = [];
+  private pendingMeasure: MeasurePoint | null = null;
+  private previewMeasure: MeasurePoint | null = null;
+  /** Dónde se ha puesto el último punto con el ratón, mientras siga encima. */
+  private justMeasured: { x: number; y: number } | null = null;
   // Gestos.
   private pointers = new Map<number, { x: number; y: number; type: string }>();
   private drag: {
@@ -833,7 +878,7 @@ export class Engine {
     this.dom = dom;
     this.events = events;
     dom.host.appendChild(this.renderer.domElement);
-    dom.root.appendChild(this.labels.element);
+    dom.root.append(this.labels.element, this.measureLayer.element);
     this.pixelRatio = Math.min(window.devicePixelRatio, this.quality?.maxPixelRatio ?? 2);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.lowRes = false;
@@ -848,8 +893,18 @@ export class Engine {
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(dom.host);
     this.attachEvents();
-    viewStore.connect({ setView: (view) => this.setView(view), setDisplay: (display) => this.setDisplay(display), setCut: (height) => this.setCut(height), setNight: (night) => this.setNight(night), setFurniture: (furniture) => this.setFurniture(furniture) });
+    viewStore.connect({
+      setView: (view) => this.setView(view),
+      setDisplay: (display) => this.setDisplay(display),
+      setCut: (height) => this.setCut(height),
+      setNight: (night) => this.setNight(night),
+      setFurniture: (furniture) => this.setFurniture(furniture),
+      setMeasuring: (measuring) => this.setMeasuring(measuring),
+      undoMeasure: () => this.undoMeasure(),
+    });
     this.update(props, events);
+    // Al volver de otra pestaña siguen las cotas que hubiera.
+    this.tellMeasure();
     // Al volver a montarse con lo mismo, `update` no pide nada: aquí se dice si ya está todo.
     this.requestVisible();
     this.applyDisplay();
@@ -882,6 +937,7 @@ export class Engine {
     this.rig.stopInertia();
     this.renderer?.domElement.remove();
     this.labels.element.remove();
+    this.measureLayer.element.remove();
     dom.root.dataset.ready = "false";
     this.dom = null;
     this.events = null;
@@ -938,6 +994,7 @@ export class Engine {
     this.hover = null;
     this.cancelPendingTap();
     this.doorsChanged = true;
+    this.forgetMeasures();
     if (this.viewMode === "walk") this.leaveWalk(false);
     const sizes = this.content.slots.map((slot) => slot.bounds.getSize(new THREE.Vector3()).length());
     this.rig.sceneRadius = Math.max(4, ...sizes);
@@ -1748,6 +1805,7 @@ export class Engine {
       this.rig.apply();
       this.updateDetail();
       renderer.render(this.scene, this.rig.camera);
+      this.drawMeasures();
       this.layoutLabels();
       this.updateHud();
     }
@@ -2051,6 +2109,7 @@ export class Engine {
       // Si el cubo es otro (se ha vuelto a montar), se escribe aunque el giro sea el mismo.
       if (this.changed("cube", transform) || cube.style.transform === "") cube.style.transform = transform;
     }
+    this.moveHere();
     const bar = dom.scaleBar;
     const text = dom.scaleText;
     if (bar && text) {
@@ -2060,13 +2119,10 @@ export class Engine {
       if (walking) {
         label = `Zoom ×${formatNumber(Math.tan(THREE.MathUtils.degToRad(WALK_FOV) / 2) / Math.tan(THREE.MathUtils.degToRad(rig.fov) / 2), 1)}`;
       } else {
-        const scale = rig.metersPerPixel(rig.distance);
-        const limit = scale * 120;
-        const power = Math.pow(10, Math.floor(Math.log10(limit)));
-        const nice = [5, 2, 1].map((digit) => digit * power).find((value) => value <= limit) ?? power;
-        const width = `${Math.round(nice / scale)}px`;
+        const scale = this.scaleBar();
+        const width = `${scale.widthPx}px`;
         if (this.changed("bar-width", width)) bar.style.width = width;
-        label = lengthLabel(nice);
+        label = scale.text;
       }
       if (text.textContent !== label) text.textContent = label;
     }
@@ -2074,15 +2130,23 @@ export class Engine {
     if (where) {
       let name = "";
       if (this.viewMode === "walk" && this.content) {
-        const slot = this.content.slots[this.walkFloor];
-        const id = roomIdAt(slot.floor.analysis.floor, this.planX(slot.floor, rig.position.x), this.planY(slot.floor, rig.position.z));
-        const room = id > 0 ? slot.floor.analysis.rooms.find((item) => item.id === id) : undefined;
+        const room = this.roomHere();
+        // En el paso de una puerta sigue marcada la estancia de la que se sale.
+        if (room) this.setViewState({ walkRoom: room.id });
         name = room ? `${room.name} · ${formatNumber(room.areaM2, 1)} m²` : "";
         this.setData(root, "room", room ? room.name : "");
       }
       if (where.textContent !== name) where.textContent = name;
       if (this.changed("place-display", name ? "" : "none")) where.style.display = name ? "" : "none";
     }
+  }
+
+  /** Estancia en la que se está al recorrer por dentro. */
+  private roomHere() {
+    const slot = this.content?.slots[this.walkFloor];
+    if (!slot) return undefined;
+    const id = roomIdAt(slot.floor.analysis.floor, this.planX(slot.floor, this.rig.position.x), this.planY(slot.floor, this.rig.position.z));
+    return id > 0 ? slot.floor.analysis.rooms.find((item) => item.id === id) : undefined;
   }
 
   // ----- Datos para apuntar -----
@@ -2177,32 +2241,33 @@ export class Engine {
     return best;
   }
 
-  /** Lo que hay bajo el cursor: tubo, mecanismo, muro o suelo. */
-  private surfaceAt(x: number, y: number): SurfaceHit | null {
+  /** Lo primero que encuentra un rayo: muro, suelo o, si se pide, techo. */
+  private solidHit(ray: THREE.Ray, withCeiling = false): SolidHit | null {
     const content = this.content;
-    if (!content) return null;
-    const pick = this.pickAt(x, y, HOVER_TOLERANCE_PX);
-    const ray = this.rig.ray(x, y);
-    const structure = this.viewState.display !== "install";
+    if (!content || this.viewState.display === "install") return null;
     const xray = this.viewState.display === "xray";
-    let hit: { at: THREE.Vector3; depth: number; floorIndex: number; onFloor: boolean } | null = null;
+    let hit: SolidHit | null = null;
     const point = new THREE.Vector3();
     for (const index of this.visibleFloors) {
       const slot = content.slots[index];
+      const map = slot.floor.analysis.floor;
       const base = slot.bounds.min.y + this.lifts[index];
       const cutY = this.cutWorldAt(index);
-      // Suelo de la planta.
-      if (structure && Math.abs(ray.direction.y) > 1e-6) {
-        const t = (base - ray.origin.y) / ray.direction.y;
-        if (t > 0 && (!hit || t < hit.depth)) {
-          point.copy(ray.origin).addScaledVector(ray.direction, t);
-          const cell = cellIndexAt(slot.floor.analysis.floor, this.planX(slot.floor, point.x), this.planY(slot.floor, point.z));
-          if (cell >= 0 && slot.floor.analysis.floor.inside[cell] === 1 && point.y <= cutY) hit = { at: point.clone(), depth: t, floorIndex: index, onFloor: true };
-        }
+      // Suelo de la planta y, mirando hacia arriba desde dentro, su techo.
+      const level = (height: number, onFloor: boolean) => {
+        const t = (height - ray.origin.y) / ray.direction.y;
+        if (t <= 0 || (hit && t >= hit.depth)) return;
+        point.copy(ray.origin).addScaledVector(ray.direction, t);
+        const cell = cellIndexAt(map, this.planX(slot.floor, point.x), this.planY(slot.floor, point.z));
+        if (cell >= 0 && map.inside[cell] === 1 && point.y <= cutY) hit = { at: point.clone(), depth: t, floorIndex: index, onFloor, normal: null };
+      };
+      if (Math.abs(ray.direction.y) > 1e-6) {
+        level(base, true);
+        if (withCeiling && ray.direction.y > 0) level(base + this.clearOf(slot), false);
       }
       // Muros: solo las caras macizas (desde fuera, la cara que da a su estancia).
       const faces = slot.base?.faces;
-      if (!faces || !structure || xray) continue;
+      if (!faces || xray) continue;
       for (let i = 0; i < faces.length; i += 9) {
         const kind = faces[i + 6];
         const nx = faces[i + 7];
@@ -2217,15 +2282,22 @@ export class Engine {
         if (Math.abs(denominator) < 1e-12) continue;
         const t = ((ax - ray.origin.x) * sz - (az - ray.origin.z) * sx) / denominator;
         const u = ((ax - ray.origin.x) * ray.direction.z - (az - ray.origin.z) * ray.direction.x) / denominator;
-        if (t <= 0 || u < 0 || u > 1 || (hit && t >= hit.depth)) continue;
+        if (t <= 0 || u < 0 || u > 1 || (hit && t >= (hit as SolidHit).depth)) continue;
         const h = ray.origin.y + ray.direction.y * t;
         if (h < base + faces[i + 4] || h > base + faces[i + 5] || h > cutY) continue;
-        hit = { at: ray.origin.clone().addScaledVector(ray.direction, t), depth: t, floorIndex: index, onFloor: false };
+        hit = { at: ray.origin.clone().addScaledVector(ray.direction, t), depth: t, floorIndex: index, onFloor: false, normal: { x: nx, z: nz } };
       }
     }
-    if (pick && (!hit || pick.depth <= hit.depth + 0.05)) return { at: pick.at, depth: pick.depth, floorIndex: pick.floorIndex, onFloor: false, pick };
-    if (hit) return { ...hit, pick: null };
-    return null;
+    return hit;
+  }
+
+  /** Lo que hay bajo el cursor: tubo, mecanismo, muro o suelo. */
+  private surfaceAt(x: number, y: number): SurfaceHit | null {
+    if (!this.content) return null;
+    const pick = this.pickAt(x, y, HOVER_TOLERANCE_PX);
+    const hit = this.solidHit(this.rig.ray(x, y));
+    if (pick && (!hit || pick.depth <= hit.depth + 0.05)) return { at: pick.at, depth: pick.depth, floorIndex: pick.floorIndex, onFloor: false, normal: null, pick };
+    return hit ? { ...hit, pick: null } : null;
   }
 
   private unitAt(hit: SurfaceHit): string | null {
@@ -2250,14 +2322,7 @@ export class Engine {
       const circuit = content.building.circuits.find((item) => item.id === pick.circuitId) ?? slot.floor.analysis.circuits.find((item) => item.id === pick.circuitId);
       if (circuit) return [`${circuit.id} · ${circuit.name}`, `Tubo de ${circuit.conduitMm} mm · ${circuit.conductors} × ${formatNumber(circuit.sectionMm2, circuit.sectionMm2 % 1 === 0 ? 0 : 1)} mm²`];
     }
-    const names: Record<string, [string, string]> = {
-      "link:individual": ["Derivación individual", "Del contador al cuadro de cada unidad"],
-      "link:shaft": ["Canaladura de las derivaciones", "Sube entre plantas"],
-      "link:general": ["Línea general de alimentación", "De la caja general a los contadores"],
-      "tel:secondary": ["Canalización secundaria", "Del registro secundario al PAU"],
-      "tel:principal": ["Canalización principal", "Une los recintos de telecomunicaciones"],
-    };
-    if (names[key]) return names[key];
+    if (CHANNEL_NAMES[key]) return CHANNEL_NAMES[key];
     if (key.startsWith("tel:")) {
       const cable = key.slice(4) as keyof typeof TELECOM_CABLE_NAMES;
       return [TELECOM_CABLE_NAMES[cable] ?? "Red interior", "Red interior de la unidad"];
@@ -2271,24 +2336,227 @@ export class Engine {
     const before = this.hover;
     const same = before?.kind === pick?.kind && before?.channel === pick?.channel && before?.pointId === pick?.pointId;
     this.hover = pick;
-    if (this.renderer) this.renderer.domElement.style.cursor = pick ? "pointer" : "";
+    if (this.renderer) this.renderer.domElement.style.cursor = this.measuring ? "crosshair" : pick ? "pointer" : "";
     dom.root.dataset.hover = pick ? (pick.kind === "circuit" ? (pick.circuitId ?? this.content?.channels[pick.channel]?.key ?? "") : `punto-${pick.pointId}`) : "";
-    const tip = dom.tip;
-    if (tip) {
-      if (!pick) tip.style.display = "none";
-      else {
-        if (!same || tip.style.display === "none") {
-          const [title, detail] = this.describe(pick);
-          (tip.firstElementChild as HTMLElement).textContent = title;
-          (tip.lastElementChild as HTMLElement).textContent = detail;
-        }
-        tip.style.display = "";
-        const px = Math.min(this.rig.width - tip.offsetWidth - 8, Math.max(8, x + 14));
-        const py = Math.min(this.rig.height - tip.offsetHeight - 8, Math.max(8, y + 16));
-        tip.style.transform = `translate(${Math.round(px)}px, ${Math.round(py)}px)`;
+    this.showTip(pick ? this.describe(pick) : null, x, y);
+    if (!same) this.refreshChannels();
+  }
+
+  /** Ficha breve junto al cursor (`null`: quitarla). */
+  private showTip(lines: [string, string] | null, x: number, y: number) {
+    const tip = this.dom?.tip;
+    if (!tip) return;
+    if (!lines) {
+      tip.style.display = "none";
+      return;
+    }
+    [tip.firstElementChild, tip.lastElementChild].forEach((line, i) => {
+      if (line && line.textContent !== lines[i]) line.textContent = lines[i];
+    });
+    tip.style.display = "";
+    const px = Math.min(this.rig.width - tip.offsetWidth - 8, Math.max(8, x + 14));
+    const py = Math.min(this.rig.height - tip.offsetHeight - 8, Math.max(8, y + 16));
+    tip.style.transform = `translate(${Math.round(px)}px, ${Math.round(py)}px)`;
+  }
+
+  // ----- Medir -----
+
+  /** Si los toques ponen cotas (en la portada, nunca). */
+  private get measuring(): boolean {
+    return this.viewState.measuring && !this.props?.preview;
+  }
+
+  setMeasuring(measuring: boolean) {
+    if (measuring === this.viewState.measuring) return;
+    this.setHover(null);
+    this.setViewState({ measuring });
+    if (this.renderer) this.renderer.domElement.style.cursor = this.measuring ? "crosshair" : "";
+    if (measuring && this.props?.selection) this.events?.onSelect(null);
+    this.forgetMeasures();
+  }
+
+  /** Quita el punto que se acaba de poner o, si no hay, la última cota. */
+  undoMeasure() {
+    if (this.pendingMeasure) this.pendingMeasure = null;
+    else this.measures.pop();
+    this.tellMeasure();
+  }
+
+  private forgetMeasures() {
+    this.measures = [];
+    this.pendingMeasure = null;
+    this.tellMeasure();
+  }
+
+  /** Cuenta en la ficha (y en los atributos que leen las pruebas) cómo van las cotas. */
+  private tellMeasure() {
+    this.previewMeasure = null;
+    const pending = this.pendingMeasure;
+    const last = this.measures[this.measures.length - 1];
+    this.setViewState({
+      measure:
+        !pending && !last
+          ? NO_MEASURE
+          : {
+              pending: pending && { name: pending.name, heightM: this.heightOf(pending) },
+              last: last ? { from: last.a.name, to: last.b.name, ...measureOf(last) } : null,
+              count: this.measures.length,
+            },
+    });
+    const root = this.dom?.root;
+    if (root) {
+      this.setData(root, "measuring", !this.measuring ? "" : pending ? "second" : "first");
+      this.setData(root, "measures", this.measures.map((measure) => Object.values(measureOf(measure)).map((value) => value.toFixed(4)).join("/")).join(" "));
+    }
+    this.invalidate();
+  }
+
+  /** Altura de un punto sobre el suelo de su planta. */
+  private heightOf(point: MeasurePoint): number {
+    return Math.max(0, point.y - (this.content?.slots[point.floorIndex]?.bounds.min.y ?? 0));
+  }
+
+  /** A qué se pega un toque para medir. */
+  private snapAtCursor(x: number, y: number, touch: boolean): MeasurePoint | null {
+    const content = this.content;
+    const props = this.props;
+    if (!content || !props) return null;
+    const { display, view } = this.viewState;
+    const ray = this.rig.ray(x, y);
+    const solid = this.solidHit(ray, this.interior);
+    let hit: SurfacePoint | null = null;
+    if (solid) {
+      const [kind, name] = solid.normal ? (["wall", "Pared"] as const) : solid.onFloor ? (["floor", "Suelo"] as const) : (["ceiling", "Techo"] as const);
+      hit = { x: solid.at.x, y: solid.at.y - this.lifts[solid.floorIndex], z: solid.at.z, kind, name, floorIndex: solid.floorIndex, normal: solid.normal };
+    } else if (display === "install") {
+      // Sin paredes ni suelo se mide entre mecanismos y tubos.
+      const tube = this.pickAt(x, y, touch ? TOUCH_TOLERANCE_PX : HOVER_TOLERANCE_PX);
+      if (tube?.kind === "circuit") hit = { x: tube.at.x, y: tube.at.y - this.lifts[tube.floorIndex], z: tube.at.z, kind: "tube", name: tube.circuitId ? `Tubo de ${tube.circuitId}` : "Tubo", floorIndex: tube.floorIndex, normal: null };
+    }
+    const floors = [];
+    const mechanisms: NamedPoint[] = [];
+    const eye = new THREE.Vector3();
+    for (const index of this.visibleFloors) {
+      const slot = content.slots[index];
+      const base = slot.bounds.min.y;
+      const lift = this.lifts[index];
+      const cutY = this.cutWorldAt(index);
+      if (slot.base && display !== "install") {
+        slot.corners ??= cornersOf(slot.base.faces);
+        floors.push({ floorIndex: index, base, lift, cut: cutY - base - lift, ceiling: this.clearOf(slot), faces: slot.base.faces, corners: slot.corners });
+      }
+      for (const point of slot.installs[props.model]?.points ?? []) {
+        if (this.channelHidden(point.channel) || this.symbolHidden(point.symbol) || point.y + lift > cutY) continue;
+        // El sitio de la pared en el que va, no el de su tapa.
+        const at = { x: point.x - point.fx * POINT_OUT_M, y: point.y, z: point.z - point.fz * POINT_OUT_M };
+        const depth = eye.set(at.x, at.y + lift, at.z).distanceTo(ray.origin);
+        const radiusPx = Math.max(7, (point.kind === "panel" ? 0.2 : 0.05) / this.rig.metersPerPixel(depth));
+        mechanisms.push({ ...at, name: POINT_KIND_NAMES[point.kind as keyof typeof POINT_KIND_NAMES] ?? "Mecanismo", floorIndex: index, radiusPx });
       }
     }
-    if (!same) this.refreshChannels();
+    const found = snapAt(
+      {
+        origin: ray.origin,
+        direction: ray.direction,
+        project: (point, floorIndex) => this.projectOn(point, floorIndex),
+        visible: (point, floorIndex) => display !== "normal" || !this.hidden(point, floorIndex),
+      },
+      { x, y },
+      touch ? TOUCH_REACH : MOUSE_REACH,
+      hit,
+      floors,
+      mechanisms,
+      this.pendingMeasure,
+    );
+    if (!found || !this.rig.ortho || !isFlatView(view)) return found;
+    if (view !== "top") return flatten(found, this.pendingMeasure, { depth: this.rig.forward() });
+    // En planta, un canto de muro es la pared.
+    const name = found.name.replace(/^(Encuentro con el (suelo|techo)|Canto)/, "Pared");
+    return { ...flatten(found, this.pendingMeasure, { plan: content.slots[found.floorIndex].bounds.min.y }), name };
+  }
+
+  /** Punto de una planta en píxeles de la vista. */
+  private projectOn(point: Vec3, floorIndex: number): { x: number; y: number } | null {
+    return this.rig.project(new THREE.Vector3(point.x, point.y + this.lifts[floorIndex], point.z));
+  }
+
+  /** Tramo entre dos puntos en píxeles, sin lo que queda detrás de la cámara. */
+  private projectSegment(a: Vec3, b: Vec3, floorA: number, floorB: number): [{ x: number; y: number }, { x: number; y: number }] | null {
+    const camera = this.rig.camera;
+    const [p, q] = ([[a, floorA], [b, floorB]] as const).map(([point, floorIndex]) => new THREE.Vector3(point.x, point.y + this.lifts[floorIndex], point.z).applyMatrix4(camera.matrixWorldInverse));
+    const near = -camera.near - 0.001;
+    if (p.z > near && q.z > near) return null;
+    if (p.z > near) p.lerp(q, (p.z - near) / (p.z - q.z));
+    else if (q.z > near) q.lerp(p, (q.z - near) / (q.z - p.z));
+    const pixel = (point: THREE.Vector3) => {
+      point.applyMatrix4(camera.projectionMatrix);
+      return { x: ((point.x + 1) / 2) * this.rig.width, y: ((1 - point.y) / 2) * this.rig.height };
+    };
+    return [pixel(p), pixel(q)];
+  }
+
+  /** `true` si una pared, el suelo o el techo tapan ese punto. */
+  private hidden(point: Vec3, floorIndex: number): boolean {
+    const screen = this.projectOn(point, floorIndex);
+    if (!screen) return true;
+    const ray = this.rig.ray(screen.x, screen.y);
+    const depth = new THREE.Vector3(point.x, point.y + this.lifts[floorIndex], point.z).sub(ray.origin).dot(ray.direction);
+    const hit = this.solidHit(ray, this.interior);
+    return hit !== null && hit.depth < depth - HIDDEN_BY_M;
+  }
+
+  /** Con el ratón se ve dónde caería el punto antes de ponerlo. */
+  private previewAt(x: number, y: number) {
+    // Recién puesto un punto, la ficha del cursor no lo tapa hasta que el ratón se aparta.
+    if (this.justMeasured && Math.hypot(x - this.justMeasured.x, y - this.justMeasured.y) < REST_PX) return;
+    this.justMeasured = null;
+    const point = this.snapAtCursor(x, y, false);
+    this.previewMeasure = point;
+    const pending = this.pendingMeasure;
+    let lines: [string, string] | null = null;
+    if (point && pending) lines = [metersText(measureOf({ a: pending, b: point }).straight), point.name];
+    else if (point) {
+      const height = this.heightOf(point);
+      lines = [point.name, height >= MIN_MEASURE_M ? `A ${metersText(height)} del suelo` : ""];
+    }
+    this.showTip(lines, x, y);
+    this.invalidate();
+  }
+
+  private measureTap(x: number, y: number, touch: boolean) {
+    const point = this.snapAtCursor(x, y, touch);
+    if (!point) return;
+    if (!this.pendingMeasure) this.pendingMeasure = point;
+    else {
+      const measure = { a: this.pendingMeasure, b: point };
+      if (measureOf(measure).straight < MIN_MEASURE_M) return;
+      this.measures.push(measure);
+      if (this.measures.length > MAX_MEASURES) this.measures.shift();
+      this.pendingMeasure = null;
+    }
+    this.justMeasured = touch ? null : { x, y };
+    this.showTip(null, 0, 0);
+    this.tellMeasure();
+  }
+
+  /** Pinta las cotas encima del modelo (y aparta de ellas los rótulos). */
+  private drawMeasures(): MeasureDrawing {
+    const shown = (point: MeasurePoint | null) => (point && this.visibleFloors.has(point.floorIndex) ? point : null);
+    const drawing = layoutMeasures(
+      {
+        width: this.rig.width,
+        height: this.rig.height,
+        point: (point, floorIndex) => this.projectOn(point, floorIndex),
+        segment: (a, b, floorA, floorB) => this.projectSegment(a, b, floorA, floorB),
+      },
+      this.measuring ? { measures: this.measures.filter(({ a, b }) => shown(a) && shown(b)), pending: shown(this.pendingMeasure), preview: shown(this.previewMeasure) } : { measures: [], pending: null, preview: null },
+    );
+    this.measureLayer.draw(drawing);
+    this.labels.reserved = [
+      ...drawing.labels.map(({ x, y, width, height }) => ({ left: x - width / 2, top: y - height / 2, right: x + width / 2, bottom: y + height / 2 })),
+      ...drawing.marks.filter((mark) => !mark.ghost).map(({ x, y }) => ({ left: x - MARK_PX.set, top: y - MARK_PX.set, right: x + MARK_PX.set, bottom: y + MARK_PX.set })),
+    ];
+    return drawing;
   }
 
   private toSelection(pick: Pick): ModelSelection | null {
@@ -2371,10 +2639,10 @@ export class Engine {
 
   // ----- Recorrido interior -----
 
-  private canStand(x: number, z: number): boolean {
+  private canStand(x: number, z: number, floorIndex = this.walkFloor): boolean {
     const content = this.content;
     if (!content) return false;
-    const slot = content.slots[this.walkFloor];
+    const slot = content.slots[floorIndex];
     const walkable = slot.base?.walkable;
     if (!walkable) return false;
     for (let i = 0; i < 9; i++) {
@@ -2386,89 +2654,134 @@ export class Engine {
     return true;
   }
 
-  private freeRun(x: number, z: number, angle: number): number {
-    const dx = Math.cos(angle);
-    const dz = Math.sin(angle);
-    let reach = 0;
-    while (reach < 14 && this.canStand(x + dx * (reach + 0.1), z + dz * (reach + 0.1)) && !this.furnitureAt(x + dx * (reach + 0.1), z + dz * (reach + 0.1))) reach += 0.1;
-    return reach;
+  private eyeHeight(floorIndex: number): number {
+    const slot = this.content!.slots[floorIndex];
+    return slot.bounds.min.y + this.lifts[floorIndex] + Math.min(EYE_HEIGHT_M, this.clearOf(slot) - 0.35);
   }
 
-  private eyeHeight(): number {
-    const slot = this.content!.slots[this.walkFloor];
-    return slot.bounds.min.y + this.lifts[this.walkFloor] + Math.min(EYE_HEIGHT_M, (slot.base?.ceilingM ?? slot.floor.clearHeightM) - 0.35);
+  /** Desde dónde se ve mejor una estancia (ver `mirador.ts`). */
+  private viewpointOf(floorIndex: number, roomId: number): Viewpoint | null {
+    const content = this.content;
+    const slot = content?.slots[floorIndex];
+    const room = slot?.floor.analysis.rooms.find((item) => item.id === roomId);
+    if (!content || !slot?.base || !room) return null;
+    const { floor, base } = slot;
+    const toX = floor.offset.x - content.frame.originX;
+    const toZ = content.frame.originY - floor.offset.y;
+    const sights: Array<{ x: number; z: number; weight: number }> = [];
+    for (let i = 0; i < base.windows.length; i += 3) if (base.windows[i + 2] === roomId) sights.push({ x: base.windows[i], z: base.windows[i + 1], weight: SIGHT_WEIGHT.window });
+    for (const point of slot.installs[this.props?.model ?? "electric"]?.points ?? []) {
+      if (this.roomOf(point) === roomId) sights.push({ x: point.x, z: point.z, weight: point.kind === "panel" ? SIGHT_WEIGHT.panel : SIGHT_WEIGHT.point });
+    }
+    return bestViewpoint({
+      minX: room.min.x + toX,
+      maxX: room.max.x + toX,
+      minZ: toZ - room.max.y,
+      maxZ: toZ - room.min.y,
+      areaM2: room.areaM2,
+      inRoom: (x, z) => roomIdAt(floor.analysis.floor, this.planX(floor, x), this.planY(floor, z)) === roomId,
+      canStand: (x, z) => this.canStand(x, z, floorIndex),
+      furniture: (x, z, margin, tall) => content.furniture.covers(floorIndex, x, z, margin, !tall),
+      leaves: content.doors.filter((door) => door.floorIndex === floorIndex).map(({ ax, az, bx, bz }) => [ax, az, bx, bz] as const),
+      sights,
+      halfAngle: Math.min(WALK_VIEW_HALF_MAX, Math.atan(Math.tan(THREE.MathUtils.degToRad(WALK_FOV) / 2) * (this.rig.width / Math.max(1, this.rig.height)))),
+    });
   }
 
-  /** Planta por la que se camina: la única que se ve o la que se está mirando. */
-  private chooseWalkFloor(): number {
-    return this.lookedFloorIndex();
+  /** De pie en ese sitio, mirando hacia ese lado. */
+  private standingPose(floorIndex: number, { x, z, angle }: Viewpoint): Pose {
+    const yaw = Math.atan2(-Math.cos(angle), -Math.sin(angle));
+    const flat = Math.cos(WALK_PITCH) * WALK_PIVOT_M;
+    const target = new THREE.Vector3(x + Math.cos(angle) * flat, this.eyeHeight(floorIndex) - Math.sin(WALK_PITCH) * WALK_PIVOT_M, z + Math.sin(angle) * flat);
+    return { target, yaw, pitch: WALK_PITCH, distance: WALK_PIVOT_M, fov: WALK_FOV, ortho: false, orthoHalf: 1 };
   }
 
-  private walkPose(): Pose | null {
+  /** Por dónde se empieza a recorrer: la estancia a la que se había acercado la vista o, si se veía todo, el salón más grande. */
+  private walkStart(): { floorIndex: number; pose: Pose } | null {
     const content = this.content;
     if (!content) return null;
-    this.walkFloor = this.chooseWalkFloor();
-    const slot = content.slots[this.walkFloor];
-    if (!slot.base) return null;
-    const floor = slot.floor;
-    const target = this.rig.target();
-    const looked = this.moved ? roomIdAt(floor.analysis.floor, this.planX(floor, target.x), this.planY(floor, target.z)) : 0;
-    const rooms = [...floor.analysis.rooms].sort((first, second) => (first.id === looked ? -1 : second.id === looked ? 1 : second.areaM2 - first.areaM2));
-    const eye = this.eyeHeight();
-    let start: THREE.Vector3 | null = null;
-    // Mejor donde no haya ningún mueble; si no cabe, donde se pueda.
-    search: for (const furnished of [true, false]) {
-      for (const room of rooms) {
-        const cx = room.center.x + floor.offset.x - content.frame.originX;
-        const cz = -(room.center.y + floor.offset.y - content.frame.originY);
-        for (const reach of [0, 0.3, 0.6, 1, 1.4, 1.8]) {
-          for (let i = 0; i < 12; i++) {
-            const angle = (i / 12) * Math.PI * 2;
-            const x = cx + Math.cos(angle) * reach;
-            const z = cz + Math.sin(angle) * reach;
-            if (!this.canStand(x, z) || (furnished && content.furniture.covers(this.walkFloor, x, z, BODY_RADIUS_M, true))) continue;
-            if (roomIdAt(floor.analysis.floor, this.planX(floor, x), this.planY(floor, z)) === room.id) {
-              start = new THREE.Vector3(x, eye, z);
-              break search;
-            }
-          }
-        }
-      }
+    const walking = this.viewMode === "walk";
+    // La única planta que se ve o la que se está mirando.
+    const floorIndex = walking ? this.walkFloor : this.lookedFloorIndex();
+    const { floor } = content.slots[floorIndex];
+    const at = walking ? this.rig.position : this.rig.target();
+    const home = this.homePose("perspective");
+    const close = walking || (this.moved && this.rig.visibleHalf() < home.distance * Math.tan(THREE.MathUtils.degToRad(home.fov) / 2) * KEEP_FOCUS_SHARE);
+    const looked = close ? roomIdAt(floor.analysis.floor, this.planX(floor, at.x), this.planY(floor, at.z)) : 0;
+    // Después, un salón: en un edificio, lo más grande suele ser el pasillo común.
+    const rank = (room: (typeof floor.analysis.rooms)[number]) => (room.id === looked ? 0 : room.type === "living" ? 1 : 2);
+    const rooms = [...floor.analysis.rooms].sort((first, second) => rank(first) - rank(second) || second.areaM2 - first.areaM2);
+    for (const room of rooms) {
+      const view = this.viewpointOf(floorIndex, room.id);
+      if (view) return { floorIndex, pose: this.standingPose(floorIndex, view) };
     }
-    if (!start) return null;
-    const forward = this.rig.forward();
-    let bestAngle = 0;
-    let bestScore = -Infinity;
-    for (let i = 0; i < 24; i++) {
-      const angle = (i / 24) * Math.PI * 2;
-      const score = this.freeRun(start.x, start.z, angle) + 0.4 * (Math.cos(angle) * forward.x + Math.sin(angle) * forward.z);
-      if (score > bestScore) {
-        bestScore = score;
-        bestAngle = angle;
-      }
-    }
-    const direction = new THREE.Vector3(Math.cos(bestAngle), 0, Math.sin(bestAngle));
-    return { target: start.clone().addScaledVector(direction, WALK_PIVOT_M), yaw: Math.atan2(-direction.x, -direction.z), pitch: 0, distance: WALK_PIVOT_M, fov: WALK_FOV, ortho: false, orthoHalf: 1 };
+    return null;
+  }
+
+  /** Recorriendo por dentro: lleva a una estancia de una de las plantas que se ven. */
+  goToRoom(floorKey: string, roomId: number): boolean {
+    const content = this.content;
+    const floorIndex = content?.slots.findIndex((slot) => slot.floor.key === floorKey) ?? -1;
+    if (!content || this.viewMode !== "walk" || !this.visibleFloors.has(floorIndex)) return false;
+    const view = this.viewpointOf(floorIndex, roomId);
+    if (!view) return false;
+    this.keys.clear();
+    this.walkGoal = null;
+    this.standOn(floorIndex);
+    this.rig.flyTo(this.standingPose(floorIndex, view), this.reducedMotion ? 0 : 900);
+    this.invalidate();
+    return true;
+  }
+
+  private standOn(floorIndex: number) {
+    this.walkFloor = floorIndex;
+    this.setViewState({ walkFloor: this.content?.slots[floorIndex]?.floor.key ?? null });
+  }
+
+  /** Plano de situación de una planta (`null` si todavía no han llegado sus piezas). */
+  planMapOf(floorKey: string): FloorPlanMap | null {
+    const slot = this.content?.slots.find((item) => item.floor.key === floorKey);
+    if (!slot?.base) return null;
+    slot.planMap ??= floorPlanMap(slot.floor.analysis.floor, slot.base.walkable);
+    return slot.planMap;
+  }
+
+  /** «Estás aquí»: dónde se está y hacia dónde se mira, en el plano de situación. */
+  private moveHere() {
+    const here = viewStore.here();
+    const slot = this.content?.slots[this.walkFloor];
+    if (!here || !slot || this.viewMode !== "walk") return;
+    const { position, yaw, fov, width, height } = this.rig;
+    const degrees = THREE.MathUtils.radToDeg(Math.atan2(-Math.cos(yaw), -Math.sin(yaw)));
+    const transform = `translate(${this.planX(slot.floor, position.x).toFixed(3)} ${(-this.planY(slot.floor, position.z)).toFixed(3)}) rotate(${degrees.toFixed(2)})`;
+    if (here.getAttribute("transform") !== transform) here.setAttribute("transform", transform);
+    const half = Math.min(1.3, Math.atan(Math.tan(THREE.MathUtils.degToRad(fov) / 2) * (width / Math.max(1, height))));
+    const [x, y] = [(Math.cos(half) * SIGHT_CONE_M).toFixed(2), (Math.sin(half) * SIGHT_CONE_M).toFixed(2)];
+    const cone = `M0 0L${x} -${y}A${SIGHT_CONE_M} ${SIGHT_CONE_M} 0 0 1 ${x} ${y}Z`;
+    const path = here.firstElementChild;
+    if (path && path.getAttribute("d") !== cone) path.setAttribute("d", cone);
   }
 
   private enterWalk() {
-    const pose = this.walkPose();
-    if (!pose) {
+    const start = this.walkStart();
+    if (!start) {
       this.events?.onModeChange("orbit");
       return;
     }
     this.viewMode = "walk";
     this.setViewState({ view: "perspective" });
+    this.standOn(start.floorIndex);
     if (this.dom) this.dom.root.dataset.mode = "walk";
     this.moved = true;
     this.rig.minDistance = WALK_PIVOT_M;
-    this.rig.flyTo(pose, this.reducedMotion ? 0 : 950);
+    this.rig.flyTo(start.pose, this.reducedMotion ? 0 : 950);
     this.invalidate();
   }
 
   private leaveWalk(fly: boolean) {
     if (this.viewMode !== "walk") return;
     this.viewMode = "orbit";
+    this.setViewState({ walkFloor: null });
     this.keys.clear();
     this.walkGoal = null;
     this.rig.minDistance = 0.045;
@@ -2561,6 +2874,7 @@ export class Engine {
   private leaveFlatViews() {
     if (this.viewMode === "walk") {
       this.viewMode = "orbit";
+      this.setViewState({ walkFloor: null });
       this.keys.clear();
       this.walkGoal = null;
       this.rig.minDistance = 0.045;
@@ -2691,10 +3005,9 @@ export class Engine {
 
   reset() {
     if (this.viewMode === "walk") {
-      this.moved = false;
-      const pose = this.walkPose();
-      this.moved = true;
-      if (pose) this.rig.flyTo(pose, this.reducedMotion ? 0 : 700);
+      // La mejor vista de la estancia en la que se está.
+      const start = this.walkStart();
+      if (start) this.rig.flyTo(start.pose, this.reducedMotion ? 0 : 700);
       this.invalidate();
       return;
     }
@@ -2765,6 +3078,187 @@ export class Engine {
     return this.labels.shownBoxes();
   }
 
+  // ----- Imagen para guardar -----
+
+  /**
+   * Lo que se ve ahora, para guardarlo: `longSide` píxeles de lado largo, sin
+   * el fondo vacío de alrededor. En una pantalla pequeña se dibuja como si
+   * fuera más grande: la misma vista, con símbolos y rótulos más finos.
+   */
+  snapshot(longSide: number): ViewerSnapshot | null {
+    const renderer = this.renderer;
+    const content = this.content;
+    const props = this.props;
+    const rig = this.rig;
+    if (!this.dom || !renderer || !content || !props || rig.width < 2) return null;
+    const { width, height, cover } = rig;
+    const before = renderer.getPixelRatio();
+    const picture = document.createElement("canvas");
+    // La cota que está a medias no sale en la imagen.
+    this.previewMeasure = null;
+    rig.apply();
+    const grow = Math.min(3, Math.max(1, PICTURE.viewPx / this.pictureArea([]).width));
+    const sized = (scale: number) => {
+      rig.width = width * scale;
+      rig.height = height * scale;
+      rig.cover = cover * scale;
+      rig.apply();
+    };
+    try {
+      sized(grow);
+      this.labels.underButtons = true;
+      const measures = this.drawMeasures();
+      this.layoutLabels();
+      const labels = this.labels.shownLabels();
+      const area = this.pictureArea([...labels.map(({ x, y, width: wide, height: tall }) => ({ left: x, top: y, right: x + wide, bottom: y + tall })), ...this.labels.reserved]);
+      const limit = Math.min(4096, renderer.capabilities.maxTextureSize) / Math.max(area.width, area.height);
+      const scale = Math.min(limit, Math.max(2, longSide / Math.max(area.width, area.height)));
+      renderer.setDrawingBufferSize(area.width, area.height, scale);
+      this.shared.uPixelRatio.value = scale;
+      this.shared.uViewportHeight.value = area.height;
+      this.updateDetail();
+      rig.window(area);
+      renderer.render(this.scene, rig.camera);
+      picture.width = Math.round(area.width * scale);
+      picture.height = Math.round(area.height * scale);
+      const context = picture.getContext("2d");
+      if (!context) return null;
+      context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
+      const moved = <T extends { x: number; y: number }>(item: T): T => ({ ...item, x: item.x - area.x, y: item.y - area.y });
+      const marker = this.labels.markerAt();
+      return {
+        picture,
+        scale,
+        width: area.width,
+        height: area.height,
+        night: this.viewState.night,
+        labels: labels.map(moved),
+        marker: marker && moved(marker),
+        measures: {
+          lines: measures.lines.map((line) => ({ ...line, x1: line.x1 - area.x, x2: line.x2 - area.x, y1: line.y1 - area.y, y2: line.y2 - area.y })),
+          marks: measures.marks.map(moved),
+          labels: measures.labels.map(moved),
+        },
+        scaleBar: rig.ortho ? this.scaleBar() : null,
+        caption: this.caption(),
+        furniture: this.dom.root.dataset.furniture === "on" || this.dom.root.dataset.furniture === "faint",
+        legend: this.legend(),
+      };
+    } finally {
+      this.labels.underButtons = false;
+      sized(1);
+      renderer.setDrawingBufferSize(width, height, before);
+      this.shared.uPixelRatio.value = before;
+      this.shared.uViewportHeight.value = height;
+      this.renderNow();
+    }
+  }
+
+  /** Zona de la vista con algo dibujado y un poco de aire alrededor. `boxes`: lo que va encima del modelo. */
+  private pictureArea(boxes: readonly Box[]): { x: number; y: number; width: number; height: number } {
+    const content = this.content!;
+    const { width, height } = this.rig;
+    const full = { x: 0, y: 0, width, height };
+    if (this.viewMode === "walk" || this.interior) return full;
+    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+    const reach = (x: number, y: number) => {
+      [left, right] = [Math.min(left, x), Math.max(right, x)];
+      [top, bottom] = [Math.min(top, y), Math.max(bottom, y)];
+    };
+    const corner = new THREE.Vector3();
+    for (const index of this.visibleFloors) {
+      const { bounds, floor } = content.slots[index];
+      const lift = this.lifts[index];
+      const roof = Math.min(bounds.max.y + lift + (floor.repeat - 1) * floor.heightM, this.cutWorldAt(index));
+      for (const x of [bounds.min.x, bounds.max.x]) {
+        for (const y of [bounds.min.y + lift, roof]) {
+          for (const z of [bounds.min.z, bounds.max.z]) {
+            const at = this.rig.project(corner.set(x, y, z));
+            if (!at) return full;
+            reach(at.x, at.y);
+          }
+        }
+      }
+    }
+    for (const box of boxes) {
+      reach(box.left, box.top);
+      reach(box.right, box.bottom);
+    }
+    const air = Math.max(PICTURE.airPx, PICTURE.airShare * Math.max(right - left, bottom - top));
+    // Ni una tira ni una columna: la forma se queda entre las de una foto apaisada y una de pie.
+    const wide = right - left + 2 * air;
+    const tall = bottom - top + 2 * air;
+    const [moreWide, moreTall] = [Math.max(0, tall * PICTURE.minAspect - wide) / 2, Math.max(0, wide / PICTURE.maxAspect - tall) / 2];
+    const x = Math.max(0, Math.floor(left - air - moreWide));
+    const y = Math.max(0, Math.floor(top - air - moreTall));
+    const area = { x, y, width: Math.min(width, Math.ceil(right + air + moreWide)) - x, height: Math.min(height, Math.ceil(bottom + air + moreTall)) - y };
+    return area.width > 40 && area.height > 40 ? area : full;
+  }
+
+  /** Regla redonda para lo que se ve: su medida y los píxeles que ocupa. */
+  private scaleBar(): { text: string; widthPx: number } {
+    const scale = this.rig.metersPerPixel(this.rig.distance);
+    const limit = scale * 120;
+    const power = Math.pow(10, Math.floor(Math.log10(limit)));
+    const nice = [5, 2, 1].map((digit) => digit * power).find((value) => value <= limit) ?? power;
+    return { text: lengthLabel(nice), widthPx: Math.round(nice / scale) };
+  }
+
+  /** Qué se está viendo, con palabras: la planta (en un edificio), la estancia o la vista, y el corte. */
+  private caption(): string {
+    const content = this.content!;
+    const parts: string[] = [];
+    if (!content.building.single) parts.push(this.viewMode === "walk" ? content.slots[this.walkFloor].floor.name : this.visibleFloors.size === 1 ? content.slots[Math.min(...this.visibleFloors)].floor.name : "Edificio");
+    if (this.viewMode === "walk") parts.push(this.roomHere()?.name ?? "Recorrido interior");
+    else parts.push(VIEW_NAMES[this.viewState.view]);
+    if (this.viewState.cut !== null) parts.push(`Corte a ${metersText(this.viewState.cut)}`);
+    if (this.viewState.display !== "normal") parts.push(DISPLAY_NAMES[this.viewState.display]);
+    return parts.join(" · ");
+  }
+
+  /** Recorriendo por dentro, los canales con algún tramo a la vista desde donde se está. */
+  private channelsInSight(): Set<number> {
+    const content = this.content!;
+    const seen = new Set<number>();
+    for (const index of this.visibleFloors) {
+      const segments = content.slots[index].installs[this.props!.model]?.segments ?? [];
+      for (let i = 0; i < segments.length; i += SEGMENT_STRIDE) {
+        const channel = segments[i + 6];
+        if (seen.has(channel) || this.channelHidden(channel)) continue;
+        const [dx, dy, dz] = [segments[i + 3] - segments[i], segments[i + 4] - segments[i + 1], segments[i + 5] - segments[i + 2]];
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) / SIGHT_STEP_M));
+        for (let k = 0; k <= steps; k++) {
+          const at = { x: segments[i] + (dx * k) / steps, y: segments[i + 1] + (dy * k) / steps, z: segments[i + 2] + (dz * k) / steps };
+          const screen = this.projectOn(at, index);
+          if (!screen || screen.x < 0 || screen.y < 0 || screen.x > this.rig.width || screen.y > this.rig.height || this.hidden(at, index)) continue;
+          seen.add(channel);
+          break;
+        }
+      }
+    }
+    return seen;
+  }
+
+  /** Circuitos (o redes) que se ven, una vez cada uno y por orden. */
+  private legend(): ViewerSnapshot["legend"] {
+    const content = this.content!;
+    const { building, channels } = content;
+    const shown = new Set([...this.visibleFloors].map((index) => content.slots[index].floor.key));
+    const inSight = this.interior ? this.channelsInSight() : null;
+    const found = new Map<string, { label: string; color: string }>();
+    channels.forEach((info, index) => {
+      if (this.channelHidden(index) || (inSight && !inSight.has(index))) return;
+      if (info.key.startsWith("c:")) {
+        const circuit = building.circuits.find((item) => item.id === info.key.slice(2));
+        if (circuit?.floorKeys.some((key) => shown.has(key))) found.set(circuit.code, { label: `${circuit.code} ${circuit.name}`, color: info.color });
+        return;
+      }
+      const name = CHANNEL_NAMES[info.key]?.[0] ?? (info.key.startsWith("tel:") ? TELECOM_CABLE_NAMES[info.key.slice(4) as keyof typeof TELECOM_CABLE_NAMES] : undefined);
+      if (name && (building.single || shown.size > 0)) found.set(`~${name}`, { label: name, color: info.color });
+    });
+    return [...found].sort(([a], [b]) => a.localeCompare(b, "es", { numeric: true })).map(([, item]) => item);
+  }
+
   private maxDistance(): number {
     return Math.max(this.content ? this.content.span * 5 : 50, this.homePose("perspective").distance * 2);
   }
@@ -2824,6 +3318,8 @@ export class Engine {
     const dom = this.dom!;
     const root = dom.root;
     const wheelGestures = watchWheelGestures(root);
+    /** Botones, plano de situación y fichas que van encima del modelo: lo que pasa en ellos no es para la cámara. */
+    const ownsPointer = (event: Event) => event.target instanceof Element && event.target.closest("button, [data-visor-ui]") !== null;
     const onWheel = (event: WheelEvent) => {
       if (wheelGestures.belongsToPage()) {
         event.stopPropagation();
@@ -2862,14 +3358,15 @@ export class Engine {
     };
 
     const onPointerDown = (event: PointerEvent) => {
-      // Los rótulos que se pueden tocar (plantas) se encargan ellos.
-      if (event.target instanceof Element && event.target.closest("button")) return;
+      // Los rótulos que se pueden tocar (plantas) y lo que va encima del modelo se encargan ellos.
+      if (ownsPointer(event)) return;
       this.rig.stopFlight();
       this.rig.stopInertia();
       this.wheelZoom = null;
       this.moved = true;
       root.focus({ preventScroll: true });
       this.setHover(null);
+      this.previewMeasure = null;
       const { x, y } = this.local(event);
       this.pointers.set(event.pointerId, { x, y, type: event.pointerType });
       (event.target as Element).setPointerCapture?.(event.pointerId);
@@ -2917,9 +3414,15 @@ export class Engine {
         // Sin botón pulsado: lo que hay bajo el cursor (como mucho una búsqueda por imagen).
         if (event.pointerType === "touch" || event.buttons !== 0 || this.rig.flying) return;
         if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+        if (ownsPointer(event)) {
+          onPointerLeave();
+          return;
+        }
         this.hoverFrame = requestAnimationFrame(() => {
           this.hoverFrame = 0;
-          if (this.dom) this.setHover(this.pickAt(x, y, HOVER_TOLERANCE_PX), x, y);
+          if (!this.dom) return;
+          if (this.measuring) this.previewAt(x, y);
+          else this.setHover(this.pickAt(x, y, HOVER_TOLERANCE_PX), x, y);
         });
         return;
       }
@@ -3015,7 +3518,12 @@ export class Engine {
       this.invalidate();
     };
 
-    const onPointerLeave = () => this.setHover(null);
+    const onPointerLeave = () => {
+      this.setHover(null);
+      if (!this.previewMeasure) return;
+      this.previewMeasure = null;
+      this.invalidate();
+    };
     const onContextMenu = (event: Event) => event.preventDefault();
 
     const KEY_ACTIONS: Record<string, string> = { ArrowUp: "forward", ArrowDown: "back", ArrowLeft: "turnLeft", ArrowRight: "turnRight", w: "forward", s: "back", a: "left", d: "right", q: "turnLeft", e: "turnRight" };
@@ -3035,6 +3543,13 @@ export class Engine {
       if (/^[1-7]$/.test(key) && this.viewMode !== "walk") {
         event.preventDefault();
         this.setView(VIEW_ORDER[Number(key) - 1]);
+        return;
+      }
+      if (key === "Escape" && this.measuring) {
+        // Primero se suelta el punto a medias; sin él, se deja de medir.
+        event.stopPropagation();
+        if (this.pendingMeasure) this.undoMeasure();
+        else this.setMeasuring(false);
         return;
       }
       if (key === "Escape" && (this.props?.selection || this.props?.selectedUnit)) {
@@ -3107,6 +3622,10 @@ export class Engine {
     const props = this.props;
     const content = this.content;
     if (!events || !props || !content) return;
+    if (this.measuring) {
+      if (!double) this.measureTap(x, y, touch);
+      return;
+    }
     const pick = this.pickAt(x, y, touch ? TOUCH_TOLERANCE_PX : HOVER_TOLERANCE_PX);
     // Un interruptor hace lo suyo: apaga o enciende las lámparas de su estancia (con un doble toque, las deja como estaban).
     if (pick?.kind === "point" && pick.pointId !== null) {

@@ -180,6 +180,13 @@ export class CameraRig {
     camera.updateMatrixWorld(true);
   }
 
+  /** Deja la cámara mirando solo una zona de la vista, en píxeles (hasta el siguiente `apply`). */
+  window({ x, y, width, height }: { x: number; y: number; width: number; height: number }) {
+    const shift = Math.min(this.cover, this.width / 2) / 2;
+    this.camera.setViewOffset(this.width, this.height, x - shift, y, width, height);
+    this.camera.updateProjectionMatrix();
+  }
+
   /** Rayo que sale de un punto de la pantalla (en píxeles dentro del visor). */
   ray(x: number, y: number): THREE.Ray {
     this.apply();

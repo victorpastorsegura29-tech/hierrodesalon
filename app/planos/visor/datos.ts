@@ -106,6 +106,8 @@ export interface FloorBase {
   faces: Float32Array;
   /** Celdas por las que se puede caminar (misma cuadrícula que el análisis de la planta). */
   walkable: Uint8Array;
+  /** Ventanas y balconeras que se ven desde dentro: x, z y estancia de cada una. */
+  windows: Float32Array;
 }
 
 export interface ChannelInfo {
@@ -118,6 +120,9 @@ export interface ChannelInfo {
 
 /** Datos de picado de un tramo: 10 números por tramo. */
 export const SEGMENT_STRIDE = 10;
+
+/** Lo que se aparta de su pared el sitio en el que se toca un mecanismo. */
+export const POINT_OUT_M = 0.03;
 
 export interface PointPick {
   id: number;
@@ -635,6 +640,7 @@ function buildBase(building: BuildingAnalysis, floorIndex: number, frame: Buildi
     doors,
     faces: facesData(work),
     walkable: scene.walkable,
+    windows: Float32Array.from(scene.openings.filter((opening) => opening.facade && (opening.kind === "window" || opening.kind === "balcony")).flatMap(({ a, b, rooms }) => [place.x((a.x + b.x) / 2), place.z((a.y + b.y) / 2), rooms[0] || rooms[1]])),
   };
 }
 
@@ -689,7 +695,7 @@ class InstallBuilder {
     const room = roomIdAt(this.floor.analysis.floor, lookX, lookY);
     const stripe = point.circuitId ? colorOfChannel(point.circuitId) : pointColor(point.kind);
     addMechanism(this.instances, point, { x: place.x(point.position.x), y: place.y(point.position.h), z: place.z(point.position.y), floorIndex: floor, channel, symbol, light: this.bake.around(room, lookX, lookY, point.position.h), room }, colorOfChannel, channelOf, stripe);
-    const out = point.facing ? 0.03 : 0;
+    const out = point.facing ? POINT_OUT_M : 0;
     const fx = point.facing ? point.facing.x : 0;
     const fz = point.facing ? -point.facing.y : 0;
     this.points.push({
@@ -957,6 +963,7 @@ export function transferablesOf(data: FloorData): ArrayBuffer[] {
     add(base.light.data);
     add(base.doors);
     add(base.faces);
+    add(base.windows);
     // La cuadrícula de caminar es de la escena (que se guarda): se copia.
   } else if (data.part === "furniture") {
     instances(data.furniture.instances);

@@ -54,7 +54,8 @@ export function ToolsMenu() {
   const menuId = useId();
   const { open, setOpen, close, triggerRef, menuRef, onKeyDown } = useMenu('[role="menuitemcheckbox"]');
   return (
-    <div className="relative sm:hidden">
+    // Siempre a la derecha: en una pantalla muy estrecha pasa a otra fila y su menú se abriría fuera.
+    <div className="relative ml-auto sm:hidden">
       <button
         ref={triggerRef}
         type="button"

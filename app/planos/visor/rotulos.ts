@@ -94,7 +94,7 @@ const HANG_PX = 4;
 /** Cada cuánto se vuelven a mirar los botones que tapan la vista, en milisegundos. */
 const BLOCKED_REFRESH_MS = 400;
 
-interface Box {
+export interface Box {
   left: number;
   top: number;
   right: number;
@@ -112,11 +112,16 @@ export class LabelLayer {
   readonly element: HTMLDivElement;
   private svg: SVGSVGElement;
   private marker: HTMLDivElement;
+  private markerPoint: { x: number; y: number } | null = null;
   private items = new Map<string, Placed>();
   private reducedMotion: boolean;
   /** Zonas tapadas por botones, en píxeles de la vista, y cuándo se miraron. */
   private blocked: Box[] = [];
   private blockedAt = -Infinity;
+  /** Sitios de la vista ocupados en esta imagen (las cotas): ahí no se pone ningún rótulo. */
+  reserved: Box[] = [];
+  /** En la imagen que se guarda no hay botones encima: los rótulos pueden ir debajo de ellos. */
+  underButtons = false;
 
   constructor() {
     this.element = document.createElement("div");
@@ -237,8 +242,8 @@ export class LabelLayer {
       candidates.push({ item, x: point.x, y: point.y, priority: item.spec.priority + boost(item.spec) });
     }
     candidates.sort((a, b) => b.priority - a.priority);
-    if (candidates.length > 0) this.refreshBlocked();
-    const placed: Box[] = [...this.blocked];
+    if (candidates.length > 0 && !this.underButtons) this.refreshBlocked();
+    const placed: Box[] = this.underButtons ? [...this.reserved] : [...this.blocked, ...this.reserved];
     for (const candidate of candidates) {
       const { item } = candidate;
       const offset = item.spec.offset ?? { x: 0, y: 0 };
@@ -308,6 +313,7 @@ export class LabelLayer {
 
   /** Aro del mecanismo elegido, en píxeles (o `null` para quitarlo). */
   setMarker(point: { x: number; y: number } | null) {
+    this.markerPoint = point && { x: point.x, y: point.y };
     if (!point) {
       if (this.marker.style.display !== "none") this.marker.style.display = "none";
       return;
@@ -328,6 +334,18 @@ export class LabelLayer {
     const boxes: Array<{ id: string; left: number; top: number; width: number; height: number }> = [];
     for (const [id, item] of this.items) if (item.shown) boxes.push({ id, left: item.x, top: item.y, width: item.width, height: item.height });
     return boxes;
+  }
+
+  /** Lo que se ve ahora, para pintarlo igual en la imagen que se guarda. */
+  shownLabels(): Array<{ kind: LabelKind; title: string; subtitle: string; x: number; y: number; width: number; height: number }> {
+    const list: ReturnType<LabelLayer["shownLabels"]> = [];
+    for (const { shown, spec, x, y, width, height } of this.items.values()) if (shown) list.push({ kind: spec.kind, title: spec.title, subtitle: spec.subtitle && spec.subtitle !== spec.title ? spec.subtitle : "", x, y, width, height });
+    return list;
+  }
+
+  /** Dónde está el aro del mecanismo elegido, si se ve. */
+  markerAt(): { x: number; y: number } | null {
+    return this.markerPoint;
   }
 
   hideAll() {

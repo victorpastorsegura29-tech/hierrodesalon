@@ -46,7 +46,25 @@ export interface ViewState {
   night: boolean;
   /** Muebles y aparatos de ejemplo (no salen del plano). Se recuerda en el dispositivo. */
   furniture: boolean;
+  /** Midiendo: los toques ponen los puntos de una cota en vez de elegir. */
+  measuring: boolean;
+  measure: MeasureReadout;
+  /** Planta (clave) que se recorre por dentro, o `null` si se mira desde fuera. */
+  walkFloor: string | null;
+  /** Estancia en la que se está al recorrer (0 en un paso de puerta). */
+  walkRoom: number;
 }
+
+/** Lo que se cuenta de las cotas en la ficha de «Medir». */
+export interface MeasureReadout {
+  /** Primer punto ya puesto (y su altura), a falta del segundo. */
+  pending: { name: string; heightM: number } | null;
+  /** Última cota puesta. */
+  last: { from: string; to: string; straight: number; horizontal: number; vertical: number } | null;
+  count: number;
+}
+
+export const NO_MEASURE: MeasureReadout = { pending: null, last: null, count: 0 };
 
 /** Órdenes que entiende el visor 3D montado. */
 export interface ViewCommands {
@@ -55,6 +73,8 @@ export interface ViewCommands {
   setCut: (height: number | null) => void;
   setNight: (night: boolean) => void;
   setFurniture: (furniture: boolean) => void;
+  setMeasuring: (measuring: boolean) => void;
+  undoMeasure: () => void;
 }
 
 /**
@@ -72,9 +92,10 @@ export interface PlanLink {
 type Listener = () => void;
 
 const listeners = new Set<Listener>();
-let state: ViewState = { view: "perspective", display: "normal", cut: null, cutFloor: "", cutMax: 2.5, night: false, furniture: true };
+let state: ViewState = { view: "perspective", display: "normal", cut: null, cutFloor: "", cutMax: 2.5, night: false, furniture: true, measuring: false, measure: NO_MEASURE, walkFloor: null, walkRoom: 0 };
 let commands: ViewCommands | null = null;
 let cube: HTMLElement | null = null;
+let here: SVGGElement | null = null;
 let planLink: PlanLink | null = null;
 let nightChosen = false;
 let furnitureRead = false;
@@ -135,6 +156,14 @@ export const viewStore = {
     if (commands) commands.setFurniture(furniture);
     else viewStore.set({ furniture });
   },
+  /** Medir (los toques ponen cotas) o dejar de medir (se quitan). */
+  setMeasuring(measuring: boolean) {
+    commands?.setMeasuring(measuring);
+  },
+  /** Quita el último punto o la última cota. */
+  undoMeasure() {
+    commands?.undoMeasure();
+  },
   /** Si se ha elegido a mano entre día y noche (si no, manda el tema de la web). */
   nightChosen(): boolean {
     return nightChosen;
@@ -145,6 +174,13 @@ export const viewStore = {
   },
   cube(): HTMLElement | null {
     return cube;
+  },
+  /** «Estás aquí» del plano de situación: también lo mueve el visor en cada imagen. */
+  setHere(element: SVGGElement | null) {
+    here = element;
+  },
+  here(): SVGGElement | null {
+    return here;
   },
   /** La vista que se cierra deja apuntado dónde estaba; la que se abre lo recoge. */
   leavePlanLink(link: PlanLink | null) {

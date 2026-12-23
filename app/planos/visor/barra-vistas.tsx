@@ -214,12 +214,14 @@ const CUBE_FACES: Array<{ view: ViewName | null; label: string; transform: strin
  */
 export function OrientationCube({ className }: { className?: string }) {
   const cubeRef = useRef<HTMLDivElement>(null);
+  // Al recorrer por dentro, la orientación la da el plano de situación.
+  const walking = useViewState().walkFloor !== null;
   useEffect(() => {
     viewStore.setCube(cubeRef.current);
     return () => viewStore.setCube(null);
   }, []);
   return (
-    <div aria-hidden data-label-block className={cn("size-[4.5rem] [perspective:360px]", className)}>
+    <div aria-hidden data-label-block className={cn("size-[4.5rem] [perspective:360px]", walking && "invisible", className)}>
       <div ref={cubeRef} className="relative size-full [transform-style:preserve-3d]" style={{ transform: "rotateX(-0.6rad) rotateY(0.6rad)" }}>
         {CUBE_FACES.map((face) => (
           <button

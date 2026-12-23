@@ -250,7 +250,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
             </div>
           ) : null}
           {walking ? (
-            <div data-label-block className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-control border border-border bg-card py-1 pr-1 pl-3 text-sm font-medium whitespace-nowrap text-foreground shadow-card">
+            <div data-label-block className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-control border border-border bg-card py-1 pr-1 pl-3 text-sm font-medium whitespace-nowrap text-foreground shadow-card max-[359px]:left-3 max-[359px]:translate-x-0">
               Recorrido interior
               <button type="button" onClick={() => setMode("orbit")} className="min-h-9 rounded-thumb px-2.5 text-primary transition-colors hover:bg-muted">
                 Salir
