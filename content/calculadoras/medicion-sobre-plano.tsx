@@ -101,8 +101,8 @@ export function PlanMeasureContent() {
       </p>
       <p>
         En un edificio, cada punto se cablea solo desde el cuadro de su vivienda, local u oficina, sin cruzar a la del vecino. Una vivienda en dos plantas se alimenta desde su cuadro
-        subiendo por un montante. Las derivaciones individuales van desde la centralización de contadores hasta cada cuadro, por la canaladura si está dibujada, con la sección que pide la
-        caída de tensión de la ITC-BT-15.
+        subiendo por un montante. Las derivaciones individuales van desde la centralización de contadores hasta cada cuadro, por la canaladura si está dibujada, con la sección que piden la
+        caída de tensión de la ITC-BT-15 y la intensidad admisible de la ITC-BT-19, y nunca menos de 6 mm².
       </p>
 
       <h2>Circuitos y secciones</h2>
@@ -128,7 +128,10 @@ export function PlanMeasureContent() {
 
       <h2>Lo que no hace</h2>
       <ul>
-        <li>No comprueba la intensidad admisible del cable según cómo está instalado ni el agrupamiento de circuitos (esas tablas son de normas UNE).</li>
+        <li>
+          Las derivaciones individuales y la línea general se calculan por caída de tensión y por intensidad, con los conductores en tubo o conducto de obra y un solo circuito en cada uno. Si van de otra
+          forma o varias juntas, repásalas en la calculadora de sección de cable.
+        </li>
         <li>No calcula la recarga de vehículo eléctrico.</li>
         <li>
           En una vivienda suelta no calcula la derivación individual: para eso hace falta el edificio, con la centralización de contadores dibujada.

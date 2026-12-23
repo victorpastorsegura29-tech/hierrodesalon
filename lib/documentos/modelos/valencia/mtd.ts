@@ -9,7 +9,7 @@
 
 import { protectiveConductorSection } from "@/lib/calc/seccion-cable";
 import { formatCompact, formatNumber } from "@/lib/formato";
-import { BT19_METHODS } from "@/lib/normativa/itc-bt-19";
+import { LINE_METHODS } from "../../metodos";
 import type { LineType } from "@/lib/normativa/rebt";
 import { isDwelling, type DossierResult, type LineResult } from "../../calculo";
 import { A4, BLACK, fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
@@ -274,7 +274,7 @@ export function buildMtdValencia(dossier: Dossier, result: DossierResult): MtdVa
   const conduitTypes: Array<{ cable: string; system: string }> = [];
   for (const circuit of dossier.circuits) {
     const cable = [circuit.cable.trim(), materialCode(circuit)].filter(Boolean).join(", ");
-    const system = BT19_METHODS[circuit.method].name;
+    const system = LINE_METHODS[circuit.method].name;
     if (!conduitTypes.some((entry) => entry.cable === cable && entry.system === system)) conduitTypes.push({ cable, system });
   }
   conduitTypes.slice(0, 6).forEach((entry, index) => {

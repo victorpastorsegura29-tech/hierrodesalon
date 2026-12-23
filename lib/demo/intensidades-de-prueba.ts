@@ -73,21 +73,34 @@ for (const method of Object.keys(METHOD_FACTOR) as InstallationMethod[]) {
 /** Datos de prueba completos (tablas y factores), todos inventados. */
 export const DEMO_AMPACITY_DATA: AmpacityData = {
   tables,
-  temperatureFactors: {
-    PVC: [
-      { ambientC: 35, factor: 0.9 },
-      { ambientC: 40, factor: 0.8 },
-      { ambientC: 45, factor: 0.7 },
-    ],
-    XLPE: [
-      { ambientC: 35, factor: 0.95 },
-      { ambientC: 40, factor: 0.9 },
-      { ambientC: 45, factor: 0.85 },
-    ],
-  },
-  groupingFactors: [
-    { circuits: 2, factor: 0.8 },
-    { circuits: 3, factor: 0.7 },
-    { circuits: 4, factor: 0.6 },
+  conditions: [
+    {
+      methods: ["A1", "B1", "C", "E"],
+      medium: "air",
+      temperatureFactors: {
+        PVC: [
+          { ambientC: 35, factor: 0.9 },
+          { ambientC: 40, factor: 0.8 },
+          { ambientC: 45, factor: 0.7 },
+        ],
+        XLPE: [
+          { ambientC: 35, factor: 0.95 },
+          { ambientC: 40, factor: 0.9 },
+          { ambientC: 45, factor: 0.85 },
+        ],
+      },
+      groupings: [
+        {
+          id: "prueba",
+          name: "Disposición inventada",
+          reference: "DATOS DE PRUEBA INVENTADOS",
+          rows: [
+            { circuits: 2, factor: 0.8 },
+            { circuits: 3, factor: 0.7 },
+            { circuits: 4, factor: 0.6 },
+          ],
+        },
+      ],
+    },
   ],
 };

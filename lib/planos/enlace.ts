@@ -7,25 +7,30 @@
 //   contadores hasta la canaladura (el patinillo dibujado o, si no lo hay, la
 //   vertical de los contadores), sube por ella y en la planta de la unidad
 //   sigue por el rellano hasta el cuadro.
-// · La sección sale de la caída de tensión con la potencia prevista de la
-//   unidad y el límite de la ITC-BT-15 que corresponda; nunca menos de 6 mm².
+// · La sección es la mayor de tres: el mínimo de la ITC-BT-15 (6 mm²), la que
+//   cumple la caída de tensión con la potencia prevista y la que aguanta la
+//   intensidad: el interruptor general de la unidad tiene que proteger el cable
+//   (In ≤ Iz, tabla 1 de la ITC-BT-19 para conductores en tubo).
 // · La línea general de alimentación va de la caja general de protección a la
-//   centralización, con la carga total del edificio.
-//
-// La intensidad admisible de cada sección (tablas UNE) no se comprueba: las
-// tablas no están incluidas y se avisa de ello.
+//   centralización, con la carga total del edificio y los mismos tres criterios
+//   (mínimo de la ITC-BT-14: 10 mm²; intensidad de la carga ≤ Iz).
 
 import { calculateVoltageDrop } from "@/lib/calc/caida-tension";
+import { LIMIT_TOLERANCE } from "@/lib/calc/comun";
 import { calculateLoadForecast, type BuildingForecastResult } from "@/lib/calc/prevision-cargas";
+import { protectiveConductorSection } from "@/lib/calc/seccion-cable";
 import type { CalcWarning, ComplianceStatus } from "@/lib/calc/tipos";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { INDIVIDUAL_LINE, LGA_MIN_SECTION_MM2, LGA_TABLE } from "@/lib/normativa/edificios";
+import { BT19_AMBIENT_TEMPERATURE_C, bt19Ampacity } from "@/lib/normativa/itc-bt-19";
 import {
   COMMERCIAL_LOAD,
+  DWELLING_MAIN_BREAKER_MIN_A,
   ELECTRIFICATION_MIN_POWER_W,
   GARAGE_LOAD,
   NOMINAL_VOLTAGE,
-  PROTECTIVE_CONDUCTOR,
+  STANDARD_BREAKER_RATINGS_A,
+  STANDARD_SECTIONS_MM2,
   VOLTAGE_DROP_LIMITS,
   type InstallationStretch,
 } from "@/lib/normativa/rebt";
@@ -102,6 +107,9 @@ export interface MetersLocation {
   spareConduitM: number;
 }
 
+/** Por qué una línea lleva más del mínimo: por la caída de tensión o por la intensidad. */
+export type RaisedBy = "drop" | "ampacity";
+
 export type PowerSource = "basic" | "high" | "premises" | "garage" | "common" | "missing";
 
 export interface IndividualLine {
@@ -135,14 +143,18 @@ export interface IndividualLine {
   sectionMm2: number;
   /** Sección del conductor de protección (ITC-BT-18 tabla 2, nunca menos de 6 mm²). */
   protectionMm2: number;
+  /** Interruptor general de la unidad: el calibre normalizado que cubre la intensidad, en A. `null` si no hay dato o pasa del mayor. */
+  breakerA: number | null;
+  /** Intensidad admisible de la sección elegida (ITC-BT-19, tabla 1, en tubo), en A. */
+  ampacityA: number | null;
   /** Hilo de mando (ITC-BT-15). */
   controlWireMm2: number;
   /** Conductores de fase y neutro (2 en monofásica, 4 en trifásica). */
   polarConductors: number;
   dropPercent: number | null;
   status: ComplianceStatus | null;
-  /** `true` si la sección se ha subido de 6 mm² para cumplir la caída de tensión. */
-  sectionRaised: boolean;
+  /** Por qué la sección pasa de 6 mm², o `null` si basta con el mínimo. */
+  raisedBy: RaisedBy | null;
   /** Diámetro exterior mínimo del tubo, en mm (ITC-BT-15). */
   conduitMm: number;
   /** Tubos de la derivación: uno, o uno por cada 50 m² en un local sin distribución (ITC-BT-15). */
@@ -165,9 +177,12 @@ export interface GeneralLine {
   sectionMm2: number;
   neutralMm2: number;
   conduitMm: number;
+  /** Intensidad admisible de la sección elegida (ITC-BT-19, tabla 1, en tubo), en A. */
+  ampacityA: number | null;
   dropPercent: number;
   status: ComplianceStatus;
-  sectionRaised: boolean;
+  /** Por qué la sección pasa de 10 mm², o `null` si basta con el mínimo. */
+  raisedBy: RaisedBy | null;
   parts: LinkRoutePart[];
   warnings: CalcWarning[];
 }
@@ -237,11 +252,26 @@ function unitPower(unit: BuildingUnit, options: LinkOptions): { powerW: number |
 
 /** Sección del conductor de protección para una sección de fase (ITC-BT-18, tabla 2), con el mínimo de la ITC-BT-15. */
 function protectionFor(sectionMm2: number): number {
-  let section: number;
-  if (sectionMm2 <= PROTECTIVE_CONDUCTOR.sameUpToMm2) section = sectionMm2;
-  else if (sectionMm2 <= PROTECTIVE_CONDUCTOR.fixedUpToMm2) section = PROTECTIVE_CONDUCTOR.fixedSectionMm2;
-  else section = sectionMm2 * PROTECTIVE_CONDUCTOR.ratioAbove;
-  return Math.max(section, INDIVIDUAL_LINE.minSectionMm2);
+  return Math.max(protectiveConductorSection(sectionMm2), INDIVIDUAL_LINE.minSectionMm2);
+}
+
+/** Intensidad admisible de conductores de cobre en tubo (fila B de la tabla 1 de la ITC-BT-19), en A. */
+function conduitAmpacity(insulation: "PVC" | "XLPE", phases: 1 | 3, sectionMm2: number): number | null {
+  return bt19Ampacity("B", insulation, phases === 3 ? 3 : 2, sectionMm2);
+}
+
+/** Menor sección normalizada, desde `fromMm2`, que en tubo admite esa intensidad. `null` si ninguna llega. */
+function sectionForCurrent(insulation: "PVC" | "XLPE", phases: 1 | 3, currentA: number, fromMm2: number): number | null {
+  return (
+    STANDARD_SECTIONS_MM2.find((section) => section >= fromMm2 && (conduitAmpacity(insulation, phases, section) ?? 0) >= currentA * (1 - LIMIT_TOLERANCE)) ??
+    null
+  );
+}
+
+/** Interruptor general de una unidad: el menor calibre que cubre la intensidad, con el mínimo de 25 A de las viviendas. */
+function mainBreakerFor(currentA: number, type: UnitType): number | null {
+  const floor = type === "dwelling" ? DWELLING_MAIN_BREAKER_MIN_A : 0;
+  return STANDARD_BREAKER_RATINGS_A.find((rating) => rating >= Math.max(currentA, floor) * (1 - LIMIT_TOLERANCE)) ?? null;
 }
 
 interface FloorTools {
@@ -428,7 +458,23 @@ export function calculateLinks(input: LinkInput): BuildingLinks {
       let sectionMm2: number = INDIVIDUAL_LINE.minSectionMm2;
       let dropPercent: number | null = null;
       let status: ComplianceStatus | null = null;
-      let sectionRaised = false;
+      let raisedBy: RaisedBy | null = null;
+      // Por intensidad: el cable tiene que quedar protegido por el interruptor general de la unidad (Ib ≤ In ≤ Iz).
+      const breakerA = currentA === null ? null : mainBreakerFor(currentA, unit.type);
+      if (currentA !== null) {
+        const byCurrent = sectionForCurrent(link.individualInsulation, phases, breakerA ?? currentA, sectionMm2);
+        if (byCurrent === null) {
+          sectionMm2 = STANDARD_SECTIONS_MM2[STANDARD_SECTIONS_MM2.length - 1];
+          raisedBy = "ampacity";
+          lineWarnings.push({
+            code: "line-ampacity-exceeded",
+            message: `Ninguna sección normalizada en tubo admite ${formatNumber(breakerA ?? currentA, 0)} A: reparte la carga en varias líneas o estudia otra forma de instalación.`,
+          });
+        } else if (byCurrent > sectionMm2) {
+          sectionMm2 = byCurrent;
+          raisedBy = "ampacity";
+        }
+      }
       if (lengthM !== null && powerW !== null) {
         const dropFor = (section: number) =>
           calculateVoltageDrop({
@@ -444,7 +490,7 @@ export function calculateLinks(input: LinkInput): BuildingLinks {
         if (!drop.compliant && drop.minimumSection) {
           sectionMm2 = drop.minimumSection.sectionMm2;
           drop = dropFor(sectionMm2);
-          sectionRaised = true;
+          raisedBy = "drop";
         } else if (!drop.compliant) {
           lineWarnings.push({ code: "line-drop-exceeded", message: "Ninguna sección normalizada cumple la caída de tensión con esta longitud: acerca los contadores o revisa el recorrido." });
         }
@@ -483,11 +529,13 @@ export function calculateLinks(input: LinkInput): BuildingLinks {
         dropLimitPercent: VOLTAGE_DROP_LIMITS[stretch].percent,
         sectionMm2,
         protectionMm2: protectionFor(sectionMm2),
+        breakerA,
+        ampacityA: conduitAmpacity(link.individualInsulation, phases, sectionMm2),
         controlWireMm2: INDIVIDUAL_LINE.controlWireMm2,
         polarConductors: phases === 3 ? 4 : 2,
         dropPercent,
         status,
-        sectionRaised,
+        raisedBy,
         conduitMm: INDIVIDUAL_LINE.minConduitMm,
         conduits,
         parts,
@@ -599,14 +647,27 @@ export function calculateLinks(input: LinkInput): BuildingLinks {
           insulation: link.lgaInsulation,
           stretch: lgaStretch,
         });
+      const currentA = powerW / (Math.sqrt(3) * NOMINAL_VOLTAGE.threePhase);
       let sectionMm2: number = LGA_MIN_SECTION_MM2.copper;
-      let drop = dropFor(sectionMm2);
-      let sectionRaised = false;
+      let raisedBy: RaisedBy | null = null;
       const lgaWarnings: CalcWarning[] = [];
+      const byCurrent = sectionForCurrent(link.lgaInsulation, 3, currentA, sectionMm2);
+      if (byCurrent === null) {
+        sectionMm2 = STANDARD_SECTIONS_MM2[STANDARD_SECTIONS_MM2.length - 1];
+        raisedBy = "ampacity";
+        lgaWarnings.push({
+          code: "lga-ampacity-exceeded",
+          message: `Ninguna sección normalizada en tubo admite los ${formatNumber(currentA, 0)} A del edificio: hacen falta varias líneas generales de alimentación.`,
+        });
+      } else if (byCurrent > sectionMm2) {
+        sectionMm2 = byCurrent;
+        raisedBy = "ampacity";
+      }
+      let drop = dropFor(sectionMm2);
       if (!drop.compliant && drop.minimumSection) {
         sectionMm2 = drop.minimumSection.sectionMm2;
         drop = dropFor(sectionMm2);
-        sectionRaised = true;
+        raisedBy = "drop";
       } else if (!drop.compliant) {
         lgaWarnings.push({ code: "lga-drop-exceeded", message: "Ninguna sección normalizada cumple la caída de tensión de la LGA con esta longitud." });
       }
@@ -625,15 +686,16 @@ export function calculateLinks(input: LinkInput): BuildingLinks {
         verticalM,
         outsideM,
         powerW,
-        currentA: powerW / (Math.sqrt(3) * NOMINAL_VOLTAGE.threePhase),
+        currentA,
         stretch: lgaStretch,
         dropLimitPercent: VOLTAGE_DROP_LIMITS[lgaStretch].percent,
         sectionMm2,
         neutralMm2: row.neutralMm2,
         conduitMm: row.conduitMm,
+        ampacityA: conduitAmpacity(link.lgaInsulation, 3, sectionMm2),
         dropPercent: drop.dropPercent,
         status: drop.status,
-        sectionRaised,
+        raisedBy,
         parts,
         warnings: lgaWarnings,
       };
@@ -657,20 +719,26 @@ export function calculateLinks(input: LinkInput): BuildingLinks {
   const spareConduitOrderM = meters.reduce((sum, item) => sum + item.spareConduits * item.spareConduitM * margin, 0);
   if (lines.some((line) => line.lengthM !== null)) {
     warnings.push({
-      code: "admissible-current-pending",
-      message:
-        "La sección de las derivaciones se ha elegido por caída de tensión (con 6 mm² como mínimo). Falta comprobar la intensidad admisible de cada cable con las tablas UNE, que no están incluidas.",
+      code: "admissible-current-basis",
+      message: `La sección de cada derivación cumple la caída de tensión y la intensidad de su interruptor general, con conductores de cobre en tubo a ${BT19_AMBIENT_TEMPERATURE_C} °C (ITC-BT-19, tabla 1). Si van enterradas, pasan por zonas más calientes o varias comparten canal, compruébalas en la calculadora de sección de cable.`,
     });
     warnings.push({
       code: "conduit-enlargement",
       message: `El tubo de cada derivación tiene que medir ${INDIVIDUAL_LINE.minConduitMm} mm de diámetro exterior como mínimo y permitir ampliar la sección un ${INDIVIDUAL_LINE.enlargementPercent} % (ITC-BT-15): con secciones grandes, compruébalo con las tablas de tubos de la ITC-BT-21.`,
     });
   }
-  const raised = lines.filter((line) => line.sectionRaised);
-  if (raised.length > 0) {
+  const raisedByDrop = lines.filter((line) => line.raisedBy === "drop").length;
+  if (raisedByDrop > 0) {
     warnings.push({
       code: "lines-section-raised",
-      message: `${countOf(raised.length, "derivación necesita", "derivaciones necesitan")} más de ${INDIVIDUAL_LINE.minSectionMm2} mm² para no pasar del ${formatCompact(VOLTAGE_DROP_LIMITS[stretch].percent)} % de caída de tensión.`,
+      message: `${countOf(raisedByDrop, "derivación necesita", "derivaciones necesitan")} más sección para no pasar del ${formatCompact(VOLTAGE_DROP_LIMITS[stretch].percent)} % de caída de tensión.`,
+    });
+  }
+  const raisedByCurrent = lines.filter((line) => line.raisedBy === "ampacity").length;
+  if (raisedByCurrent > 0) {
+    warnings.push({
+      code: "lines-section-current",
+      message: `${countOf(raisedByCurrent, "derivación necesita", "derivaciones necesitan")} más de ${INDIVIDUAL_LINE.minSectionMm2} mm² para que su interruptor general proteja el cable.`,
     });
   }
 

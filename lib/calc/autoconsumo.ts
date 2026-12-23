@@ -48,7 +48,7 @@ import {
   STANDARD_SECTIONS_MM2,
 } from "@/lib/normativa/rebt";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
-import { LIMIT_TOLERANCE, SQRT3, nonNegativeNumber, positiveNumber, powerFactorNumber } from "./comun";
+import { LIMIT_TOLERANCE, SQRT3, nonNegativeNumber, positiveNumber, powerFactorNumber, reactanceFactor, reactanceStep } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning, ComplianceStatus } from "./tipos";
 
 const DAYS_PER_YEAR = 365;
@@ -497,7 +497,8 @@ export interface InverterConnectionResult extends CalcResult {
 
 function inverterDrop(input: InverterConnectionInput, sectionMm2: number, gamma: number, voltageV: number): number {
   const factor = input.lineType === "singlePhase" ? 2 : 1;
-  return (factor * input.lengthM * input.inverterPowerKW * 1000) / (gamma * sectionMm2 * voltageV);
+  // Por encima de 120 mm² cuenta también la reactancia del cable
+  return (reactanceFactor(sectionMm2, input.powerFactor) * factor * input.lengthM * input.inverterPowerKW * 1000) / (gamma * sectionMm2 * voltageV);
 }
 
 /**
@@ -656,6 +657,9 @@ export function calculateInverterConnection(input: InverterConnectionInput): Inv
   const isSingle = lineType === "singlePhase";
   const Ptext = formatCompact(powerW);
   const gammaText = formatCompact(gamma);
+  const inductive = reactanceFactor(sectionMm2, powerFactor);
+  const kxFormula = inductive !== 1 ? "kx · " : "";
+  const kxValue = inductive !== 1 ? `${formatNumber(inductive, 4)} · ` : "";
   const steps: CalcStep[] = [
     {
       title: "Intensidad máxima del inversor",
@@ -671,12 +675,13 @@ export function calculateInverterConnection(input: InverterConnectionInput): Inv
       substitution: `I_cable ≥ 1,25 · ${formatNumber(maxCurrentA, 2)}`,
       result: `${formatNumber(designCurrentA, 2)} A`,
     },
+    ...(inductive !== 1 ? [reactanceStep(sectionMm2, powerFactor)] : []),
     {
       title: `Caída de tensión con la intensidad nominal (γ = ${gammaText} a ${temperatureC} °C)`,
-      formula: isSingle ? "e = 2 · L · P / (γ · S · U)" : "e = L · P / (γ · S · U)",
+      formula: isSingle ? `e = ${kxFormula}2 · L · P / (γ · S · U)` : `e = ${kxFormula}L · P / (γ · S · U)`,
       substitution: isSingle
-        ? `e = 2 · ${formatCompact(lengthM)} · ${Ptext} / (${gammaText} · ${formatCompact(sectionMm2)} · ${voltageV})`
-        : `e = ${formatCompact(lengthM)} · ${Ptext} / (${gammaText} · ${formatCompact(sectionMm2)} · ${voltageV})`,
+        ? `e = ${kxValue}2 · ${formatCompact(lengthM)} · ${Ptext} / (${gammaText} · ${formatCompact(sectionMm2)} · ${voltageV})`
+        : `e = ${kxValue}${formatCompact(lengthM)} · ${Ptext} / (${gammaText} · ${formatCompact(sectionMm2)} · ${voltageV})`,
       result: `${formatNumber(dropV, 3)} V = ${formatNumber(dropPercent, 2)} %`,
     },
     {

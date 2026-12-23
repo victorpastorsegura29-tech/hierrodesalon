@@ -12,10 +12,11 @@ import type { DwellingEvInput, DwellingEvResult } from "@/lib/calc/recarga-ve";
 import type { CableSectionInput, CableSectionResult } from "@/lib/calc/seccion-cable";
 import type { Panel } from "@/lib/cuadro/modelo";
 import { formatCompact } from "@/lib/formato";
-import type { Bt19Method } from "@/lib/normativa/itc-bt-19";
+import { DISCHARGE_LAMP_VA_PER_W } from "@/lib/normativa/receptores";
 import { NOMINAL_VOLTAGE, type DwellingCircuitCode, type InstallationStretch } from "@/lib/normativa/rebt";
 import { dwellingCircuit, newCircuit, newRcd } from "./expediente";
-import type { Circuit, Dossier, Line, Rcd } from "./tipos";
+import { LINE_METHOD_IDS } from "./metodos";
+import type { Circuit, Dossier, Line, LineMethod, Rcd } from "./tipos";
 
 /** Encargo pendiente para Memorias (se borra en cuanto se aplica). */
 export const MEMORIA_HANDOFF_KEY = "instalacalc:memoria:traer:v1";
@@ -32,9 +33,12 @@ export interface LineData {
   sectionMm2: number | null;
   material: Line["material"] | null;
   insulation: Line["insulation"] | null;
-  method: Bt19Method | null;
+  method: LineMethod | null;
+  /** Automático de la línea; en la derivación individual, el interruptor general, y en la LGA, los fusibles de la CGP. */
   protectionA: number | null;
   correctionFactor: number | null;
+  /** Intensidad admisible ya corregida, cuando no es la de la tabla que usa la memoria (unipolares enterrados). */
+  ampacityA: number | null;
 }
 
 /** Un circuito interior, la derivación individual o la LGA, desde una calculadora. */
@@ -95,9 +99,11 @@ const lineSchema = z.object({
   sectionMm2: num.positive().nullable(),
   material: z.enum(["copper", "aluminium"]).nullable(),
   insulation: z.enum(["PVC", "XLPE"]).nullable(),
-  method: z.enum(["A", "A2", "B", "B2", "C", "E", "F", "G"]).nullable(),
+  method: z.enum(LINE_METHOD_IDS).nullable(),
   protectionA: num.positive().nullable(),
   correctionFactor: num.positive().lte(1.5).nullable(),
+  // Los encargos de antes de esta casilla no la traen
+  ampacityA: num.positive().nullable().default(null),
 });
 const handoffSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -169,10 +175,12 @@ export function targetForStretch(stretch: InstallationStretch): LineHandoff["tar
  * ITC-BT-19 (memoria): A, A2, B, B2, C, E, F y G son A1, A2, B1, B2, C, E, F
  * y G de la UNE. Los enterrados (D1, D2) no tienen fila.
  */
-export function bt19Method(method: string): Bt19Method | null {
-  const map: Record<string, Bt19Method> = { A1: "A", A2: "A2", B1: "B", B2: "B2", C: "C", E: "E", F: "F", G: "G" };
+export function memoriaMethod(method: string): LineMethod | null {
+  const map: Record<string, LineMethod> = { A1: "A", A2: "A2", B1: "B", B2: "B2", C: "C", D1: "D1", D2: "D2", E: "E", F: "F", G: "G" };
   return map[method] ?? null;
 }
+
+const isLightingStretch = (stretch: InstallationStretch) => stretch === "otherLighting" || stretch === "ownTransformerLighting";
 
 /** Potencia activa de una carga dada por su intensidad, en W. */
 function powerFromCurrent(lineType: Line["lineType"], currentA: number, powerFactor: number): number {
@@ -189,7 +197,7 @@ export function voltageDropHandoff(input: VoltageDropInput): LineHandoff {
     target: targetForStretch(input.stretch),
     code: "",
     name: "",
-    use: input.stretch === "otherLighting" ? "lighting" : "power",
+    use: isLightingStretch(input.stretch) ? "lighting" : "power",
     line: {
       lineType: input.lineType,
       powerW: load.kind === "power" ? load.powerW : powerFromCurrent(input.lineType, load.currentA, load.powerFactor),
@@ -201,6 +209,7 @@ export function voltageDropHandoff(input: VoltageDropInput): LineHandoff {
       method: null,
       protectionA: null,
       correctionFactor: null,
+      ampacityA: null,
     },
     evPowerKw: null,
   };
@@ -209,24 +218,34 @@ export function voltageDropHandoff(input: VoltageDropInput): LineHandoff {
 /** Circuito o línea de la calculadora de sección de cable (E2), con la sección y el automático que salen. */
 export function cableSectionHandoff(input: CableSectionInput, result: CableSectionResult): LineHandoff {
   const { load } = input;
+  // La memoria no distingue los unipolares enterrados sin tubo: su intensidad se lleva ya hecha
+  const singleCoreBuried = input.method === "D2" && (input.buriedCable ?? "singleCore") === "singleCore";
+  // Con lámparas de descarga, la potencia de cálculo es 1,8 veces la suya, en VA (ITC-BT-44)
+  const discharge = input.loadRule === "discharge" && load.kind === "power";
   return {
     kind: "linea",
     source: "la calculadora de sección de cable",
     target: targetForStretch(input.stretch),
     code: "",
     name: "",
-    use: input.stretch === "otherLighting" ? "lighting" : "power",
+    use: isLightingStretch(input.stretch) ? "lighting" : "power",
     line: {
       lineType: input.lineType,
-      powerW: load.kind === "power" ? load.powerW : powerFromCurrent(input.lineType, load.currentA, input.powerFactor),
-      powerFactor: input.powerFactor,
+      powerW:
+        load.kind === "power"
+          ? discharge
+            ? DISCHARGE_LAMP_VA_PER_W * load.powerW
+            : load.powerW
+          : powerFromCurrent(input.lineType, load.currentA, input.powerFactor),
+      powerFactor: discharge ? 1 : input.powerFactor,
       lengthM: input.lengthM,
       sectionMm2: result.sectionMm2,
       material: input.material,
       insulation: input.insulation,
-      method: bt19Method(input.method),
-      protectionA: result.breakerA,
+      method: memoriaMethod(input.method),
+      protectionA: result.fuseA ?? result.breakerA,
       correctionFactor: result.correctionFactor !== 1 ? Math.round(result.correctionFactor * 1000) / 1000 : null,
+      ampacityA: singleCoreBuried ? Math.floor(result.correctedAmpacityA * 10) / 10 : null,
     },
     evPowerKw: null,
   };
@@ -252,6 +271,7 @@ export function evChargingHandoff(input: DwellingEvInput, result: DwellingEvResu
       method: null,
       protectionA: result.breakerA,
       correctionFactor: null,
+      ampacityA: null,
     },
     evPowerKw: Math.round(result.installedPowerW / 10) / 100,
   };
@@ -322,19 +342,32 @@ function applyLine<T extends Line>(target: T, line: LineData): T {
   if (line.sectionMm2 !== null) next.sectionMm2 = line.sectionMm2;
   if (line.material !== null) next.material = line.material;
   if (line.insulation !== null) next.insulation = line.insulation;
-  if (line.method !== null) next.method = line.method;
+  if (line.method !== null) {
+    next.method = line.method;
+    // La intensidad escrita a mano era de la línea de antes: manda otra vez la tabla
+    next.manualAmpacityA = null;
+  }
+  if (line.ampacityA !== null) next.manualAmpacityA = line.ampacityA;
   if (line.protectionA !== null) next.protectionA = line.protectionA;
   if (line.correctionFactor !== null) next.correctionFactor = line.correctionFactor;
   return next;
 }
 
+/** Cómo se llama la protección que trae la línea, según adónde va. */
+const PROTECTION_NAMES: Record<LineHandoff["target"], string> = {
+  circuito: "automático",
+  di: "interruptor general",
+  lga: "fusibles de la CGP",
+};
+
 /** Lo que se ha puesto, en pocas palabras, para enseñarlo. */
-function lineSummary(line: LineData): string {
+function lineSummary(line: LineData, target: LineHandoff["target"]): string {
   return [
     line.powerW !== null && `${formatCompact(Math.round(line.powerW))} W`,
     line.lengthM !== null && `${formatCompact(line.lengthM)} m`,
     line.sectionMm2 !== null && `${formatCompact(line.sectionMm2)} mm² de ${line.material === "aluminium" ? "aluminio" : "cobre"}`,
-    line.protectionA !== null && `automático de ${formatCompact(line.protectionA)} A`,
+    line.ampacityA !== null && `intensidad admisible de ${formatCompact(line.ampacityA, 1)} A`,
+    line.protectionA !== null && `${PROTECTION_NAMES[target]} de ${formatCompact(line.protectionA)} A`,
   ]
     .filter(Boolean)
     .join(", ");
@@ -359,9 +392,17 @@ export function applyLineHandoff(dossier: Dossier, handoff: LineHandoff, makeId:
   if (handoff.target === "di" || handoff.target === "lga") {
     const key = handoff.target;
     const name = key === "di" ? "Derivación individual" : "Línea general de alimentación";
-    if (key === "di") next.link.di = applyLine(next.link.di, handoff.line);
-    else next.link.lga = { ...applyLine(next.link.lga, handoff.line), present: true };
-    filled.push(`${name}: ${lineSummary(handoff.line)}`);
+    // La protección de estas líneas tiene su propia casilla: el interruptor general del cuadro o los fusibles de la CGP
+    const { protectionA } = handoff.line;
+    const line: LineData = { ...handoff.line, protectionA: null };
+    if (key === "di") {
+      next.link.di = applyLine(next.link.di, line);
+      if (protectionA !== null) next.board.mainBreakerA = protectionA;
+    } else {
+      next.link.lga = { ...applyLine(next.link.lga, line), present: true };
+      if (protectionA !== null) next.link.cgp = { ...next.link.cgp, fuseA: protectionA };
+    }
+    filled.push(`${name}: ${lineSummary(handoff.line, key)}`);
     if (handoff.line.method === null) review.push(`La forma de instalación de la ${name.toLowerCase()} (la calculadora no la pide).`);
     return { dossier: next, title: `${name} traída de ${handoff.source}`, filled, review, sections: ["enlace"] };
   }
@@ -374,7 +415,7 @@ export function applyLineHandoff(dossier: Dossier, handoff: LineHandoff, makeId:
   const circuit = applyLine(fresh, handoff.line);
   if (circuit.insulation === "XLPE") circuit.cable = "RZ1-K (AS) 0,6/1 kV";
   next.circuits.push(circuit);
-  filled.push(`Circuito ${code}${handoff.name ? ` · ${handoff.name}` : ""}: ${lineSummary(handoff.line)}`);
+  filled.push(`Circuito ${code}${handoff.name ? ` · ${handoff.name}` : ""}: ${lineSummary(handoff.line, "circuito")}`);
   const sections: HandoffApplied["sections"] = ["circuitos"];
   if (handoff.evPowerKw !== null) {
     next.ev.present = true;

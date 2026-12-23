@@ -9,7 +9,7 @@ import { calculateVoltageDrop } from "@/lib/calc/caida-tension";
 import { LOAD_TYPES } from "@/lib/cargas/tipos-de-carga";
 import type { Faq } from "@/content/preguntas";
 import { formatCompact, formatNumber } from "@/lib/formato";
-import { CONDUCTIVITY, VOLTAGE_DROP_LIMITS } from "@/lib/normativa/rebt";
+import { CONDUCTIVITY, CONDUCTOR_REACTANCE, VOLTAGE_DROP_LIMITS } from "@/lib/normativa/rebt";
 
 const example = calculateVoltageDrop({
   lineType: "singlePhase",
@@ -50,17 +50,21 @@ export const voltageDropFaqs: Faq[] = [
   {
     question: "Si la caída de tensión cumple, ¿ya vale esa sección?",
     answer:
-      "No. La sección tiene que cumplir dos condiciones: la caída de tensión y la intensidad admisible del cable según cómo está instalado. Se elige la mayor de las dos secciones y después se comprueba que la protección es adecuada. Esta calculadora comprueba solo la caída de tensión.",
+      "No. La sección tiene que cumplir dos condiciones: la caída de tensión y la intensidad admisible del cable según cómo está instalado. Se elige la mayor de las dos secciones y después se comprueba que la protección es adecuada. Además, hay tramos con un mínimo fijo: 6 mm² en una derivación individual (ITC-BT-15) y 10 mm² de cobre o 16 mm² de aluminio en la línea general de alimentación (ITC-BT-14). Esta calculadora comprueba la caída y avisa si no llegas a ese mínimo. La intensidad se comprueba en la calculadora de sección de cable.",
   },
   {
     question: "¿Qué cos φ pongo?",
     answer:
-      `Solo hace falta si das la carga como intensidad (o para ver la intensidad que corresponde a la potencia máxima). Si das la carga como potencia activa, el cos φ no interviene en esta fórmula. Si no conoces el del receptor, elige el tipo de carga y se rellena con un valor orientativo: ${formatCompact(LOAD_TYPES.resistive.powerFactor)} en resistencias y halógenas, ${formatCompact(LOAD_TYPES.discharge.powerFactor)} en fluorescentes y en LED de más de 25 W, ${formatCompact(LOAD_TYPES.ledSmall.powerFactor)} en bombillas LED pequeñas y ${formatCompact(LOAD_TYPES.motorSinglePhase.powerFactor)} o ${formatCompact(LOAD_TYPES.motorThreePhase.powerFactor)} en motores. El dato bueno está en la placa del aparato. Con la intensidad, ante la duda, 1 es el lado seguro: da la caída más alta.`,
+      `Solo hace falta si das la carga como intensidad, si quieres ver la intensidad que corresponde a la potencia máxima o si el cable pasa de ${CONDUCTOR_REACTANCE.negligibleUpToMm2} mm². Si das la potencia activa y el cable es de ${CONDUCTOR_REACTANCE.negligibleUpToMm2} mm² o menos, el cos φ no interviene en la fórmula. Si no conoces el del receptor, elige el tipo de carga y se rellena con un valor orientativo: ${formatCompact(LOAD_TYPES.resistive.powerFactor)} en resistencias y halógenas, ${formatCompact(LOAD_TYPES.discharge.powerFactor)} en fluorescentes y en LED de más de 25 W, ${formatCompact(LOAD_TYPES.ledSmall.powerFactor)} en bombillas LED pequeñas y ${formatCompact(LOAD_TYPES.motorSinglePhase.powerFactor)} o ${formatCompact(LOAD_TYPES.motorThreePhase.powerFactor)} en motores. El dato bueno está en la placa del aparato. Con la intensidad, ante la duda, 1 es el lado seguro hasta ${CONDUCTOR_REACTANCE.negligibleUpToMm2} mm²: da la caída más alta.`,
   },
   {
     question: "¿La caída de la derivación individual se suma a la de la instalación interior?",
     answer:
       "Cada tramo tiene su propio límite y se calcula por separado. La ITC-BT-19 permite además compensar la caída entre la instalación interior y la derivación individual, siempre que la caída total sea inferior a la suma de los límites de ambos tramos.",
+  },
+  {
+    question: "¿Cuenta la reactancia del cable?",
+    answer: `Sí, en secciones de más de ${CONDUCTOR_REACTANCE.negligibleUpToMm2} mm². Hasta ahí es tan pequeña que la Guía Técnica del Ministerio permite no contarla. Por encima, la calculadora pide el cos φ de la carga y suma su efecto con los valores del Anexo 2 de la guía: en 240 mm² con un cos φ de 0,8, la caída sale casi un 19 % más alta que sin contarla.`,
   },
   {
     question: "¿Sirve para cables de aluminio?",
@@ -103,6 +107,11 @@ export function VoltageDropContent() {
 Trifásica:   e = L · P / (γ · S · U)        o    e = √3 · L · I · cos φ / (γ · S)
 
 En porcentaje:  e (%) = 100 · e / U`}</pre>
+      <p>
+        En cables de más de {CONDUCTOR_REACTANCE.negligibleUpToMm2} mm² cuenta también la reactancia: el resultado se
+        multiplica por 1 + (X / R) · tan φ, con la relación X / R de la {CONDUCTOR_REACTANCE.reference}:{" "}
+        {CONDUCTOR_REACTANCE.ratios.map((row) => `${formatNumber(row.ratio, 2)} en ${row.sectionMm2} mm²`).join(", ")}.
+      </p>
       <ul>
         <li>
           <strong>e</strong>: caída de tensión, en voltios.
@@ -162,7 +171,7 @@ e (%) = 100 · ${formatNumber(example.dropV, 2)} / 230 = ${formatNumber(example.
         </li>
         <li>
           <strong>Dar por buena la sección solo con la caída de tensión.</strong> También hay que comprobar la intensidad
-          admisible del cable y su protección.
+          admisible del cable, su protección y el mínimo del tramo: una derivación individual nunca baja de 6 mm².
         </li>
       </ul>
     </>

@@ -555,7 +555,9 @@ function LinksCard({ building }: { building: BuildingAnalysis }) {
               <span key="section">
                 {line.polarConductors} × {section(line.sectionMm2)} mm²
                 <span className="block text-xs font-normal whitespace-normal text-muted-foreground">+ protección {section(line.protectionMm2)} mm²</span>
-                {line.sectionRaised ? <span className="block text-xs font-normal whitespace-normal text-warn-text">subida por caída</span> : null}
+                {line.raisedBy ? (
+                  <span className="block text-xs font-normal whitespace-normal text-warn-text">{line.raisedBy === "drop" ? "subida por caída" : "subida por intensidad"}</span>
+                ) : null}
               </span>,
               `${line.conduitMm} mm${line.conduits > 1 ? ` ×${line.conduits}` : ""}`,
               line.dropPercent !== null ? (
@@ -580,6 +582,9 @@ function LinksCard({ building }: { building: BuildingAnalysis }) {
               <SheetRow label="Sección de fase">{section(general.sectionMm2)} mm²</SheetRow>
               <SheetRow label="Neutro">{section(general.neutralMm2)} mm²</SheetRow>
               <SheetRow label="Tubo">{general.conduitMm} mm</SheetRow>
+              <SheetRow label={general.ampacityA !== null ? `Intensidad (el cable admite ${formatNumber(general.ampacityA, 0)} A)` : "Intensidad"}>
+                {formatNumber(general.currentA, 1)} A
+              </SheetRow>
               <div className="col-span-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <dt className="text-muted-foreground">Caída de tensión (límite {formatNumber(general.dropLimitPercent, 1)} %)</dt>
                 <dd className="inline-flex items-center gap-2 font-medium text-foreground">

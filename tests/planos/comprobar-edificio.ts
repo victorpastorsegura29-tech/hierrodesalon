@@ -8,6 +8,7 @@ import { analyzeBuilding, selectionSummary, selectionTotals, type BuildingAnalys
 import { buildPlanScene } from "@/lib/planos/escena";
 import { roomAt } from "@/lib/planos/estancias";
 import { writeDxf } from "@/lib/planos/escribir-dxf";
+import { bt19Ampacity } from "@/lib/normativa/itc-bt-19";
 import { telecomSelectionTotals } from "@/lib/planos/teleco";
 import type { LayoutPointKind } from "@/lib/planos/generador-edificio";
 import type { RandomBuilding } from "./edificio-aleatorio";
@@ -209,6 +210,15 @@ export function checkBuilding(input: RandomBuilding): BuildingCheck {
     if (line.lengthM === null || !Number.isFinite(line.lengthM) || line.lengthM <= 0) fail(`${line.name}: derivación sin longitud`);
     else if (line.outsideM > 0.5) fail(`${line.name}: ${line.outsideM.toFixed(2)} m de derivación fuera del edificio`);
     if (line.sectionMm2 < 6) fail(`${line.name}: derivación de ${line.sectionMm2} mm²`);
+    // El interruptor general cubre la carga y protege el cable: Ib ≤ In ≤ Iz (ITC-BT-19, tabla 1, fila B)
+    if (line.currentA !== null) {
+      const ampacity = bt19Ampacity("B", building.options.link.individualInsulation, line.phases === 3 ? 3 : 2, line.sectionMm2);
+      const rated = line.breakerA ?? line.currentA;
+      if (line.ampacityA !== ampacity) fail(`${line.name}: intensidad admisible ${line.ampacityA} y es ${ampacity}`);
+      if (rated < line.currentA - 1e-6) fail(`${line.name}: interruptor de ${rated} A para ${line.currentA.toFixed(1)} A`);
+      if (ampacity === null || rated > ampacity) fail(`${line.name}: ${line.sectionMm2} mm² no aguanta ${rated} A`);
+    }
+    if (line.sectionMm2 > 6 && line.raisedBy === null) fail(`${line.name}: ${line.sectionMm2} mm² sin decir por qué`);
   }
   if (kind === "house") {
     if (links.arrangement !== "single") fail(`unifamiliar con contadores «${links.arrangement}»`);
@@ -217,6 +227,7 @@ export function checkBuilding(input: RandomBuilding): BuildingCheck {
     if (links.arrangement !== "concentrated") fail(`contadores «${links.arrangement}» y están centralizados`);
     if (!links.general) fail("no sale la LGA");
     else if (!Number.isFinite(links.general.lengthM) || links.general.sectionMm2 < 10) fail("LGA mal medida");
+    else if ((links.general.ampacityA ?? 0) < links.general.currentA) fail(`LGA de ${links.general.sectionMm2} mm² para ${links.general.currentA.toFixed(0)} A`);
   }
 
   // ----- Telecomunicaciones -----

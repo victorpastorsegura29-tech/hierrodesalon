@@ -92,11 +92,11 @@ export const calculators: CalculatorEntry[] = [
     slug: "seccion-de-cable",
     name: "Sección de cable",
     title: "Calculadora de sección de cable",
-    description: "Sección por intensidad admisible y por caída de tensión, con la protección recomendada.",
+    description: "Sección por intensidad admisible y por caída de tensión, al aire o enterrado, con la protección recomendada.",
     norm: "REBT · ITC-BT-19",
     icon: "cable",
     available: cableSectionAvailable,
-    keywords: ["automatico", "conductor", "mm2", "intensidad admisible", "magnetotermico"],
+    keywords: ["automatico", "conductor", "mm2", "intensidad admisible", "magnetotermico", "enterrado", "subterraneo", "aluminio", "agrupamiento", "derivacion individual", "lga"],
   },
   {
     code: "E3",

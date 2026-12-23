@@ -13,6 +13,7 @@ import {
   type LineType,
 } from "@/lib/normativa/rebt";
 import { dwellingCircuitPower } from "./calculo";
+import { LINE_METHOD_IDS } from "./metodos";
 import type { Bathroom, Circuit, Dossier, Line, LinkLine, Rcd, RegionCode } from "./tipos";
 
 /** Identificador corto para circuitos y diferenciales nuevos. */
@@ -454,7 +455,7 @@ const lineShape = {
   sectionMm2: nullableNumber,
   material: z.enum(["copper", "aluminium"]),
   insulation: z.enum(["PVC", "XLPE"]),
-  method: z.enum(["A", "A2", "B", "B2", "C", "E", "F", "G"]),
+  method: z.enum(LINE_METHOD_IDS),
   manualAmpacityA: nullableNumber,
   correctionFactor: z.number().gt(0).lte(2),
   protectionA: nullableNumber,

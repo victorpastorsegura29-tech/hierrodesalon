@@ -64,7 +64,7 @@ function sampleReport(overrides: Partial<CalcReport> = {}): CalcReport {
     ],
     warnings: ["Dato poco habitual: revisa la longitud."],
     tables: [{ caption: "Circuitos", headers: ["Circuito", "Sección"], rows: [["C1", "1,5 mm²"], ["C2", "2,5 mm²"]] }],
-    normativeVersion: "0.6.3-revision-parcial",
+    normativeVersion: "0.7.0-revision-parcial",
     reopen: "l=25&p=5750",
     ...overrides,
   };
@@ -210,7 +210,7 @@ describe("PDF del informe", () => {
       "Código de verificación",
       "instalacalc.es/verificar",
       "Página 1 de",
-      "Datos normativos: versión 0.6.3-revision-parcial",
+      "Datos normativos: versión 0.7.0-revision-parcial",
       FREE_MARK,
       "Instalaciones Ejemplo, S.L.",
     ]) {

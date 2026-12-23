@@ -98,6 +98,9 @@ export interface Designer {
   college: string;
 }
 
+/** Filas de la tabla 1 de la ITC-BT-19 y cables enterrados: bajo tubo (D1) o directamente (D2). */
+export type LineMethod = Bt19Method | "D1" | "D2";
+
 /** Datos eléctricos de una línea (LGA, derivación individual o circuito). */
 export interface Line {
   lineType: LineType;
@@ -110,8 +113,8 @@ export interface Line {
   sectionMm2: number | null;
   material: ConductorMaterial;
   insulation: Insulation;
-  /** Forma de instalación, según las filas de la tabla 1 de la ITC-BT-19. */
-  method: Bt19Method;
+  /** Forma de instalación: fila de la tabla 1 de la ITC-BT-19 o cable enterrado. */
+  method: LineMethod;
   /** Intensidad admisible escrita a mano, en A. Si está, manda sobre la tabla. */
   manualAmpacityA: number | null;
   /** Factor de corrección por agrupamiento o temperatura (1 = sin corrección). */

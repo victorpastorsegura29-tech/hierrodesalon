@@ -21,8 +21,8 @@ export const metadata: Metadata = {
   alternates: { canonical: path },
 };
 
-// Las intensidades admisibles salen de /lib/normativa/intensidades.ts (tabla 1
-// de la ITC-BT-19). Si algún día ese archivo se quedara sin tablas:
+// Las intensidades admisibles salen de /lib/normativa/intensidades.ts (ITC-BT-19,
+// ITC-BT-07 y Guía Técnica del Ministerio). Si algún día ese archivo se quedara sin tablas:
 //   · en la web publicada, la calculadora se mostraría como pendiente;
 //   · en el ordenador (npm run dev), funcionaría con unas tablas inventadas y
 //     un aviso bien visible, para poder probarla.
@@ -36,7 +36,7 @@ export default function CableSectionPage() {
     <CalculatorPage
       title={entry.title}
       description={description}
-      norm="REBT · ITC-BT-19 (tabla 1)"
+      norm="REBT · ITC-BT-19 e ITC-BT-07"
       path={path}
       breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/calculadoras", label: "Calculadoras" }, { href: "/electricidad", label: "Electricidad" }, { label: entry.name }]}
       content={<CableSectionContent />}
@@ -44,7 +44,8 @@ export default function CableSectionPage() {
       related={related}
     >
       {hasRealTables || useDemoTables ? (
-        <CableSectionTool data={useDemoTables ? DEMO_AMPACITY_DATA : NORMATIVE_AMPACITY_DATA} demo={useDemoTables} />
+        // Las tablas de la norma las lleva la propia calculadora: así no se repiten en la página
+        <CableSectionTool data={useDemoTables ? DEMO_AMPACITY_DATA : undefined} demo={useDemoTables} />
       ) : (
         <Notice title="Calculadora en preparación" className="max-w-3xl">
           Estamos cargando y revisando las tablas de intensidades admisibles que necesita este cálculo. Mientras tanto,

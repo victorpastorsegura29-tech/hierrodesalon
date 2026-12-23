@@ -1,16 +1,18 @@
 // Texto explicativo de la calculadora de sección de cable.
 // BORRADOR pendiente de revisión por el titular (contenido técnico y redacción).
 //
-// El ejemplo se calcula con la misma función que la calculadora, con las
-// intensidades de la tabla 1 de la ITC-BT-19. Si algún día no hubiera tablas
+// El ejemplo se calcula con la misma función y las mismas tablas que la
+// calculadora. Si algún día no hubiera tablas
 // cargadas, el ejemplo explicaría el paso sin dar valores.
 
 import { calculateVoltageDrop } from "@/lib/calc/caida-tension";
 import { calculateCableSection, designCurrent, type CableSectionInput } from "@/lib/calc/seccion-cable";
 import type { Faq } from "@/content/preguntas";
 import { formatCompact, formatNumber } from "@/lib/formato";
+import { GUIDE_GROUPING_MIN_LENGTH_M } from "@/lib/normativa/guia-bt-19";
 import { AMPACITY_SCOPE_NOTE, NORMATIVE_AMPACITY_DATA } from "@/lib/normativa/intensidades";
-import { PROTECTIVE_CONDUCTOR, STANDARD_BREAKER_RATINGS_A, VOLTAGE_DROP_LIMITS } from "@/lib/normativa/rebt";
+import { DISCHARGE_LAMP_VA_PER_W, MOTOR_CABLE_CURRENT_FACTOR } from "@/lib/normativa/receptores";
+import { OVERLOAD_PROTECTION, PROTECTIVE_CONDUCTOR, STANDARD_BREAKER_RATINGS_A, VOLTAGE_DROP_LIMITS } from "@/lib/normativa/rebt";
 
 /** Circuito del ejemplo: monofásico de vivienda, 3.680 W a 30 m, cobre con PVC en tubo empotrado. */
 const exampleInput: CableSectionInput = {
@@ -57,21 +59,34 @@ export const cableSectionFaqs: Faq[] = [
   {
     question: "¿Qué es el método de instalación?",
     answer:
-      "Es la forma en que va colocado el cable: en tubo empotrado, en tubo en superficie, directamente sobre la pared, en bandeja, enterrado... Cada forma disipa el calor de una manera y por eso admite una corriente distinta. La tabla 1 de la ITC-BT-19 recoge las formas A, A2, B, B2, C, E, F y G; la norma UNE-HD 60364-5-52 llama A1 y B1 a las que la tabla llama A y B, y añade los cables enterrados (D).",
+      "Es la forma en que va colocado el cable: en tubo empotrado, en tubo en superficie, directamente sobre la pared, en bandeja, enterrado... Cada forma disipa el calor de una manera y por eso admite una corriente distinta. La tabla 1 de la ITC-BT-19 recoge las formas A, A2, B, B2, C, E, F y G; la norma UNE-HD 60364-5-52 llama A1 y B1 a las que la tabla llama A y B, y D1 y D2 a los cables enterrados bajo tubo y directamente en el terreno.",
   },
   {
     question: "¿Por qué baja la intensidad admisible con la temperatura y el agrupamiento?",
     answer:
-      "Porque el límite de un cable es la temperatura que aguanta su aislamiento. Si el ambiente está más caliente que el de referencia de la tabla, o si varios circuitos cargados comparten el mismo tubo o bandeja y se calientan entre sí, el cable puede llevar menos corriente. Los factores de corrección reducen la intensidad de la tabla para tenerlo en cuenta.",
+      "Porque el límite de un cable es la temperatura que aguanta su aislamiento. Si el ambiente está más caliente que el de referencia de la tabla, o si varios circuitos cargados comparten el mismo tubo o bandeja y se calientan entre sí, el cable puede llevar menos corriente. Los factores de corrección reducen la intensidad de la tabla para tenerlo en cuenta. En un cable enterrado influyen también el tipo de terreno y la profundidad.",
+  },
+  {
+    question: "¿Cuándo hay que contar los circuitos de al lado?",
+    answer: `Cuando van cargados a la vez y comparten tubo, canal, bandeja o zanja. No hace falta si solo van juntos menos de ${GUIDE_GROUPING_MIN_LENGTH_M} metros, como a la salida de un cuadro, según la guía del Ministerio para la ITC-BT-19. Con tres circuitos en el mismo tubo, cada cable admite un 30 % menos de corriente.`,
+  },
+  {
+    question: "¿Sirve para cables de aluminio y para cables enterrados?",
+    answer:
+      "Los enterrados sí, en cobre y en aluminio: directamente en el terreno, con las tablas de la ITC-BT-07, o bajo tubo, con la tabla de la guía del Ministerio. El aluminio al aire (en tubo por la pared o en bandeja) no está, porque el reglamento lo deja en la norma UNE-HD 60364-5-52, que es de pago: ahí hay que usar la tabla del fabricante.",
+  },
+  {
+    question: "¿Y si la línea alimenta un motor o lámparas de descarga?",
+    answer: `Elige el tipo de carga y la calculadora aplica la regla del reglamento. El cable de un motor se elige para el ${formatCompact(MOTOR_CABLE_CURRENT_FACTOR * 100)} % de su intensidad (ITC-BT-47). Las lámparas de descarga, como los fluorescentes o el vapor de sodio, se cuentan por ${formatCompact(DISCHARGE_LAMP_VA_PER_W)} veces su potencia en voltamperios (ITC-BT-44).`,
   },
   {
     question: "¿De dónde salen las intensidades admisibles?",
     answer:
-      "De la tabla 1 de la ITC-BT-19 del Reglamento Electrotécnico para Baja Tensión, publicada en el BOE: conductores de cobre, aire a 40 °C y un solo circuito. Para aluminio, cables enterrados, otras temperaturas o varios circuitos juntos, la propia ITC-BT-19 remite a la norma UNE-HD 60364-5-52, que esta calculadora no incluye.",
+      "Todas de documentos oficiales y gratuitos. Al aire, la tabla 1 de la ITC-BT-19 del Reglamento Electrotécnico para Baja Tensión. Enterrados, las tablas 4 y 5 de la ITC-BT-07 y, si van bajo tubo, la tabla D de la guía del Ministerio para la ITC-BT-19. Los factores de temperatura, terreno y circuitos juntos salen de esos mismos documentos. El paso a paso dice qué tabla se ha usado en cada cálculo.",
   },
   {
     question: "¿Cómo se elige el magnetotérmico?",
-    answer: `Su calibre (In) tiene que quedar entre la intensidad de cálculo (Ib) y la intensidad admisible del cable ya corregida (Iz): Ib ≤ In ≤ Iz. Así el interruptor no salta en funcionamiento normal y protege el cable antes de que se sobrecargue. Los calibres habituales son ${breakers} A.`,
+    answer: `Su calibre (In) tiene que quedar entre la intensidad de cálculo (Ib) y la intensidad admisible del cable ya corregida (Iz): Ib ≤ In ≤ Iz. Así el interruptor no salta en funcionamiento normal y protege el cable antes de que se sobrecargue. Los calibres habituales son ${breakers} A. En la línea general de alimentación protegen los fusibles de la CGP, que tardan más en fundir: además de lo anterior, ${formatNumber(OVERLOAD_PROTECTION.ggFuseTripFactor, 2)} · In no puede pasar de ${formatCompact(OVERLOAD_PROTECTION.tripLimitFactor)} · Iz.`,
   },
   {
     question: "¿Qué sección lleva el conductor de protección?",
@@ -89,36 +104,41 @@ export function CableSectionContent() {
     <>
       <h2>Cómo se calcula la sección de un cable</h2>
       <p>
-        La sección de un cable no se elige con un solo criterio. Tiene que cumplir <strong>tres condiciones a la vez</strong>:
+        La sección de un cable no se elige con un solo criterio. Tiene que cumplir <strong>varias condiciones a la vez</strong>:
         que el cable aguante la corriente sin calentarse de más, que la caída de tensión no supere el límite del
-        reglamento, y que exista una protección que lo proteja de verdad. Esta calculadora comprueba las tres y te da
-        la sección más pequeña que las cumple.
+        reglamento, que exista una protección que lo proteja de verdad y, en las líneas de enlace, que no baje del
+        mínimo del tramo. Esta calculadora lo comprueba todo y te da la sección más pequeña que lo cumple.
       </p>
 
       <h2>Los pasos del cálculo</h2>
       <ol>
         <li>
           <strong>Intensidad de cálculo (Ib).</strong> La corriente que va a circular por la línea, a partir de la
-          potencia y del cos φ.
+          potencia y del cos φ. En motores y lámparas de descarga se aplican las reglas de la ITC-BT-47 y la ITC-BT-44.
         </li>
         <li>
           <strong>Sección por intensidad admisible.</strong> En la tabla del método de instalación se busca la menor
-          sección cuya intensidad admisible, multiplicada por los factores de corrección de temperatura y de
-          agrupamiento, sea mayor o igual que Ib.
+          sección cuya intensidad admisible, multiplicada por los factores de corrección (temperatura, circuitos
+          juntos y, si va enterrado, terreno y profundidad), sea mayor o igual que Ib.
         </li>
         <li>
           <strong>Sección por caída de tensión.</strong> La menor sección con la que la caída no supera el límite del
           tramo.
         </li>
         <li>
-          <strong>Se elige la mayor de las dos.</strong>
+          <strong>Mínimo del tramo.</strong> 6 mm² en una derivación individual (ITC-BT-15) y 10 mm² de cobre o 16 mm²
+          de aluminio en la línea general de alimentación (ITC-BT-14).
+        </li>
+        <li>
+          <strong>Se elige la mayor de todas.</strong>
         </li>
         <li>
           <strong>Protección.</strong> Se busca el calibre normalizado que cumple Ib ≤ In ≤ Iz. Si no cabe ninguno, se
           sube de sección.
         </li>
         <li>
-          <strong>Conductor de protección.</strong> Su sección mínima sale de la sección de fase.
+          <strong>Conductor de protección.</strong> Su sección mínima sale de la sección de fase. En la línea general de
+          alimentación se dan en su lugar el neutro y el tubo de la tabla 1 de la ITC-BT-14.
         </li>
       </ol>
 
@@ -129,6 +149,7 @@ Trifásica:   Ib = P / (√3 · U · cos φ)
 
 Intensidad admisible corregida
 Iz = I tabla · k temperatura · k agrupamiento
+Enterrado sin tubo, además:  · k terreno · k profundidad
 
 Condición de la protección
 Ib ≤ In ≤ Iz`}</pre>
@@ -137,8 +158,8 @@ Ib ≤ In ≤ Iz`}</pre>
           <strong>Ib</strong>: intensidad de cálculo de la línea, en amperios.
         </li>
         <li>
-          <strong>I tabla</strong>: intensidad admisible de la tabla 1 de la ITC-BT-19 para el método de
-          instalación, el aislamiento y el número de conductores cargados (2 en monofásica, 3 en trifásica).
+          <strong>I tabla</strong>: intensidad admisible de la tabla del reglamento para el método de instalación, el
+          aislamiento y el número de conductores cargados (2 en monofásica, 3 en trifásica).
         </li>
         <li>
           <strong>Iz</strong>: intensidad admisible del cable en sus condiciones reales.

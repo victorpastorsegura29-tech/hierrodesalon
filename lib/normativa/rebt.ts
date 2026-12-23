@@ -47,11 +47,31 @@ export const CONDUCTIVITY = {
 
 export type ConductorMaterial = keyof typeof CONDUCTIVITY;
 
+/**
+ * Reactancia inductiva de los conductores, como parte de su resistencia:
+ * X = ratio · R. Guía Técnica de Aplicación del REBT, Anexo 2 (edición de
+ * febrero de 2026, revisión 2), tabla 1, leída en industria.gob.es el
+ * 23/12/2026: hasta 120 mm² es despreciable; 150 mm², 0,15 R; 185 mm², 0,20 R;
+ * 240 mm², 0,25 R. Con ella la caída es ΔU = (R + X · tan φ) · P / U, es
+ * decir, la de siempre multiplicada por (1 + ratio · tan φ).
+ */
+export const CONDUCTOR_REACTANCE = {
+  negligibleUpToMm2: 120,
+  ratios: [
+    { sectionMm2: 150, ratio: 0.15 },
+    { sectionMm2: 185, ratio: 0.2 },
+    { sectionMm2: 240, ratio: 0.25 },
+  ],
+  reference: "Guía Técnica del REBT, Anexo 2, tabla 1",
+} as const;
+
 /** Tramo de la instalación al que pertenece la línea. */
 export type InstallationStretch =
   | "dwelling"
   | "otherLighting"
   | "otherPower"
+  | "ownTransformerLighting"
+  | "ownTransformerPower"
   | "diMultiple"
   | "diConcentrated"
   | "diSingleUser"
@@ -76,8 +96,10 @@ export interface VoltageDropLimit {
  *  - Instalaciones interiores: ITC-BT-19, apdo. 2.2.2.
  *  - Derivaciones individuales: ITC-BT-15, apdo. 3.
  *  - Línea general de alimentación: ITC-BT-14, apdo. 3.
- * Todos comprobados. No incluye el caso de instalaciones alimentadas desde
- * un transformador propio (4,5 % alumbrado y 6,5 % demás usos, ITC-BT-19).
+ * Todos comprobados. Los dos de «transformador propio» son para instalaciones
+ * industriales que se alimentan directamente en alta tensión con su propio
+ * transformador: la instalación interior empieza en la salida del transformador
+ * (ITC-BT-19, apdo. 2.2.2; leído en boe.es el 23/12/2026).
  */
 export const VOLTAGE_DROP_LIMITS: Record<InstallationStretch, VoltageDropLimit> = {
   dwelling: {
@@ -100,6 +122,20 @@ export const VOLTAGE_DROP_LIMITS: Record<InstallationStretch, VoltageDropLimit> 
     group: "Instalación interior",
     name: "Otras instalaciones: demás usos",
     shortLabel: "Límite en fuerza y demás usos",
+  },
+  ownTransformerLighting: {
+    percent: 4.5,
+    reference: "ITC-BT-19",
+    group: "Instalación interior",
+    name: "Industria con transformador propio: alumbrado",
+    shortLabel: "Límite en alumbrado con transformador propio",
+  },
+  ownTransformerPower: {
+    percent: 6.5,
+    reference: "ITC-BT-19",
+    group: "Instalación interior",
+    name: "Industria con transformador propio: demás usos",
+    shortLabel: "Límite en demás usos con transformador propio",
   },
   diMultiple: {
     percent: 0.5,
@@ -278,6 +314,30 @@ export const DWELLING_RCD = {
  * más (por ejemplo 13 A). La UNE es de pago y no se ha podido leer.
  */
 export const STANDARD_BREAKER_RATINGS_A = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125] as const; // VERIFICAR
+
+/**
+ * Calibres habituales de los fusibles de cuchilla gG, en A (los de la caja
+ * general de protección).
+ * Referencia: UNE-EN 60269.
+ * VERIFICAR: es la serie comercial habitual. La UNE es de pago y no se ha
+ * podido leer.
+ */
+export const STANDARD_GG_FUSE_RATINGS_A = [16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630] as const; // VERIFICAR
+
+/**
+ * Protección de un cable contra sobrecargas: Ib ≤ In ≤ Iz y, además,
+ * I2 ≤ 1,45 · Iz, donde I2 es la corriente que asegura que actúa la protección.
+ * En un magnetotérmico (UNE-EN 60898) I2 = 1,45 · In, y basta con In ≤ Iz. En
+ * un fusible gG de 16 A o más es 1,60 · In, así que hace falta algo más de
+ * margen: 1,60 · In ≤ 1,45 · Iz.
+ * Guía Técnica de Aplicación del REBT, GUÍA-BT-22 (octubre de 2005, revisión
+ * 1), apartado 433; leída en industria.gob.es el 23/12/2026.
+ */
+export const OVERLOAD_PROTECTION = {
+  tripLimitFactor: 1.45,
+  ggFuseTripFactor: 1.6,
+  reference: "GUÍA-BT-22",
+} as const;
 
 /**
  * Sección mínima del conductor de protección según la de fase. ITC-BT-18, apdo. 3.4, tabla 2

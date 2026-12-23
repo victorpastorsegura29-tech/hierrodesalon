@@ -16,11 +16,11 @@
 //   Puesta a tierra (esquema TT):   RA · IΔn ≤ U       (ITC-BT-24, apdo. 4.1.2)
 
 import { NEAR_LIMIT_RATIO } from "@/lib/calc/caida-tension";
-import { LIMIT_TOLERANCE, SQRT3 } from "@/lib/calc/comun";
+import { LIMIT_TOLERANCE, reactanceFactor, SQRT3 } from "@/lib/calc/comun";
 import type { ComplianceStatus } from "@/lib/calc/tipos";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { INDIVIDUAL_LINE, LGA_MIN_SECTION_MM2 } from "@/lib/normativa/edificios";
-import { BT19_INSULATION_MIN_MEGAOHM_LV, BT19_METHODS, bt19Ampacity } from "@/lib/normativa/itc-bt-19";
+import { BT19_INSULATION_MIN_MEGAOHM_LV } from "@/lib/normativa/itc-bt-19";
 import { minimumConduitDiameter } from "@/lib/normativa/itc-bt-21";
 import {
   CONDUCTIVITY,
@@ -32,6 +32,7 @@ import {
   INSULATION_MAX_TEMPERATURE,
   MAIN_BREAKER_MIN_BREAKING_CAPACITY_A,
   NOMINAL_VOLTAGE,
+  OVERLOAD_PROTECTION,
   SHORT_CIRCUIT_SIMPLIFIED,
   STANDARD_SECTIONS_MM2,
   TOUCH_VOLTAGE_LIMIT_V,
@@ -39,6 +40,7 @@ import {
   type InstallationStretch,
   type LineType,
 } from "@/lib/normativa/rebt";
+import { isBuriedMethod, LINE_METHODS, lineTableAmpacity, METHOD_REFERENCES } from "./metodos";
 import type { Circuit, Dossier, InstallationKind, Line } from "./tipos";
 
 // ---------------------------------------------------------------------------
@@ -211,7 +213,12 @@ interface LineOptions {
   /** Calcular la caída con la intensidad nominal del automático (circuitos de vivienda). */
   dropWithProtection: boolean;
   /** Dispositivo que limita la intensidad de la línea, con su nombre para los mensajes. */
-  protection: { ratedA: number | null; name: string };
+  protection: {
+    ratedA: number | null;
+    name: string;
+    /** Fusible gG: funde con 1,60 · In, no con 1,45 · In como un automático, y pide más margen (GUÍA-BT-22). */
+    fuse?: boolean;
+  };
   /**
    * Circuito de vivienda de la tabla 1 de la ITC-BT-25: el calibre del
    * automático lo fija la tabla, así que una intensidad prevista mayor no es
@@ -223,7 +230,8 @@ interface LineOptions {
 /** Caída de tensión en voltios a partir de la intensidad y de su cos φ. */
 function dropVolts(lineType: LineType, lengthM: number, currentA: number, powerFactor: number, conductivity: number, sectionMm2: number): number {
   const factor = lineType === "singlePhase" ? 2 : SQRT3;
-  return (factor * lengthM * currentA * powerFactor) / (conductivity * sectionMm2);
+  // Por encima de 120 mm² cuenta también la reactancia (Guía Técnica del REBT, Anexo 2)
+  return (reactanceFactor(sectionMm2, powerFactor) * factor * lengthM * currentA * powerFactor) / (conductivity * sectionMm2);
 }
 
 /** Calcula una línea y sus comprobaciones de sobrecarga y de caída de tensión. */
@@ -245,9 +253,10 @@ export function calculateLine(line: Line, options: LineOptions): LineResult {
   let tableAmpacityA: number | null = null;
   let ampacityA: number | null = null;
   let ampacitySource: LineResult["ampacitySource"] = "none";
-  if (line.sectionMm2 !== null && line.material === "copper") {
-    tableAmpacityA = bt19Ampacity(line.method, line.insulation, loadedConductors, line.sectionMm2);
-  }
+  const table = line.sectionMm2 !== null ? lineTableAmpacity(line, loadedConductors, line.sectionMm2) : null;
+  if (table) tableAmpacityA = table.ampacityA;
+  const tableReference = isBuriedMethod(line.method) ? METHOD_REFERENCES[line.method] : METHOD_REFERENCES.air;
+  const overloadWithTable = `ITC-BT-22 ${tableReference.startsWith("ITC") ? "e" : "y"} ${tableReference}`;
   if (line.manualAmpacityA !== null && line.manualAmpacityA > 0) {
     ampacityA = line.manualAmpacityA;
     ampacitySource = "manual";
@@ -278,25 +287,35 @@ export function calculateLine(line: Line, options: LineOptions): LineResult {
       );
     }
   }
+  const { tripLimitFactor, ggFuseTripFactor, reference: overloadReference } = OVERLOAD_PROTECTION;
   if (ratedA !== null && ampacityA !== null) {
-    if (within(ratedA, ampacityA)) {
-      add("overload-cable", "cumple", `${capitalise(protection.name)} de ${amps(ratedA)} ≤ intensidad admisible del cable ${amps(ampacityA)}.`, "ITC-BT-22 e ITC-BT-19, tabla 1");
+    if (protection.fuse && within(ratedA, ampacityA) && !within(ggFuseTripFactor * ratedA, tripLimitFactor * ampacityA)) {
+      add(
+        "overload-cable",
+        "no-cumple",
+        `El ${protection.name} de ${amps(ratedA)} cabe por debajo de la intensidad admisible del cable (${amps(ampacityA)}), pero tarda en fundir: hace falta que 1,60 · In no pase de 1,45 · Iz, y con este cable el fusible puede ser de ${amps(Math.floor((tripLimitFactor * ampacityA) / ggFuseTripFactor))} como mucho.`,
+        `ITC-BT-22 y ${overloadReference}`,
+      );
+    } else if (within(ratedA, ampacityA)) {
+      add("overload-cable", "cumple", `${capitalise(protection.name)} de ${amps(ratedA)} ≤ intensidad admisible del cable ${amps(ampacityA)}.`, overloadWithTable);
     } else {
       add(
         "overload-cable",
         "no-cumple",
         `El ${protection.name} de ${amps(ratedA)} es mayor que la intensidad admisible del cable (${amps(ampacityA)}): el cable no queda protegido.`,
-        "ITC-BT-22 e ITC-BT-19, tabla 1",
+        overloadWithTable,
       );
     }
   } else if (line.sectionMm2 !== null && ampacityA === null) {
     add(
       "ampacity-missing",
       "limite",
-      line.material === "aluminium"
+      line.material === "aluminium" && !isBuriedMethod(line.method)
         ? "La tabla 1 de la ITC-BT-19 solo da valores para cobre: escribe a mano la intensidad admisible del cable."
-        : `La tabla 1 de la ITC-BT-19 no tiene valor para ${formatCompact(line.sectionMm2)} mm² con esta forma de instalación (${BT19_METHODS[line.method].short.toLowerCase()}): escribe a mano la intensidad admisible.`,
-      "ITC-BT-19, tabla 1",
+        : line.method === "D1" && line.insulation === "PVC"
+          ? "Para cables enterrados bajo tubo, la guía del Ministerio solo da intensidades con aislamiento XLPE: cambia el aislamiento o escribe a mano la intensidad admisible."
+          : `La tabla no tiene valor para ${formatCompact(line.sectionMm2)} mm² con esta forma de instalación (${LINE_METHODS[line.method].short.toLowerCase()}): escribe a mano la intensidad admisible.`,
+      tableReference,
     );
   }
 
@@ -462,7 +481,7 @@ export function calculateDossier(dossier: Dossier): DossierResult {
       section: "enlace",
       stretch: stretches.lga,
       dropWithProtection: false,
-      protection: { ratedA: link.cgp.fuseA, name: "fusible de la CGP" },
+      protection: { ratedA: link.cgp.fuseA, name: "fusible de la CGP", fuse: true },
     });
     const minimum = LGA_MIN_SECTION_MM2[link.lga.material];
     const material = link.lga.material === "copper" ? "cobre" : "aluminio";

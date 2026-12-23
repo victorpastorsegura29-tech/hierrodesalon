@@ -18,12 +18,14 @@ import {
   calculateVoltageDrop,
   maxLengthInputSchema,
   maxPowerInputSchema,
+  needsPowerFactorForDrop,
   voltageDropInputSchema,
   type MaxLengthResult,
   type MaxPowerResult,
   type VoltageDropInput,
   type VoltageDropResult,
 } from "@/lib/calc/caida-tension";
+import { stretchMinimum } from "@/lib/calc/tramos";
 import type { SecondaryValue } from "@/components/calculadora/result-panel";
 import { dischargeMaxLampPower, dischargeMinimumCurrent, dischargeMinimumVA } from "@/lib/cargas/tipos-de-carga";
 import { lineFromQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
@@ -31,6 +33,7 @@ import { savedLineOptions, savedLineQuery, type SavedLineOptions } from "@/lib/e
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import { DISCHARGE_LAMP_VA_PER_W } from "@/lib/normativa/receptores";
 import {
+  CONDUCTOR_REACTANCE,
   INSULATION_MAX_TEMPERATURE,
   NOMINAL_VOLTAGE,
   VOLTAGE_DROP_LIMITS,
@@ -169,6 +172,8 @@ export function VoltageDropCalculator({
     insulation,
     stretch,
   };
+  // Con la carga en potencia, el cos φ solo se pide en cables gruesos, donde cuenta la reactancia
+  let askPowerFactor = false;
   // Cada pregunta valida solo los datos que usa.
   let result: VoltageDropResult | MaxLengthResult | MaxPowerResult | null = null;
   let dropResult: VoltageDropResult | null = null;
@@ -180,6 +185,17 @@ export function VoltageDropCalculator({
     const parsed = voltageDropInputSchema.safeParse(raw);
     dropResult = parsed.success ? calculateVoltageDrop(parsed.data) : null;
     dropInput = parsed.success ? parsed.data : null;
+    askPowerFactor =
+      loadKind === "power" &&
+      dropResult !== null &&
+      needsPowerFactorForDrop(Math.max(sectionMm2 ?? 0, dropResult.minimumSection?.sectionMm2 ?? 0));
+    if (askPowerFactor) {
+      const withFactor = voltageDropInputSchema.safeParse({ ...raw, load: { ...raw.load, powerFactor: cos } });
+      if (withFactor.success) {
+        dropResult = calculateVoltageDrop(withFactor.data);
+        dropInput = withFactor.data;
+      }
+    }
     result = dropResult;
     if (dropResult) {
       secondary = [
@@ -198,7 +214,9 @@ export function VoltageDropCalculator({
       ];
     }
   } else if (question === "length") {
-    const parsed = maxLengthInputSchema.safeParse(raw);
+    askPowerFactor = loadKind === "power" && needsPowerFactorForDrop(sectionMm2 ?? 0);
+    const withFactor = askPowerFactor ? maxLengthInputSchema.safeParse({ ...raw, load: { ...raw.load, powerFactor: cos } }) : null;
+    const parsed = withFactor?.success ? withFactor : maxLengthInputSchema.safeParse(raw);
     const lengthResult = parsed.success ? calculateMaxLength(parsed.data) : null;
     result = lengthResult;
     if (lengthResult) {
@@ -254,11 +272,22 @@ export function VoltageDropCalculator({
     .filter(Boolean)
     .join("&");
 
+  // Mínimo fijo del tramo (derivación individual y línea general), que no depende de la caída
+  const required = stretchMinimum(stretch, material);
+  const belowMinimum = required && sectionMm2 !== null && sectionMm2 < required.sectionMm2 ? required : null;
+
   let recommendation: Recommendation | undefined;
   if (dropResult?.minimumSection) {
     const suggested = formatCompact(dropResult.minimumSection.sectionMm2);
     recommendation = {
       text: `Con ${suggested} mm² la caída sería del ${formatNumber(dropResult.minimumSection.dropPercent, 2)} % y cumpliría.`,
+      actionLabel: `Usar ${suggested} mm²`,
+      onAction: () => setSection(suggested),
+    };
+  } else if (result && belowMinimum && (dropResult === null || dropResult.compliant)) {
+    const suggested = formatCompact(belowMinimum.sectionMm2);
+    recommendation = {
+      text: `La ${belowMinimum.reference} pide ${suggested} mm² como mínimo en ${belowMinimum.subject}, aunque la caída salga bien.`,
       actionLabel: `Usar ${suggested} mm²`,
       onAction: () => setSection(suggested),
     };
@@ -326,16 +355,24 @@ export function VoltageDropCalculator({
           )}
 
           {question === "power" ? null : loadKind === "power" ? (
-            <NumberField
-              label="Potencia"
-              unit={power.unit}
-              unitOptions={POWER_UNITS}
-              onUnitChange={power.changeUnit}
-              value={power.text}
-              onChange={power.setText}
-              help={`Potencia activa que alimenta la línea. Puedes escribirla en vatios o en kilovatios. Si son lámparas de descarga (fluorescentes, vapor de sodio...), la ITC-BT-44 pide calcular con ${formatCompact(DISCHARGE_LAMP_VA_PER_W)} veces su potencia.`}
-              warning={notPositive(power.value)}
-            />
+            <>
+              <NumberField
+                label="Potencia"
+                unit={power.unit}
+                unitOptions={POWER_UNITS}
+                onUnitChange={power.changeUnit}
+                value={power.text}
+                onChange={power.setText}
+                help={`Potencia activa que alimenta la línea. Puedes escribirla en vatios o en kilovatios. Si son lámparas de descarga (fluorescentes, vapor de sodio...), la ITC-BT-44 pide calcular con ${formatCompact(DISCHARGE_LAMP_VA_PER_W)} veces su potencia.`}
+                warning={notPositive(power.value)}
+              />
+              {askPowerFactor ? (
+                <PowerFactorField
+                  field={powerFactor}
+                  help={`Por encima de ${CONDUCTOR_REACTANCE.negligibleUpToMm2} mm² el cable también tiene reactancia, y la caída depende del cos φ de la carga.`}
+                />
+              ) : null}
+            </>
           ) : (
             <>
               <NumberField
@@ -348,7 +385,7 @@ export function VoltageDropCalculator({
               />
               <PowerFactorField
                 field={powerFactor}
-                help="Entre 0 y 1. Viene en la placa o la ficha del aparato. Si dudas, 1 es el lado seguro: da la caída más alta."
+                help="Entre 0 y 1. Viene en la placa o la ficha del aparato. Si dudas, 1 es el lado seguro hasta 120 mm²: da la caída más alta. En cables más gruesos, escribe el real."
               />
               <LoadRuleNotice rule={dischargeRule} extra={dischargeCurrentTip} />
             </>
