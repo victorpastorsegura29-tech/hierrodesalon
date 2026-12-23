@@ -5,7 +5,8 @@ import Link from "next/link";
 import { UserRound } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import type { Plan } from "@/config/planes";
-import type { PurchaseRequest } from "@/lib/pagos/catalogo";
+import { useAccount } from "@/components/cuentas/use-account";
+import { UPGRADE_PATH, type PurchaseRequest } from "@/lib/pagos/catalogo";
 import { hasStoredSession } from "@/lib/cuentas/sesion-local";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +15,7 @@ export function PlanBuyButtons({ plan }: { plan: Plan }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needsAccount, setNeedsAccount] = useState(false);
+  const { account } = useAccount();
 
   async function buy(key: string, request: PurchaseRequest) {
     // Como invitado no se puede comprar: el plan va unido a una cuenta.
@@ -45,6 +47,18 @@ export function PlanBuyButtons({ plan }: { plan: Plan }) {
           { key: "year", label: "Pagar al año", request: { kind: "subscription", plan: plan.id, interval: "year" } },
         ]
       : [];
+
+  // Quien ya paga Pro no compra Pro con planos aparte: se cambia pagando solo la diferencia (con un Pro regalado no hay nada que descontar)
+  if (plan.id === "proPlanos" && account?.plan === "pro" && account.planStatus !== "regalo") {
+    return (
+      <div className="grid gap-2">
+        <Link href={UPGRADE_PATH} className={cn(buttonVariants({ variant: "primary", block: true }))}>
+          Pasar a este plan
+        </Link>
+        <p className="text-sm leading-snug text-muted-foreground">Ya tienes Pro: pagas solo la diferencia de los días que te quedan. Ves el importe antes de pagar.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="grid gap-2">

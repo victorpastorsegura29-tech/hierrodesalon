@@ -6,9 +6,23 @@ export interface StripeSubscription {
   status: string;
   customer: string;
   metadata?: Record<string, string>;
+  current_period_start?: number;
   current_period_end?: number;
   cancel_at_period_end?: boolean;
-  items?: { data?: { current_period_end?: number }[] };
+  /** Fecha en que se cancela, si se ha puesto una. */
+  cancel_at?: number | null;
+  items?: { data?: StripeSubscriptionItem[] };
+  /** Cambio que espera a que se pague (ver cambio.ts). */
+  pending_update?: { expires_at?: number } | null;
+  /** Solo el número, o el recibo entero si se ha pedido con `expand`. */
+  latest_invoice?: string | { status?: string; hosted_invoice_url?: string | null } | null;
+}
+
+export interface StripeSubscriptionItem {
+  id?: string;
+  current_period_start?: number;
+  current_period_end?: number;
+  price?: { recurring?: { interval?: string } | null; metadata?: Record<string, string> };
 }
 
 export interface StripeCheckoutSession {
@@ -44,25 +58,37 @@ export interface ProfilePatch {
 }
 
 /**
+ * Qué plan da una suscripción. Manda el del precio: al pasar de Pro a Pro con
+ * planos cambia el precio, y los datos de la suscripción siguen siendo los del
+ * día en que se creó (las que no han cambiado no llevan nada en el precio).
+ */
+export function subscriptionPlan(subscription: StripeSubscription): { plan: string; launch: boolean } | null {
+  const fromPrice = subscription.items?.data?.[0]?.price?.metadata;
+  const data = fromPrice?.plan ? fromPrice : subscription.metadata;
+  return data?.plan && PAID_PLANS.has(data.plan) ? { plan: data.plan, launch: data.launch === "1" } : null;
+}
+
+/**
  * Cómo queda el perfil según el estado ACTUAL de la suscripción (se pide a
  * Stripe en cada aviso, así da igual el orden en que lleguen).
  * Devuelve null si la suscripción no es de InstalaCalc o le faltan datos.
  */
 export function profileFromSubscription(subscription: StripeSubscription): { userId: string; patch: ProfilePatch } | null {
   const userId = subscription.metadata?.user_id;
-  const plan = subscription.metadata?.plan;
-  if (!userId || !plan || !PAID_PLANS.has(plan)) return null;
+  const current = subscriptionPlan(subscription);
+  if (!userId || !current) return null;
+  const { plan, launch } = current;
   const active = ACTIVE_STATUSES.has(subscription.status);
   const periodEnd = subscription.current_period_end ?? subscription.items?.data?.[0]?.current_period_end;
   return {
     userId,
     patch: {
       plan: active ? plan : "free",
-      plan_status: subscription.cancel_at_period_end && active ? "cancela_al_final" : subscription.status,
+      plan_status: (subscription.cancel_at_period_end || subscription.cancel_at) && active ? "cancela_al_final" : subscription.status,
       plan_period_end: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
       stripe_customer_id: subscription.customer,
       // La plaza de lanzamiento dura mientras siga suscrito; al darse de baja se libera.
-      launch_price: active && subscription.metadata?.launch === "1",
+      launch_price: active && launch,
     },
   };
 }
@@ -81,7 +107,7 @@ export function currentSubscription(updated: StripeSubscription, others: Readonl
       other.id !== updated.id &&
       ACTIVE_STATUSES.has(other.status) &&
       other.metadata?.user_id === userId &&
-      PAID_PLANS.has(other.metadata?.plan ?? ""),
+      subscriptionPlan(other) !== null,
   );
   return active ?? updated;
 }

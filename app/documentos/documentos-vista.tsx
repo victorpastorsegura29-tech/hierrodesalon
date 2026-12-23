@@ -327,7 +327,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             ))
           : null}
         {/* En el móvil las páginas se pasan de lado, con el dedo; en pantallas anchas van una debajo de otra */}
-        <ol className={cn(expanded ? "mx-auto max-w-4xl space-y-3" : "-mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-1 sm:-mx-4 sm:px-4 lg:mx-0 lg:block lg:space-y-3 lg:overflow-visible lg:px-0 lg:pb-0")}>
+        <ol tabIndex={0} aria-label="Páginas del documento" className={cn(expanded ? "mx-auto max-w-4xl space-y-3" : "-mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-1 sm:-mx-4 sm:px-4 lg:mx-0 lg:block lg:space-y-3 lg:overflow-visible lg:px-0 lg:pb-0")}>
           {active.file.pages.map((page, index) => (
             <li key={index} className={cn(!expanded && active.file.pages.length > 1 && "w-[88%] shrink-0 snap-center lg:w-auto", !expanded && active.file.pages.length === 1 && "w-full shrink-0")}>
               <div className="overflow-hidden rounded-[3px] border border-border shadow-card">

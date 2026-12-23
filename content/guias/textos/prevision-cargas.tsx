@@ -78,7 +78,7 @@ export function Content() {
       </ol>
 
       <h2>Coeficiente de simultaneidad por número de viviendas</h2>
-      <div className="tabla">
+      <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
             <tr>

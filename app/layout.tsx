@@ -96,6 +96,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: siteConfig.name,
+    url: "./",
     locale: "es_ES",
     // Sin título ni descripción aquí: si no, todas las páginas compartirían
     // los de la portada. Sin ellos, las redes usan el <title> y la

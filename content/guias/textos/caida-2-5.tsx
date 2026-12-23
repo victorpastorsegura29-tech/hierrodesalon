@@ -79,7 +79,7 @@ export function Content() {
         Cobre, PVC (conductividad a 70 °C: {CONDUCTIVITY.copper[70]} m/(Ω·mm²)), monofásica, cos φ = 1 y longitud solo de
         ida. Se marca si cumple el {formatCompact(limit)} % de una vivienda.
       </p>
-      <div className="tabla">
+      <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
             <tr>

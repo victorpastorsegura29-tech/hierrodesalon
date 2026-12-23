@@ -35,12 +35,15 @@ export async function stripeRequest<T>(
   path: string,
   params?: Record<string, string>,
   fetchImpl: typeof fetch = fetch,
+  /** Si la petición llega dos veces con la misma clave, Stripe la hace una sola vez. */
+  idempotencyKey?: string,
 ): Promise<T> {
   const response = await fetchImpl(`https://api.stripe.com/v1/${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${secretKey}`,
       "Content-Type": "application/x-www-form-urlencoded",
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
     },
     body: params ? new URLSearchParams(params).toString() : undefined,
   });

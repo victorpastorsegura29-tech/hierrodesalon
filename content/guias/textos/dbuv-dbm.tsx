@@ -33,7 +33,7 @@ export function Content() {
   return (
     <>
       <h2>Las fórmulas</h2>
-      <pre>{`dBmV = dBµV − ${DBUV_TO_DBMV_OFFSET}
+      <pre tabIndex={0}>{`dBmV = dBµV − ${DBUV_TO_DBMV_OFFSET}
 dBm  = dBµV − ${offset}        (en ${RTV_IMPEDANCE_OHM} Ω)
 
 ${offset} = 90 + 10 · log₁₀(${RTV_IMPEDANCE_OHM})`}</pre>
@@ -44,7 +44,7 @@ ${offset} = 90 + 10 · log₁₀(${RTV_IMPEDANCE_OHM})`}</pre>
       </p>
 
       <h2>Tabla de equivalencias en {RTV_IMPEDANCE_OHM} Ω</h2>
-      <div className="tabla">
+      <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
             <tr>

@@ -183,7 +183,7 @@ export function Board(props: BoardProps) {
     const dialIndex = Math.max(0, TIMER_CHOICES_S.indexOf(d.seconds as (typeof TIMER_CHOICES_S)[number]));
     return (
       <g key={d.id}>
-        <g {...pressable(`${d.name}: ${kindName}. Ver sus cables`, () => props.onFocus({ type: "device", id: d.id }))}>
+        <g {...pressable(`${lines.join(" ")}: ${kindName}. Ver sus cables`, () => props.onFocus({ type: "device", id: d.id }))}>
           <title>{`${d.name}: ${kindName}. Toca para ver sus cables.`}</title>
           <rect x={x} y={y} width={w} height={H} rx={4} fill="url(#cv-dev)" stroke={INK} strokeWidth={1.2} filter="url(#cv-shadow)" />
           <rect x={x + 2} y={y + 2} width={w - 4} height={34} rx={2.5} fill="url(#cv-cover)" />

@@ -7,6 +7,9 @@ import { launchOffer, plans, type PlanId } from "../../config/planes";
 export type PaidPlanId = Extract<PlanId, "pro" | "proPlanos">;
 export type Interval = "month" | "year";
 
+/** Dónde se pasa de Pro a Pro con planos (cambio.ts): se abre calculando ya el importe. */
+export const UPGRADE_PATH = "/cuenta?cambiar=plan";
+
 /** Lo que pide el navegador. */
 export type PurchaseRequest =
   | { kind: "subscription"; plan: PaidPlanId; interval: Interval }

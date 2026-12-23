@@ -5,7 +5,7 @@ import type { CalcStep } from "@/lib/calc/tipos";
 
 export function StepsBlock({ steps }: { steps: CalcStep[] }) {
   return (
-    <pre>
+    <pre tabIndex={0}>
       {steps
         .map((step) => `${step.title}\n  ${step.formula}\n  ${step.substitution} = ${step.result}`)
         .join("\n\n")}

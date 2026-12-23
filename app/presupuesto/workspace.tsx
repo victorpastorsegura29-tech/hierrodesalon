@@ -11,6 +11,8 @@
 // aquí: duplicar, plantillas y los costes, que solo ve el instalador.
 
 import { useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Versiones } from "@/components/nube/versiones";
+import { deleteVersionsOf } from "@/lib/dispositivo/versiones";
 import Link from "next/link";
 import { BookOpen, Copy, FileDown, FileSpreadsheet, LayoutTemplate, PackageSearch, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
@@ -63,6 +65,7 @@ import {
   onlyBudgets,
   OPEN_BUDGET_KEY,
   parseBudgetDetails,
+  parseSavedBudget,
   parseSavedBudgets,
   SAVED_BUDGETS_KEY,
   SEEN_EXTRACT_KEY,
@@ -559,6 +562,7 @@ function Editor() {
     const next = loadList().filter((other) => other.id !== item.id);
     writeStorage(SAVED_BUDGETS_KEY, JSON.stringify(next));
     noteDeletion("presupuesto", item.id, item.updatedAt);
+    void deleteVersionsOf(`presupuesto:${item.id}`).catch(() => {});
     syncChanged();
     setList(next);
     return next;
@@ -673,6 +677,26 @@ function Editor() {
           <LayoutTemplate aria-hidden />
           Plantillas{templates.length > 0 ? ` (${templates.length})` : ""}
         </Button>
+        {!signed && isTouched(budget) && (
+          <Versiones
+            key={budget.id}
+            documentId={`presupuesto:${budget.id}`}
+            description="Al recuperar las partidas y los precios, el presupuesto vuelve a borrador."
+            value={budget}
+            parse={data => {
+              const parsed = parseSavedBudget(data);
+              return parsed?.id === budget.id && !isSigned(parsed) ? parsed : null;
+            }}
+            restore={next => change(draft => {
+              draft.settings = next.settings;
+              draft.date = next.date;
+              draft.extract = next.extract;
+              draft.status = "borrador";
+              draft.statusAt = null;
+              draft.acceptance = null;
+            })}
+          />
+        )}
         <Link href="/presupuesto/catalogo" className={buttonVariants({ variant: "ghost", size: "compact" })}>
           <BookOpen aria-hidden />
           Tu catálogo y tarifas

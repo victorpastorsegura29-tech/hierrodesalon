@@ -80,7 +80,7 @@ export function DishPointingContent() {
       </p>
 
       <h2>Fórmulas</h2>
-      <pre>{`Δλ = λsat − λ                           (este positivo, oeste negativo)
+      <pre tabIndex={0}>{`Δλ = λsat − λ                           (este positivo, oeste negativo)
 cos γ = cos φ · cos Δλ
 El = atan( (cos γ − ${formatNumber(RADIUS_RATIO, 4)}) / sen γ )
 Az = atan2( sen Δλ , −sen φ · cos Δλ )     (desde el norte)
@@ -95,14 +95,14 @@ d  = √( R² + Rgeo² − 2 · R · Rgeo · cos γ )
 
       <h2>Ejemplo resuelto</h2>
       <p>Una antena en Valencia (39,47° N, 0,38° O) que tiene que apuntar a Astra 19,2° E:</p>
-      <pre>{`Δλ = 19,2 − (−0,38) = ${deg(example.deltaLongitude, 2)}
+      <pre tabIndex={0}>{`Δλ = 19,2 − (−0,38) = ${deg(example.deltaLongitude, 2)}
 Azimut    = ${deg(example.azimuth)} (${compassPoint(example.azimuth)})
 Elevación = ${deg(example.elevation)}
 LNB       = ${lnbText(example.skew)}, mirando la antena por detrás`}</pre>
 
       <h2>Valores en algunas capitales</h2>
       <p>Para Astra 19,2° E y para Hispasat 30° O, con el azimut desde el norte geográfico:</p>
-      <div className="mb-4 overflow-x-auto">
+      <div className="mb-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Tabla">
         <table className="w-full min-w-[34rem] border-collapse text-left font-mono text-sm">
           <thead>
             <tr className="border-b border-border text-muted-foreground">

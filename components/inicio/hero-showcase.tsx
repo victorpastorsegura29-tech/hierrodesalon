@@ -51,7 +51,7 @@ export function HeroShowcase({ selected, onSelect, href }: {
           {separated ? "Juntar plantas" : "Separar plantas"}
         </button>
       )}
-      <Link href={href} aria-label={"Abrir ejemplo de " + preview.title.toLowerCase()} className="group block border-t border-border focus-visible:outline-offset-[-4px]">
+      <Link href={href} className="group block border-t border-border focus-visible:outline-offset-[-4px]">
         <div aria-live="polite" className="flex min-h-14 items-center justify-between gap-2 px-4 text-sm sm:px-5">
           <span className="font-semibold">{preview.title}
             <span className="block text-xs font-normal text-muted-foreground">Arrastra para girar</span>

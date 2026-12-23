@@ -24,11 +24,13 @@ import {
   type BackupSummary,
   type RestoreReport,
 } from "@/lib/dispositivo/copia";
+import { restoreVersions, versionsForBackup, type BackupVersion } from "@/lib/dispositivo/versiones";
 import { askPersist, asksBeforePersisting, isAppleMobile, persistState, type PersistState } from "@/lib/dispositivo/persistir";
 import { formatNumber } from "@/lib/formato";
 import { photoTotals, PhotoStoreError } from "@/lib/fotos/almacen";
 import { restorePhotos, withPhotos, type BackupPhoto } from "@/lib/fotos/copia";
 import { workOrdersAdapter } from "@/lib/partes/nube";
+import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
 import { reportsAdapter } from "@/lib/acta/nube";
 import { IphoneStorageNotice } from "./aviso-iphone";
 import { refreshDeviceWork, useDeviceWork } from "./use-device-work";
@@ -69,6 +71,7 @@ function lastBackup(): string | null {
 }
 
 const photosText = (value: number) => `${formatNumber(value, 0)} ${value === 1 ? "foto" : "fotos"}`;
+const versionsText = (value: number) => `${formatNumber(value, 0)} ${value === 1 ? "versión del historial" : "versiones del historial"}`;
 const megabytes = (bytes: number) => `${formatNumber(Math.max(0.1, bytes / 1024 / 1024), 1)} MB`;
 
 /** Partes y actas que hay en este dispositivo: solo se cargan las fotos de alguno de ellos. */
@@ -102,7 +105,11 @@ export function BackupApp() {
   const last = useSyncExternalStore(noChanges, lastBackup, () => null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<{ backup: BackupFile; summary: BackupSummary; photos: BackupPhoto[] } | null>(null);
+  const [loaded, setLoaded] = useState<{ backup: BackupFile; summary: BackupSummary; photos: BackupPhoto[]; versions: BackupVersion[] } | null>(null);
+  /** Versiones guardadas aquí (null mientras se miran o si no se pueden leer). */
+  const [versionCount, setVersionCount] = useState<number | null>(null);
+  const [versionsMissing, setVersionsMissing] = useState(false);
+  const [versionReport, setVersionReport] = useState<{ added: number; failed: boolean } | null>(null);
   const [report, setReport] = useState<RestoreReport | null>(null);
   /** Fotos guardadas aquí (null mientras se miran o si no se pueden leer) y si van en la copia. */
   const [photos, setPhotos] = useState<{ count: number; bytes: number } | null>(null);
@@ -140,12 +147,27 @@ export function BackupApp() {
     };
   }, [photoReport]);
 
+  useEffect(() => {
+    let alive = true;
+    versionsForBackup().then(
+      (rows) => alive && setVersionCount(rows.length),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [versionReport]);
+
   const download = async () => {
     setError(null);
     setBusy(true);
     const now = new Date();
     try {
-      const text = JSON.stringify(buildBackup(window.localStorage, now));
+      // Si el historial no se puede leer, la copia sale igual y se avisa
+      const versions = await versionsForBackup().catch(() => null);
+      setVersionsMissing(versions === null);
+      const backup = buildBackup(window.localStorage, now);
+      const text = JSON.stringify(versions?.length ? { ...backup, versions } : backup);
       const file = includePhotos && photos && photos.count > 0 ? await withPhotos(text) : { parts: [text], left: 0 };
       await saveFile(backupFileName(now), new Blob(file.parts, { type: "application/json" }));
       setLeftOut(file.left);
@@ -166,6 +188,7 @@ export function BackupApp() {
     setError(null);
     setReport(null);
     setPhotoReport(null);
+    setVersionReport(null);
     setLoaded(null);
     if (!file) return;
     const read = readBackup(await file.text());
@@ -173,7 +196,7 @@ export function BackupApp() {
       setError(read.error);
       return;
     }
-    setLoaded({ backup: read.backup, summary: summarize((part) => read.backup.data[part] ?? null), photos: read.photos });
+    setLoaded({ backup: read.backup, summary: summarize((part) => read.backup.data[part] ?? null), photos: read.photos, versions: read.versions });
   };
 
   const restore = async () => {
@@ -183,6 +206,15 @@ export function BackupApp() {
     try {
       const result = restoreBackup(window.localStorage, loaded.backup, new Date());
       if (loaded.photos.length > 0) setPhotoReport(await restorePhotos(loaded.photos, photoOwners()));
+      if (loaded.versions.length > 0) {
+        const budgets = new Set(savedBudgetsAdapter.parseList(window.localStorage.getItem(savedBudgetsAdapter.storageKey)).map((budget) => budget.id));
+        setVersionReport(
+          await restoreVersions(loaded.versions, budgets).then(
+            (added) => ({ added, failed: false }),
+            () => ({ added: 0, failed: true }),
+          ),
+        );
+      }
       setReport(result);
     } catch {
       setError("El navegador no deja guardar en este dispositivo (¿modo privado?). No se ha cargado nada.");
@@ -208,6 +240,9 @@ export function BackupApp() {
   if (photoReport?.added) reportLines.push(`Fotos de partes y actas: ${formatNumber(photoReport.added, 0)} ${photoReport.added === 1 ? "nueva" : "nuevas"}.`);
   if (photoReport?.stopped) reportLines.push("No se han podido guardar todas las fotos: no queda sitio en este dispositivo o el navegador no deja.");
 
+  if (versionReport?.added) reportLines.push(`Historial: ${versionsText(versionReport.added)} ${versionReport.added === 1 ? "recuperada" : "recuperadas"}.`);
+  if (versionReport?.failed) reportLines.push("No se ha podido guardar el historial de versiones en este dispositivo.");
+
   return (
     <div className="mt-8 grid gap-6 lg:grid-cols-2 lg:items-start">
       <IphoneStorageNotice always className="lg:col-span-2" />
@@ -229,6 +264,7 @@ export function BackupApp() {
             ))}
           </ul>
         )}
+        {versionCount ? <p className="mt-2 text-sm text-muted-foreground">La copia incluye {versionsText(versionCount)}.</p> : null}
         {photos && photos.count > 0 ? (
           <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 border-t border-border pt-3 text-[0.9375rem] text-foreground">
             <input type="checkbox" checked={includePhotos} onChange={(event) => setIncludePhotos(event.target.checked)} className="size-5 shrink-0 accent-primary" />
@@ -244,6 +280,7 @@ export function BackupApp() {
         {savedAt ? (
           <p role="status" className="mt-2 text-sm font-medium text-foreground">
             Copia descargada. Guárdala fuera de este dispositivo: mándatela por correo o súbela a Drive o a iCloud.
+            {versionsMissing ? " Va sin el historial de versiones: el navegador no ha dejado leerlo." : ""}
             {leftOut > 0 ? ` No han cabido ${photosText(leftOut)}, las más antiguas: siguen en este dispositivo.` : ""}
           </p>
         ) : shownLast ? (
@@ -287,6 +324,7 @@ export function BackupApp() {
                   <li key={part}>{part === "memoria" ? "Un expediente de Memorias" : count(part, loaded.summary[part])}</li>
                 ))}
                 {loaded.photos.length > 0 ? <li>{photosText(loaded.photos.length)} de partes y actas</li> : null}
+                {loaded.versions.length > 0 ? <li>{versionsText(loaded.versions.length)}</li> : null}
               </ul>
             ) : (
               <p className="mt-1 text-[0.9375rem] text-muted-foreground">La copia está vacía.</p>

@@ -11,12 +11,14 @@ import { features, owner } from "@/config/sitio";
 import { authErrorMessage } from "@/lib/cuentas/errores";
 import { getSupabase, type Profile } from "@/lib/cuentas/supabase";
 import { notifySessionChange } from "@/lib/cuentas/sesion-local";
+import { releaseVersions } from "@/lib/dispositivo/versiones";
 import { WITHDRAW_LABEL, WITHDRAW_PATH } from "@/lib/desistir/datos";
 import { isValidEmail, normalizeEmail } from "@/lib/aviso-pro/datos";
 import { cn } from "@/lib/utils";
 import { useAccount } from "@/components/cuentas/use-account";
 import { refreshAccount } from "@/lib/cuentas/cuenta";
 import { AdminPanel } from "./admin-panel";
+import { UpgradeCard } from "./cambiar-plan";
 import { BrandCard } from "./marca-card";
 
 const CONTROL =
@@ -439,6 +441,19 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
     };
   }, [supabase, session.user.id]);
 
+  // Después de pasar a Pro con planos, el plan llega con el aviso de Stripe: se pregunta unas cuantas veces
+  const [waitingPlan, setWaitingPlan] = useState(0);
+  const upgraded = profile?.plan === "proPlanos";
+  useEffect(() => {
+    if (waitingPlan === 0 || upgraded) return;
+    const timer = window.setTimeout(() => {
+      setProfileVersion((version) => version + 1);
+      setWaitingPlan((left) => left - 1);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [waitingPlan, upgraded]);
+  const [askedUpgrade, setAskedUpgrade] = useState(false);
+
   async function signOut() {
     setBusy(true);
     await supabase.auth.signOut();
@@ -461,6 +476,8 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
       setBusy(false);
       return;
     }
+    // Lo de este dispositivo no se toca: su historial de versiones queda como el de un invitado
+    await releaseVersions(session.user.id).catch(() => {});
     // La sesión ya no vale: se borra también del navegador.
     await supabase.auth.signOut({ scope: "local" });
     setBusy(false);
@@ -469,7 +486,9 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
   return (
     <div className="grid gap-6">
       <Card title="Tu cuenta">
-        <NoticeBox notice={notice} />
+        <div className="mb-5 empty:hidden">
+          <NoticeBox notice={askedUpgrade && upgraded ? { kind: "ok", text: "Ya tienes Pro con planos. El recibo te llega por correo." } : notice} />
+        </div>
         {(returned || readError || overdue) && (
           <div className="mb-5 grid gap-3 rounded-control border border-border bg-muted p-4 text-sm">
             <p role="status">
@@ -581,6 +600,17 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
           </p>
         ) : null}
       </Card>
+
+      {/* Un plan regalado no tiene días pagados que descontar, y con una renovación sin pagar primero se paga */}
+      {features.payments && profile?.plan === "pro" && profile.stripe_customer_id && !overdue && profile.plan_status !== "regalo" ? (
+        <UpgradeCard
+          autoStart={new URLSearchParams(window.location.search).get("cambiar") === "plan"}
+          onChanged={() => {
+            setAskedUpgrade(true);
+            setWaitingPlan(8);
+          }}
+        />
+      ) : null}
 
       <BrandCard account={account} />
 

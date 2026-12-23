@@ -42,8 +42,12 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
   try {
     const profile = await getBillingProfile(env.SUPABASE_SECRET_KEY, user.id);
     if (!profile) return json(409, { ok: false, error: "perfil" });
-    // Con una suscripción en marcha, los cambios se hacen desde «Gestionar mi plan».
+    // Con una suscripción en marcha no se crea otra: de Pro a Pro con planos se
+    // pasa pagando la diferencia (cambiar.ts). Un plan regalado no tiene días pagados que descontar.
     if (purchase.kind === "subscription" && profile.plan !== "free") {
+      if (purchase.plan === "proPlanos" && profile.plan === "pro" && profile.plan_status !== "regalo") {
+        return json(409, { ok: false, error: "cambiar-plan" });
+      }
       return json(409, { ok: false, error: "ya-suscrito" });
     }
     const seats = purchase.kind === "subscription" ? await launchSeatsTaken(env.SUPABASE_SECRET_KEY) : 0;

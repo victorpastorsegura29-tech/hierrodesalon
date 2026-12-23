@@ -99,7 +99,7 @@ export function VoltageDropContent() {
 
       <h2>Fórmula de la caída de tensión</h2>
       <p>La fórmula cambia según la línea sea monofásica o trifásica, y según conozcas la potencia o la intensidad:</p>
-      <pre>{`Monofásica:  e = 2 · L · P / (γ · S · U)    o    e = 2 · L · I · cos φ / (γ · S)
+      <pre tabIndex={0}>{`Monofásica:  e = 2 · L · P / (γ · S · U)    o    e = 2 · L · I · cos φ / (γ · S)
 Trifásica:   e = L · P / (γ · S · U)        o    e = √3 · L · I · cos φ / (γ · S)
 
 En porcentaje:  e (%) = 100 · e / U`}</pre>
@@ -131,7 +131,7 @@ En porcentaje:  e (%) = 100 · e / U`}</pre>
         Un circuito monofásico de una vivienda alimenta 3.000 W a 25 m del cuadro, con cable de cobre de 2,5 mm² y
         aislamiento de PVC.
       </p>
-      <pre>{`e = 2 · 25 · 3.000 / (${formatCompact(example.conductivity)} · 2,5 · 230) = ${formatNumber(example.dropV, 2)} V
+      <pre tabIndex={0}>{`e = 2 · 25 · 3.000 / (${formatCompact(example.conductivity)} · 2,5 · 230) = ${formatNumber(example.dropV, 2)} V
 e (%) = 100 · ${formatNumber(example.dropV, 2)} / 230 = ${formatNumber(example.dropPercent, 2)} %`}</pre>
       <p>
         El límite en una vivienda es del {formatCompact(example.limit?.value ?? 0)} %, así que la línea{" "}
