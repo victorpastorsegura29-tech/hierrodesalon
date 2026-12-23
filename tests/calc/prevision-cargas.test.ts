@@ -13,7 +13,9 @@ import {
   simultaneityCoefficient,
   type BuildingForecastInput,
   type DwellingForecastInput,
+  type WorkplaceForecastInput,
 } from "@/lib/calc/prevision-cargas";
+import { calculateEvCharging } from "@/lib/calc/recarga-ve";
 
 const nothing = {
   largeSurface: false,
@@ -178,5 +180,67 @@ describe("calculateLoadForecast · edificio", () => {
     expect(loadForecastInputSchema.safeParse({ ...building, premisesSurfacesM2: [0] }).success).toBe(false);
     expect(loadForecastInputSchema.safeParse({ ...dwelling, plannedPowerW: 0 }).success).toBe(false);
     expect(loadForecastInputSchema.safeParse(dwelling).success).toBe(true);
+  });
+});
+
+describe("calculateLoadForecast · tarifa nocturna y recarga", () => {
+  it("con tarifa nocturna las viviendas se suman sin reducción", () => {
+    // 10 · 5.750 = 57.500 W (sin ella serían 8,5 · 5.750 = 48.875 W)
+    const result = calculateLoadForecast({ ...building, nightTariff: true });
+    expect(result.simultaneity).toBe(10);
+    expect(result.dwellingsLoadW).toBeCloseTo(57500, 6);
+  });
+
+  it("recarga: 3.680 W por el 10 % de las plazas, entera sin SPL y al 30 % con SPL", () => {
+    // 40 plazas: 3.680 · 0,1 · 40 = 14.720 W; con SPL, 14.720 · 0,3 = 4.416 W
+    const without = calculateLoadForecast({ ...building, evSpaces: 40 });
+    expect(without.evLoadW).toBeCloseTo(14720, 6);
+    expect(without.totalW).toBeCloseTo(48875 + 14720, 6);
+    expect(without.warnings).toEqual([]);
+    const withSpl = calculateLoadForecast({ ...building, evSpaces: 40, evSpl: true });
+    expect(withSpl.evLoadW).toBeCloseTo(4416, 6);
+    expect(withSpl.totalW).toBeCloseTo(48875 + 4416, 6);
+  });
+
+  it("la recarga sale igual que en la calculadora de recarga (E10)", () => {
+    for (const [scheme, evSpl] of [["collective-spl", true], ["collective", false]] as const) {
+      const ev = calculateEvCharging({
+        mode: "building",
+        spaces: 55,
+        unassignedSpaces: 0,
+        scheme,
+        plannedEvPowerW: null,
+        restOfBuildingW: 0,
+        stationsToInstall: 0,
+        stationPowerW: 3680,
+        collectiveBreakerA: 16,
+        lgaLimitW: null,
+      });
+      expect(calculateLoadForecast({ ...building, evSpaces: 55, evSpl }).evLoadW).toBeCloseTo(ev.evLoadW, 6);
+    }
+  });
+});
+
+describe("calculateLoadForecast · oficinas y naves (ITC-BT-10, apdo. 4)", () => {
+  const offices: WorkplaceForecastInput = { mode: "workplace", kind: "offices", surfacesM2: [120, 30], commonServicesW: 0 };
+
+  it("oficinas: 100 W/m² con un mínimo de 3.450 W por local", () => {
+    // 120 · 100 = 12.000 W; 30 · 100 = 3.000 W → 3.450 W. Total 15.450 W
+    const result = calculateLoadForecast(offices);
+    expect(result.premisesLoadW).toBeCloseTo(15450, 6);
+    expect(result.value).toBeCloseTo(15.45, 9);
+    expect(result.unit).toBe("kW");
+  });
+
+  it("industrias: 125 W/m² con un mínimo de 10.350 W por local, más los servicios comunes", () => {
+    // 200 · 125 = 25.000 W; 50 · 125 = 6.250 W → 10.350 W; servicios 5.000 W. Total 40.350 W
+    const result = calculateLoadForecast({ mode: "workplace", kind: "industrial", surfacesM2: [200, 50], commonServicesW: 5000 });
+    expect(result.premisesLoadW).toBeCloseTo(35350, 6);
+    expect(result.totalW).toBeCloseTo(40350, 6);
+  });
+
+  it("no admite una lista vacía ni superficies en blanco", () => {
+    expect(loadForecastInputSchema.safeParse({ ...offices, surfacesM2: [] }).success).toBe(false);
+    expect(loadForecastInputSchema.safeParse({ ...offices, surfacesM2: [null] }).success).toBe(false);
   });
 });

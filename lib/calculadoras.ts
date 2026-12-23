@@ -116,11 +116,11 @@ export const calculators: CalculatorEntry[] = [
     slug: "prevision-de-cargas",
     name: "Previsión de cargas",
     title: "Calculadora de previsión de cargas",
-    description: "Potencia prevista de una vivienda o de un edificio completo, con su coeficiente de simultaneidad.",
+    description: "Potencia prevista de una vivienda, de un edificio completo o de oficinas y naves, con su coeficiente de simultaneidad.",
     norm: "REBT · ITC-BT-10",
     icon: "loads",
     available: true,
-    keywords: ["icp", "potencia contratada", "ascensor", "local", "electrificacion", "basica", "elevada", "simultaneidad", "edificio"],
+    keywords: ["icp", "potencia contratada", "ascensor", "local", "electrificacion", "basica", "elevada", "simultaneidad", "edificio", "oficinas", "nave", "industria", "tarifa nocturna"],
   },
   {
     code: "E5",

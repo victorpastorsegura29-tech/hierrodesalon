@@ -203,7 +203,7 @@ export const HIGH_ELECTRIFICATION_SURFACE_M2 = 160;
 /**
  * Coeficiente de simultaneidad según el número de viviendas.
  * ITC-BT-10, apdo. 3.1, tabla 1. La posición 0 corresponde a 1 vivienda y la 20 a 21 viviendas.
- * (Con tarifa nocturna el coeficiente es igual al número de viviendas; no se contempla.)
+ * Con tarifa nocturna no hay reducción: el coeficiente es el número de viviendas (misma tabla, último párrafo).
  */
 export const DWELLING_SIMULTANEITY_TABLE = [
   1, 2, 3, 3.8, 4.6, 5.4, 6.2, 7, 7.8, 8.5, 9.2, 9.9, 10.6, 11.3, 11.9, 12.5, 13.1, 13.7, 14.3, 14.8, 15.3,
@@ -219,6 +219,12 @@ export const DWELLING_SIMULTANEITY_OVER_21 = {
 export const COMMERCIAL_LOAD = {
   wPerM2: 100,
   minPerPremisesW: 3450,
+} as const;
+
+/** Edificios de concentración de industrias: 125 W/m² y planta, mínimo 10.350 W por local. ITC-BT-10, apdo. 4.2. */
+export const INDUSTRIAL_LOAD = {
+  wPerM2: 125,
+  minPerPremisesW: 10350,
 } as const;
 
 /** Garajes: 10 W/m² y planta con ventilación natural, 20 con forzada, mínimo 3.450 W. ITC-BT-10, apdo. 3.4. */

@@ -259,6 +259,17 @@ export function dwellingFeederLinks(powerW: number): { voltageDrop: string; sect
   return { voltageDrop: `${VOLTAGE_DROP_PATH}?${query}`, section: `${CABLE_SECTION_PATH}?${query}` };
 }
 
+/** Derivación individual trifásica de un solo local, oficina o nave. */
+export function premisesFeederLinks(powerW: number): { voltageDrop: string; section: string } {
+  const query = lineToQuery({
+    lineType: "threePhase",
+    powerW,
+    stretch: "diSingleUser",
+    origin: "Derivación individual de la previsión de cargas",
+  });
+  return { voltageDrop: `${VOLTAGE_DROP_PATH}?${query}`, section: `${CABLE_SECTION_PATH}?${query}` };
+}
+
 /** Línea general de alimentación del edificio con la carga total. */
 export function buildingFeederLinks(totalW: number): { voltageDrop: string; section: string } {
   const query = lineToQuery({

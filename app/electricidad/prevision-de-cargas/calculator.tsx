@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
@@ -11,22 +11,30 @@ import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { ToggleField, ToggleGroup } from "@/components/calculadora/toggle-field";
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
 import { GRADE_CONDITION_LABELS, type GradeChecklist, type GradeCondition } from "@/lib/calc/grado-electrificacion";
-import { calculateLoadForecast, loadForecastInputSchema } from "@/lib/calc/prevision-cargas";
+import { calculateLoadForecast, loadForecastInputSchema, type WorkplaceKind } from "@/lib/calc/prevision-cargas";
 import {
   buildingFeederLinks,
   DWELLING_CIRCUITS_PATH,
   dwellingFeederLinks,
   forecastToCircuitsQuery,
+  premisesFeederLinks,
 } from "@/lib/enlaces/encadenar";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
-import { COMMERCIAL_LOAD, ELECTRIFICATION_MIN_POWER_W, GARAGE_LOAD } from "@/lib/normativa/rebt";
+import { BUILDING_EV_FORECAST, EV_SIMULTANEITY } from "@/lib/normativa/itc-bt-52";
+import { COMMERCIAL_LOAD, ELECTRIFICATION_MIN_POWER_W, GARAGE_LOAD, INDUSTRIAL_LOAD } from "@/lib/normativa/rebt";
 
-type Mode = "dwelling" | "building";
+type Mode = "dwelling" | "building" | "workplace";
 type Ventilation = "natural" | "forced";
 
 const modeOptions = [
   { value: "dwelling", label: "Una vivienda" },
-  { value: "building", label: "Un edificio" },
+  { value: "building", label: "Edificio de viviendas" },
+  { value: "workplace", label: "Oficinas o naves" },
+] as const;
+
+const workplaceOptions = [
+  { value: "offices", label: "Comercial u oficinas", detail: `${COMMERCIAL_LOAD.wPerM2} W/m²` },
+  { value: "industrial", label: "Industrias", detail: `${INDUSTRIAL_LOAD.wPerM2} W/m²` },
 ] as const;
 
 const ventilationOptions = [
@@ -53,6 +61,50 @@ const MUST_BE_COUNT = "Tiene que ser un número entero, sin decimales.";
 
 const watts = (value: number) => `${formatCompact(value, 1)} W`;
 
+interface SurfaceItem {
+  id: number;
+  surface: string;
+}
+
+/** Lista de locales con su superficie, con botones para añadir y quitar. */
+function SurfaceList({ items, noun, help, onChange }: { items: SurfaceItem[]; noun: string; help: string; onChange: (items: SurfaceItem[]) => void }) {
+  const lower = noun.toLowerCase();
+  return (
+    <div className="grid gap-3">
+      {items.map((item, index) => {
+        const surface = parseDecimal(item.surface);
+        return (
+          <div key={item.id} className="flex items-start gap-2">
+            <NumberField
+              className="min-w-0 flex-1"
+              label={`${noun} ${index + 1}`}
+              unit="m²"
+              value={item.surface}
+              onChange={(value) => onChange(items.map((entry) => (entry.id === item.id ? { ...entry, surface: value } : entry)))}
+              help={help}
+              warning={
+                item.surface.trim() === ""
+                  ? `Escribe la superficie o quita el ${lower}.`
+                  : surface !== null && surface <= 0
+                    ? MUST_BE_POSITIVE
+                    : undefined
+              }
+            />
+            <IconButton
+              label={`Quitar el ${lower} ${index + 1}`}
+              className="mt-9 h-[3.25rem]"
+              onClick={() => onChange(items.filter((entry) => entry.id !== item.id))}
+            />
+          </div>
+        );
+      })}
+      <AddButton onClick={() => onChange([...items, { id: Math.max(0, ...items.map((entry) => entry.id)) + 1, surface: "" }])}>
+        Añadir {lower}
+      </AddButton>
+    </div>
+  );
+}
+
 /** Calculadora E4 · Previsión de cargas. El resultado se recalcula al escribir. */
 export function LoadForecastCalculator() {
   const [mode, setMode] = useState<Mode>("dwelling");
@@ -67,17 +119,28 @@ export function LoadForecastCalculator() {
   const basicPower = usePowerField(String(ELECTRIFICATION_MIN_POWER_W.basic));
   const highPower = usePowerField(String(ELECTRIFICATION_MIN_POWER_W.high));
   const services = usePowerField("15000");
-  const nextPremisesId = useRef(3);
-  const [premises, setPremises] = useState([
+  const [premises, setPremises] = useState<SurfaceItem[]>([
     { id: 1, surface: "80" },
     { id: 2, surface: "20" },
   ]);
   const [garageSurface, setGarageSurface] = useState("300");
   const [garageVentilation, setGarageVentilation] = useState<Ventilation>("forced");
+  const [nightTariff, setNightTariff] = useState(false);
+  const [evSpaces, setEvSpaces] = useState("");
+  const [evSpl, setEvSpl] = useState(false);
+
+  // ----- Oficinas o naves -----
+  const [workplaceKind, setWorkplaceKind] = useState<WorkplaceKind>("offices");
+  const [units, setUnits] = useState<SurfaceItem[]>([
+    { id: 1, surface: "120" },
+    { id: 2, surface: "30" },
+  ]);
+  const unitServices = usePowerField("");
 
   const basicCount = parseDecimal(basicDwellings);
   const highCount = parseDecimal(highDwellings);
   const garageM2 = parseDecimal(garageSurface);
+  const spaces = parseDecimal(evSpaces);
   const plannedEmpty = planned.text.trim() === "";
 
   const raw =
@@ -88,17 +151,27 @@ export function LoadForecastCalculator() {
           // Campo vacío = potencia mínima; un texto que no es un número invalida el cálculo
           plannedPowerW: plannedEmpty ? null : (planned.watts ?? Number.NaN),
         }
-      : {
-          mode,
-          basicDwellings: basicCount,
-          highDwellings: highCount,
-          basicPowerW: basicPower.watts,
-          highPowerW: highPower.watts,
-          commonServicesW: services.text.trim() === "" ? 0 : services.watts,
-          premisesSurfacesM2: premises.map((item) => parseDecimal(item.surface)),
-          garageSurfaceM2: garageSurface.trim() === "" ? 0 : garageM2,
-          garageVentilation,
-        };
+      : mode === "workplace"
+        ? {
+            mode,
+            kind: workplaceKind,
+            surfacesM2: units.map((item) => parseDecimal(item.surface)),
+            commonServicesW: unitServices.text.trim() === "" ? 0 : unitServices.watts,
+          }
+        : {
+            mode,
+            basicDwellings: basicCount,
+            highDwellings: highCount,
+            basicPowerW: basicPower.watts,
+            highPowerW: highPower.watts,
+            commonServicesW: services.text.trim() === "" ? 0 : services.watts,
+            premisesSurfacesM2: premises.map((item) => parseDecimal(item.surface)),
+            garageSurfaceM2: garageSurface.trim() === "" ? 0 : garageM2,
+            garageVentilation,
+            nightTariff,
+            evSpaces: evSpaces.trim() === "" ? 0 : spaces,
+            evSpl,
+          };
   const parsed = loadForecastInputSchema.safeParse(raw);
   const result = parsed.success ? calculateLoadForecast(parsed.data) : null;
 
@@ -121,15 +194,18 @@ export function LoadForecastCalculator() {
       { label: "Locales y oficinas", value: watts(result.premisesLoadW) },
       { label: "Garaje", value: watts(result.garageLoadW) },
     );
+    if (result.evLoadW > 0) secondary.push({ label: "Recarga de vehículos", value: watts(result.evLoadW) });
+  } else if (result?.mode === "workplace") {
+    secondary.push(
+      { label: `${workplaceKind === "industrial" ? "Naves y locales" : "Locales y oficinas"} (${result.premises})`, value: watts(result.premisesLoadW) },
+      { label: "Servicios comunes", value: watts(result.commonServicesW) },
+    );
   }
 
+  const workplaceLoad = workplaceKind === "industrial" ? INDUSTRIAL_LOAD : COMMERCIAL_LOAD;
   const notPositive = (value: number | null) => (value !== null && value <= 0 ? MUST_BE_POSITIVE : undefined);
   const notCount = (value: number | null) =>
     value !== null && (value < 0 || !Number.isInteger(value)) ? MUST_BE_COUNT : undefined;
-
-  const addPremises = () => {
-    setPremises((list) => [...list, { id: nextPremisesId.current++, surface: "" }]);
-  };
 
   // Siguiente paso: los datos de la previsión pasan a las otras calculadoras.
   const nextSteps: Array<{ href: string; label: string; detail: string }> = [];
@@ -165,6 +241,15 @@ export function LoadForecastCalculator() {
         label: "Caída de tensión de la línea general de alimentación",
         detail: `Con ${watts(result.totalW)} en trifásica`,
       },
+    );
+  } else if (result?.mode === "workplace" && result.totalW > 0) {
+    // Con un solo local no hay línea general: la derivación individual sale de su contador
+    const single = result.premises === 1;
+    const feeder = single ? premisesFeederLinks(result.totalW) : buildingFeederLinks(result.totalW);
+    const line = single ? "la derivación individual" : "la línea general de alimentación";
+    nextSteps.push(
+      { href: feeder.section, label: `Sección de ${line}`, detail: `Con ${watts(result.totalW)} en trifásica` },
+      { href: feeder.voltageDrop, label: `Caída de tensión de ${line}`, detail: `Con ${watts(result.totalW)} en trifásica` },
     );
   }
 
@@ -230,6 +315,36 @@ export function LoadForecastCalculator() {
                 warning={notPositive(planned.value)}
               />
             </>
+          ) : mode === "workplace" ? (
+            <>
+              <SegmentedField label="Clase de edificio" options={workplaceOptions} value={workplaceKind} onChange={setWorkplaceKind} />
+              <fieldset className="min-w-0">
+                <legend className="mb-1.5 text-[0.9375rem] font-medium text-foreground">
+                  {workplaceKind === "industrial" ? "Naves y locales industriales" : "Locales y oficinas"}
+                </legend>
+                <p className="mb-3 text-sm leading-snug text-muted-foreground">
+                  Una fila por local, con su superficie. Se prevén {workplaceLoad.wPerM2} W/m², con un mínimo de{" "}
+                  {watts(workplaceLoad.minPerPremisesW)} por local.
+                </p>
+                <SurfaceList
+                  items={units}
+                  noun="Local"
+                  help="Superficie en metros cuadrados. Si tiene varias plantas, suma las de todas."
+                  onChange={setUnits}
+                />
+              </fieldset>
+              <NumberField
+                label="Servicios comunes del edificio (opcional)"
+                unit={unitServices.unit}
+                unitOptions={POWER_UNITS}
+                onUnitChange={unitServices.changeUnit}
+                value={unitServices.text}
+                onChange={unitServices.setText}
+                placeholder="0"
+                help="Suma de las potencias de ascensores, alumbrado común, climatización central y demás servicios. Se cuenta entera."
+                warning={unitServices.value !== null && unitServices.value < 0 ? "No puede ser negativa." : undefined}
+              />
+            </>
           ) : (
             <>
               <div className="grid gap-5 sm:grid-cols-2">
@@ -288,34 +403,12 @@ export function LoadForecastCalculator() {
                   Una fila por local, con su superficie. Se prevén {COMMERCIAL_LOAD.wPerM2} W/m², con un mínimo de{" "}
                   {watts(COMMERCIAL_LOAD.minPerPremisesW)} por local.
                 </p>
-                <div className="grid gap-3">
-                  {premises.map((item, index) => {
-                    const surface = parseDecimal(item.surface);
-                    return (
-                      <div key={item.id} className="flex items-start gap-2">
-                        <NumberField
-                          className="min-w-0 flex-1"
-                          label={`Local ${index + 1}`}
-                          unit="m²"
-                          value={item.surface}
-                          onChange={(value) =>
-                            setPremises((list) => list.map((entry) => (entry.id === item.id ? { ...entry, surface: value } : entry)))
-                          }
-                          help="Superficie del local u oficina, en metros cuadrados."
-                          warning={
-                            item.surface.trim() === "" ? "Escribe la superficie o quita el local." : notPositive(surface)
-                          }
-                        />
-                        <IconButton
-                          label={`Quitar el local ${index + 1}`}
-                          className="mt-9 h-[3.25rem]"
-                          onClick={() => setPremises((list) => list.filter((entry) => entry.id !== item.id))}
-                        />
-                      </div>
-                    );
-                  })}
-                  <AddButton onClick={addPremises}>Añadir local</AddButton>
-                </div>
+                <SurfaceList
+                  items={premises}
+                  noun="Local"
+                  help="Superficie del local u oficina, en metros cuadrados. Si tiene varias plantas, suma las de todas."
+                  onChange={setPremises}
+                />
               </fieldset>
 
               <NumberField
@@ -335,6 +428,31 @@ export function LoadForecastCalculator() {
                   onChange={setGarageVentilation}
                 />
               ) : null}
+
+              <NumberField
+                label="Plazas de aparcamiento con recarga"
+                unit="plazas"
+                value={evSpaces}
+                onChange={setEvSpaces}
+                placeholder="0"
+                help={`Plazas construidas en el garaje del edificio. Se prevén ${watts(BUILDING_EV_FORECAST.powerPerSpaceW)} por el ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas (ITC-BT-10, apdo. 5.2). Déjalo vacío si no hay que contar la recarga.`}
+                warning={notCount(spaces)}
+              />
+              {spaces !== null && spaces > 0 ? (
+                <ToggleField
+                  label="Con sistema de protección de la línea general (SPL)"
+                  detail={`En los esquemas colectivos, la recarga cuenta solo un ${formatCompact(EV_SIMULTANEITY.collectiveWithSpl * 100)} %`}
+                  checked={evSpl}
+                  onChange={setEvSpl}
+                />
+              ) : null}
+
+              <ToggleField
+                label="Previsto para tarifa nocturna"
+                detail="Las viviendas se suman sin coeficiente de simultaneidad"
+                checked={nightTariff}
+                onChange={setNightTariff}
+              />
             </>
           )}
         </>
