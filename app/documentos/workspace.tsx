@@ -5,6 +5,7 @@
 // documentos tal como saldrán en el PDF. Todo se calcula en el navegador
 // (/lib/documentos) y el borrador se guarda en el propio dispositivo.
 
+import { Versiones } from "@/components/nube/versiones";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, FileDown, FileText, FileUp, Map as MapIcon, RotateCcw, Undo2 } from "lucide-react";
@@ -532,6 +533,8 @@ function Editor({ assetBase }: { assetBase: string }) {
     setPlanImport(null);
   }, []);
   const project = useProjectLink(dossier, loadFromAccount, initial.planImport !== null);
+  const installation = dossier.agenda?.installationId;
+  const historyId = project.link ? "proyecto-" + project.link.id : installation ? "obra-" + installation : "local";
 
   /** Empieza otro expediente (ejemplo, copia o en blanco): el proyecto abierto se queda como estaba. */
   const startOther = (next: Dossier, open?: SectionId[]) => {
@@ -755,6 +758,17 @@ function Editor({ assetBase }: { assetBase: string }) {
         ) : null}
         <span className="hidden flex-1 sm:block" />
         <div className={cn("contents", !filesOpen && "max-sm:hidden")}>
+          <Versiones
+            key={historyId}
+            documentId={`memoria:${historyId}`}
+            description={historyId !== "local" ? "Versiones de esta obra." : "Historial compartido por los borradores locales de Memorias. Incluye los datos del titular."}
+            value={dossier}
+            parse={data => parseDossier(JSON.stringify(data))}
+            restore={next => {
+              next.agenda = dossier.agenda;
+              replaceDossier(next);
+            }}
+          />
           <Button variant="ghost" size="compact" onClick={saveCopy}>
             <FileDown aria-hidden />
             Guardar copia

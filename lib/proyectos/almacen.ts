@@ -3,6 +3,7 @@
 // proyectos viven en la cuenta; en el aparato solo queda la lista y el que
 // está abierto en /documentos, enlazado con `ProjectLink`.
 
+import { deleteVersionsOf } from "@/lib/dispositivo/versiones";
 import { refreshAccount } from "@/lib/cuentas/cuenta";
 import { sha256Hex } from "@/lib/cuentas/limites";
 import { SESSION_CHANGE_EVENT, SESSION_STORAGE_KEY, storedUser } from "@/lib/cuentas/sesion-local";
@@ -346,6 +347,7 @@ export async function deleteProject(id: string, api: CloudApi = cloud()): Promis
     const result = await api.remove("proyecto", id, stamp(remote?.at));
     if (!result.ok) return { ok: false, reason: "error" };
     dropSummary(user.id, id);
+    void deleteVersionsOf(`memoria:proyecto-${id}`).catch(() => {});
     if (readLink()?.id === id) writeLink(null);
     void refreshAccount(api);
     return { ok: true };
