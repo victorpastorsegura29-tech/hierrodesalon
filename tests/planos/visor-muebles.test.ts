@@ -124,7 +124,7 @@ describe("dibujo de los muebles", () => {
 
 describe("muebles de una planta", () => {
   const building = analyzeBuilding([{ name: "casa.dxf", source: fullHouseDxf() }]);
-  const cache = new SceneCache();
+  const cache = new SceneCache(building);
   const data = buildFloorData(building, { floorIndex: 0, part: "furniture" }, cache);
   const furniture = furnitureOf(data);
 
@@ -176,14 +176,14 @@ describe("muebles de una planta", () => {
     const plan = analyzeBuilding([{ name: "piso.dxf", source: exampleDxf(EXAMPLE_PLANS[0]) }]);
     const figures = () => JSON.stringify([plan.floors[0].analysis.circuits, plan.floors[0].analysis.rooms, plan.floors[0].analysis.points, plan.units, plan.totals]);
     const before = figures();
-    buildFloorData(plan, { floorIndex: 0, part: "furniture" }, new SceneCache());
+    buildFloorData(plan, { floorIndex: 0, part: "furniture" }, new SceneCache(plan));
     expect(figures()).toBe(before);
   });
 
   it("en un edificio, las zonas comunes se quedan vacías", () => {
     const example = EXAMPLE_BUILDINGS[0];
     const block = analyzeBuilding([{ name: example.fileName, source: exampleBuildingDxf(example) }]);
-    const scenes = new SceneCache();
+    const scenes = new SceneCache(block);
     const common = new Set(block.units.filter((unit) => unit.type === "common").map((unit) => unit.key));
     let pieces = 0;
     for (const [floorIndex, floor] of block.floors.entries()) {

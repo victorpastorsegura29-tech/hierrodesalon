@@ -31,7 +31,7 @@ const randomDxf = ({ seed, hard }: { seed: number; hard: boolean }): string => w
 /** Datos de dibujo de una vivienda suelta. */
 function dwelling(source: string): { base: FloorBase; install: FloorInstall } {
   const building = analyzeBuilding([{ name: "vivienda.dxf", source }]);
-  const cache = new SceneCache();
+  const cache = new SceneCache(building);
   const base = buildFloorData(building, { floorIndex: 0, part: "base" }, cache);
   const install = buildFloorData(building, { floorIndex: 0, part: "electric" }, cache);
   if (!("base" in base) || !("install" in install)) throw new Error("Faltan datos");

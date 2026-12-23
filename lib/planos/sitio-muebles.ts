@@ -201,6 +201,8 @@ export class RoomSpace {
   private readonly margin: number;
   /** Puertas a las que se llega con la estancia vacía. */
   private reachable: Gate[] | null = null;
+  /** Suelo delante de cada ventana, con su medida exacta: las casillas dejarían pasar el canto de un armario. */
+  private readonly windowFronts: Rect[] = [];
   /** Sitios a los que hay que seguir llegando. */
   private readonly spots: Gate[] = [];
 
@@ -395,6 +397,7 @@ export class RoomSpace {
           const at = this.toLocal({ x: middle.x + n.x * half, y: middle.y + n.y * half });
           const found = this.wallNear(at.x, at.y, this.toLocal(n));
           const reach = opening.widthM / 2;
+          if (found) this.windowFronts.push(against(found.wall, found.along - reach, opening.widthM, WINDOW_CLEAR_M));
           this.windows.push({ wall: found?.wall ?? null, from: (found?.along ?? 0) - reach, to: (found?.along ?? 0) + reach, p: at.x, q: at.y, sillM: opening.sillM });
           continue;
         }
@@ -498,7 +501,9 @@ export class RoomSpace {
 
   /** Si un mueble de esa altura cabe en ese sitio. */
   fits(rect: Rect, heightM: number): boolean {
-    return !this.solids.some((solid) => overlaps(rect, solid)) && this.clear(rect, heightM > LOW_FURNITURE_M ? this.tables().tall : this.tables().low);
+    const tall = heightM > LOW_FURNITURE_M;
+    if (this.solids.some((solid) => overlaps(rect, solid)) || (tall && this.windowFronts.some((front) => overlaps(rect, front, TOUCH_M)))) return false;
+    return this.clear(rect, tall ? this.tables().tall : this.tables().low);
   }
 
   /** Si un trozo de suelo es de la estancia y no tiene muebles (aunque sea paso de una puerta). */

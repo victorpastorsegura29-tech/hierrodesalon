@@ -272,7 +272,7 @@ function revealsOf(opening: Opening): Segment[] {
   return [across(opening.a), across(opening.b)];
 }
 
-/** Caras del antepecho de una ventana: la de la estancia y la de la calle. */
+/** Caras del antepecho de una ventana: la de la estancia y la de la calle (o la de la terraza a la que da). */
 function parapetsOf(opening: Opening): WallFace[] {
   if (opening.sillM <= 0) return [];
   const half = opening.thicknessM / 2;
@@ -284,7 +284,7 @@ function parapetsOf(opening: Opening): WallFace[] {
   const roomOnLeft = -u.y * opening.normal.x + u.x * opening.normal.y > 0;
   const inner: WallFace = { ...shift(1), side: roomOnLeft ? "left" : "right", fromM: 0, toM: opening.sillM };
   if (half < 0.01) return [inner];
-  return [inner, { ...shift(-1), side: "none", fromM: 0, toM: opening.sillM }];
+  return [inner, { ...shift(-1), side: opening.rooms[1] === 0 ? "none" : roomOnLeft ? "right" : "left", fromM: 0, toM: opening.sillM }];
 }
 
 const middleOf = (segment: Segment): Point2 => ({ x: (segment.a.x + segment.b.x) / 2, y: (segment.a.y + segment.b.y) / 2 });

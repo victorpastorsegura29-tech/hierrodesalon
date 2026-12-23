@@ -13,6 +13,7 @@
 
 import type { Segment } from "@/lib/planos/aplanar";
 import type { BuildingAnalysis, BuildingFloor } from "@/lib/planos/edificio";
+import type { StreetLevel } from "@/lib/planos/carpinteria";
 import { buildPlanScene, roomIdAt, type PlanScene, type PointScene } from "@/lib/planos/escena";
 import type { Point2 } from "@/lib/planos/dxf";
 import { LightBake, type LightMap } from "@/lib/planos/luz";
@@ -266,14 +267,22 @@ export function placerOf(floor: BuildingFloor, frame: BuildingFrame): Placer {
   };
 }
 
+/** Entradas y estancias de los locales que dan a la calle en una planta (solo en la planta baja). */
+function streetLevelOf(building: BuildingAnalysis, floor: BuildingFloor): StreetLevel | undefined {
+  if (Math.abs(floor.elevationM) > 0.01) return undefined;
+  const shops = building.units.filter((unit) => unit.type === "premises").flatMap((unit) => unit.parts.filter((part) => part.floorKey === floor.key));
+  return { shopDoors: shops.flatMap((part) => part.entrance ?? []), shopRooms: shops.flatMap((part) => part.rooms) };
+}
+
 /** Escenas de dibujo de cada planta y su luz, ya preparadas. */
 export class SceneCache {
   private scenes = new Map<string, PlanScene>();
   private lights = new Map<string, LightBake>();
+  constructor(private building: BuildingAnalysis) {}
   of(floor: BuildingFloor): PlanScene {
     let scene = this.scenes.get(floor.key);
     if (!scene) {
-      scene = buildPlanScene(floor.analysis);
+      scene = buildPlanScene(floor.analysis, streetLevelOf(this.building, floor));
       this.scenes.set(floor.key, scene);
     }
     return scene;
@@ -445,7 +454,7 @@ function buildSurface(floor: BuildingFloor, scene: PlanScene, place: Placer): Su
 function joinPassages(owner: Int16Array, scene: PlanScene, image: { width: number; height: number; texel: number; originX: number; originY: number }) {
   const { width, height, texel, originX, originY } = image;
   for (const opening of scene.openings) {
-    if (!opening.rooms[0] || !opening.rooms[1]) continue;
+    if (!opening.rooms[0] || !opening.rooms[1] || opening.sillM > 0) continue;
     const half = opening.thicknessM / 2 + texel;
     const ux = (opening.b.x - opening.a.x) / opening.widthM;
     const uy = (opening.b.y - opening.a.y) / opening.widthM;
@@ -488,7 +497,7 @@ function spreadRooms(owner: Int16Array, width: number, height: number, solid: (i
 function flatPieces(scene: PlanScene, place: Placer, wooden: ReadonlySet<number>): Float32Array {
   const pieces = new Floats(256);
   for (const opening of scene.openings) {
-    const strip = opening.rooms[0] > 0 && opening.rooms[1] > 0 && wooden.has(opening.rooms[0]) !== wooden.has(opening.rooms[1]);
+    const strip = opening.sillM <= 0 && opening.rooms[0] > 0 && opening.rooms[1] > 0 && wooden.has(opening.rooms[0]) !== wooden.has(opening.rooms[1]);
     if (opening.sillM <= 0 && !strip) continue;
     const half = strip ? STRIP_HALF_M : Math.max(opening.thicknessM / 2 - 0.004, 0.02);
     const corners: number[] = [];

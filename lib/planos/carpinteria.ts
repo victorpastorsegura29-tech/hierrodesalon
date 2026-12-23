@@ -7,9 +7,10 @@
 
 import type { PlanAnalysis } from "./analizar";
 import type { Segment } from "./aplanar";
-import { normalizeName, type RoomType } from "./clasificar";
+import { isWetRoom, normalizeName, type RoomType } from "./clasificar";
 import type { Point2 } from "./dxf";
 import type { FloorMap } from "./estancias";
+import type { WallDrawing } from "./ventanas";
 
 // ---------------------------------------------------------------------------
 // Criterios de dibujo
@@ -35,8 +36,16 @@ const BALCONY_LIVING_M = 1.5;
 const BALCONY_ANY_M = 2.1;
 /** Estancias donde se guarda el coche. */
 export const GARAGE_NAME = /\b(garaje\w*|garage\w*|cochera\w*|parking)\b/;
-/** En ellas, un hueco de fachada sin hoja al menos así de ancho lleva una puerta seccional, no una cristalera. */
+/** Zonas al aire libre: lo que da a ellas es fachada, con sus ventanas y sus balconeras. */
+export const OPEN_AIR_NAME = /\b(terraza\w*|balcon\w*|porche\w*|patio\w*)\b/;
+/** En un garaje, un hueco de fachada sin hoja al menos así de ancho lleva una puerta seccional, no una cristalera. */
 const GARAGE_DOOR_M = 1.9;
+/** Antepecho de un escaparate, en un local a pie de calle. */
+const SHOP_SILL_M = 0.45;
+/** La puerta de un local y su hueco son el mismo si sus centros están a menos de esto. */
+const SHOP_DOOR_NEAR_M = 0.4;
+/** Cuartos de un local que no dan al público: sus ventanas son como las demás. */
+const BACK_ROOM_NAME = /\b(almacen\w*|trastero\w*|archivo\w*|vestuario\w*|despacho\w*|obrador\w*|instalaciones|contadores)\b/;
 /** Un hueco más estrecho que esto no se dibuja con carpintería. */
 const MIN_WIDTH_M = 0.35;
 /** Dos cierres paralelos a menos de esto son las dos caras del mismo muro. */
@@ -73,10 +82,18 @@ export interface Opening {
   topM: number;
   /** Estancia al lado de la normal y al contrario (0 = ninguna: la calle o un hueco sin nombre). */
   rooms: [number, number];
-  /** `true` si por un lado da a la calle. */
+  /** `true` si por un lado da a la calle o, sin puerta, a una terraza o un patio. */
   facade: boolean;
   /** Hojas del hueco: su número en `geometry.doorLeaves` y si gira en la punta `a` o en la `b`. */
   leaves: Array<{ index: number; hinge: "a" | "b" }>;
+}
+
+/** Lo que se sabe de una planta por el edificio en el que está. */
+export interface StreetLevel {
+  /** Entradas de los locales desde la calle: sin hoja dibujada, van acristaladas hasta el suelo. */
+  shopDoors: Segment[];
+  /** Estancias de los locales a pie de calle: sus ventanas son escaparates. */
+  shopRooms: number[];
 }
 
 // ---------------------------------------------------------------------------
@@ -110,6 +127,15 @@ function cellAt(floor: FloorMap, x: number, y: number): number {
   const ix = Math.floor((x - grid.originX) / grid.cell);
   const iy = Math.floor((y - grid.originY) / grid.cell);
   return ix >= 0 && iy >= 0 && ix < grid.nx && iy < grid.ny ? iy * grid.nx + ix : -1;
+}
+
+/** Estancias al aire libre. Una que además tenga otro rótulo (un salón abierto a la terraza) no lo es. */
+export function openAirRooms(rooms: PlanAnalysis["rooms"]): Set<number> {
+  const outdoors = rooms.filter((room) => {
+    const names = room.labels.length > 0 ? room.labels.map((label) => label.text) : [room.name];
+    return room.type === "other" && names.every((name) => OPEN_AIR_NAME.test(normalizeName(name)));
+  });
+  return new Set(outdoors.map((room) => room.id));
 }
 
 /** Altura del dintel de los huecos con un techo dado. */
@@ -197,10 +223,12 @@ function sillOf(type: RoomType | undefined, widthM: number, topM: number): numbe
   return Math.max(0.4, Math.min((type && SILL_M[type]) ?? SILL_DEFAULT_M, topM - 0.7));
 }
 
-/** Huecos de la planta con su forma, a partir de los cierres y las hojas que ha encontrado el análisis. */
-export function findOpenings(analysis: Pick<PlanAnalysis, "floor" | "geometry" | "rooms" | "options">): Opening[] {
+/** Huecos de la planta con su forma, a partir de sus cierres y de las hojas que ha encontrado el análisis. */
+export function findOpenings(analysis: Pick<PlanAnalysis, "floor" | "geometry" | "rooms" | "options">, { closures, windows }: Pick<WallDrawing, "closures" | "windows">, street?: StreetLevel): Opening[] {
   const { floor } = analysis;
-  const { closures, doorLeaves } = analysis.geometry;
+  const { doorLeaves } = analysis.geometry;
+  const outdoors = openAirRooms(analysis.rooms);
+  const showrooms = new Set(analysis.rooms.filter((room) => street?.shopRooms.includes(room.id) && !isWetRoom(room.type) && !BACK_ROOM_NAME.test(normalizeName(room.name))).map((room) => room.id));
   const ceilingM = analysis.options.ceilingHeightM;
   const lintelM = lintelHeight(ceilingM);
   const typeOf = new Map(analysis.rooms.map((room) => [room.id, room.type]));
@@ -235,11 +263,11 @@ export function findOpenings(analysis: Pick<PlanAnalysis, "floor" | "geometry" |
     const thicknessM = to - from;
     const centre = (from + to) / 2;
 
-    const facade = left.kind !== "room" || right.kind !== "room";
     const leaves: Opening["leaves"] = [];
     let opensLeft = 0;
+    const glazed = group.members.some((item) => windows.has(item.segment));
     doorLeaves.forEach((leaf, index) => {
-      if (!group.members.some((item) => segmentGap(leaf, item.segment) <= LEAF_NEAR_M)) return;
+      if (glazed || !group.members.some((item) => segmentGap(leaf, item.segment) <= LEAF_NEAR_M)) return;
       const toA = Math.min(distance(leaf.a, at(start, centre)), distance(leaf.b, at(start, centre)));
       const toB = Math.min(distance(leaf.a, at(end, centre)), distance(leaf.b, at(end, centre)));
       // La hoja tiene que salir de este hueco, no solo pasar cerca.
@@ -250,8 +278,11 @@ export function findOpenings(analysis: Pick<PlanAnalysis, "floor" | "geometry" |
     });
 
     const widthM = end - start;
+    // Da a la calle o, sin hoja, a una terraza o un patio.
+    const terrace = leaves.length === 0 && left.kind === "room" && right.kind === "room" && outdoors.has(left.room) !== outdoors.has(right.room);
+    const facade = left.kind !== "room" || right.kind !== "room" || terrace;
     // La normal va hacia la estancia; en una puerta interior, hacia donde abre.
-    const toLeft = facade ? left.kind === "room" : opensLeft >= 0;
+    const toLeft = terrace ? outdoors.has(right.room) : facade ? left.kind === "room" : opensLeft >= 0;
     const rooms: [number, number] = toLeft ? [left.room, right.room] : [right.room, left.room];
     const type = typeOf.get(rooms[0]);
     let kind: OpeningKind;
@@ -260,7 +291,9 @@ export function findOpenings(analysis: Pick<PlanAnalysis, "floor" | "geometry" |
     if (leaves.length > 0) kind = "door";
     else if (facade && garages.has(rooms[0]) && widthM >= GARAGE_DOOR_M) kind = "garage";
     else if (facade) {
-      sillM = sillOf(type, widthM, lintelM);
+      const centreAt = at(middle, centre);
+      const shopDoor = street?.shopDoors.some((door) => distance(centreAt, { x: (door.a.x + door.b.x) / 2, y: (door.a.y + door.b.y) / 2 }) < SHOP_DOOR_NEAR_M);
+      sillM = shopDoor ? 0 : showrooms.has(rooms[0]) ? SHOP_SILL_M : sillOf(type, widthM, lintelM);
       kind = sillM > 0 ? "window" : "balcony";
     } else if (widthM <= NARROW_OPENING_M) kind = "passage";
     else {

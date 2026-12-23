@@ -16,7 +16,7 @@
 
 import { BATH_VOLUME_2_M } from "@/lib/normativa/itc-bt-27";
 import type { PlanAnalysis } from "./analizar";
-import { GARAGE_NAME } from "./carpinteria";
+import { GARAGE_NAME, OPEN_AIR_NAME } from "./carpinteria";
 import { normalizeName } from "./clasificar";
 import { beside, best, Decorator, middle, slots, socketsOn, type FurniturePiece, type Option } from "./decorador-muebles";
 import type { PlanScene } from "./escena";
@@ -506,7 +506,7 @@ const OTHER_USES: ReadonlyArray<{ pattern: RegExp; furnish: (d: Decorator) => vo
   { pattern: /\b(lavadero\w*|tendedero\w*|galeria\w*|laundry)\b/, furnish: (d) => (machines(d), shelves(d, 1, 1)) },
   { pattern: /\b(despacho\w*|estudio\w*|oficina\w*|office|trabajo|consulta\w*|recepcion\w*)\b/, furnish: office },
   { pattern: GARAGE_NAME, furnish: garage },
-  { pattern: /\b(terraza\w*|balcon\w*|porche\w*|patio\w*)\b/, furnish: (d) => void (dining(d, [[0.8, 0.8, 4], [0.7, 0.6, 2]]), plant(d)) },
+  { pattern: OPEN_AIR_NAME, furnish: (d) => void (dining(d, [[0.8, 0.8, 4], [0.7, 0.6, 2]]), plant(d)) },
   { pattern: /\b(trastero\w*|almacen\w*|despensa\w*|archivo\w*|store)\b/, furnish: (d) => shelves(d, 1.6, d.space.areaM2 >= 6 ? 3 : 2, 0.4) },
   { pattern: /\b(vestidor\w*)\b/, furnish: (d) => wardrobes(d, 2.2, 2) },
 ];

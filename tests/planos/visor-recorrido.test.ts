@@ -26,7 +26,7 @@ const loopsOf = (path: string): Point[][] =>
     .map((part) => part.slice(1).split("L").map((pair) => pair.split(" ").map(Number) as Point));
 
 function mapsOf(building: BuildingAnalysis): Array<{ floor: BuildingAnalysis["floors"][number]; plan: FloorPlanMap }> {
-  const cache = new SceneCache();
+  const cache = new SceneCache(building);
   return building.floors.map((floor, floorIndex) => {
     const data = buildFloorData(building, { floorIndex, part: "base" }, cache);
     if (!("base" in data)) throw new Error("Faltan datos");
