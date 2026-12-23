@@ -13,7 +13,7 @@ async function check(browser, width) {
     const history = () => page.evaluate(() => JSON.parse(localStorage.getItem("instalacalc:historial:v1") || "[]"));
     await page.goto("/");
     // Todas las herramientas están en el unifilar de la portada, también en el móvil.
-    const tools = page.getByRole("navigation", { name: "Herramientas", exact: true });
+    const tools = page.getByRole("navigation", { name: "Índice de herramientas", exact: true });
     await page.getByText("Tu primer plano propio en 3D con cuenta gratuita.").waitFor();
     for (const href of ["/planos", "/presupuesto", "/documentos", "/en-la-obra"]) {
       await tools.locator(`a[href="${href}"]:visible`).waitFor();

@@ -48,7 +48,7 @@ const groups: Array<{ title: string; tools: Tool[] }> = [
  */
 export function ToolDiagram() {
   return (
-    <nav aria-label="Herramientas" className="mt-8 grid lg:mt-10 lg:grid-cols-3">
+    <nav aria-label="Índice de herramientas" className="mt-8 grid lg:mt-10 lg:grid-cols-3">
       {groups.map((group, groupIndex) => {
         const lastGroup = groupIndex === groups.length - 1;
         return (
