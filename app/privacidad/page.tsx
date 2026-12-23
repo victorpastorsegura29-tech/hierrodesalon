@@ -71,6 +71,10 @@ export default function PrivacidadPage() {
             <a href="#informes" className="text-foreground underline underline-offset-4">
               más abajo
             </a>
+            ). Y si buscas una obra en el Catastro, tu dispositivo se lo pregunta al Catastro (ver{" "}
+            <a href="#catastro" className="text-foreground underline underline-offset-4">
+              qué le llega
+            </a>
             ).
           </p>
           <p>
@@ -263,6 +267,16 @@ export default function PrivacidadPage() {
             <strong className="font-semibold text-foreground">Cómo borrarte:</strong> escríbenos a {contact} desde ese
             correo y te borramos.
           </p>
+        </Section>
+
+        <Section id="catastro" title="Si buscas una obra en el Catastro">
+          <p>
+            En Memorias puedes rellenar el emplazamiento con «Buscar en el Catastro». Al pulsarlo, tu dispositivo pregunta
+            directamente al servicio público de la Dirección General del Catastro (Ministerio de Hacienda) y le envía solo la
+            dirección o la referencia catastral que buscas. No pasa por nuestros servidores ni guardamos qué buscas. Como en
+            cualquier visita, el Catastro recibe la dirección IP de tu conexión.
+          </p>
+          <p>Contesta con datos del inmueble (referencia, dirección, uso, superficie y año), nunca con el nombre del titular.</p>
         </Section>
 
         <Section title="Al visitar la web">

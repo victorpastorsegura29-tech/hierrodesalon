@@ -9,6 +9,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { RegionExampleButton } from "@/components/documentos/ejemplo-diferido";
 import { Button } from "@/components/ui/button";
+import { referenceHint } from "@/lib/catastro/referencia";
 import { formatCompact } from "@/lib/formato";
 import { isDwelling, type DossierResult } from "@/lib/documentos/calculo";
 import { provinceFromPostalCode, provinceToFill } from "@/lib/documentos/codigo-postal";
@@ -31,6 +32,7 @@ import type {
 } from "@/lib/documentos/tipos";
 import { INSTALLER_SPECIALITIES } from "@/lib/normativa/itc-bt-04";
 import { STANDARD_BREAKER_RATINGS_A } from "@/lib/normativa/rebt";
+import { CadastreSearch } from "./catastro";
 import { AreaInput, CheckInput, ChoiceInput, FieldGrid, GroupTitle, NumberInput, SelectInput, TextInput } from "./campos";
 import { SavedCompanyNote } from "./empresa-guardada";
 import { LineAdvancedFields, LineSummary, SECTION_SUGGESTIONS, SYSTEM_SUGGESTIONS } from "./lineas";
@@ -253,23 +255,24 @@ export function SiteSection({ dossier, update }: SectionProps) {
   const regionForSite = province && province.region !== dossier.region ? REGIONS.find((candidate) => candidate.code === province.region) : undefined;
   return (
     <div>
-      {canCopy ? (
-        <Button
-          variant="outline"
-          size="compact"
-          className="mb-3"
-          onClick={() =>
-            update((draft) => {
-              draft.site.address = draft.holder.address;
-              draft.site.postalCode = draft.holder.postalCode;
-              draft.site.town = draft.holder.town;
-              draft.site.province = draft.holder.province;
-            })
-          }
-        >
-          Es la misma dirección que la del titular
-        </Button>
-      ) : null}
+      <CadastreSearch dossier={dossier} update={update}>
+        {canCopy ? (
+          <Button
+            variant="outline"
+            size="compact"
+            onClick={() =>
+              update((draft) => {
+                draft.site.address = draft.holder.address;
+                draft.site.postalCode = draft.holder.postalCode;
+                draft.site.town = draft.holder.town;
+                draft.site.province = draft.holder.province;
+              })
+            }
+          >
+            Es la misma dirección que la del titular
+          </Button>
+        ) : null}
+      </CadastreSearch>
       <FieldGrid>
         <TextInput label="Emplazamiento (calle, plaza y número)" value={site.address} onChange={(value) => update((draft) => void (draft.site.address = value))} className="col-span-2 sm:col-span-3" />
         <TextInput
@@ -286,7 +289,13 @@ export function SiteSection({ dossier, update }: SectionProps) {
         />
         <TextInput label="Localidad" value={site.town} onChange={(value) => update((draft) => void (draft.site.town = value))} className="col-span-1 sm:col-span-2" />
         <TextInput label="Provincia" value={site.province} onChange={(value) => update((draft) => void (draft.site.province = value))} className="col-span-2" />
-        <TextInput label="Referencia catastral" value={site.cadastralRef} onChange={(value) => update((draft) => void (draft.site.cadastralRef = value))} className="col-span-2" />
+        <TextInput
+          label="Referencia catastral"
+          value={site.cadastralRef}
+          onChange={(value) => update((draft) => void (draft.site.cadastralRef = value))}
+          hint={referenceHint(site.cadastralRef)}
+          className="col-span-2"
+        />
         <TextInput label="Teléfono del emplazamiento" type="tel" inputMode="tel" value={site.phone} onChange={(value) => update((draft) => void (draft.site.phone = value))} className="col-span-2" />
         <TextInput label="Uso al que se destina" value={site.use} onChange={(value) => update((draft) => void (draft.site.use = value))} className="col-span-2" />
         <NumberInput label="Superficie" unit="m²" value={site.surfaceM2} onChange={(value) => update((draft) => void (draft.site.surfaceM2 = value))} />

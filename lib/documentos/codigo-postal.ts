@@ -80,6 +80,22 @@ const BY_CODE = new Map(PROVINCES.map(([code, name, community, region]) => [code
 /** Nombres de todas las provincias, para saber si una provincia escrita la puso la web. */
 const PROVINCE_NAMES = new Set(PROVINCES.map(([, name]) => name));
 
+/** Provincia por su código del INE, con el cero delante o sin él («07» o «7»). */
+export function provinceFromCode(code: string): Province | null {
+  return BY_CODE.get(code.trim().padStart(2, "0")) ?? null;
+}
+
+/** Todas las provincias, por orden alfabético. */
+export function allProvinces(): Province[] {
+  return [...BY_CODE.values()].sort((a, b) => a.name.localeCompare(b.name, "es"));
+}
+
+/** Provincia por su nombre tal como lo escribe la web, o `null`. */
+export function provinceFromName(name: string): Province | null {
+  const wanted = name.trim().toLocaleLowerCase("es");
+  return wanted === "" ? null : ([...BY_CODE.values()].find((province) => province.name.toLocaleLowerCase("es") === wanted) ?? null);
+}
+
 /** Provincia de un código postal de cinco cifras, o `null` si no lo es. */
 export function provinceFromPostalCode(postalCode: string): Province | null {
   const code = postalCode.trim();
