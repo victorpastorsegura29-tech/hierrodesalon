@@ -430,12 +430,12 @@ export function LoadForecastCalculator() {
               ) : null}
 
               <NumberField
-                label="Plazas de aparcamiento con recarga"
+                label="Plazas del garaje, para sumar la recarga"
                 unit="plazas"
                 value={evSpaces}
                 onChange={setEvSpaces}
                 placeholder="0"
-                help={`Plazas construidas en el garaje del edificio. Se prevén ${watts(BUILDING_EV_FORECAST.powerPerSpaceW)} por el ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas (ITC-BT-10, apdo. 5.2). Déjalo vacío si no hay que contar la recarga.`}
+                help={`Todas las plazas construidas, tengan o no punto de recarga. Se prevén ${watts(BUILDING_EV_FORECAST.powerPerSpaceW)} por el ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas (ITC-BT-10, apdo. 5.2). Déjalo vacío si no hay que contar la recarga.`}
                 warning={notCount(spaces)}
               />
               {spaces !== null && spaces > 0 ? (

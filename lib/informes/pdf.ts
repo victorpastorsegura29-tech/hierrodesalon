@@ -101,11 +101,12 @@ export async function calcReportPdf(report: CalcReport, branding: PdfBranding | 
     return lines.length;
   };
   let section = 0;
-  const heading = (title: string) => {
+  /** Título de apartado. `keep`: puntos que tienen que caber debajo en la misma hoja, para no dejarlo solo al pie. */
+  const heading = (title: string, keep = 16) => {
     section += 1;
     // Los títulos largos (los de algunas tablas) siguen en otra línea
     const lines = wrapText(`${section}. ${title}`, WIDTH, 11.5, "bold");
-    ensure(48 + (lines.length - 1) * 14);
+    ensure(32 + keep + (lines.length - 1) * 14);
     y -= 10;
     lines.forEach((line, index) => {
       if (index > 0) y -= 14;
@@ -231,14 +232,13 @@ export async function calcReportPdf(report: CalcReport, branding: PdfBranding | 
   }
 
   // ---- 5. Resultado y conclusión ----
-  heading("Resultado y conclusión");
   {
     const colors = STATUS_COLORS[report.result.status];
     const verdict = STATUS_TEXT[report.result.status];
     const value = `${report.result.valueText} ${report.result.unit}`.trim();
     const conclusion = wrapText(conclusionText(report), WIDTH - 24, 9.5);
     const boxHeight = 58 + conclusion.length * 13;
-    ensure(boxHeight + 10);
+    heading("Resultado y conclusión", boxHeight + 10);
     const top = y + 6;
     page.drawRectangle({ x: MARGIN, y: top - boxHeight, width: WIDTH, height: boxHeight, color: colors.soft, borderColor: colors.ink, borderWidth: 1.2 });
     y = top - 22;
@@ -287,7 +287,8 @@ export async function calcReportPdf(report: CalcReport, branding: PdfBranding | 
   // ---- Verificación ----
   {
     const qrSize = 74;
-    ensure(qrSize + 30);
+    // Sin código solo hay dos renglones: no hace falta el hueco del QR
+    ensure(verification ? qrSize + 30 : 50);
     y -= 14;
     const top = y;
     if (verification) {

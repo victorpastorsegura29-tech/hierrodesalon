@@ -22,8 +22,21 @@ export const releaseNotes: ReadonlyArray<ReleaseNote> = [
       "Canalizaciones de la ICT: tubos de cada tramo, arquetas, recintos y registros según los usuarios del edificio.",
       "Fibra óptica: atenuación del edificio, potencia que llega con divisores y cuántas fibras lleva el cable.",
       "Sección de cable: ahora también enterrado, en aluminio, con calor, con varios circuitos juntos y para motores y lámparas de descarga.",
+      "Previsión de cargas: también para edificios de oficinas y naves, con tarifa nocturna y con la recarga de coches del garaje sumada.",
       "Las memorias y los planos usan ese mismo cálculo: las derivaciones y la línea general se eligen también por intensidad, y la línea general comprueba su fusible.",
       "En las casillas que admiten números negativos, como los dBm, hay un botón para cambiar el signo desde el móvil.",
+    ],
+  },
+  {
+    date: "2026-12-23",
+    title: "Más comprobaciones en el cuadro, las etiquetas, los presupuestos y las memorias",
+    href: "/cuadro",
+    items: [
+      "El cuadro avisa si un automático es demasiado grande para su cable o mayor que el interruptor general.",
+      "Las etiquetas de los diferenciales dicen justo los circuitos que cuelgan de cada uno, con el mismo reparto que el cuadro y la memoria.",
+      "Del plano al presupuesto y a la memoria: los diferenciales salen del calibre que pide el interruptor general, y el presupuesto dice qué queda sin contar.",
+      "Memorias: el esquema unifilar se lee bien aunque haya muchos diferenciales, y avisa si un local no tiene ninguno o si hay dos seguidos con la misma sensibilidad.",
+      "Agenda: si una ficha guardada se estropea, las demás se recuperan.",
     ],
   },
   {
