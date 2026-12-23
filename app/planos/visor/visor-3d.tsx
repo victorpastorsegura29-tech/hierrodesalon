@@ -5,7 +5,6 @@
 // el modelo, el tema o lo elegido: esta pieza solo le pasa los cambios.
 
 import { useEffect, useRef, type RefObject } from "react";
-import { useTwoFingers } from "../dos-dedos";
 import type { BuildingAnalysis } from "@/lib/planos/edificio";
 import type { BuildingModelKind, ModelSelection, ViewerApi, ViewMode } from "../visor-tipos";
 import { getEngine, type VisorDom, type VisorEvents, type VisorProps } from "./motor";
@@ -60,7 +59,6 @@ function visorProps(props: Visor3DProps): VisorProps {
 
 export default function Visor3D(props: Visor3DProps) {
   const rootRef = useRef<HTMLDivElement>(null);
-  useTwoFingers(rootRef);
   const hostRef = useRef<HTMLDivElement>(null);
   const scaleBarRef = useRef<HTMLDivElement>(null);
   const scaleTextRef = useRef<HTMLSpanElement>(null);
@@ -122,7 +120,7 @@ export default function Visor3D(props: Visor3DProps) {
   return (
     <div
       ref={rootRef}
-      className="relative h-full w-full touch-pan-y [[data-expanded=true]_&]:touch-none data-[mode=walk]:touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className="relative h-full w-full touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       data-ready="false"
       tabIndex={0}
       role="application"

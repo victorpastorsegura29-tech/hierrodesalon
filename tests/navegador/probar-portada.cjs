@@ -149,8 +149,7 @@ async function checkMobileMotion(browser) {
     const waitResolution = resolution => viewer.and(page.locator('[data-resolution="' + resolution + '"]')).waitFor();
     const camera = () => viewer.getAttribute("data-camera");
     const gestures = [
-      // Más de lado que hacia arriba: en vertical, un dedo baja la página.
-      { start: [[x - 100, y]], move: [[x - 10, y - 40]] },
+      { start: [[x - 100, y]], move: [[x - 30, y - 90]] },
       { start: [[x - 30, y], [x + 30, y]], move: [[x - 110, y], [x + 110, y]] },
     ];
     for (const gesture of gestures) {

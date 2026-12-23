@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { circuitColor } from "./colores";
 import { EDITABLE_KINDS, PointEditor, type PlanEditor } from "./corregir";
 import { BUTTON_ZOOM, CircuitSheet, PointSheet, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover } from "./fichas";
+import { PageArrows } from "./flechas-pagina";
 import { SymbolIcon, SymbolLegend, toggleSymbol } from "./leyenda-mecanismos";
 import { PlanView2D } from "./plan-view-2d";
 import { countSymbols, symbolOfPoint } from "./simbolos-mecanismos";
@@ -209,6 +210,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
               <RotateCcw aria-hidden />
             </StageButton>
           </div>
+          {expanded ? null : <PageArrows stageRef={stageRef} />}
           <div data-label-block className="absolute right-3 bottom-3 z-10 flex flex-col overflow-hidden rounded-control border border-border bg-card shadow-card">
             <StageButton label="Acercar" onClick={() => apiRef.current?.zoomBy(BUTTON_ZOOM)}>
               <Plus aria-hidden />
@@ -346,7 +348,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
                     Arrastra para girar alrededor de lo que tocas y usa la rueda o dos dedos para acercarte: de cerca se ven los conductores dentro de cada tubo. Con el botón derecho, Mayús o dos dedos se mueve la vista; con doble toque se va hasta ese sitio. Toca un tubo o un mecanismo para ver sus datos.
                   </span>
                   <span className="hidden pointer-coarse:inline">
-                    Desliza un dedo de lado para girar el modelo, y hacia arriba o abajo para seguir por la página; si empiezas de lado, también lo inclinas. A pantalla completa, un dedo gira en cualquier dirección. Con dos dedos pellizca para acercarte, arrastra para mover la vista o tuércelos para girarla. Con doble toque vas hasta ese sitio: de cerca se ven los conductores dentro de cada tubo. Toca un tubo o un mecanismo para ver sus datos.
+                    Con un dedo giras alrededor de lo que hay en el centro. Con dos dedos pellizca para acercarte, arrastra para mover la vista o tuércelos para girarla. Con doble toque vas hasta ese sitio: de cerca se ven los conductores dentro de cada tubo. Toca un tubo o un mecanismo para ver sus datos.
                   </span>
                 </>
               )

@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { circuitColor, LINK_COLORS, TELECOM_COLORS, UNIT_TYPE_COLORS } from "./colores";
 import { BuildingPlan2D, buildingSymbolCounts, telecomSymbolOf } from "./edificio-planta-2d";
 import { BUTTON_ZOOM, CircuitSheet, PointSheet, Row, SHEET_GRID, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover } from "./fichas";
+import { PageArrows } from "./flechas-pagina";
 import { SymbolIcon, SymbolLegend, toggleSymbol } from "./leyenda-mecanismos";
 import { symbolOfPoint, type SymbolKey } from "./simbolos-mecanismos";
 import { OrientationCube, ToolsToggle, ViewToolbar } from "./visor/barra-vistas";
@@ -347,6 +348,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
               <RotateCcw aria-hidden />
             </StageButton>
           </div>
+          {expanded ? null : <PageArrows stageRef={stageRef} />}
           <div data-label-block className="absolute right-3 bottom-3 z-10 flex flex-col overflow-hidden rounded-control border border-border bg-card shadow-card">
             <StageButton label="Acercar" onClick={() => apiRef.current?.zoomBy(BUTTON_ZOOM)}>
               <Plus aria-hidden />
@@ -467,7 +469,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
                   {/* Con ratón y con dedo se mueve distinto: cada uno ve su explicación. */}
                   <span className="pointer-coarse:hidden">Arrastra para girar alrededor de lo que tocas y usa la rueda o dos dedos para acercarte.</span>
                   <span className="hidden pointer-coarse:inline">
-                    Desliza un dedo de lado para girar el modelo, y hacia arriba o abajo para seguir por la página; si empiezas de lado, también lo inclinas. A pantalla completa, un dedo gira en cualquier dirección. Con dos dedos pellizca para acercarte, arrastra para mover la vista o tuércelos para girarla. Con doble toque vas hasta ese sitio.
+                    Con un dedo giras alrededor de lo que hay en el centro. Con dos dedos pellizca para acercarte, arrastra para mover la vista o tuércelos para girarla. Con doble toque vas hasta ese sitio.
                   </span>
                   {` Toca una vivienda, un local, un tubo o un mecanismo para ver sus datos.${several ? " Toca el nombre de una planta para verla sola; con «Separar plantas» se ve cada una por dentro." : ""}`}
                 </>

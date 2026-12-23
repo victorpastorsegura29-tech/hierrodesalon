@@ -789,19 +789,6 @@ async function dwellingMobile(page, cdp) {
     check("Un dedo gira el modelo", Math.abs(after.yaw - before.yaw) > 0.3, `${(after.yaw - before.yaw).toFixed(2)} rad`);
     check("Arrastrar en el visor no mueve la página", near(await page.evaluate(() => window.scrollY), scroll, 2));
   }
-  // Un dedo hacia arriba dentro del visor baja por la página: el modelo no atrapa.
-  {
-    const scroll = await page.evaluate(() => window.scrollY);
-    const before = await viewer.camera();
-    await fingers(cdp, [[cx, cy + 60]], [[cx, cy - 60]], 10);
-    await page.waitForTimeout(600);
-    const moved = (await page.evaluate(() => window.scrollY)) - scroll;
-    const after = await viewer.camera();
-    check("Un dedo en vertical desplaza la página", moved > 20, `${moved} px`);
-    check("Al bajar por la página el modelo no gira", Math.abs(after.yaw - before.yaw) < 0.05 && Math.abs(after.pitch - before.pitch) < 0.2, `${(after.yaw - before.yaw).toFixed(2)} y ${(after.pitch - before.pitch).toFixed(2)} rad`);
-    await page.evaluate((y) => window.scrollTo(0, y), scroll);
-    await page.waitForTimeout(300);
-  }
   // Un dedo fuera del visor desplaza la página.
   {
     const scroll = await page.evaluate(() => window.scrollY);
