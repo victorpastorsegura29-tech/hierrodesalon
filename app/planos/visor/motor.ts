@@ -17,6 +17,7 @@ import { TELECOM_CABLE_NAMES } from "@/lib/planos/teleco";
 import { UNIT_TYPE_COLORS } from "../colores";
 import { isMouseWheelNotch, watchWheelGestures, wheelPixels, wheelZoomFactor } from "../gesto-rueda";
 import type { ModelSelection, ViewMode } from "../visor-tipos";
+import type { FloorFurniture } from "./amueblar";
 import { CameraRig, isFlatView, ORTHO_MAX_SHARE, VIEW_ANGLES, type Pose } from "./camara";
 import { InstanceBatch, MergedLayer } from "./capas";
 import { buildingFrame, FLAT_PIECE, FLAT_PIECE_STRIDE, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorData, type FloorInstall, type InstanceKind, type ModelKind, type PointPick, type SurfaceData } from "./datos";
@@ -34,6 +35,7 @@ import {
   createChannelTable,
   createConduitMaterial,
   createDotsMaterial,
+  createFurnitureMaterials,
   createSymbolAtlas,
   createGlassMaterial,
   createGroundShadowMaterial,
@@ -48,13 +50,15 @@ import {
   DOOR_GHOST_OPACITY,
   FLOOR_TABLE_SIZE,
   paletteAt,
+  setGlassInside,
   SYMBOL_LIFT_M,
   type FlowUniforms,
   type LineStyles,
   type SkyColors,
   type SurfaceFloor,
 } from "./materiales";
-import { ROOM_TABLE_WIDTH, roomSlot } from "./piezas";
+import { FurnitureView, NO_FURNITURE_SHADE } from "./muebles-vista";
+import { ROOM_TABLE_WIDTH, roomSlot, type FurnitureInstance } from "./piezas";
 import { SymbolSight } from "./simbolos-vista";
 import { floorLabelText, LabelLayer, roomLabelText, unitLabelRoom, unitLabelText, type LabelSpec } from "./rotulos";
 
@@ -234,6 +238,8 @@ export interface VisorDom {
   scaleText: HTMLSpanElement | null;
   place: HTMLDivElement | null;
   tip: HTMLDivElement | null;
+  /** Aviso de que los muebles no salen del plano. */
+  furnitureNote: HTMLElement | null;
 }
 
 interface Pick {
@@ -291,6 +297,9 @@ interface DoorState {
   pieces: number[];
 }
 
+/** Copias que se juntan en un solo lote para todo el edificio (los muebles van por plantas). */
+type BatchKind = Exclude<InstanceKind, FurnitureInstance>;
+
 /** Lo que se ha preparado de un edificio: piezas, tablas y datos para apuntar. */
 class Content {
   readonly group = new THREE.Group();
@@ -299,14 +308,15 @@ class Content {
   /** Símbolos que tapan las paredes. */
   readonly symbols: SymbolSight;
   readonly layers: Record<"walls" | "lines" | "glass" | "conduits" | "conduitsFar" | "wires" | "dots" | "halos", MergedLayer>;
-  readonly batches: Record<InstanceKind, InstanceBatch>;
+  readonly batches: Record<BatchKind, InstanceBatch>;
+  readonly furniture: FurnitureView;
   readonly channels: ChannelInfo[] = [];
   readonly channelIndex = new Map<string, number>();
   readonly doors: DoorState[] = [];
   readonly labels: LabelSpec[] = [];
   readonly circuitCode = new Map<string, string>();
   /** Copias que siguen al tema (cantos de forjado): lote y posición. */
-  readonly themed: Array<{ batch: InstanceKind; index: number }> = [];
+  readonly themed: Array<{ batch: BatchKind; index: number }> = [];
   readonly span: number;
   readonly lowest: number;
   /** Radio del tubo más gordo que lleva conductores dibujados (para saber cuándo hace falta dibujarlos). */
@@ -327,6 +337,9 @@ class Content {
     const size = whole.getSize(new THREE.Vector3());
     this.span = Math.max(size.x, size.z, 6);
     const m = engine.materials;
+    // Orden: lo macizo (muros y, encima, mecanismos), suelo, tubos (los resaltados
+    // primero), muebles, lo translúcido de delante y, al final, los símbolos.
+    // Quién tapa a quién lo deciden las marcas de `materiales.ts`.
     // Cada pieza lleva su material en una lista: así se dibuja por tramos (las plantas que se ven).
     const mesh = (material: THREE.Material, order: number) => {
       const object = new THREE.Mesh(new THREE.BufferGeometry(), [material]);
@@ -335,43 +348,43 @@ class Content {
       return object;
     };
     const wallSolid = mesh(m.wallSolid, 0);
-    const wallVeil = mesh(m.wallVeil, 2);
+    const wallVeil = mesh(m.wallVeil, 5.65);
     const lines = new THREE.LineSegments(new THREE.BufferGeometry(), [m.lines]);
     lines.frustumCulled = false;
     lines.renderOrder = 1;
     const conduitA = mesh(m.conduitA, 5);
-    const conduitB = mesh(m.conduitB, 7);
+    const conduitB = mesh(m.conduitB, 4.9);
     const conduitFarA = mesh(m.conduitFarA, 5);
-    const conduitFarB = mesh(m.conduitFarB, 7);
-    const dots = new THREE.Points(new THREE.BufferGeometry(), [m.dots]);
-    dots.frustumCulled = false;
-    dots.renderOrder = 6;
-    const halos = new THREE.Points(new THREE.BufferGeometry(), [m.halos]);
-    halos.frustumCulled = false;
-    halos.renderOrder = 4;
+    const conduitFarB = mesh(m.conduitFarB, 4.9);
+    const points = (material: THREE.Material, order: number) => {
+      const object = new THREE.Points(new THREE.BufferGeometry(), [material]);
+      object.frustumCulled = false;
+      object.renderOrder = order;
+      return object;
+    };
     this.layers = {
       walls: new MergedLayer({ position: 3, normal: 3, aWall: 4, aLight: 4, aFloor: 1 }, true, [wallSolid, wallVeil]),
       lines: new MergedLayer({ position: 3, aRole: 1, aFloor: 1 }, false, [lines]),
-      glass: new MergedLayer({ position: 3, aPane: 1, aFloor: 1 }, true, [mesh(m.glass, 3)]),
+      glass: new MergedLayer({ position: 3, aPane: 1, aFloor: 1 }, true, [mesh(m.glass, 5.7)]),
       conduits: new MergedLayer({ position: 3, normal: 3, aAxis: 3, aAlong: 1, aChannel: 1, aFloors: 1 }, true, [conduitA, conduitB]),
       conduitsFar: new MergedLayer({ position: 3, normal: 3, aAxis: 3, aAlong: 1, aChannel: 1, aFloors: 1 }, true, [conduitFarA, conduitFarB]),
       wires: new MergedLayer({ position: 3, normal: 3, aChannel: 1, aFloors: 1, aWire: 1 }, true, [mesh(m.wire, 0)]),
-      dots: new MergedLayer({ position: 3, aSymbol: 1, aSize: 1, aSeen: 1, aChannel: 1, aFloor: 1 }, false, [dots]),
-      halos: new MergedLayer({ position: 3, aRoom: 1, aChannel: 1, aFloor: 1 }, false, [halos]),
+      dots: new MergedLayer({ position: 3, aSymbol: 1, aSize: 1, aSeen: 1, aChannel: 1, aFloor: 1 }, false, [points(m.dots.paint, 6), points(m.dots.hold, 5.3)]),
+      halos: new MergedLayer({ position: 3, aRoom: 1, aChannel: 1, aFloor: 1 }, false, [points(m.halos, 5.8)]),
     };
     this.symbols = new SymbolSight(this.layers.dots);
     const g = engine.unitGeometries;
     this.batches = {
-      litBox: new InstanceBatch(g.box, [m.instances.lit], [0]),
-      litCylinder: new InstanceBatch(g.cylinder, [m.instances.lit], [0]),
-      socketFace: new InstanceBatch(g.socket, [m.instances.lit], [0]),
-      unlitBox: new InstanceBatch(g.box, [m.instances.unlit], [0]),
-      lampDome: new InstanceBatch(g.dome, [m.instances.lamp], [0]),
+      litBox: new InstanceBatch(g.box, [m.instances.lit], [0.5]),
+      litCylinder: new InstanceBatch(g.cylinder, [m.instances.lit], [0.5]),
+      socketFace: new InstanceBatch(g.socket, [m.instances.lit], [0.5]),
+      unlitBox: new InstanceBatch(g.box, [m.instances.unlit], [0.5]),
+      lampDome: new InstanceBatch(g.dome, [m.instances.lamp], [0.5]),
       glassBox: new InstanceBatch(g.box, [m.instances.glass], [3]),
-      joinery: new InstanceBatch(g.box, [m.instances.joinery, m.instances.joineryGhost], [0, 2]),
-      furnitureBox: new InstanceBatch(g.box, [m.instances.lit], [0]),
-      furnitureRound: new InstanceBatch(g.cylinder, [m.instances.lit], [0]),
+      joinery: new InstanceBatch(g.box, [m.instances.joinery, m.instances.joineryGhost], [0, 5.66]),
     };
+    this.furniture = new FurnitureView(g, m.furniture, engine.furnitureFade);
+    this.group.add(this.furniture.group);
     for (const layer of Object.values(this.layers)) for (const object of layer.objects) this.group.add(object);
     for (const batch of Object.values(this.batches)) for (const item of batch.meshes) this.group.add(item);
     this.buildLabels();
@@ -415,29 +428,30 @@ class Content {
     }
     // Suelo, techo y remates de esta planta, con sus imágenes de datos.
     const surface = base.surface;
-    const data = new THREE.DataTexture(surface.data, surface.width, surface.height, THREE.RGBAFormat);
     const places = new THREE.DataTexture(surface.places, surface.width, surface.height, THREE.RGBAFormat);
     const tints = new THREE.DataTexture(new Uint8Array(256 * 4), 256, 1, THREE.RGBAFormat);
-    for (const texture of [data, places, tints]) {
-      texture.magFilter = THREE.NearestFilter;
-      texture.minFilter = THREE.NearestFilter;
+    const shades = new THREE.DataTexture(surface.shades, surface.width, surface.height, THREE.RGBAFormat);
+    const sun = new THREE.DataTexture(surface.sun, surface.width, surface.height, THREE.RedFormat);
+    const light = new THREE.DataTexture(base.light.data, base.light.width, base.light.height, THREE.RGBAFormat);
+    for (const texture of [places, tints, shades, sun, light]) {
+      const filter = texture === places || texture === tints ? THREE.NearestFilter : THREE.LinearFilter;
+      texture.magFilter = filter;
+      texture.minFilter = filter;
       texture.generateMipmaps = false;
       texture.needsUpdate = true;
     }
     const sizeX = surface.width * surface.texel;
     const sizeZ = surface.height * surface.texel;
-    const light = new THREE.DataTexture(base.light.data, base.light.width, base.light.height, THREE.RGBAFormat);
-    light.magFilter = THREE.LinearFilter;
-    light.minFilter = THREE.LinearFilter;
-    light.generateMipmaps = false;
-    light.needsUpdate = true;
     const uniforms: SurfaceFloor = {
-      uSurface: { value: data },
       uLight: { value: light },
       uLightScale: { value: new THREE.Vector2(sizeX / (base.light.width * base.light.texel), sizeZ / (base.light.height * base.light.texel)) },
       uPlaces: { value: places },
+      uShades: { value: shades },
+      uSun: { value: sun },
       uUnitTints: { value: tints },
       uSurfaceSize: { value: new THREE.Vector2(sizeX, sizeZ) },
+      uFurnitureShade: { value: NO_FURNITURE_SHADE },
+      uFurnished: { value: 0 },
       uSectionY: { value: -1e6 },
       uSectionH: { value: 0 },
       uLintelH: { value: surface.lintelM },
@@ -472,7 +486,7 @@ class Content {
       layer.append(chunk, install.floorIndex, install.model, remap);
     }
     this.symbols.add(install.dots, install.floorIndex, install.model, remap);
-    for (const [kind, chunk] of Object.entries(install.instances) as Array<[InstanceKind, NonNullable<FloorInstall["instances"][InstanceKind]>]>) this.batches[kind].append(chunk, remap);
+    for (const [kind, chunk] of Object.entries(install.instances) as Array<[BatchKind, NonNullable<FloorInstall["instances"][BatchKind]>]>) this.batches[kind].append(chunk, remap);
     // Datos para apuntar, ya con los canales del visor.
     const segments = install.segments;
     for (let i = 0; i < segments.length; i += SEGMENT_STRIDE) segments[i + 6] = remap(segments[i + 6]);
@@ -531,15 +545,15 @@ class Content {
   dispose() {
     for (const layer of Object.values(this.layers)) layer.dispose();
     for (const batch of Object.values(this.batches)) batch.dispose();
+    this.furniture.dispose();
     for (const slot of this.slots) {
       if (!slot.surface) continue;
       slot.surface.mesh.geometry.dispose();
       (slot.surface.mesh.material as THREE.Material).dispose();
       slot.surface.shadow.geometry.dispose();
       (slot.surface.shadow.material as THREE.Material).dispose();
-      slot.surface.uniforms.uSurface.value.dispose();
-      slot.surface.uniforms.uLight.value.dispose();
-      slot.surface.uniforms.uPlaces.value.dispose();
+      const { uLight, uPlaces, uShades, uSun } = slot.surface.uniforms;
+      for (const image of [uLight, uPlaces, uShades, uSun]) image.value.dispose();
       slot.surface.tints.dispose();
     }
     this.group.removeFromParent();
@@ -640,6 +654,8 @@ export class Engine {
   readonly lineStyles: LineStyles = { uEdgeStyle: { value: new THREE.Vector4() }, uMarkStyle: { value: new THREE.Vector4() } };
   readonly sky: SkyColors = { uSkyLow: { value: new THREE.Color() }, uSkyHigh: { value: new THREE.Color() } };
   readonly flow: FlowUniforms = { uFlow: { value: 0 }, uFlowOn: { value: 0 } };
+  /** Cuánto se ven los muebles (0–1). */
+  readonly furnitureFade = { value: 0 };
   readonly materials;
   readonly unitGeometries = {
     box: bevelBox(),
@@ -762,6 +778,7 @@ export class Engine {
       wire: createWireMaterial(this.shared),
       dots: createDotsMaterial(this.shared, createSymbolAtlas(drawSymbolAtlas)),
       halos: createHaloMaterial(this.shared),
+      furniture: createFurnitureMaterials(this.shared, this.furnitureFade),
     };
     this.lights.bounce.position.set(0.3, -1, -0.25);
     this.scene.add(this.lights.sky, this.lights.sun, this.lights.bounce);
@@ -790,7 +807,7 @@ export class Engine {
     if (!this.renderer) {
       this.quality = chooseRenderQuality();
       try {
-        this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias, alpha: true });
+        this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias, alpha: true, stencil: true });
       } catch {
         this.available = false;
         return false;
@@ -831,7 +848,7 @@ export class Engine {
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(dom.host);
     this.attachEvents();
-    viewStore.connect({ setView: (view) => this.setView(view), setDisplay: (display) => this.setDisplay(display), setCut: (height) => this.setCut(height), setNight: (night) => this.setNight(night) });
+    viewStore.connect({ setView: (view) => this.setView(view), setDisplay: (display) => this.setDisplay(display), setCut: (height) => this.setCut(height), setNight: (night) => this.setNight(night), setFurniture: (furniture) => this.setFurniture(furniture) });
     this.update(props, events);
     // Al volver a montarse con lo mismo, `update` no pide nada: aquí se dice si ya está todo.
     this.requestVisible();
@@ -1012,7 +1029,6 @@ export class Engine {
     table.needsUpdate = true;
   }
 
-  /** Pide las piezas que faltan de las plantas que se ven (primero las bases). */
   /**
    * Las piezas que llegan del trabajador entran de una en una, cada una en su
    * imagen: si llegan varias a la vez no se juntan en una sola tarea larga y la
@@ -1028,25 +1044,31 @@ export class Engine {
     const next = this.arrivals.shift();
     const content = this.content;
     if (next && content && next.content === content) {
-      const data = next.data;
-      if (data.part === "base") {
-        content.addBase(data.base);
-        this.applyNight(this.nightNow);
-      } else content.addInstall(data.install);
-      this.refreshChannels();
-      this.refreshUnitTints();
-      this.updateFloors(false);
-      this.updateCutState();
-      this.applyDisplay();
-      this.warmUp();
-      this.requestVisible();
-      this.invalidate();
+      if ("furniture" in next.data) this.furnish(content, next.data.furniture);
+      else this.place(content, next.data);
     }
     // Las de un edificio que ya no se ve se tiran.
     this.arrivals = this.arrivals.filter((item) => item.content === this.content);
     if (this.arrivals.length > 0) this.arrivalFrame = requestAnimationFrame(this.takeArrival);
   };
 
+  /** Mete en la escena la base de una planta o su instalación. */
+  private place(content: Content, data: Exclude<FloorData, { part: "furniture" }>) {
+    if ("base" in data) {
+      content.addBase(data.base);
+      this.applyNight(this.nightNow);
+    } else content.addInstall(data.install);
+    this.refreshChannels();
+    this.refreshUnitTints();
+    this.updateFloors(false);
+    this.updateCutState();
+    this.applyDisplay();
+    this.warmUp();
+    this.requestVisible();
+    this.invalidate();
+  }
+
+  /** Pide las piezas que faltan de las plantas que se ven (primero las bases). */
   private requestVisible() {
     const content = this.content;
     const props = this.props;
@@ -1155,9 +1177,7 @@ export class Engine {
     table.needsUpdate = true;
     this.shared.uEmphasisActive.value = emphasis ? 1 : 0;
     this.shared.uChosenActive.value = chosen ? 1 : 0;
-    this.materials.conduitA.depthWrite = !emphasis;
-    this.materials.conduitFarA.depthWrite = !emphasis;
-    // La segunda pasada (lo resaltado por encima) solo hace falta si hay algo resaltado.
+    // La pasada de lo resaltado solo hace falta si hay algo resaltado.
     content.layers.conduits.setObjectWanted(1, emphasis);
     content.layers.conduitsFar.setObjectWanted(1, emphasis);
     this.invalidate();
@@ -1278,6 +1298,59 @@ export class Engine {
     this.surfaceTheme.uSunPatch.value = this.interior ? LIGHTING.sunPatch * (1 - night) : 0;
   }
 
+  // ----- Muebles -----
+
+  setFurniture(furniture: boolean) {
+    this.setViewState({ furniture });
+    this.invalidate();
+  }
+
+  /** Planta cuyos muebles se ven: la única que hay a la vista o, por dentro, la de la cámara. */
+  private furnishedFloor(): number {
+    if (!this.viewState.furniture || this.viewState.display !== "normal" || this.props?.preview) return -1;
+    if (this.visibleFloors.size === 1) return Math.min(...this.visibleFloors);
+    return this.interior || this.viewMode === "walk" ? this.cameraFloor : -1;
+  }
+
+  /** Enseña o quita los muebles, y los pide la primera vez que hacen falta (nunca antes que el resto del modelo). */
+  private stepFurniture(dt: number): boolean {
+    const content = this.content;
+    const dom = this.dom;
+    if (!content || !dom) return false;
+    const floorIndex = this.furnishedFloor();
+    const slot = content.slots[floorIndex];
+    if (slot?.base && !content.furniture.has(floorIndex) && !slot.requested.has("furniture") && dom.root.dataset.ready === "true") {
+      slot.requested.add("furniture");
+      requestFloorData(content.building, { floorIndex, part: "furniture" })
+        .then((data) => {
+          if (this.content === content) this.queueArrival(content, data);
+        })
+        // Sin muebles el modelo sigue valiendo: no se vuelve a intentar.
+        .catch(() => undefined);
+    }
+    const faint = this.props?.selection != null;
+    const changing = content.furniture.update(floorIndex, faint, dt, this.reducedMotion);
+    const shown = content.furniture.floorIndex >= 0 && floorIndex >= 0;
+    // Los símbolos solo tienen que guardar su sitio si hay muebles que los puedan tapar.
+    content.layers.dots.setObjectWanted(1, content.furniture.floorIndex >= 0);
+    this.setData(dom.root, "furniture", !shown ? "" : faint ? "faint" : "on");
+    const note = dom.furnitureNote;
+    if (note && this.changed("furniture-note", shown ? "" : "none")) note.style.display = shown ? "" : "none";
+    return changing;
+  }
+
+  /** Guarda los muebles que han llegado y los enseña en cuanto la tarjeta gráfica los tiene listos (sin parar lo demás). */
+  private furnish(content: Content, furniture: FloorFurniture) {
+    const surface = content.slots[furniture.floorIndex].surface;
+    if (!surface || !this.renderer || content.furniture.has(furniture.floorIndex)) return;
+    const group = content.furniture.add(furniture, surface.uniforms);
+    const show = () => {
+      content.furniture.release(furniture.floorIndex);
+      this.invalidate();
+    };
+    this.renderer.compileAsync(group, this.rig.camera, this.scene).then(show, show);
+  }
+
   // ----- Pulso del circuito elegido -----
 
   /**
@@ -1386,7 +1459,12 @@ export class Engine {
       slot.surface.mesh.visible = structure && this.visibleFloors.has(index);
       slot.surface.shadow.visible = structure && index === lowest;
     });
+    this.refreshGlass();
     this.doorsChanged = true;
+  }
+
+  private refreshGlass() {
+    setGlassInside(this.materials.glass, this.interior && this.viewState.display !== "xray");
   }
 
   /** Planta que se está mirando: la única que se ve o la que tiene el centro de la cámara. */
@@ -1663,6 +1741,7 @@ export class Engine {
     this.updateSurroundings();
     if (this.fadeDoors(dt)) active = true;
     if (this.fadeSymbols(dt)) active = true;
+    if (this.stepFurniture(dt)) active = true;
     if ((this.needsRender || active) && !this.warming) {
       this.needsRender = false;
       this.adaptResolution(now, active || this.drag !== null || this.twoFinger !== null || this.keys.size > 0);
@@ -1856,6 +1935,7 @@ export class Engine {
       this.shared.uInterior.value = inside ? 1 : 0;
       this.applyLighting();
       this.settleBake(inside);
+      this.refreshGlass();
       dom.root.dataset.interior = String(inside);
     }
     this.rig.walkNear = this.viewMode === "walk";
@@ -2274,7 +2354,7 @@ export class Engine {
     const moved = key !== this.sightKey;
     this.sightKey = key;
     // Con una sola planta a la vista no hay forjado que tape: el símbolo puede adelantarse más y no lo muerde ningún canto.
-    this.materials.dots.uniforms.uLift.value = this.visibleFloors.size > 1 ? SYMBOL_LIFT_M.building : SYMBOL_LIFT_M.floor;
+    this.materials.dots.paint.uniforms.uLift.value = this.visibleFloors.size > 1 ? SYMBOL_LIFT_M.building : SYMBOL_LIFT_M.floor;
     return content.symbols.update(
       {
         eye: rig.position,
@@ -2310,7 +2390,7 @@ export class Engine {
     const dx = Math.cos(angle);
     const dz = Math.sin(angle);
     let reach = 0;
-    while (reach < 14 && this.canStand(x + dx * (reach + 0.1), z + dz * (reach + 0.1))) reach += 0.1;
+    while (reach < 14 && this.canStand(x + dx * (reach + 0.1), z + dz * (reach + 0.1)) && !this.furnitureAt(x + dx * (reach + 0.1), z + dz * (reach + 0.1))) reach += 0.1;
     return reach;
   }
 
@@ -2336,17 +2416,21 @@ export class Engine {
     const rooms = [...floor.analysis.rooms].sort((first, second) => (first.id === looked ? -1 : second.id === looked ? 1 : second.areaM2 - first.areaM2));
     const eye = this.eyeHeight();
     let start: THREE.Vector3 | null = null;
-    search: for (const room of rooms) {
-      const cx = room.center.x + floor.offset.x - content.frame.originX;
-      const cz = -(room.center.y + floor.offset.y - content.frame.originY);
-      for (const reach of [0, 0.3, 0.6, 1]) {
-        for (let i = 0; i < 8; i++) {
-          const angle = (i / 8) * Math.PI * 2;
-          const x = cx + Math.cos(angle) * reach;
-          const z = cz + Math.sin(angle) * reach;
-          if (this.canStand(x, z) && roomIdAt(floor.analysis.floor, this.planX(floor, x), this.planY(floor, z)) === room.id) {
-            start = new THREE.Vector3(x, eye, z);
-            break search;
+    // Mejor donde no haya ningún mueble; si no cabe, donde se pueda.
+    search: for (const furnished of [true, false]) {
+      for (const room of rooms) {
+        const cx = room.center.x + floor.offset.x - content.frame.originX;
+        const cz = -(room.center.y + floor.offset.y - content.frame.originY);
+        for (const reach of [0, 0.3, 0.6, 1, 1.4, 1.8]) {
+          for (let i = 0; i < 12; i++) {
+            const angle = (i / 12) * Math.PI * 2;
+            const x = cx + Math.cos(angle) * reach;
+            const z = cz + Math.sin(angle) * reach;
+            if (!this.canStand(x, z) || (furnished && content.furniture.covers(this.walkFloor, x, z, BODY_RADIUS_M, true))) continue;
+            if (roomIdAt(floor.analysis.floor, this.planX(floor, x), this.planY(floor, z)) === room.id) {
+              start = new THREE.Vector3(x, eye, z);
+              break search;
+            }
           }
         }
       }
@@ -2397,13 +2481,22 @@ export class Engine {
     this.invalidate();
   }
 
+  /** Si ahí hay un armario, un frigorífico u otro mueble alto (de los que se ven). */
+  private furnitureAt(x: number, z: number): boolean {
+    return this.content?.furniture.covers(this.walkFloor, x, z, BODY_RADIUS_M) ?? false;
+  }
+
   private tryMove(dx: number, dz: number): boolean {
+    // Si los muebles aparecen con uno encima, se puede salir de él.
+    const stuck = this.furnitureAt(this.rig.position.x, this.rig.position.z);
     for (const [mx, mz] of [
       [dx, dz],
       [dx, 0],
       [0, dz],
     ]) {
-      if ((mx === 0 && mz === 0) || !this.canStand(this.rig.position.x + mx, this.rig.position.z + mz)) continue;
+      const x = this.rig.position.x + mx;
+      const z = this.rig.position.z + mz;
+      if ((mx === 0 && mz === 0) || !this.canStand(x, z) || (!stuck && this.furnitureAt(x, z))) continue;
       this.rig.position.x += mx;
       this.rig.position.z += mz;
       return true;

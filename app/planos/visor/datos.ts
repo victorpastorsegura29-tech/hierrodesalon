@@ -19,6 +19,7 @@ import { LightBake, type LightMap } from "@/lib/planos/luz";
 import type { TelecomCable, TelecomOutlet } from "@/lib/planos/teleco";
 import { circuitColor, LINK_COLORS, pointColor, TELECOM_COLORS } from "../colores";
 import { SYMBOL_INDEX, symbolOfOutlet, symbolOfPoint, type SymbolKey } from "../simbolos-mecanismos";
+import { buildFurniture, type FloorFurniture } from "./amueblar";
 import { addCabinet, addMechanism, PIECE_COLORS, type CabinetKind } from "./mecanismos";
 import { packOutline, signedOutline } from "./contorno";
 import { buildGlass, buildJoinery, buildLines, buildWalls, facesData, type FloorWork } from "./obra";
@@ -48,20 +49,21 @@ export interface SurfaceData {
   x0: number;
   z0: number;
   /**
-   * RGBA por píxel. R: clase (0 fuera o macizo, 1 baldosa, 2 tarima, 3 umbral a
-   * la calle) + 16 × sombra del sol (0–15). G: sombra junto a las paredes. B:
-   * sombra de lo que se apoya en el suelo. A: sol que entra por las ventanas o,
-   * fuera, sombra de apoyo. El suelo de cada estancia sigue un poco por debajo
-   * de sus muros: el borde lo recorta `places`.
-   */
-  data: Uint8Array;
-  /**
-   * Cuatro números por píxel: unidad (índice en `unitKeys` + 1, o 0), estancia
-   * (su sitio en la tabla de lámparas) y distancia con signo al canto de los
-   * muros, a la altura del suelo y por arriba (con los dinteles); ver
-   * `contorno.ts`.
+   * Qué hay en cada píxel (RGBA, sin suavizar). R: clase (0 fuera o macizo, 1
+   * baldosa, 2 tarima, 3 umbral a la calle). G: unidad (índice en `unitKeys` + 1,
+   * o 0). B: estancia (su sitio en la tabla de lámparas). A: libre. El suelo de
+   * cada estancia sigue un poco por debajo de sus muros: el borde lo recorta
+   * `shades`.
    */
   places: Uint8Array;
+  /**
+   * Lo que cambia poco a poco (RGBA, suavizado). R: sombra junto a las paredes.
+   * G: sombra del sol. B y A: distancia con signo al canto de los muros, a la
+   * altura del suelo y por arriba (con los dinteles); ver `contorno.ts`.
+   */
+  shades: Uint8Array;
+  /** Un número por píxel, suavizado: sol que entra por las ventanas o, fuera, sombra de apoyo. */
+  sun: Uint8Array;
   unitKeys: string[];
   /** Altura de los dinteles: un corte por encima también los corta. */
   lintelM: number;
@@ -286,13 +288,17 @@ export class SceneCache {
 // Suelo, techo y remate: una imagen de datos
 // ---------------------------------------------------------------------------
 
+/** Píxeles de la imagen del suelo de una planta y cuánto mide cada uno. */
+function surfaceSize(floor: BuildingFloor): { step: number; width: number; height: number; texel: number } {
+  const { grid } = floor.analysis.floor;
+  const step = Math.max(1, Math.ceil(Math.max(grid.nx, grid.ny) / SURFACE_MAX_PX));
+  return { step, width: Math.ceil(grid.nx / step), height: Math.ceil(grid.ny / step), texel: grid.cell * step };
+}
+
 function buildSurface(floor: BuildingFloor, scene: PlanScene, place: Placer): SurfaceData {
   const analysis = floor.analysis;
   const { grid, roomIds, inside } = analysis.floor;
-  const step = Math.max(1, Math.ceil(Math.max(grid.nx, grid.ny) / SURFACE_MAX_PX));
-  const width = Math.ceil(grid.nx / step);
-  const height = Math.ceil(grid.ny / step);
-  const texel = grid.cell * step;
+  const { step, width, height, texel } = surfaceSize(floor);
   const cellAt = (px: number, py: number): number => Math.min(grid.ny - 1, py * step) * grid.nx + Math.min(grid.nx - 1, px * step);
   const size = width * height;
 
@@ -396,21 +402,23 @@ function buildSurface(floor: BuildingFloor, scene: PlanScene, place: Placer): Su
   joinPassages(owner, scene, image);
   spreadRooms(owner, width, height, (index) => walled(cells[index]), Math.max(2, Math.ceil(0.05 / texel)));
 
-  const data = new Uint8Array(size * 4);
   const places = new Uint8Array(size * 4);
+  const shades = new Uint8Array(size * 4);
+  const patch = new Uint8Array(size);
   for (let index = 0; index < size; index++) {
     const cell = cells[index];
     const room = owner[index];
     const kind = room > 0 ? (wooden.has(room) ? 2 : 1) : threshold[cell] === 1 ? 3 : 0;
     // Por una ventana pasa el sol: ahí la pared no hace sombra.
     const dark = Math.max(0, shade[index] - sun.outside[index]);
-    data[index * 4] = kind | (Math.round(dark * 15) << 4);
-    data[index * 4 + 1] = Math.round(Math.min(1, occlusion[index] * 2) * 255);
-    data[index * 4 + 3] = Math.round((roomIds[cell] > 0 ? sun.inside[index] : room > 0 ? 0 : Math.min(1, spread[index])) * 255);
-    places[index * 4] = room > 0 ? Math.min(255, unitIndex.get(floor.roomUnits[room]) ?? 0) : 0;
-    places[index * 4 + 1] = roomSlot(room);
-    places[index * 4 + 2] = packOutline(low[index], outlineReach);
-    places[index * 4 + 3] = packOutline(high[index], outlineReach);
+    places[index * 4] = kind;
+    places[index * 4 + 1] = room > 0 ? Math.min(255, unitIndex.get(floor.roomUnits[room]) ?? 0) : 0;
+    places[index * 4 + 2] = roomSlot(room);
+    shades[index * 4] = Math.round(Math.min(1, occlusion[index] * 2) * 255);
+    shades[index * 4 + 1] = Math.round(dark * 255);
+    shades[index * 4 + 2] = packOutline(low[index], outlineReach);
+    shades[index * 4 + 3] = packOutline(high[index], outlineReach);
+    patch[index] = Math.round((roomIds[cell] > 0 ? sun.inside[index] : room > 0 ? 0 : Math.min(1, spread[index])) * 255);
   }
   const lintels = scene.faces.filter((face) => face.fromM > 0);
   return {
@@ -419,8 +427,9 @@ function buildSurface(floor: BuildingFloor, scene: PlanScene, place: Placer): Su
     texel,
     x0: place.x(grid.originX),
     z0: place.z(grid.originY),
-    data,
     places,
+    shades,
+    sun: patch,
     unitKeys: floor.unitKeys,
     lintelM: lintels.reduce((lowest, face) => Math.min(lowest, face.fromM), scene.ceilingM),
     pieces: flatPieces(scene, place, wooden),
@@ -895,14 +904,20 @@ function buildTelecom(building: BuildingAnalysis, floorIndex: number, frame: Bui
   return builder.done(floorIndex, "telecom");
 }
 
-/** Lo que pide el visor: la base de una planta o la instalación de un modelo. */
-export type FloorRequest = { floorIndex: number; part: "base" } | { floorIndex: number; part: ModelKind };
+/** Lo que pide el visor: la base de una planta, la instalación de un modelo o los muebles. */
+export type FloorRequest = { floorIndex: number; part: "base" | "furniture" | ModelKind };
 
-export type FloorData = { part: "base"; base: FloorBase } | { part: ModelKind; install: FloorInstall };
+export type FloorData = { part: "base"; base: FloorBase } | { part: "furniture"; furniture: FloorFurniture } | { part: ModelKind; install: FloorInstall };
 
 export function buildFloorData(building: BuildingAnalysis, request: FloorRequest, scenes: SceneCache): FloorData {
   const frame = buildingFrame(building);
   if (request.part === "base") return { part: "base", base: buildBase(building, request.floorIndex, frame, scenes) };
+  if (request.part === "furniture") {
+    const floor = building.floors[request.floorIndex];
+    const { width, height, texel } = surfaceSize(floor);
+    const furniture = buildFurniture({ building, floor, floorIndex: request.floorIndex, scene: scenes.of(floor), bake: scenes.lightOf(floor), place: placerOf(floor, frame), sizeX: width * texel, sizeZ: height * texel, sun: SUN_DIRECTION });
+    return { part: "furniture", furniture };
+  }
   const install = request.part === "electric" ? buildElectric(building, request.floorIndex, frame, scenes) : buildTelecom(building, request.floorIndex, frame, scenes);
   return { part: request.part, install };
 }
@@ -935,13 +950,18 @@ export function transferablesOf(data: FloorData): ArrayBuffer[] {
     chunk(base.lines);
     chunk(base.glass);
     instances(base.instances);
-    add(base.surface.data);
     add(base.surface.places);
+    add(base.surface.shades);
+    add(base.surface.sun);
     add(base.surface.pieces);
     add(base.light.data);
     add(base.doors);
     add(base.faces);
     // La cuadrícula de caminar es de la escena (que se guarda): se copia.
+  } else if (data.part === "furniture") {
+    instances(data.furniture.instances);
+    add(data.furniture.shade.data);
+    add(data.furniture.footprints);
   } else {
     const install = data.install;
     chunk(install.conduits);

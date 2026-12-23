@@ -34,7 +34,7 @@ function dwelling(source: string): { base: FloorBase; install: FloorInstall } {
   const cache = new SceneCache();
   const base = buildFloorData(building, { floorIndex: 0, part: "base" }, cache);
   const install = buildFloorData(building, { floorIndex: 0, part: "electric" }, cache);
-  if (base.part !== "base" || install.part === "base") throw new Error("Faltan datos");
+  if (!("base" in base) || !("install" in install)) throw new Error("Faltan datos");
   return { base: base.base, install: install.install };
 }
 

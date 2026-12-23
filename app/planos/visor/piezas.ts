@@ -25,20 +25,23 @@ export interface InstanceChunk {
   /**
    * Canal de cada copia: índice en la lista de canales del trozo, número de
    * hoja en la carpintería, −1 si no tiene, −2 si es de obra (y sigue al tema)
-   * o −3 si es de obra con color propio.
+   * o −3 si es de obra con color propio. En los muebles, su acabado (`FINISH`).
    */
   channels: Float32Array;
   floors: Float32Array;
-  /** Opacidad de cada copia (1 = maciza). */
+  /** Opacidad de cada copia (1 = maciza). En los muebles, lo ancho que es por abajo respecto a por arriba. */
   opacity: Float32Array;
-  /** Símbolo del mecanismo al que pertenece cada copia (su número en `SYMBOL_KEYS`), o −1 si no es de un mecanismo. */
+  /** Símbolo del mecanismo al que pertenece cada copia (su número en `SYMBOL_KEYS`), o −1 si no es de un mecanismo. En los muebles, altura de su centro sobre el suelo. */
   symbols: Float32Array;
   /** 4 números por copia: luz de día y de lámparas donde está (0–1), estancia de la que recibe la luz y canto matado en metros. */
   lights: Float32Array;
 }
 
 /** Tipos de copias: cada uno es una sola llamada de dibujo para todo el edificio. */
-export type InstanceKind = "litBox" | "litCylinder" | "socketFace" | "unlitBox" | "lampDome" | "glassBox" | "joinery" | "furnitureBox" | "furnitureRound";
+export type InstanceKind = "litBox" | "litCylinder" | "socketFace" | "unlitBox" | "lampDome" | "glassBox" | "joinery" | FurnitureInstance;
+
+/** Copias de los muebles: van aparte (se piden después y se pueden quitar). Ver `muebles.ts`. */
+export type FurnitureInstance = "furnitureBox" | "furnitureRound" | "furnitureGlass";
 
 /** Estancias que caben en una fila de la tabla de lámparas. */
 export const ROOM_TABLE_WIDTH = 256;
@@ -176,6 +179,10 @@ export class InstanceSet {
       this.sets.set(kind, set);
     }
     return set;
+  }
+  /** Copias que hay ahora de cada tipo. */
+  counts(): Map<InstanceKind, number> {
+    return new Map([...this.sets].map(([kind, set]) => [kind, set.count]));
   }
   done(): Partial<Record<InstanceKind, InstanceChunk>> {
     const result: Partial<Record<InstanceKind, InstanceChunk>> = {};

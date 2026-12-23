@@ -1,11 +1,11 @@
 "use client";
 
-// Lo que cambia el ambiente del modelo 3D: de día o de noche. Como la barra de
+// Lo que cambia el ambiente del modelo 3D: de noche y los muebles. Como la barra de
 // vistas, no carga el visor: habla con él a través de `viewStore`. En el móvil
 // va recogido en un menú, para no quitarle sitio al modelo.
 
 import { useId, useSyncExternalStore, type ComponentType } from "react";
-import { Check, Ellipsis, Moon } from "lucide-react";
+import { Check, Ellipsis, Moon, Sofa } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { viewStore } from "./estado";
 import { useMenu } from "./menu";
@@ -21,8 +21,11 @@ interface Tool {
 }
 
 function useTools(): Tool[] {
-  const { night } = useSyncExternalStore(viewStore.subscribe, viewStore.get, viewStore.get);
-  return [{ key: "night", label: "De noche", Icon: Moon, pressed: night, onPress: () => viewStore.setNight(!night) }];
+  const { night, furniture } = useSyncExternalStore(viewStore.subscribe, viewStore.get, viewStore.get);
+  return [
+    { key: "furniture", label: "Muebles", Icon: Sofa, pressed: furniture, onPress: () => viewStore.setFurniture(!furniture) },
+    { key: "night", label: "De noche", Icon: Moon, pressed: night, onPress: () => viewStore.setNight(!night) },
+  ];
 }
 
 /** Pantalla ancha: cada cosa con su botón. */

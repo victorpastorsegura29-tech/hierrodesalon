@@ -14,7 +14,7 @@
 //   node tests/navegador/medir-visor.cjs --url http://localhost:3000 --movil
 //
 // Opciones: --cpu n (con --movil; 6 = móvil lento), --vivienda (mide el piso de ejemplo: abrir, girar, ocultar un
-// circuito, elegir otro y cambiar de tema), --movil (390 × 844, CPU cuatro
+// circuito, elegir otro y cambiar de tema), --sin-muebles, --movil (390 × 844, CPU cuatro
 // veces más lenta y toques de verdad), --salida archivo.json (guarda los datos), --pausa ms (espera tras
 // cada paso; por defecto 3000) y --cabeza (abre la ventana del navegador).
 // Necesita Playwright (`require("playwright")`). En un equipo sin tarjeta
@@ -40,6 +40,8 @@ const PAUSE_MS = Number(option("pausa", 3000));
 const HEADED = option("cabeza", false) === true;
 /** Con --vivienda se mide el piso de ejemplo en lugar del edificio. */
 const DWELLING = option("vivienda", false) === true;
+/** Mide sin los muebles, para compararlo con lo que cuestan puestos. */
+const BARE = option("sin-muebles", false) === true;
 
 /** Se inyecta en la página antes que nada: envuelve WebGL para contar. */
 function instrument() {
@@ -110,6 +112,7 @@ async function main() {
       : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: "no-preference" },
   );
   await context.addInitScript(instrument);
+  if (BARE) await context.addInitScript(() => localStorage.setItem("instalacalc-visor-muebles", "no"));
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));

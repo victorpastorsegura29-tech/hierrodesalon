@@ -195,6 +195,19 @@ gl_Position = projectionMatrix * mvPosition;
 if ( engineShow < 0.5 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
 `;
 
+/**
+ * Lo macizo no se vacía al cortarlo: sus vértices bajan hasta la altura del
+ * corte y así queda con su tapa, como una maqueta. Lo que empieza por encima
+ * del corte no se pinta.
+ */
+const FLATTEN_AT_CUT = /* glsl */ `vec4 engineWorld = modelMatrix * mvPosition;
+#ifdef USE_INSTANCING
+  float engineLowest = ( modelMatrix * vec4( instanceMatrix[ 3 ].xyz, 1.0 ) ).y + engineLift - 0.5 * ( abs( instanceMatrix[ 0 ].y ) + abs( instanceMatrix[ 1 ].y ) + abs( instanceMatrix[ 2 ].y ) );
+  if ( engineLowest >= engineF.w ) engineShow = 0.0;
+#endif
+engineWorld.y = min( engineWorld.y, engineF.w );`;
+const flattened = (project: string) => project.replace("vec4 engineWorld = modelMatrix * mvPosition;", FLATTEN_AT_CUT).replace("vEngineCut = engineF.w;", "vEngineCut = engineF.w + 1.0;");
+
 /** Acerca a la cámara lo que se dibuja, lo que ocupan `pixels` píxeles a su distancia. */
 const forwardStep = (pixels: number) => `mvPosition = viewMatrix * engineWorld;
 float engineStep = ${pixels.toFixed(2)} * engineMetersPerPixel( 1.0 );
@@ -226,10 +239,16 @@ interface PatchOptions {
   forward?: number;
   /** Sustituye a begin_vertex (si hace falta otro `transformed`). */
   beginVertex?: string;
+  /** Sustituye a beginnormal_vertex (si hace falta otro `objectNormal`). */
+  beginNormal?: string;
+  /** Pieza maciza: el corte le pone tapa en vez de dejarla hueca. */
+  solid?: boolean;
   fragmentPars?: string;
   fragmentMain?: string;
   /** Sustituciones en el fragment shader: [trozo de three.js, código nuevo]. */
   fragmentReplace?: Array<[string, string]>;
+  /** Pasada que solo deja la profundidad: no calcula ningún color. */
+  bareFragment?: boolean;
   uniforms?: Record<string, { value: unknown }>;
 }
 
@@ -252,16 +271,55 @@ function patch(material: THREE.Material, shared: SharedUniforms, key: string, op
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${VERTEX_PARS}\n${attributes}\n${options.vertexPars ?? ""}`)
       .replace("void main() {", `void main() {\n${options.floors === "single" ? FLOOR_SINGLE : FLOOR_PAIR}\n${options.channel ? CHANNEL : ""}\n${options.symbol ? SYMBOL : ""}\n  engineShow *= ${options.channel ? "1.0" : "uStructure"};\n${options.vertexMain ?? ""}`)
-      .replace("#include <project_vertex>", options.forward ? PROJECT.replace("mvPosition = viewMatrix * engineWorld;", forwardStep(options.forward)) : PROJECT);
+      .replace("#include <project_vertex>", options.forward ? PROJECT.replace("mvPosition = viewMatrix * engineWorld;", forwardStep(options.forward)) : options.solid ? flattened(PROJECT) : PROJECT);
+    if (options.beginNormal) shader.vertexShader = shader.vertexShader.replace("#include <beginnormal_vertex>", options.beginNormal);
     if (options.beginVertex) shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", options.beginVertex);
+    if (options.bareFragment) {
+      shader.fragmentShader = "void main() {\n  gl_FragColor = vec4( 1.0 );\n}";
+      return;
+    }
     let fragment = shader.fragmentShader
       .replace("#include <common>", `#include <common>\n${FRAGMENT_PARS}\n${options.fragmentPars ?? ""}`)
       .replace("void main() {", `void main() {\n${FRAGMENT_CUT}\n${options.fragmentMain ?? ""}`);
     for (const [from, to] of options.fragmentReplace ?? []) fragment = fragment.replace(from, to);
     shader.fragmentShader = fragment;
   };
-  material.customProgramCacheKey = () => `instalacalc-${key}-6`;
+  material.customProgramCacheKey = () => `instalacalc-${key}-8`;
 }
+
+// ---------------------------------------------------------------------------
+// Quién tapa a quién
+// ---------------------------------------------------------------------------
+
+/**
+ * La instalación manda: un mueble nunca la tapa del todo. Cada píxel lleva unas
+ * marcas (la plantilla o «stencil» de la imagen): `install`, si ahí se ve algo
+ * de la instalación; `done`, si ya no hay que pintarle más mueble encima, y
+ * `chosen`, si lo que se ve es un tubo resaltado. Los muebles se pintan después
+ * que los tubos: macizos donde no hay marca y casi transparentes donde la hay.
+ */
+const MARK = { install: 1, done: 2, chosen: 4 } as const;
+
+interface Marking {
+  /** Marcas que mira para pintar (y cómo tienen que estar, en `ref`). Sin ellas, pinta siempre. */
+  look?: number;
+  ref: number;
+  /** Marcas que cambia donde pinta: quedan como en `ref` o, con `flip`, del revés. */
+  write?: number;
+  flip?: boolean;
+}
+
+function mark(material: THREE.Material, { look = 0, ref, write = 0, flip = false }: Marking) {
+  material.stencilWrite = true;
+  material.stencilFunc = look > 0 ? THREE.EqualStencilFunc : THREE.AlwaysStencilFunc;
+  material.stencilFuncMask = look > 0 ? look : 0xff;
+  material.stencilRef = ref;
+  material.stencilWriteMask = write;
+  material.stencilZPass = write === 0 ? THREE.KeepStencilOp : flip ? THREE.InvertStencilOp : THREE.ReplaceStencilOp;
+}
+
+/** Lo translúcido que se pinta después de los tubos (velos, vidrios, halos) no los empaña. */
+const behindInstall = (material: THREE.Material) => mark(material, { look: MARK.install, ref: 0 });
 
 // ---------------------------------------------------------------------------
 // Colores del modelo, de día y de noche
@@ -403,15 +461,20 @@ export function applySurfaceTheme(theme: SurfaceTheme, palette: Palette) {
 
 /** Valores propios de cada planta. */
 export interface SurfaceFloor {
-  uSurface: { value: THREE.DataTexture };
   /** Luz del suelo y del techo, y cuánto hay que estirar las coordenadas para mirarla. */
   uLight: { value: THREE.DataTexture };
   uLightScale: { value: THREE.Vector2 };
-  /** Unidad, estancia y canto de los muros de cada píxel. */
+  /** Clase de suelo, unidad y estancia de cada píxel (sin suavizar). */
   uPlaces: { value: THREE.DataTexture };
+  /** Rincones, sombra del sol y canto de los muros, y el sol que entra (suavizados). */
+  uShades: { value: THREE.DataTexture };
+  uSun: { value: THREE.DataTexture };
   uUnitTints: { value: THREE.DataTexture };
   /** Tamaño de la imagen en metros. */
   uSurfaceSize: { value: THREE.Vector2 };
+  /** Sombra de los muebles (apoyo y sol) y cuánto se ven (0 sin muebles). */
+  uFurnitureShade: { value: THREE.DataTexture };
+  uFurnished: { value: number };
   /** Altura del remate del corte (en el mundo, sin separar), o muy bajo si no hay corte en esta planta. */
   uSectionY: { value: number };
   /** Altura del corte desde el suelo de la planta, en metros, y la de los dinteles. */
@@ -420,10 +483,13 @@ export interface SurfaceFloor {
 }
 
 const SURFACE_FRAGMENT = /* glsl */ `
-uniform sampler2D uSurface;
 uniform sampler2D uLight;
 uniform sampler2D uPlaces;
+uniform sampler2D uShades;
+uniform sampler2D uSun;
 uniform sampler2D uUnitTints;
+uniform sampler2D uFurnitureShade;
+uniform float uFurnished;
 uniform vec2 uSurfaceSize;
 uniform vec2 uLightScale;
 uniform float uSectionH;
@@ -457,10 +523,13 @@ float plankTone( vec2 p, vec2 pixel ) {
   float column = floor( along / 1.25 );
   float joint = max( engineJoint( p.y - row * 0.14, 0.004, pixel.y ), engineJoint( along - column * 1.25, 0.004, pixel.x ) );
   float board = engineHash( row, column );
-  float across = ( p.y - row * 0.14 ) / 0.14 + board * 9.0;
-  float grain = sin( across * 34.0 + sin( along * 3.1 + board * 40.0 ) * 1.7 ) * 0.5 + sin( across * 71.0 + along * 1.3 ) * 0.3;
+  float grain = 0.0;
   float close = 1.0 - smoothstep( 0.0015, 0.007, max( pixel.x, pixel.y ) );
-  return ( 0.945 + board * 0.11 + grain * 0.022 * close ) * mix( 1.0, 0.72, joint );
+  if ( close > 0.0 ) {
+    float across = ( p.y - row * 0.14 ) / 0.14 + board * 9.0;
+    grain = close * ( sin( across * 34.0 + sin( along * 3.1 + board * 40.0 ) * 1.7 ) * 0.5 + sin( across * 71.0 + along * 1.3 ) * 0.3 );
+  }
+  return ( 0.945 + board * 0.11 + grain * 0.022 ) * mix( 1.0, 0.72, joint );
 }
 float tileTone( vec2 p, vec2 pixel ) {
   float column = floor( p.x / 0.45 );
@@ -468,35 +537,25 @@ float tileTone( vec2 p, vec2 pixel ) {
   float joint = max( engineJoint( p.x - column * 0.45, 0.006, pixel.x ), engineJoint( p.y - row * 0.45, 0.006, pixel.y ) );
   return mix( 0.985 + engineHash( column, row ) * 0.03, 0.84, joint );
 }
-// Un canal de una de las imágenes del suelo, suavizado entre píxeles.
-float smoothChannel( sampler2D image, vec2 uv, int channel ) {
-  vec2 size = vec2( textureSize( image, 0 ) );
-  vec2 at = uv * size - 0.5;
+// Un canal de la imagen de sombras, suavizado entre píxeles sin el redondeo de la tarjeta gráfica.
+float smoothChannel( vec2 at, int channel ) {
   ivec2 base = ivec2( floor( at ) );
-  ivec2 top = ivec2( size ) - 1;
+  ivec2 top = textureSize( uShades, 0 ) - 1;
   vec2 share = fract( at );
-  float a = texelFetch( image, clamp( base, ivec2( 0 ), top ), 0 )[ channel ];
-  float b = texelFetch( image, clamp( base + ivec2( 1, 0 ), ivec2( 0 ), top ), 0 )[ channel ];
-  float c = texelFetch( image, clamp( base + ivec2( 0, 1 ), ivec2( 0 ), top ), 0 )[ channel ];
-  float d = texelFetch( image, clamp( base + ivec2( 1, 1 ), ivec2( 0 ), top ), 0 )[ channel ];
+  float a = texelFetch( uShades, clamp( base, ivec2( 0 ), top ), 0 )[ channel ];
+  float b = texelFetch( uShades, clamp( base + ivec2( 1, 0 ), ivec2( 0 ), top ), 0 )[ channel ];
+  float c = texelFetch( uShades, clamp( base + ivec2( 0, 1 ), ivec2( 0 ), top ), 0 )[ channel ];
+  float d = texelFetch( uShades, clamp( base + ivec2( 1, 1 ), ivec2( 0 ), top ), 0 )[ channel ];
   return mix( mix( a, b, share.x ), mix( c, d, share.x ), share.y );
 }
-vec4 surfaceShade( ivec2 at ) {
-  vec4 data = texelFetch( uSurface, clamp( at, ivec2( 0 ), textureSize( uSurface, 0 ) - 1 ), 0 );
-  return vec4( data.gba, floor( data.r * 255.0 / 16.0 + 0.01 ) / 15.0 );
-}
-// Rincones, lo que se apoya en el suelo, sol que entra y sombra del sol, suavizados entre píxeles.
-vec4 surfaceShades( vec2 uv ) {
-  vec2 at = uv * vec2( textureSize( uSurface, 0 ) ) - 0.5;
-  ivec2 base = ivec2( floor( at ) );
-  vec2 share = fract( at );
-  vec4 near = mix( surfaceShade( base ), surfaceShade( base + ivec2( 1, 0 ) ), share.x );
-  vec4 far = mix( surfaceShade( base + ivec2( 0, 1 ) ), surfaceShade( base + ivec2( 1, 1 ) ), share.x );
-  return mix( near, far, share.y );
-}
 // Parte de este píxel de pantalla que queda dentro de un muro (0–1), con el canto justo.
-float insideWall( vec2 uv, int channel ) {
-  float gap = smoothChannel( uPlaces, uv, channel ) - 0.5;
+float insideWall( vec2 uv, vec4 shades, int channel ) {
+  vec2 at = uv * vec2( textureSize( uShades, 0 ) ) - 0.5;
+  vec2 texels = fwidth( at );
+  float gap = shades[ channel ];
+  // Muy de cerca, el suavizado de la tarjeta gráfica va a saltos y el canto saldría mellado.
+  if ( max( texels.x, texels.y ) < 0.03 ) gap = smoothChannel( at, channel );
+  gap -= 0.5;
   return clamp( 0.5 - gap / max( fwidth( gap ), 1e-4 ), 0.0, 1.0 );
 }
 `;
@@ -531,15 +590,16 @@ export function createSurfaceMaterial(shared: SharedUniforms, theme: SurfaceThem
         `
   // Cuánto de este píxel se pinta: el borde de los muros se recorta aquí.
   float cover = 1.0;
+  vec4 shades = texture2D( uShades, vSurfaceUv );
   if ( vSurfaceKind < 1.5 ) {
-    vec4 surfaceData = texture2D( uSurface, vSurfaceUv );
-    float surfaceClass = mod( floor( surfaceData.r * 255.0 + 0.5 ), 16.0 );
-    float wallPart = insideWall( vSurfaceUv, 2 );
+    // Qué suelo es, de qué unidad y de qué estancia, y la luz que le llega.
+    vec3 place = floor( texture2D( uPlaces, vSurfaceUv ).rgb * 255.0 + 0.5 );
+    float surfaceClass = place.r;
+    float wallPart = insideWall( vSurfaceUv, shades, 2 );
     if ( surfaceClass < 0.5 ) cover = vSurfaceKind < 0.5 ? wallPart : 0.0;
-    // Unidad y estancia de este sitio, y la luz que le llega.
-    vec2 place = floor( texture2D( uPlaces, vSurfaceUv ).rg * 255.0 + 0.5 );
+    if ( cover < 0.02 ) discard;
     vec4 light = texture2D( uLight, vSurfaceUv * uLightScale );
-    float lamps = engineLamps( place.g, vSurfaceFloor );
+    float lamps = engineLamps( place.b, vSurfaceFloor );
     if ( vSurfaceKind < 0.5 ) {
       vec2 plan = vSurfaceUv * uSurfaceSize;
       vec2 pixel = fwidth( plan );
@@ -550,14 +610,14 @@ export function createSurfaceMaterial(shared: SharedUniforms, theme: SurfaceThem
         else base = uThreshold;
         surfaceLight = engineLight( light.r, light.g * lamps );
         if ( surfaceClass < 2.5 ) {
-          vec4 shades = surfaceShades( vSurfaceUv );
-          base = mix( base, uShade, shades.x * uOcclusionStrength );
-          base *= ( 1.0 - shades.y ) * ( 1.0 - shades.w * uSunShadow );
-          if ( place.r > 0.5 ) {
-            vec4 tint = texelFetch( uUnitTints, ivec2( int( place.r ), 0 ), 0 );
+          base = mix( base, uShade, shades.r * uOcclusionStrength );
+          vec2 standing = texture2D( uFurnitureShade, vSurfaceUv ).rg * uFurnished;
+          base *= ( 1.0 - standing.r * 0.46 ) * ( 1.0 - max( shades.g, standing.g ) * uSunShadow );
+          if ( place.g > 0.5 ) {
+            vec4 tint = texelFetch( uUnitTints, ivec2( int( place.g ), 0 ), 0 );
             base = mix( base, tint.rgb, tint.a );
           }
-          surfaceLight += vec3( 1.0, 0.9, 0.7 ) * shades.z * uSunPatch;
+          surfaceLight += vec3( 1.0, 0.9, 0.7 ) * texture2D( uSun, vSurfaceUv ).r * uSunPatch;
         }
         base = mix( base, uFootprint, wallPart );
         surfaceLight = mix( surfaceLight, vec3( 1.0 ), wallPart );
@@ -569,7 +629,7 @@ export function createSurfaceMaterial(shared: SharedUniforms, theme: SurfaceThem
     }
   } else if ( vSurfaceKind < 3.5 ) {
     // Remate de los muros: arriba del todo, o a la altura del corte (los dinteles, solo si el corte pasa por ellos).
-    cover = insideWall( vSurfaceUv, vSurfaceKind < 2.5 || uSectionH > uLintelH ? 3 : 2 );
+    cover = insideWall( vSurfaceUv, shades, vSurfaceKind < 2.5 || uSectionH > uLintelH ? 3 : 2 );
     diffuseColor.rgb = uCapColor;
   } else if ( vSurfaceKind < 4.5 ) diffuseColor.rgb = uFootprint;
   else if ( vSurfaceKind < 5.5 ) diffuseColor.rgb = uCapColor;
@@ -586,6 +646,8 @@ export function createSurfaceMaterial(shared: SharedUniforms, theme: SurfaceThem
     ],
     uniforms: { ...theme, ...floor } as unknown as Record<string, { value: unknown }>,
   });
+  // Lo que haya detrás de un suelo o de un remate deja de verse.
+  mark(material, { ref: 0, write: MARK.install | MARK.done | MARK.chosen });
   return material;
 }
 
@@ -597,9 +659,9 @@ export function createGroundShadowMaterial(shared: SharedUniforms, theme: Surfac
     channel: false,
     vertexPars: "varying vec2 vSurfaceUv;",
     vertexMain: "vSurfaceUv = uv;",
-    fragmentPars: "uniform sampler2D uSurface;\nuniform float uShadowAlpha;\nvarying vec2 vSurfaceUv;",
-    fragmentReplace: [["#include <map_fragment>", "float groundAlpha = texture2D( uSurface, vSurfaceUv ).a;\nif ( groundAlpha < 0.004 ) discard;\ndiffuseColor.a = groundAlpha * uShadowAlpha;"]],
-    uniforms: { uSurface: floor.uSurface, uShadowAlpha: theme.uShadowAlpha },
+    fragmentPars: "uniform sampler2D uSun;\nuniform float uShadowAlpha;\nvarying vec2 vSurfaceUv;",
+    fragmentReplace: [["#include <map_fragment>", "float groundAlpha = texture2D( uSun, vSurfaceUv ).r;\nif ( groundAlpha < 0.004 ) discard;\ndiffuseColor.a = groundAlpha * uShadowAlpha;"]],
+    uniforms: { uSun: floor.uSun, uShadowAlpha: theme.uShadowAlpha },
   });
   return material;
 }
@@ -699,6 +761,7 @@ float wallJoint( float distance, float width, float pixel ) {
     fragmentReplace: [["#include <color_fragment>", "#include <color_fragment>\nif ( uXray > 0.5 ) diffuseColor.a = uXrayAlpha;"]],
     uniforms: { uXrayAlpha: { value: 0.1 } },
   });
+  behindInstall(veil);
   return { solid, veil };
 }
 
@@ -758,7 +821,14 @@ export function createGlassMaterial(shared: SharedUniforms, sky: SkyColors): THR
     ],
     uniforms: { ...sky } as unknown as Record<string, { value: unknown }>,
   });
+  behindInstall(material);
   return material;
+}
+
+/** Desde dentro, por la ventana solo se ve el cielo: lo que haya detrás (tubos o muebles de otra estancia) queda tapado. */
+export function setGlassInside(material: THREE.Material, inside: boolean) {
+  material.depthWrite = inside;
+  material.stencilWrite = !inside;
 }
 
 // ---------------------------------------------------------------------------
@@ -800,6 +870,7 @@ export function createInstanceMaterials(shared: SharedUniforms) {
     vertexPars: BEVEL.pars,
     vertexMain: BEVEL.main,
     beginVertex: BEVEL.begin,
+    solid: true,
     fragmentPars: PIECE_FRAGMENT,
     fragmentReplace: [PIECE_TONE, PIECE_LIGHT],
   });
@@ -812,6 +883,7 @@ export function createInstanceMaterials(shared: SharedUniforms) {
     vertexPars: BEVEL.pars,
     vertexMain: BEVEL.main,
     beginVertex: BEVEL.begin,
+    solid: true,
   });
   // Difusor de una lámpara: encendido, casi blanco; apagado, gris como el plástico.
   const lamp = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -854,6 +926,7 @@ export function createInstanceMaterials(shared: SharedUniforms) {
     vertexPars: `${BEVEL.pars}\nattribute float aOpacity;\nvarying float vOpacity;`,
     vertexMain: joineryVertex(false),
     beginVertex: BEVEL.begin,
+    solid: true,
     fragmentPars: PIECE_FRAGMENT,
     fragmentReplace: [PIECE_TONE, PIECE_LIGHT],
   });
@@ -864,15 +937,177 @@ export function createInstanceMaterials(shared: SharedUniforms) {
     vertexPars: `${BEVEL.pars}\nattribute float aOpacity;\nvarying float vOpacity;`,
     vertexMain: joineryVertex(true),
     beginVertex: BEVEL.begin,
+    solid: true,
     fragmentPars: `${PIECE_FRAGMENT}\nvarying float vOpacity;`,
     fragmentReplace: [PIECE_OPACITY, PIECE_LIGHT],
   });
   for (const material of [lit, unlit, lamp, joinery]) settleSlivers(material);
+  for (const material of [lit, unlit, lamp]) mark(material, { ref: MARK.install, write: MARK.install });
+  behindInstall(joineryGhost);
   return { lit, unlit, lamp, glass, joinery, joineryGhost };
 }
 
 /** Cuánto se ve una hoja de puerta aclarada (1 = maciza). */
 export const DOOR_GHOST_OPACITY = 0.14;
+
+// ---------------------------------------------------------------------------
+// Muebles
+// ---------------------------------------------------------------------------
+
+/** Cuánto se ve un mueble por delante de un tubo o de un mecanismo. */
+const OVER_INSTALL_ALPHA = 0.36;
+
+export interface FurnitureMaterials {
+  /** Solo la profundidad: al aclararlos no se ven las tripas de cada mueble. */
+  depth: THREE.MeshBasicMaterial;
+  /** Donde no hay instalación. */
+  solid: THREE.MeshLambertMaterial;
+  /** Por delante de la instalación. */
+  over: THREE.MeshLambertMaterial;
+  glass: THREE.MeshStandardMaterial;
+}
+
+/** Sitio de cada vértice de un mueble: canto matado y lo que se estrecha por abajo. Es el mismo en todas las pasadas. */
+const FURNITURE_AT = `${BEVEL.begin}
+if ( position.y < 0.0 ) transformed.xz *= aOpacity;`;
+
+/** Lo que se vería reflejado en una habitación cualquiera mirando hacia ahí: suelo, pared y techo, más o menos borrosos. */
+const ROOM_SEEN = /* glsl */ `
+vec3 roomSeen( vec3 to, float blur ) {
+  vec3 wall = mix( vec3( 0.74, 0.755, 0.76 ), vec3( 0.88, 0.895, 0.9 ), smoothstep( -0.2, 0.5, to.y ) );
+  vec3 seen = mix( vec3( 0.66, 0.645, 0.62 ), wall, smoothstep( -0.23 - blur, -0.21 + blur, to.y ) );
+  return mix( seen, vec3( 0.98 ), smoothstep( 0.52 - blur, 0.545 + blur, to.y ) );
+}`;
+
+/** Muebles: `fade` es cuánto se ven (0–1). */
+export function createFurnitureMaterials(shared: SharedUniforms, fade: { value: number }): FurnitureMaterials {
+  // En los muebles, `aChannel` es el acabado (el orden de `FINISH`), `aOpacity` lo ancho que es por abajo y `aSymbol` la altura de su centro.
+  const make = (most: number) => {
+    const material = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true });
+    patch(material, shared, "furniture", {
+      floors: "single",
+      channel: false,
+      solid: true,
+      vertexPars: `${BEVEL.pars}
+attribute float aChannel;
+attribute float aOpacity;
+attribute float aSymbol;
+varying float vFinish;
+varying float vPieceY;
+varying float vPieceSide;
+varying vec3 vPieceAt;`,
+      vertexMain: `${BEVEL.main}
+  vFinish = aChannel;`,
+      // Lo que se estrecha por abajo tiene los costados inclinados.
+      beginNormal: `vec3 objectNormal = vec3( normal );
+objectNormal.y -= ( 1.0 - aOpacity ) * dot( normal.xz, position.xz ) * ( 1.0 - abs( normal.y ) );`,
+      beginVertex: `${FURNITURE_AT}
+vPieceY = aSymbol + dot( vec3( instanceMatrix[ 0 ].y, instanceMatrix[ 1 ].y, instanceMatrix[ 2 ].y ), transformed );
+vPieceSide = 1.0 - abs( normal.y );
+// La veta va a lo largo de la pieza; el resto es un número propio de cada una, para que no salgan calcadas.
+vec3 pieceMetres = transformed * pieceSize;
+vPieceAt = pieceSize.x >= max( pieceSize.y, pieceSize.z ) ? pieceMetres.xyz : ( pieceSize.y >= pieceSize.z ? pieceMetres.yxz : pieceMetres.zxy );
+vPieceAt += fract( instanceMatrix[ 3 ].xyz * 7.31 ) * 5.0;`,
+      fragmentPars: `${PIECE_FRAGMENT}
+${ROOM_SEEN}
+uniform float uFade;
+uniform float uMostAlpha;
+varying float vFinish;
+varying float vPieceY;
+varying float vPieceSide;
+varying vec3 vPieceAt;
+float pieceNoise( vec3 p ) {
+  return fract( sin( dot( floor( p ), vec3( 127.1, 311.7, 74.7 ) ) ) * 43758.5453 );
+}`,
+      fragmentReplace: [
+        [
+          "#include <color_fragment>",
+          `#include <color_fragment>
+  diffuseColor.a = min( uFade, uMostAlpha );
+  int finish = int( vFinish + 0.5 );
+  vec3 piecePixel = fwidth( vPieceAt );
+  if ( finish == 1 ) {
+    // Veta de la madera, que solo se ve de cerca.
+    float close = 1.0 - smoothstep( 0.0012, 0.006, max( piecePixel.y, piecePixel.z ) );
+    if ( close > 0.0 ) {
+      float ring = vPieceAt.y * 1.3 + vPieceAt.z + 0.012 * sin( vPieceAt.x * 4.2 + vPieceAt.z * 9.0 );
+      diffuseColor.rgb *= 1.0 + close * ( 0.05 * sin( ring * 210.0 ) + 0.035 * sin( ring * 523.0 + vPieceAt.x * 2.0 ) );
+    }
+  } else if ( finish == 2 ) {
+    // Trama de la tela.
+    float close = 1.0 - smoothstep( 0.0012, 0.004, max( piecePixel.x, max( piecePixel.y, piecePixel.z ) ) );
+    if ( close > 0.0 ) diffuseColor.rgb *= 1.0 + close * 0.1 * ( pieceNoise( vPieceAt * 260.0 ) - 0.5 );
+  }
+  // Más oscuro junto al suelo, que es donde menos luz llega.
+  diffuseColor.rgb *= vTone * ( 1.0 - 0.26 * vPieceSide * exp( - max( vPieceY, 0.0 ) * 7.0 ) );`,
+        ],
+        [
+          "#include <opaque_fragment>",
+          `if ( finish == 3 || finish == 4 || finish == 6 ) {
+    // Metal, brillo y espejo: reflejan una habitación inventada y la luz principal.
+    vec3 pieceEye = isOrthographic ? vec3( 0.0, 0.0, 1.0 ) : normalize( vViewPosition );
+    vec3 pieceBack = reflect( - pieceEye, normal );
+    vec3 seen = roomSeen( transformDirectionByInverseViewMatrix( pieceBack, viewMatrix ), finish == 3 ? 0.3 : finish == 4 ? 0.07 : 0.0 );
+    float rim = pow( 1.0 - saturate( dot( pieceEye, normal ) ), 5.0 );
+    if ( finish == 3 ) outgoingLight = mix( outgoingLight, diffuseColor.rgb * seen * 1.2, 0.5 );
+    else if ( finish == 4 ) outgoingLight = mix( outgoingLight, seen, 0.045 + 0.55 * rim );
+    else outgoingLight = diffuseColor.rgb * seen;
+#if NUM_DIR_LIGHTS > 0
+    float glint = pow( saturate( dot( pieceBack, directionalLights[ 0 ].direction ) ), finish == 3 ? 22.0 : 110.0 );
+    outgoingLight += glint * ( finish == 3 ? 0.22 : 0.5 );
+#endif
+  }
+  outgoingLight *= engineLight( vPieceLight.x, vPieceLight.y );
+  #include <opaque_fragment>`,
+        ],
+      ],
+      uniforms: { uFade: fade, uMostAlpha: { value: most } },
+    });
+    settleSlivers(material);
+    return material;
+  };
+  const depth = new THREE.MeshBasicMaterial({ transparent: true, colorWrite: false });
+  patch(depth, shared, "furniture-depth", {
+    floors: "single",
+    channel: false,
+    solid: true,
+    vertexPars: `${BEVEL.pars}\nattribute float aOpacity;`,
+    beginVertex: FURNITURE_AT,
+    bareFragment: true,
+  });
+  // Un pelo más atrás que las otras dos, para que lo de delante pase siempre.
+  settleSlivers(depth);
+  depth.polygonOffsetFactor = 0.3;
+  depth.polygonOffsetUnits = 2;
+  const solid = make(1);
+  mark(solid, { look: MARK.install, ref: 0 });
+  const over = make(OVER_INSTALL_ALPHA);
+  mark(over, { look: MARK.install | MARK.done, ref: MARK.install, write: MARK.done, flip: true });
+  const glass = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.08, metalness: 0, transparent: true, depthWrite: false });
+  patch(glass, shared, "furniture-glass", {
+    floors: "single",
+    channel: false,
+    solid: true,
+    vertexPars: `${BEVEL.pars}\nattribute float aOpacity;\nvarying float vOpacity;`,
+    vertexMain: `${BEVEL.main}\n  vOpacity = aOpacity;`,
+    beginVertex: BEVEL.begin,
+    fragmentPars: `${PIECE_FRAGMENT}\nuniform float uFade;\nvarying float vOpacity;`,
+    fragmentReplace: [["#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a = vOpacity * uFade;"], PIECE_LIGHT],
+    uniforms: { uFade: fade },
+  });
+  behindInstall(glass);
+  const materials = { depth, solid, over, glass };
+  setFurnitureFaded(materials, false);
+  return materials;
+}
+
+/**
+ * Macizos, la profundidad se adelanta solo donde van por delante de la
+ * instalación; aclarados, en todas partes (menos bajo los símbolos).
+ */
+export function setFurnitureFaded(materials: FurnitureMaterials, faded: boolean) {
+  mark(materials.depth, faded ? { look: MARK.done, ref: 0 } : { look: MARK.install | MARK.done, ref: MARK.install });
+}
 
 // ---------------------------------------------------------------------------
 // Tubos y conductores
@@ -1003,6 +1238,9 @@ diffuseColor.a *= mix( 1.0, glassAlpha, conduitReveal ) * backFade * vFade;
     shader.uniforms.uRingPitch = { value: RING_PITCH_M };
   };
   settleSlivers(material);
+  // Lo resaltado se pinta primero y los demás tubos se apartan: así queda siempre por encima.
+  if (pass === 1) mark(material, { ref: MARK.install | MARK.chosen, write: MARK.install | MARK.chosen });
+  else mark(material, { look: MARK.chosen, ref: MARK.install, write: MARK.install });
   return material;
 }
 
@@ -1043,6 +1281,7 @@ vec3 transformed = position + normal * engineC1.w * wireShown;`,
     ],
   });
   settleSlivers(material);
+  mark(material, { ref: MARK.install, write: MARK.install });
   return material;
 }
 
@@ -1087,8 +1326,8 @@ export const SYMBOL_LIFT_M = { floor: 4, building: 0.18 };
  * imagen con todos los símbolos (`drawSymbolAtlas`). Una sola llamada de
  * dibujo para todos; ocultar un tipo es cambiar un número de `uSymbolShown`.
  */
-export function createDotsMaterial(shared: SharedUniforms, atlas: THREE.Texture | null): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+export function createDotsMaterial(shared: SharedUniforms, atlas: THREE.Texture | null): { paint: THREE.ShaderMaterial; hold: THREE.ShaderMaterial } {
+  const paint = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     premultipliedAlpha: true,
@@ -1154,6 +1393,24 @@ void main() {
   gl_FragColor.rgb *= gl_FragColor.a;
 }`,
   });
+  // Antes de los muebles, cada símbolo guarda su sitio: ahí no se pinta ninguno.
+  const hold = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    colorWrite: false,
+    uniforms: paint.uniforms,
+    vertexShader: paint.vertexShader,
+    fragmentShader: /* glsl */ `
+uniform sampler2D uAtlas;
+varying vec2 vCell;
+varying float vAlpha;
+void main() {
+  if ( vAlpha * texture2D( uAtlas, ( vCell + gl_PointCoord ) / vec2( ${ATLAS_COLUMNS}.0, ${ATLAS_ROWS}.0 ), -0.7 ).a < 0.5 ) discard;
+  gl_FragColor = vec4( 1.0 );
+}`,
+  });
+  mark(hold, { ref: MARK.install | MARK.done, write: MARK.install | MARK.done });
+  return { paint, hold };
 }
 
 /** Imagen de los símbolos para el 3D: se dibuja una vez en un lienzo. */
@@ -1176,7 +1433,7 @@ export function createSymbolAtlas(draw: (canvas: HTMLCanvasElement) => boolean):
 const HALO_M = 0.85;
 
 export function createHaloMaterial(shared: SharedUniforms): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+  const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     uniforms: {
@@ -1220,4 +1477,6 @@ void main() {
   #include <colorspace_fragment>
 }`,
   });
+  behindInstall(material);
+  return material;
 }

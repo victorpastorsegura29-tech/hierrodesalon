@@ -21,6 +21,7 @@
 // fusibles (GUÍA-BT-22) y límites con transformador propio (ITC-BT-19). El mismo día, para las calculadoras nuevas:
 // puesta a tierra (ITC-BT-18, GUÍA-BT-18 y GUÍA-BT-26), condensadores (ITC-BT-43 y 48) y precio de la reactiva en
 // 2026 (CNMC), y canalizaciones y fibra de la ICT (RD 346/2011, Anexos II y III).
+// Y el ancho del volumen 2 de los baños (ITC-BT-27), para colocar la bañera y la ducha del modelo 3D.
 export const NORMATIVE_VERSION = "0.7.0-revision-parcial";
 
 /**

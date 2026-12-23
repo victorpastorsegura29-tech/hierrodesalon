@@ -44,6 +44,8 @@ export interface ViewState {
   cutMax: number;
   /** `true` de noche, con las lámparas encendidas. Mientras no se elija, sigue al tema de la web. */
   night: boolean;
+  /** Muebles y aparatos de ejemplo (no salen del plano). Se recuerda en el dispositivo. */
+  furniture: boolean;
 }
 
 /** Órdenes que entiende el visor 3D montado. */
@@ -52,6 +54,7 @@ export interface ViewCommands {
   setDisplay: (display: DisplayMode) => void;
   setCut: (height: number | null) => void;
   setNight: (night: boolean) => void;
+  setFurniture: (furniture: boolean) => void;
 }
 
 /**
@@ -69,11 +72,14 @@ export interface PlanLink {
 type Listener = () => void;
 
 const listeners = new Set<Listener>();
-let state: ViewState = { view: "perspective", display: "normal", cut: null, cutFloor: "", cutMax: 2.5, night: false };
+let state: ViewState = { view: "perspective", display: "normal", cut: null, cutFloor: "", cutMax: 2.5, night: false, furniture: true };
 let commands: ViewCommands | null = null;
 let cube: HTMLElement | null = null;
 let planLink: PlanLink | null = null;
 let nightChosen = false;
+let furnitureRead = false;
+/** Donde se recuerda si se han quitado los muebles. */
+const FURNITURE_KEY = "instalacalc-visor-muebles";
 
 export const viewStore = {
   subscribe(listener: Listener): () => void {
@@ -94,6 +100,14 @@ export const viewStore = {
   /** El visor 3D se conecta al montarse y se desconecta al desmontarse. */
   connect(next: ViewCommands | null) {
     commands = next;
+    if (next && !furnitureRead) {
+      furnitureRead = true;
+      try {
+        if (window.localStorage.getItem(FURNITURE_KEY) === "no") viewStore.set({ furniture: false });
+      } catch {
+        // Sin acceso a lo guardado: con muebles.
+      }
+    }
   },
   setView(view: ViewName) {
     if (commands) commands.setView(view);
@@ -111,6 +125,15 @@ export const viewStore = {
     nightChosen = true;
     if (commands) commands.setNight(night);
     else viewStore.set({ night });
+  },
+  setFurniture(furniture: boolean) {
+    try {
+      window.localStorage.setItem(FURNITURE_KEY, furniture ? "si" : "no");
+    } catch {
+      // Sin sitio o sin permiso para guardar: vale mientras la página está abierta.
+    }
+    if (commands) commands.setFurniture(furniture);
+    else viewStore.set({ furniture });
   },
   /** Si se ha elegido a mano entre día y noche (si no, manda el tema de la web). */
   nightChosen(): boolean {

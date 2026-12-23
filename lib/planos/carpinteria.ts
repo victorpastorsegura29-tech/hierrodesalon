@@ -7,7 +7,7 @@
 
 import type { PlanAnalysis } from "./analizar";
 import type { Segment } from "./aplanar";
-import type { RoomType } from "./clasificar";
+import { normalizeName, type RoomType } from "./clasificar";
 import type { Point2 } from "./dxf";
 import type { FloorMap } from "./estancias";
 
@@ -33,6 +33,10 @@ const SILL_DEFAULT_M = 0.95;
 const BALCONY_LIVING_M = 1.5;
 /** Y en cualquier otra estancia seca, a partir de este ancho. */
 const BALCONY_ANY_M = 2.1;
+/** Estancias donde se guarda el coche. */
+export const GARAGE_NAME = /\b(garaje\w*|garage\w*|cochera\w*|parking)\b/;
+/** En ellas, un hueco de fachada sin hoja al menos así de ancho lleva una puerta seccional, no una cristalera. */
+const GARAGE_DOOR_M = 1.9;
 /** Un hueco más estrecho que esto no se dibuja con carpintería. */
 const MIN_WIDTH_M = 0.35;
 /** Dos cierres paralelos a menos de esto son las dos caras del mismo muro. */
@@ -48,10 +52,11 @@ const THIN_WALL_M = 0.05;
  *  - `door`: hueco con hoja; `entrance` dice si da a la calle.
  *  - `window`: hueco de fachada con antepecho.
  *  - `balcony`: hueco de fachada acristalado hasta el suelo.
+ *  - `garage`: hueco de fachada de un garaje, con su puerta seccional.
  *  - `passage`: hueco interior sin hoja, con dintel.
  *  - `open`: hueco interior ancho, abierto hasta el techo.
  */
-export type OpeningKind = "door" | "window" | "balcony" | "passage" | "open";
+export type OpeningKind = "door" | "window" | "balcony" | "garage" | "passage" | "open";
 
 export interface Opening {
   kind: OpeningKind;
@@ -199,6 +204,7 @@ export function findOpenings(analysis: Pick<PlanAnalysis, "floor" | "geometry" |
   const ceilingM = analysis.options.ceilingHeightM;
   const lintelM = lintelHeight(ceilingM);
   const typeOf = new Map(analysis.rooms.map((room) => [room.id, room.type]));
+  const garages = new Set(analysis.rooms.filter((room) => GARAGE_NAME.test([room.name, ...room.labels.map((label) => label.text)].map(normalizeName).join(" "))).map((room) => room.id));
   const openings: Opening[] = [];
   for (const group of groupClosures(closures)) {
     const acrosses = group.members.map((item) => item.across);
@@ -252,6 +258,7 @@ export function findOpenings(analysis: Pick<PlanAnalysis, "floor" | "geometry" |
     let sillM = 0;
     let topM = lintelM;
     if (leaves.length > 0) kind = "door";
+    else if (facade && garages.has(rooms[0]) && widthM >= GARAGE_DOOR_M) kind = "garage";
     else if (facade) {
       sillM = sillOf(type, widthM, lintelM);
       kind = sillM > 0 ? "window" : "balcony";

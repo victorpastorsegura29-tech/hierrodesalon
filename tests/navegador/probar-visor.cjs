@@ -127,6 +127,16 @@ class Viewer {
     return false;
   }
 
+  /** Espera a que un dato del visor valga lo que se dice (los muebles, por ejemplo, llegan un poco después). */
+  async until(name, value, maxMs = 8000) {
+    const start = Date.now();
+    while (Date.now() - start < maxMs) {
+      if (((await this.data(name)) ?? "") === value) return true;
+      await this.page.waitForTimeout(60);
+    }
+    return false;
+  }
+
   /** Espera a que el visor haya pintado al menos dos imágenes más. */
   async frames(count = 2) {
     await this.page.evaluate(
@@ -411,6 +421,7 @@ async function dwellingDesktop(page) {
       await viewer.settle();
       const after = await viewer.camera();
       check("Doble clic sobre un tubo: lo elige y se acerca", (await viewer.data("selected")) !== "" && moved(after, before) > 0.3, await viewer.data("selected"));
+      check("Con algo elegido, los muebles se aclaran", await viewer.until("furniture", "faint"), (await viewer.data("furniture")) || "sin muebles");
       await viewer.key("Escape");
       await viewer.frames(2);
       check("Esc suelta lo elegido", ((await viewer.data("selected")) ?? "") === "");
@@ -473,6 +484,22 @@ async function dwellingDesktop(page) {
   await viewer.key("1");
   await viewer.key("Home");
   await viewer.settle();
+
+  // Muebles de ejemplo: salen con su nota, se quitan y se ponen con su botón, y no molestan al enseñar solo la instalación.
+  {
+    const toggle = card.getByRole("button", { name: "Muebles", exact: true });
+    const note = viewer.root.getByText("Muebles de ejemplo: no salen del plano");
+    check("La vivienda sale amueblada, con su nota", (await viewer.until("furniture", "on")) && (await note.isVisible()) && (await toggle.getAttribute("aria-pressed")) === "true");
+    await toggle.click();
+    check("«Muebles» los quita, y la nota también", (await viewer.until("furniture", "")) && !(await note.isVisible()) && (await toggle.getAttribute("aria-pressed")) === "false");
+    check("Y se acuerda para la próxima vez", (await page_.evaluate(() => localStorage.getItem("instalacalc-visor-muebles"))) === "no");
+    await toggle.click();
+    check("Otra vez, y vuelven", await viewer.until("furniture", "on"));
+    await card.getByRole("button", { name: "Solo instalación" }).click();
+    check("En «Solo instalación» no hay muebles", await viewer.until("furniture", ""));
+    await card.getByRole("button", { name: "Normal", exact: true }).click();
+    await viewer.until("furniture", "on");
+  }
 
   // De noche, con las lámparas encendidas, y un interruptor que apaga las de su estancia.
   {
@@ -575,9 +602,11 @@ async function buildingDesktop(page) {
   await viewer.root.locator("button", { hasText: "Planta 1ª" }).first().click();
   await viewer.settle();
   check("Tocar el rótulo de una planta la deja sola", (await viewer.data("floors")) === "1");
+  check("Una planta sola sale amueblada", await viewer.until("furniture", "on"), (await viewer.data("furniture")) || "sin muebles");
   await card.getByRole("button", { name: "Volver al edificio" }).click();
   await viewer.settle();
   check("«Volver al edificio»", (await viewer.data("floors")) === "4");
+  check("Con todas las plantas a la vista no hay muebles", await viewer.until("furniture", ""));
 
   // Corte en la planta de arriba y, separadas, en cada planta.
   await card.getByRole("button", { name: "Corte", exact: true }).click();
@@ -927,6 +956,13 @@ async function dwellingMobile(page, cdp) {
     await page.getByRole("menuitemcheckbox", { name: "De noche" }).tap();
     await page.waitForTimeout(900);
     check("El menú del móvil pone la noche y la quita", night === "true" && (await viewer.data("night")) === "false" && (await page.getByRole("menu").count()) === 0);
+    await viewer.until("furniture", "on");
+    await page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first().tap();
+    await page.getByRole("menuitemcheckbox", { name: "Muebles" }).tap();
+    const bare = await viewer.until("furniture", "");
+    await page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first().tap();
+    await page.getByRole("menuitemcheckbox", { name: "Muebles" }).tap();
+    check("El menú del móvil quita los muebles y los pone", bare && (await viewer.until("furniture", "on")));
     await viewer.key("Home");
     await viewer.settle();
   }

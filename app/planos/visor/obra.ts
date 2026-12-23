@@ -51,6 +51,7 @@ const METAL = "#c3c8d0";
 const METAL_DARK = "#6b7280";
 const WINDOW_FRAME = "#e7eaec";
 const SILL_STONE = "#d8dcd9";
+const GARAGE_PANEL = "#c6ccce";
 
 const DOOR_LEAF_M = 0.04;
 const HANDLE_HEIGHT_M = 1.05;
@@ -573,6 +574,24 @@ function addWindow(work: FloorWork, instances: InstanceSet, opening: Opening) {
   }
 }
 
+/** Puerta seccional de un garaje: guías, cuatro paneles con su nervio y el tirador. */
+function addGarageDoor(work: FloorWork, instances: InstanceSet, opening: Opening) {
+  const group = openingAssembly(work, instances, opening, opening.rooms[0], 1);
+  const p = WINDOW_PROFILE_M;
+  const [wide, tall] = [opening.widthM - 2 * p, opening.topM - p];
+  for (const end of [-1, 1]) group.put("joinery", end * (opening.widthM / 2 - p / 2), opening.topM / 2, 0, p, opening.topM, WINDOW_DEPTH_M, WINDOW_FRAME, { bevel: 0.004 });
+  group.put("joinery", 0, opening.topM - p / 2, 0, wide, p, WINDOW_DEPTH_M, WINDOW_FRAME, { bevel: 0.004 });
+  const panels = 4;
+  const each = tall / panels;
+  for (let i = 0; i < panels; i++) {
+    const y = each * (i + 0.5);
+    group.put("joinery", 0, y, 0, wide, each - 0.004, 0.04, GARAGE_PANEL, { bevel: 0.006 });
+    if (work.detailed) for (const side of [-1, 1]) for (const at of [-1, 1]) group.put("joinery", 0, y + at * each * 0.17, side * 0.021, wide - 0.004, 0.012, 0.006, GARAGE_PANEL, { bevel: 0.002 });
+  }
+  group.put("joinery", 0, 0.012, 0, wide, 0.024, 0.044, METAL_DARK, { bevel: 0.004 });
+  for (const side of [-1, 1]) group.put("joinery", 0, each * 1.12, side * 0.036, 0.16, 0.022, 0.03, METAL, { bevel: 0.006 });
+}
+
 /** Marco de una puerta: dos jambas y el cabecero, con su tapajuntas. */
 function addDoorFrame(work: FloorWork, instances: InstanceSet, opening: Opening, entrance: boolean) {
   const room = opening.rooms[0] || opening.rooms[1];
@@ -593,6 +612,7 @@ export function buildJoinery(work: FloorWork, instances: InstanceSet): Float32Ar
   const entranceLeaves = new Set<number>();
   for (const opening of scene.openings) {
     if (opening.kind === "window" || opening.kind === "balcony") addWindow(work, instances, opening);
+    else if (opening.kind === "garage") addGarageDoor(work, instances, opening);
     else if (opening.kind === "door") {
       const entrance = opening.facade || isEntrance({ x: (opening.a.x + opening.b.x) / 2, y: (opening.a.y + opening.b.y) / 2 });
       if (entrance) for (const leaf of opening.leaves) entranceLeaves.add(leaf.index);
@@ -682,9 +702,10 @@ export function buildGlass(work: FloorWork): MeshChunk {
     pane({ x: opening.a.x + u.x * inset, y: opening.a.y + u.y * inset }, { x: opening.b.x - u.x * inset, y: opening.b.y - u.y * inset }, low, opening.topM - inset);
   }
   // Vidrios que no han dado una ventana reconocible: como siempre, hasta el suelo.
+  const closed = scene.openings.filter((opening) => opening.kind === "garage" || windows.includes(opening));
   for (const panel of scene.glass) {
     const middle = middleOf(panel);
-    const known = windows.some((opening) => Math.hypot((opening.a.x + opening.b.x) / 2 - middle.x, (opening.a.y + opening.b.y) / 2 - middle.y) < 0.35);
+    const known = closed.some((opening) => Math.hypot((opening.a.x + opening.b.x) / 2 - middle.x, (opening.a.y + opening.b.y) / 2 - middle.y) < 0.35);
     if (!known) pane(panel.a, panel.b, 0, panel.toM);
   }
   return { count, attributes: { position: positions.done(), aPane: panes.done(), aFloor: floors.done() }, index: index.done() };

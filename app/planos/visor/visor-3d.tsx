@@ -64,6 +64,7 @@ export default function Visor3D(props: Visor3DProps) {
   const scaleTextRef = useRef<HTMLSpanElement>(null);
   const placeRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
+  const furnitureNoteRef = useRef<HTMLParagraphElement>(null);
   const mounted = useRef(false);
 
   // Lo último que ha pedido la página, para los avisos del motor.
@@ -78,7 +79,7 @@ export default function Visor3D(props: Visor3DProps) {
     const host = hostRef.current;
     if (!root || !host) return;
     const engine = getEngine();
-    const dom: VisorDom = { root, host, scaleBar: scaleBarRef.current, scaleText: scaleTextRef.current, place: placeRef.current, tip: tipRef.current };
+    const dom: VisorDom = { root, host, scaleBar: scaleBarRef.current, scaleText: scaleTextRef.current, place: placeRef.current, tip: tipRef.current, furnitureNote: furnitureNoteRef.current };
     const events: VisorEvents = {
       onSelect: (selection) => latest.current.onSelect(selection),
       onSelectUnit: (key) => latest.current.onSelectUnit(key),
@@ -134,6 +135,9 @@ export default function Visor3D(props: Visor3DProps) {
           <div ref={scaleBarRef} className="h-1.5 border-x-2 border-b-2 border-foreground" style={{ width: 0 }} />
           <span ref={scaleTextRef} className="font-mono text-xs leading-none font-medium text-foreground" />
         </div>
+        <p ref={furnitureNoteRef} className="rounded-control bg-card/85 px-2 py-1 text-xs leading-none text-muted-foreground shadow-card" style={{ display: "none" }}>
+          Muebles de ejemplo: no salen del plano
+        </p>
       </div>
       {/* Ficha breve de lo que hay bajo el cursor. */}
       <div ref={tipRef} className="pointer-events-none absolute top-0 left-0 z-[3] max-w-64 rounded-control bg-foreground px-2.5 py-1.5 text-background shadow-raised" style={{ display: "none" }}>
