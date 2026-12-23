@@ -42,7 +42,7 @@ export default function CuadroPage() {
     <div className="mx-auto max-w-6xl px-4 pt-4 pb-20 sm:px-6 sm:pt-8 lg:pt-12">
       <ToolStructuredData name={title} description={description} path={path} breadcrumbs={[{ href: "/", label: "Inicio" }, { label: "Cuadro eléctrico" }]} />
       <header className="max-w-3xl">
-        <h1 className="text-[1.5rem] sm:text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">{title}</h1>
+        <h1 className="text-[1.5rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">{title}</h1>
         <div className="max-sm:hidden">{about}</div>
       </header>
       <CuadroApp />
