@@ -423,7 +423,8 @@ export function sectionCaps(scene: PlanScene): SectionCap[] {
   return caps;
 }
 
-export function buildWalls(work: FloorWork): MeshChunk {
+/** `copies`: contorno de la planta (en su plano), si se repite: sus copias se levantan solo con los muros de fuera. */
+export function buildWalls(work: FloorWork, copies: readonly Segment[] = []): MeshChunk {
   const { scene, bake } = work;
   const mesh = new WallMesh(work.floorIndex);
   const levels = levelsOf(scene, work.detailed);
@@ -475,6 +476,8 @@ export function buildWalls(work: FloorWork): MeshChunk {
       previous = ids;
     }
   }
+  const { repeat, heightM } = work.floor;
+  for (let copy = 1; copy < repeat; copy++) for (const { a, b } of copies) raise(work, mesh, [], a, b, -1, copy * heightM, copy * heightM + scene.ceilingM, { kind: NO_ROOM });
   return mesh.done();
 }
 

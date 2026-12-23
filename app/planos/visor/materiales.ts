@@ -122,7 +122,7 @@ float engineMetersPerPixel( float depth ) {
 `;
 
 /** Si las lámparas de una estancia están encendidas (la estancia 0 es ninguna: siempre). */
-const LAMP_STATE = /* glsl */ `
+export const LAMP_STATE = /* glsl */ `
 uniform sampler2D uRoomTable;
 float engineLamps( float room, float floorIndex ) {
   if ( room < 0.5 ) return 1.0;
@@ -214,6 +214,11 @@ float engineStep = ${pixels.toFixed(2)} * engineMetersPerPixel( 1.0 );
 if ( projectionMatrix[ 2 ][ 3 ] == 0.0 ) mvPosition.z += engineStep;
 else mvPosition.xyz *= 1.0 - engineStep;`;
 
+/** Lo mismo con los metros que diga una variable de GLSL. */
+const nearerStep = (metres: string) => `mvPosition = viewMatrix * engineWorld;
+if ( projectionMatrix[ 2 ][ 3 ] == 0.0 ) mvPosition.z += ${metres};
+else mvPosition.xyz *= 1.0 - min( ${metres} / max( length( mvPosition.xyz ), 0.0001 ), 0.45 );`;
+
 const FRAGMENT_PARS = /* glsl */ `
 uniform float uInterior;
 uniform float uXray;
@@ -237,6 +242,8 @@ interface PatchOptions {
   vertexMain?: string;
   /** Píxeles que se acerca a la cámara (sin moverse en pantalla), para las rayas que van justo encima de una cara. */
   forward?: number;
+  /** Variable de `vertexMain` con los metros que se acerca a la cámara (sin moverse en pantalla), para lo que tiene que tapar lo que lleva pegado detrás. */
+  nearer?: string;
   /** Sustituye a begin_vertex (si hace falta otro `transformed`). */
   beginVertex?: string;
   /** Sustituye a beginnormal_vertex (si hace falta otro `objectNormal`). */
@@ -263,15 +270,22 @@ function settleSlivers(material: THREE.Material) {
   material.polygonOffsetUnits = 0;
 }
 
+/** Paso al espacio de la cámara: con el corte aplanado o vacío y, si hace falta, un poco más cerca. */
+function projectVertex({ solid, forward, nearer }: PatchOptions): string {
+  const project = solid ? flattened(PROJECT) : PROJECT;
+  const step = forward ? forwardStep(forward) : nearer ? nearerStep(nearer) : "";
+  return step ? project.replace("mvPosition = viewMatrix * engineWorld;", step) : project;
+}
+
 /** Pone el código común (plantas, canales, corte) en un material de three.js. */
-function patch(material: THREE.Material, shared: SharedUniforms, key: string, options: PatchOptions) {
+export function patch(material: THREE.Material, shared: SharedUniforms, key: string, options: PatchOptions) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared, options.uniforms ?? {});
     const attributes = [options.floors === "single" ? "attribute float aFloor;" : "attribute float aFloors;", options.channel ? "attribute float aChannel;" : "", options.symbol ? "attribute float aSymbol;" : ""].join("\n");
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${VERTEX_PARS}\n${attributes}\n${options.vertexPars ?? ""}`)
       .replace("void main() {", `void main() {\n${options.floors === "single" ? FLOOR_SINGLE : FLOOR_PAIR}\n${options.channel ? CHANNEL : ""}\n${options.symbol ? SYMBOL : ""}\n  engineShow *= ${options.channel ? "1.0" : "uStructure"};\n${options.vertexMain ?? ""}`)
-      .replace("#include <project_vertex>", options.forward ? PROJECT.replace("mvPosition = viewMatrix * engineWorld;", forwardStep(options.forward)) : options.solid ? flattened(PROJECT) : PROJECT);
+      .replace("#include <project_vertex>", projectVertex(options));
     if (options.beginNormal) shader.vertexShader = shader.vertexShader.replace("#include <beginnormal_vertex>", options.beginNormal);
     if (options.beginVertex) shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", options.beginVertex);
     if (options.bareFragment) {

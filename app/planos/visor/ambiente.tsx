@@ -1,11 +1,12 @@
 "use client";
 
-// Lo que cambia el ambiente del modelo 3D: de noche y los muebles. Como la barra de
-// vistas, no carga el visor: habla con él a través de `viewStore`. En el móvil
-// va recogido en un menú, para no quitarle sitio al modelo.
+// Lo que cambia el ambiente del modelo 3D: de noche, los muebles y, con un
+// edificio entero a la vista, su fachada. Como la barra de vistas, no carga el
+// visor: habla con él a través de `viewStore`. En el móvil va recogido en un
+// menú, para no quitarle sitio al modelo.
 
 import { useId, useSyncExternalStore, type ComponentType } from "react";
-import { Check, Ellipsis, Moon, Sofa } from "lucide-react";
+import { Building2, Check, Ellipsis, Moon, Sofa } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { viewStore } from "./estado";
 import { useMenu } from "./menu";
@@ -21,9 +22,12 @@ interface Tool {
 }
 
 function useTools(): Tool[] {
-  const { night, furniture } = useSyncExternalStore(viewStore.subscribe, viewStore.get, viewStore.get);
+  const { night, furniture, facade, block } = useSyncExternalStore(viewStore.subscribe, viewStore.get, viewStore.get);
   return [
-    { key: "furniture", label: "Muebles", Icon: Sofa, pressed: furniture, onPress: () => viewStore.setFurniture(!furniture) },
+    // Con varias plantas a la vez no se ponen muebles: su sitio lo ocupa la fachada.
+    block
+      ? { key: "facade", label: "Fachada", Icon: Building2, pressed: facade, onPress: () => viewStore.setFacade(!facade) }
+      : { key: "furniture", label: "Muebles", Icon: Sofa, pressed: furniture, onPress: () => viewStore.setFurniture(!furniture) },
     { key: "night", label: "De noche", Icon: Moon, pressed: night, onPress: () => viewStore.setNight(!night) },
   ];
 }

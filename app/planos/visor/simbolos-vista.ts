@@ -19,6 +19,9 @@ export interface SightFloor {
   base: number;
   lift: number;
   cutY: number;
+  /** Con la fachada puesta: sus paños si se ve por arriba, o `closed` si tiene otra planta encima y no se ve nada. */
+  front?: Float32Array | null;
+  closed?: boolean;
 }
 
 export interface Sight {
@@ -97,7 +100,8 @@ export class SymbolSight {
           const y = positions[i * 3 + 1] + (floor?.lift ?? 0);
           const z = positions[i * 3 + 2];
           const [ex, ey, ez] = sight.ortho ? [x - sight.forward.x * 500, y - sight.forward.y * 500, z - sight.forward.z * 500] : [sight.eye.x, sight.eye.y, sight.eye.z];
-          this.goal[index] = floor?.faces && hiddenByWalls(floor.faces, floor.base, floor.cutY, sight.interior, ex, ey, ez, x, y, z) ? 0 : 1;
+          const behind = (faces: Float32Array | null | undefined) => !!faces && hiddenByWalls(faces, floor.base, floor.cutY, sight.interior, ex, ey, ez, x, y, z);
+          this.goal[index] = floor?.closed || behind(floor?.faces) || behind(floor?.front) ? 0 : 1;
         }
         const goal = this.goal[index];
         if (seen[index] === goal) continue;

@@ -16,6 +16,7 @@ import type { BuildingAnalysis, BuildingFloor } from "@/lib/planos/edificio";
 import type { StreetLevel } from "@/lib/planos/carpinteria";
 import { buildPlanScene, roomIdAt, type PlanScene, type PointScene } from "@/lib/planos/escena";
 import type { Point2 } from "@/lib/planos/dxf";
+import { storeyShape, type StoreyShape } from "@/lib/planos/envolvente";
 import { LightBake, type LightMap } from "@/lib/planos/luz";
 import type { TelecomCable, TelecomOutlet } from "@/lib/planos/teleco";
 import { circuitColor, LINK_COLORS, pointColor, TELECOM_COLORS } from "../colores";
@@ -23,6 +24,7 @@ import { SYMBOL_INDEX, symbolOfOutlet, symbolOfPoint, type SymbolKey } from "../
 import { buildFurniture, type FloorFurniture } from "./amueblar";
 import { addCabinet, addMechanism, PIECE_COLORS, type CabinetKind } from "./mecanismos";
 import { packOutline, signedOutline } from "./contorno";
+import { buildFacade, buildShell, type FloorFacade, type FloorShell, type ShellPlacer, type ShellWork } from "./fachada";
 import { buildGlass, buildJoinery, buildLines, buildWalls, facesData, type FloorWork } from "./obra";
 import { Floats, InstanceSet, roomSlot, type InstanceChunk, type InstanceKind, type MeshChunk } from "./piezas";
 import { buildTubes, PART_CODE, type TubeSegment } from "./tubos";
@@ -100,6 +102,8 @@ export interface FloorBase {
   lines: MeshChunk;
   /** Atributos: position, aPane (0 abajo, 1 arriba), aFloor. */
   glass: MeshChunk;
+  /** Forjado, petos y acera (en un edificio). */
+  shell: FloorShell | null;
   instances: Partial<Record<InstanceKind, InstanceChunk>>;
   /** Hojas de puerta: ax, az, bx, bz, toM por hoja (en el mundo; alturas desde el suelo de la planta). */
   doors: Float32Array;
@@ -189,8 +193,7 @@ const LIGHT_TEXEL_M = { dwelling: 0.08, building: 0.14 };
 const SYMBOL_PX = 23;
 const SYMBOL_PANEL_PX = 27;
 const SYMBOL_COMMON_PX = 29;
-/** Forjado y piezas comunes del edificio. */
-const SLAB_DRAW_M = 0.18;
+/** Piezas comunes del edificio. */
 const LINK_INSET_M = 0.12;
 const INDIVIDUAL_RADIUS_M = 0.016;
 const GENERAL_RADIUS_M = 0.045;
@@ -267,17 +270,21 @@ export function placerOf(floor: BuildingFloor, frame: BuildingFrame): Placer {
   };
 }
 
+/** Una planta a esta altura es la que pisa la calle. */
+const STREET_M = 0.01;
+
 /** Entradas y estancias de los locales que dan a la calle en una planta (solo en la planta baja). */
 function streetLevelOf(building: BuildingAnalysis, floor: BuildingFloor): StreetLevel | undefined {
-  if (Math.abs(floor.elevationM) > 0.01) return undefined;
+  if (Math.abs(floor.elevationM) > STREET_M) return undefined;
   const shops = building.units.filter((unit) => unit.type === "premises").flatMap((unit) => unit.parts.filter((part) => part.floorKey === floor.key));
   return { shopDoors: shops.flatMap((part) => part.entrance ?? []), shopRooms: shops.flatMap((part) => part.rooms) };
 }
 
-/** Escenas de dibujo de cada planta y su luz, ya preparadas. */
+/** Escenas de dibujo de cada planta, su luz y su envolvente, ya preparadas. */
 export class SceneCache {
   private scenes = new Map<string, PlanScene>();
   private lights = new Map<string, LightBake>();
+  private shapes = new Map<string, StoreyShape>();
   constructor(private building: BuildingAnalysis) {}
   of(floor: BuildingFloor): PlanScene {
     let scene = this.scenes.get(floor.key);
@@ -295,6 +302,16 @@ export class SceneCache {
       this.lights.set(floor.key, light);
     }
     return light;
+  }
+  shapeOf(floor: BuildingFloor): StoreyShape {
+    let shape = this.shapes.get(floor.key);
+    if (!shape) {
+      const { floors } = this.building;
+      const below = floors[floors.indexOf(floor) - 1];
+      shape = storeyShape({ floor, scene: this.of(floor) }, below ? { floor: below, scene: this.of(below) } : null, floor.elevationM <= STREET_M);
+      this.shapes.set(floor.key, shape);
+    }
+    return shape;
   }
 }
 
@@ -611,6 +628,14 @@ function entrancesOf(building: BuildingAnalysis, floor: BuildingFloor): Segment[
   return entrances;
 }
 
+/** Lo que hace falta para levantar la envolvente de una planta. */
+export function shellWork(building: BuildingAnalysis, floorIndex: number, frame: BuildingFrame, scenes: SceneCache): ShellWork {
+  const floor = building.floors[floorIndex];
+  const scene = scenes.of(floor);
+  const place: ShellPlacer = { x: (x) => x - frame.originX, z: (y) => -(y - frame.originY), y: placerOf(floor, frame).y };
+  return { floor, floorIndex, scene, place, shape: scenes.shapeOf(floor), copyShape: floor.repeat > 1 ? storeyShape({ floor, scene }, { floor, scene }, false) : null };
+}
+
 function buildBase(building: BuildingAnalysis, floorIndex: number, frame: BuildingFrame, scenes: SceneCache): FloorBase {
   const floor = building.floors[floorIndex];
   const scene = scenes.of(floor);
@@ -620,19 +645,10 @@ function buildBase(building: BuildingAnalysis, floorIndex: number, frame: Buildi
   const instances = new InstanceSet();
   const doors = buildJoinery(work, instances);
 
-  // ----- Forjado y copias de la planta tipo -----
   const bounds = { minX: place.x(scene.bounds.minX), maxX: place.x(scene.bounds.maxX), minZ: place.z(scene.bounds.maxY), maxZ: place.z(scene.bounds.minY) };
-  if (!building.single) {
-    const width = bounds.maxX - bounds.minX;
-    const depth = bounds.maxZ - bounds.minZ;
-    const cx = (bounds.minX + bounds.maxX) / 2;
-    const cz = (bounds.minZ + bounds.maxZ) / 2;
-    // El color del canto lo pone el tema (canal −2).
-    instances.of("litBox").add(cx, place.y(-SLAB_DRAW_M / 2 - 0.002), cz, 0, width, SLAB_DRAW_M, depth, floorIndex, { color: PIECE_COLORS.meters, channel: -2, bevel: 0.02 });
-    for (let copy = 1; copy < floor.repeat; copy++) {
-      instances.of("glassBox").add(cx, place.y(copy * floor.heightM + floor.clearHeightM / 2), cz, 0, width, floor.clearHeightM, depth, floorIndex, { color: PIECE_COLORS.meters, channel: -3, opacity: 0.14 });
-    }
-  }
+  // Contorno de la planta, en su plano: con él se levantan las copias de una que se repite.
+  const inPlan = ({ x, y }: Point2): Point2 => ({ x: x - floor.offset.x, y: y - floor.offset.y });
+  const copies = floor.repeat > 1 ? scenes.shapeOf(floor).covered.flatMap((ring) => ring.map((a, i) => ({ a: inPlan(a), b: inPlan(ring[(i + 1) % ring.length]) }))) : [];
 
   return {
     floorIndex,
@@ -642,9 +658,10 @@ function buildBase(building: BuildingAnalysis, floorIndex: number, frame: Buildi
     bounds,
     surface: buildSurface(floor, scene, place),
     light: bake.map(building.single ? LIGHT_TEXEL_M.dwelling : LIGHT_TEXEL_M.building),
-    walls: buildWalls(work),
+    walls: buildWalls(work, copies),
     lines: buildLines(work),
     glass: buildGlass(work),
+    shell: building.single ? null : buildShell(shellWork(building, floorIndex, frame, scenes)),
     instances: instances.done(),
     doors,
     faces: facesData(work),
@@ -919,10 +936,10 @@ function buildTelecom(building: BuildingAnalysis, floorIndex: number, frame: Bui
   return builder.done(floorIndex, "telecom");
 }
 
-/** Lo que pide el visor: la base de una planta, la instalación de un modelo o los muebles. */
-export type FloorRequest = { floorIndex: number; part: "base" | "furniture" | ModelKind };
+/** Lo que pide el visor: la base de una planta, la instalación de un modelo, los muebles o su fachada. */
+export type FloorRequest = { floorIndex: number; part: "base" | "furniture" | "facade" | ModelKind };
 
-export type FloorData = { part: "base"; base: FloorBase } | { part: "furniture"; furniture: FloorFurniture } | { part: ModelKind; install: FloorInstall };
+export type FloorData = { part: "base"; base: FloorBase } | { part: "furniture"; furniture: FloorFurniture } | { part: "facade"; facade: FloorFacade } | { part: ModelKind; install: FloorInstall };
 
 export function buildFloorData(building: BuildingAnalysis, request: FloorRequest, scenes: SceneCache): FloorData {
   const frame = buildingFrame(building);
@@ -933,6 +950,7 @@ export function buildFloorData(building: BuildingAnalysis, request: FloorRequest
     const furniture = buildFurniture({ building, floor, floorIndex: request.floorIndex, scene: scenes.of(floor), bake: scenes.lightOf(floor), place: placerOf(floor, frame), sizeX: width * texel, sizeZ: height * texel, sun: SUN_DIRECTION });
     return { part: "furniture", furniture };
   }
+  if (request.part === "facade") return { part: "facade", facade: buildFacade(shellWork(building, request.floorIndex, frame, scenes), request.floorIndex === building.floors.length - 1) };
   const install = request.part === "electric" ? buildElectric(building, request.floorIndex, frame, scenes) : buildTelecom(building, request.floorIndex, frame, scenes);
   return { part: request.part, install };
 }
@@ -964,6 +982,7 @@ export function transferablesOf(data: FloorData): ArrayBuffer[] {
     chunk(base.walls);
     chunk(base.lines);
     chunk(base.glass);
+    if (base.shell) for (const mesh of [base.shell.slab, base.shell.street]) if (mesh) chunk(mesh);
     instances(base.instances);
     add(base.surface.places);
     add(base.surface.shades);
@@ -978,6 +997,9 @@ export function transferablesOf(data: FloorData): ArrayBuffer[] {
     instances(data.furniture.instances);
     add(data.furniture.shade.data);
     add(data.furniture.footprints);
+  } else if (data.part === "facade") {
+    add(data.facade.faces);
+    for (const mesh of [data.facade.walls, data.facade.copies, data.facade.roof]) if (mesh) chunk(mesh);
   } else {
     const install = data.install;
     chunk(install.conduits);

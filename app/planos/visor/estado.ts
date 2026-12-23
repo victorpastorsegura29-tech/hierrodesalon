@@ -46,6 +46,10 @@ export interface ViewState {
   night: boolean;
   /** Muebles y aparatos de ejemplo (no salen del plano). Se recuerda en el dispositivo. */
   furniture: boolean;
+  /** Edificio cerrado, con sus fachadas y su cubierta. */
+  facade: boolean;
+  /** `true` si se ven a la vez varias plantas de un edificio: entonces se puede cerrar (y no lleva muebles). */
+  block: boolean;
   /** Midiendo: los toques ponen los puntos de una cota en vez de elegir. */
   measuring: boolean;
   measure: MeasureReadout;
@@ -73,6 +77,7 @@ export interface ViewCommands {
   setCut: (height: number | null) => void;
   setNight: (night: boolean) => void;
   setFurniture: (furniture: boolean) => void;
+  setFacade: (facade: boolean) => void;
   setMeasuring: (measuring: boolean) => void;
   undoMeasure: () => void;
 }
@@ -92,7 +97,7 @@ export interface PlanLink {
 type Listener = () => void;
 
 const listeners = new Set<Listener>();
-let state: ViewState = { view: "perspective", display: "normal", cut: null, cutFloor: "", cutMax: 2.5, night: false, furniture: true, measuring: false, measure: NO_MEASURE, walkFloor: null, walkRoom: 0 };
+let state: ViewState = { view: "perspective", display: "normal", cut: null, cutFloor: "", cutMax: 2.5, night: false, furniture: true, facade: false, block: false, measuring: false, measure: NO_MEASURE, walkFloor: null, walkRoom: 0 };
 let commands: ViewCommands | null = null;
 let cube: HTMLElement | null = null;
 let here: SVGGElement | null = null;
@@ -155,6 +160,10 @@ export const viewStore = {
     }
     if (commands) commands.setFurniture(furniture);
     else viewStore.set({ furniture });
+  },
+  setFacade(facade: boolean) {
+    if (commands) commands.setFacade(facade);
+    else viewStore.set({ facade });
   },
   /** Medir (los toques ponen cotas) o dejar de medir (se quitan). */
   setMeasuring(measuring: boolean) {

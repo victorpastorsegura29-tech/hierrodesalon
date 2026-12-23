@@ -259,9 +259,9 @@ export class CameraRig {
   /**
    * Pose que encuadra una caja con una orientación dada. En perspectiva se
    * ajusta en unas vueltas (centrar y acercarse hasta llenar); en ortográfica
-   * es directo.
+   * es directo. `also`: puntos de fuera de la caja que también tienen que caber.
    */
-  frame(box: THREE.Box3, yaw: number, pitch: number, ortho: boolean, fill: number, fov = 42): Pose {
+  frame(box: THREE.Box3, yaw: number, pitch: number, ortho: boolean, fill: number, fov = 42, also: readonly THREE.Vector3[] = []): Pose {
     const saved = { yaw: this.yaw, pitch: this.pitch };
     this.yaw = yaw;
     this.pitch = pitch;
@@ -270,7 +270,7 @@ export class CameraRig {
     const up = this.up();
     this.yaw = saved.yaw;
     this.pitch = saved.pitch;
-    const corners: THREE.Vector3[] = [];
+    const corners: THREE.Vector3[] = [...also];
     for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
     const usable = Math.max(0.25, (this.width - Math.min(this.cover, this.width / 2)) / this.height);
     const center = box.getCenter(new THREE.Vector3());

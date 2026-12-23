@@ -27,6 +27,8 @@ export interface LabelSpec {
   floorIndex: number;
   /** Más alto, más importante. */
   priority: number;
+  /** Unidad que está en varias plantas (las zonas comunes, un dúplex) y lo que mide en esta. Con varias a la vista solo sale el rótulo de la mayor que se vea. */
+  shared?: { unit: string; areaM2: number };
   /** Desplazamiento de la etiqueta respecto a su punto, en píxeles (con línea de referencia). */
   offset?: { x: number; y: number };
   /** Cuelga de su punto (con el borde de arriba un poco por debajo) en lugar de centrarse en él. */
@@ -49,22 +51,27 @@ export function roomLabelText(room: { name: string; areaM2: number }): LabelText
   return { title: room.name, subtitle: `${formatNumber(room.areaM2, 2)} m²`, priority: 10 + Math.min(30, room.areaM2) };
 }
 
+/** Lo que mide una unidad en una planta. */
+export function unitFloorAreaM2(unit: BuildingUnit, floor: BuildingFloor): number {
+  const rooms = unit.parts.filter((part) => part.floorKey === floor.key).flatMap((part) => part.rooms);
+  return rooms.reduce((sum, id) => sum + (floor.analysis.floor.rooms[id - 1]?.areaM2 ?? 0), 0);
+}
+
 /**
  * Rótulo de una unidad en una planta: su nombre y su tipo con la superficie.
  * «Zonas comunes» no repite el nombre: lleva la superficie de esa planta.
  */
 export function unitLabelText(unit: BuildingUnit, floor: BuildingFloor): LabelText {
-  const rooms = unit.parts.filter((part) => part.floorKey === floor.key).flatMap((part) => part.rooms);
   const subtitle =
     unit.type === "common"
-      ? `${formatNumber(rooms.reduce((sum, id) => sum + (floor.analysis.floor.rooms[id - 1]?.areaM2 ?? 0), 0), 0)} m²`
+      ? `${formatNumber(unitFloorAreaM2(unit, floor), 0)} m²`
       : `${UNIT_TYPE_NAMES[unit.type]} · ${formatNumber(unit.areaM2, 0)} m²`;
   return { title: unit.name, subtitle, priority: 60 + Math.min(30, unit.areaM2 / 10) };
 }
 
 /** Rótulo de una planta: su nombre (con las copias de la planta tipo) y su cota. */
 export function floorLabelText(floor: BuildingFloor): LabelText {
-  return { title: floor.repeat > 1 ? `${floor.name} ×${floor.repeat}` : floor.name, subtitle: `Cota ${formatNumber(floor.elevationM, 2)} m`, priority: 90 };
+  return { title: floor.repeat > 1 ? `${floor.name} ×${floor.repeat}` : floor.name, subtitle: `Cota ${formatNumber(floor.elevationM, 2)} m`, priority: 95 };
 }
 
 /** Estancia más grande de una unidad en una planta (donde va su rótulo), o `undefined`. */
@@ -247,7 +254,9 @@ export class LabelLayer {
     for (const candidate of candidates) {
       const { item } = candidate;
       const offset = item.spec.offset ?? { x: 0, y: 0 };
-      const cx = candidate.x + offset.x;
+      // El nombre de una planta va a su izquierda: en una pantalla estrecha se arrima hacia dentro antes que perderse.
+      const nudged = item.spec.kind === "floor" && candidate.x > 0 ? Math.max(candidate.x, item.width / 2 + GAP_PX) : candidate.x;
+      const cx = nudged + offset.x;
       const cy = candidate.y + offset.y + (item.spec.hang ? item.height / 2 + HANG_PX : 0);
       const box = { left: cx - item.width / 2 - GAP_PX, top: cy - item.height / 2 - GAP_PX, right: cx + item.width / 2 + GAP_PX, bottom: cy + item.height / 2 + GAP_PX };
       // Entero dentro de la vista: un rótulo cortado por el borde estorba más que ayuda.

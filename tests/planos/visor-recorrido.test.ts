@@ -10,7 +10,8 @@ import { writeDxf } from "@/lib/planos/escribir-dxf";
 import { generatePlan } from "@/lib/planos/generador";
 import { buildFloorData, SceneCache } from "@/app/planos/visor/datos";
 import { bestViewpoint, type RoomSight } from "@/app/planos/visor/mirador";
-import { fitName, floorPlanMap, simplifyLoop, traceOutlines, type FloorPlanMap } from "@/app/planos/visor/plano-situacion";
+import { fitName, floorPlanMap, type FloorPlanMap } from "@/app/planos/visor/plano-situacion";
+import { simplifyLoop, traceOutlines } from "@/lib/planos/contornos";
 import { randomPlanSpec } from "./aleatorio";
 
 type Point = [number, number];

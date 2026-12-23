@@ -10,7 +10,7 @@
 //   node tests/navegador/probar-visor.cjs --url http://localhost:3000 --movil
 //
 // Opciones: --movil (390 × 844, CPU cuatro veces más lenta y toques de
-// verdad con uno y dos dedos), --solo vivienda|edificio|herramientas (una sola
+// verdad con uno y dos dedos), --solo vivienda|edificio|fachada|herramientas (una sola
 // parte: herramientas es medir, el plano de situación y guardar la imagen) y
 // --cabeza (abre la ventana del navegador). Escribe «bien» o «FALLO» en cada
 // comprobación y termina con error si alguna falla. En un equipo sin tarjeta
@@ -677,6 +677,118 @@ async function buildingDesktop(page) {
 }
 
 // ---------------------------------------------------------------------------
+// Edificio cerrado: el botón «Fachada», lo que lo abre y lo que se ve
+// ---------------------------------------------------------------------------
+
+async function buildingFacade(page) {
+  const viewer = await openExample(page, BUILDING_EXAMPLE, "#modelo-del-edificio");
+  const { card, root } = viewer;
+  const press = (locator) => (MOBILE ? locator.tap() : locator.click());
+  /** Pulsa un botón del ambiente (en el móvil van en un menú) y dice si queda puesto. */
+  const tool = async (name) => {
+    if (!MOBILE) {
+      await card.getByRole("button", { name, exact: true }).click();
+      return;
+    }
+    const folded = page.getByRole("button", { name: /^(Herramientas|Más)$/, expanded: false }).locator("visible=true").first();
+    if ((await folded.count()) > 0) await folded.tap();
+    await page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first().tap();
+    await page.getByRole("menuitemcheckbox", { name }).tap();
+  };
+  const draws = () => drawsPerFrame(page, "#modelo-del-edificio");
+  const names = async () => (await shownLabels(root)).map((label) => label.title);
+
+  // Los de las plantas llevan la cota: el del ático se llama como su vivienda.
+  const inside = (await shownLabels(root)).filter((label) => !/^Cota/.test(label.subtitle ?? "")).map((label) => label.title);
+  const repeated = inside.filter((name, i) => inside.indexOf(name) !== i);
+  check("Edificio abierto: ninguna unidad rotulada dos veces", inside.some((name) => /Zonas comunes/.test(name)) && repeated.length === 0, repeated.join(", ") || inside.join(", "));
+  const open = await draws();
+
+  await tool("Fachada");
+  check("«Fachada» cierra el edificio", await viewer.until("facade", "closed", 15000), await viewer.data("facade"));
+  await viewer.settle();
+  const closed = { labels: await names(), draws: await draws() };
+  check("Cerrado se quedan los rótulos de las plantas y nada de dentro", closed.labels.length > 0 && closed.labels.every((name) => /^(Planta|Ático)/.test(name)), closed.labels.join(", "));
+  check("Cerrado cuesta menos de dibujar que abierto", closed.draws > 0 && closed.draws < open && open < 40, `${closed.draws} y ${open} llamadas`);
+  // Lo de dentro no se elige a través de la fachada: al tocarla se abre el edificio por esa vivienda.
+  const at = async (u, v) => {
+    // La ficha y los menús mueven la página: el sitio se mira cada vez.
+    await root.scrollIntoViewIfNeeded();
+    const box = await viewer.box();
+    return [box.x + box.width * u, box.y + box.height * v];
+  };
+  if (!MOBILE) {
+    let under = 0;
+    for (const [u, v] of [[0.55, 0.45], [0.62, 0.5], [0.58, 0.56], [0.68, 0.45], [0.55, 0.62]]) {
+      await page.mouse.move(...(await at(u, v)));
+      await page.waitForTimeout(120);
+      if (await viewer.data("hover")) under++;
+    }
+    check("Con el edificio cerrado no se señala nada de dentro", under === 0, `${under} de 5`);
+  }
+  const touched = [];
+  for (const [u, v] of [[0.5, 0.52], [0.56, 0.62], [0.44, 0.6]]) {
+    const place = await at(u, v);
+    await (MOBILE ? page.touchscreen.tap(...place) : page.mouse.click(...place));
+    if (!(await viewer.until("facade", "", 8000))) continue;
+    const name = await card.getByRole("region", { name: "Ficha de la unidad elegida" }).locator("h3").innerText();
+    touched.push(`${await viewer.data("selected")} (${name.split("\n")[0]})`);
+    await tool("Fachada");
+    if (!(await viewer.until("facade", "closed", 15000)) || (await viewer.data("selected"))) touched.push("sigue elegida");
+    await viewer.settle();
+  }
+  check("Al tocar la fachada se abre por la vivienda tocada, y al cerrar se suelta", touched.length === 3 && !touched.some((item) => /punto|sigue|^ /.test(item)), touched.join(", "));
+  if (!MOBILE) {
+    const image = await savedImage(page, () => press(card.getByRole("button", { name: "Guardar imagen" })));
+    check("La imagen del edificio cerrado lo dice en su nombre", image.png && /fachada\.png$/.test(image.name), image.name);
+  }
+
+  // Lo que se pide ver está dentro: se abre solo.
+  await press(card.getByRole("button", { name: "Rayos X", exact: true }));
+  check("«Rayos X» abre el edificio", (await viewer.until("facade", "", 15000)) && (await viewer.data("display")) === "xray");
+  await tool("Fachada");
+  check("Y «Fachada» quita los rayos X", (await viewer.until("facade", "closed", 15000)) && (await viewer.data("display")) === "normal");
+  if (!MOBILE) {
+    await viewer.key("2");
+    check("Desde arriba se abre", await viewer.until("facade", "", 15000));
+    await viewer.key("1");
+    await viewer.settle();
+    await tool("Fachada");
+    await viewer.until("facade", "closed", 15000);
+    await press(card.getByRole("button", { name: "Recorrer por dentro" }));
+    await viewer.settle(900);
+    check("Al recorrer por dentro se abre", (await viewer.data("facade")) === "" && (await viewer.data("mode")) === "walk");
+    await press(card.getByRole("button", { name: "Salir", exact: true }));
+    await viewer.settle();
+    await tool("Fachada");
+    await viewer.until("facade", "closed", 15000);
+  }
+
+  // Separadas, cada planta lleva su fachada y se ve por dentro desde arriba.
+  await press(card.getByRole("button", { name: "Separar plantas" }));
+  check("Con las plantas separadas, la fachada queda abierta por arriba", await viewer.until("facade", "open", 15000), await viewer.data("facade"));
+  await viewer.settle();
+  check("Y vuelven los rótulos de dentro", (await names()).some((name) => /Vivienda|Local|Oficina|Zonas/.test(name)));
+  await press(card.getByRole("button", { name: "Separar plantas" }));
+  check("Al juntarlas se cierra otra vez", await viewer.until("facade", "closed", 15000));
+
+  // Con una sola planta, en el sitio de «Fachada» están los muebles.
+  if (!MOBILE) {
+    const here = async (name) => (await card.getByRole("button", { name, exact: true }).locator("visible=true").count()) > 0;
+    const whole = [await here("Fachada"), await here("Muebles")];
+    await root.locator("button", { hasText: "Planta 1ª" }).first().click();
+    await viewer.settle();
+    const single = [await here("Fachada"), await here("Muebles")];
+    check("«Fachada» con el edificio entero y «Muebles» con una sola planta", whole.join() === "true,false" && single.join() === "false,true" && (await viewer.until("facade", "")), `${whole} · ${single}`);
+    await card.getByRole("button", { name: "Volver al edificio" }).click();
+    await viewer.settle();
+  }
+  await tool("Fachada");
+  check("El mismo botón lo abre", await viewer.until("facade", "", 15000));
+  check("Todo en un solo visor", (await page.evaluate(() => window.__prueba.contexts)) === 1);
+}
+
+// ---------------------------------------------------------------------------
 // Planta 2D del edificio: movimiento con transform, inercia, rótulos y lo
 // elegido compartido con el 3D
 // ---------------------------------------------------------------------------
@@ -1184,10 +1296,11 @@ async function dwellingMobile(page, cdp) {
       const cdp = await context.newCDPSession(page);
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
       if (ONLY === null || ONLY === "vivienda") await dwellingMobile(page, cdp);
+      if (ONLY === null || ONLY === "fachada") await buildingFacade(page);
       if (ONLY === null || ONLY === "herramientas") await dwellingTools(page);
       await page.close();
     } else {
-      const parts = { vivienda: [dwellingDesktop], edificio: [buildingDesktop], herramientas: [dwellingTools, buildingTools] };
+      const parts = { vivienda: [dwellingDesktop], edificio: [buildingDesktop], fachada: [buildingFacade], herramientas: [dwellingTools, buildingTools] };
       for (const run of ONLY === null ? Object.values(parts).flat() : (parts[ONLY] ?? [])) {
         const page = await context.newPage();
         watch(page);

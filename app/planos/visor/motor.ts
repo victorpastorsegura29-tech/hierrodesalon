@@ -18,6 +18,7 @@ import { UNIT_TYPE_COLORS } from "../colores";
 import { isMouseWheelNotch, watchWheelGestures, wheelPixels, wheelZoomFactor } from "../gesto-rueda";
 import type { ModelSelection, ViewMode } from "../visor-tipos";
 import type { FloorFurniture } from "./amueblar";
+import { onStreet, STREET_FRAME_M, type FloorFacade } from "./fachada";
 import { CameraRig, isFlatView, ORTHO_MAX_SHARE, VIEW_ANGLES, type Pose } from "./camara";
 import { InstanceBatch, MergedLayer } from "./capas";
 import { buildingFrame, FLAT_PIECE, FLAT_PIECE_STRIDE, POINT_OUT_M, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorData, type FloorInstall, type InstanceKind, type ModelKind, type PointPick, type SurfaceData } from "./datos";
@@ -26,6 +27,7 @@ import { requestFloorData } from "./fuente";
 import { drawSymbolAtlas, SYMBOL_KEYS } from "../simbolos-mecanismos";
 import { TOUCH_ORBIT_RAD_PER_PX, twistTurn, wrapAngle } from "./gestos";
 import { bevelBox, bevelCylinder, lampDome, socketFace } from "./geometrias";
+import { BuildingShell, createShellMaterials } from "./fachada-vista";
 import type { ViewerSnapshot } from "./imagen";
 import {
   applySurfaceTheme,
@@ -64,8 +66,8 @@ import { bestViewpoint, type Viewpoint } from "./mirador";
 import { FurnitureView, NO_FURNITURE_SHADE } from "./muebles-vista";
 import { ROOM_TABLE_WIDTH, roomSlot, type FurnitureInstance } from "./piezas";
 import { floorPlanMap, SIGHT_CONE_M, type FloorPlanMap } from "./plano-situacion";
-import { SymbolSight } from "./simbolos-vista";
-import { floorLabelText, LabelLayer, roomLabelText, unitLabelRoom, unitLabelText, type Box, type LabelSpec } from "./rotulos";
+import { hiddenByWalls, SymbolSight } from "./simbolos-vista";
+import { floorLabelText, LabelLayer, roomLabelText, unitFloorAreaM2, unitLabelRoom, unitLabelText, type Box, type LabelSpec } from "./rotulos";
 
 // ---------------------------------------------------------------------------
 // Criterios del visor (solo dibujo)
@@ -96,6 +98,10 @@ const LIGHTING = {
   sunShadow: 0.36,
   sunPatch: 0.42,
 };
+/** Lo que tarda la cámara en encuadrar el edificio al cerrarlo o abrirlo. */
+const RESHAPE_MS = 800;
+/** Lo que sube la cubierta por encima de la última planta, con su peto (para encuadrar el edificio cerrado). */
+const ROOF_TOP_M = 0.9;
 /** Lo que tardan en cambiar el día y la noche, el encendido de una lámpara y la luz al entrar en la casa. */
 const NIGHT_MS = 700;
 const LAMP_MS = 220;
@@ -193,6 +199,8 @@ const KEY_ZOOM = 1.5;
 const separationGap = (span: number, heightM: number) => THREE.MathUtils.clamp(span * 0.22, heightM * 0.9, heightM * 2.4);
 /** Cuánto del color de la unidad lleva el suelo en un edificio: normal, elegida y las demás si hay una elegida. */
 const UNIT_TINT = { normal: 0.5, chosen: 0.72, others: 0.08 };
+/** Al tocar la fachada, cuánto se entra para saber qué vivienda o local hay detrás del muro. */
+const BEHIND_FACADE_M = [0.4, 0.7, 1.1, 1.6];
 /** Muestras del gesto que cuentan para la velocidad al soltar. */
 const SAMPLE_WINDOW_MS = 100;
 /** Si el dedo lleva quieto más que esto al soltar, no hay inercia. */
@@ -341,6 +349,9 @@ type BatchKind = Exclude<InstanceKind, FurnitureInstance>;
 /** Lo que se ha preparado de un edificio: piezas, tablas y datos para apuntar. */
 class Content {
   readonly group = new THREE.Group();
+  /** Lo que tapa la fachada cuando el edificio está cerrado: todo menos la envolvente y la sombra del suelo. */
+  readonly inside = new THREE.Group();
+  readonly shell: BuildingShell;
   readonly frame: BuildingFrame;
   readonly slots: FloorSlot[];
   /** Símbolos que tapan las paredes. */
@@ -353,8 +364,6 @@ class Content {
   readonly doors: DoorState[] = [];
   readonly labels: LabelSpec[] = [];
   readonly circuitCode = new Map<string, string>();
-  /** Copias que siguen al tema (cantos de forjado): lote y posición. */
-  readonly themed: Array<{ batch: BatchKind; index: number }> = [];
   readonly span: number;
   readonly lowest: number;
   /** Radio del tubo más gordo que lleva conductores dibujados (para saber cuándo hace falta dibujarlos). */
@@ -422,9 +431,11 @@ class Content {
       joinery: new InstanceBatch(g.box, [m.instances.joinery, m.instances.joineryGhost], [0, 5.66]),
     };
     this.furniture = new FurnitureView(g, m.furniture, engine.furnitureFade);
-    this.group.add(this.furniture.group);
-    for (const layer of Object.values(this.layers)) for (const object of layer.objects) this.group.add(object);
-    for (const batch of Object.values(this.batches)) for (const item of batch.meshes) this.group.add(item);
+    this.shell = new BuildingShell(m.shell);
+    this.inside.add(this.furniture.group);
+    for (const layer of Object.values(this.layers)) for (const object of layer.objects) this.inside.add(object);
+    for (const batch of Object.values(this.batches)) for (const item of batch.meshes) this.inside.add(item);
+    this.group.add(this.shell.group, this.inside);
     this.buildLabels();
   }
 
@@ -458,12 +469,7 @@ class Content {
       const start = this.batches.joinery.append(joinery);
       for (let j = 0; j < joinery.count; j++) if (joinery.channels[j] >= 0) this.doors[doorStart + joinery.channels[j]]?.pieces.push(start + j);
     }
-    for (const kind of ["litBox", "glassBox"] as const) {
-      const chunk = base.instances[kind];
-      if (!chunk) continue;
-      const start = this.batches[kind].append(chunk);
-      for (let j = 0; j < chunk.count; j++) if (chunk.channels[j] === -2) this.themed.push({ batch: kind, index: start + j });
-    }
+    if (base.shell) this.shell.addSlab(base.floorIndex, base.shell);
     // Suelo, techo y remates de esta planta, con sus imágenes de datos.
     const surface = base.surface;
     const places = new THREE.DataTexture(surface.places, surface.width, surface.height, THREE.RGBAFormat);
@@ -502,7 +508,8 @@ class Content {
     shadow.frustumCulled = false;
     shadow.renderOrder = -1;
     shadow.visible = false;
-    this.group.add(meshObject, shadow);
+    this.inside.add(meshObject);
+    this.group.add(shadow);
     slot.surface = { mesh: meshObject, shadow, uniforms, tints };
   }
 
@@ -547,7 +554,8 @@ class Content {
         const unit = unitByKey.get(unitKey);
         const biggest = unit ? unitLabelRoom(unit, floor) : undefined;
         if (!unit || !biggest) continue;
-        this.labels.push({ id: `unit:${floor.key}:${unit.key}`, kind: "unit", ...unitLabelText(unit, floor), x: x(biggest.center.x), y: y + 0.12, z: z(biggest.center.y), floorIndex });
+        const shared = new Set(unit.parts.map((part) => part.floorKey)).size > 1 ? { unit: unit.key, areaM2: unitFloorAreaM2(unit, floor) } : undefined;
+        this.labels.push({ id: `unit:${floor.key}:${unit.key}`, kind: "unit", ...unitLabelText(unit, floor), shared, x: x(biggest.center.x), y: y + 0.12, z: z(biggest.center.y), floorIndex });
       }
       const slot = this.slots[floorIndex];
       this.labels.push({
@@ -584,6 +592,7 @@ class Content {
     for (const layer of Object.values(this.layers)) layer.dispose();
     for (const batch of Object.values(this.batches)) batch.dispose();
     this.furniture.dispose();
+    this.shell.dispose();
     for (const slot of this.slots) {
       if (!slot.surface) continue;
       slot.surface.mesh.geometry.dispose();
@@ -713,6 +722,10 @@ export class Engine {
   private liftGoal: number[] = [];
   private liftAnimation: { from: number[]; elapsed: number } | null = null;
   private visibleFloors = new Set<number>();
+  /** Con el edificio cerrado, la planta que pisa la calle: las de debajo no se ven (ver `stepFacade`). */
+  private groundFloor = 0;
+  /** El edificio está cerrado del todo: dentro no se pinta ni se toca nada. */
+  private sealed = false;
   private interior = false;
   /** Cámara y plantas con las que se miró por última vez qué símbolos tapan las paredes. */
   private sightKey = "";
@@ -824,6 +837,7 @@ export class Engine {
       dots: createDotsMaterial(this.shared, createSymbolAtlas(drawSymbolAtlas)),
       halos: createHaloMaterial(this.shared),
       furniture: createFurnitureMaterials(this.shared, this.furnitureFade),
+      shell: createShellMaterials(this.shared, this.sky),
     };
     this.lights.bounce.position.set(0.3, -1, -0.25);
     this.scene.add(this.lights.sky, this.lights.sun, this.lights.bounce);
@@ -899,6 +913,7 @@ export class Engine {
       setCut: (height) => this.setCut(height),
       setNight: (night) => this.setNight(night),
       setFurniture: (furniture) => this.setFurniture(furniture),
+      setFacade: (facade) => this.setFacade(facade),
       setMeasuring: (measuring) => this.setMeasuring(measuring),
       undoMeasure: () => this.undoMeasure(),
     });
@@ -963,6 +978,8 @@ export class Engine {
     if (!previous || previous.coverLeft !== props.coverLeft) this.setCover(props.coverLeft);
     if (previous && previous.mode !== props.mode) this.setMode(props.mode);
     else if (!previous && props.mode === "walk") this.setMode("walk");
+    // Lo que se elige está dentro: el edificio se abre.
+    if (props.selection || props.selectedUnit || props.highlight !== null) this.openFacade();
     if (this.dom) {
       const selection = props.selection;
       this.dom.root.dataset.selected = selection ? (selection.kind === "circuit" ? selection.id : `punto-${selection.id}`) : (props.selectedUnit ?? "");
@@ -986,6 +1003,8 @@ export class Engine {
     this.resetLamps();
     this.flowChannel = null;
     this.flow.uFlowOn.value = 0;
+    this.sealed = false;
+    this.groundFloor = 0;
     this.lifts.fill(0);
     this.liftGoal.fill(0);
     this.liftAnimation = null;
@@ -1015,22 +1034,21 @@ export class Engine {
       this.liftGoal[index] = props.separated ? below * gap : 0;
       if (this.visibleFloors.has(index)) below++;
     });
+    const lifting = content.slots.some((_slot, index) => this.lifts[index] !== this.liftGoal[index]);
     if (fresh || this.reducedMotion) {
       for (let i = 0; i < content.slots.length; i++) this.lifts[i] = this.liftGoal[i];
       this.liftAnimation = null;
-    } else if (content.slots.some((_slot, index) => this.lifts[index] !== this.liftGoal[index])) {
+    } else if (lifting) {
       this.liftAnimation = { from: this.lifts.slice(), elapsed: 0 };
       if (!this.moved) this.homePending = true;
     }
     this.writeFloorTable();
     this.refreshLayerFilter();
-    // Sombra de apoyo: solo bajo la planta visible más baja.
-    const lowest = Math.min(...this.visibleFloors);
-    content.slots.forEach((slot, index) => {
-      if (slot.surface) slot.surface.shadow.visible = index === lowest && this.viewState.display !== "install";
-    });
-    // Si lo que se ve queda del todo fuera de la pantalla, la cámara va a buscarlo.
-    if (!fresh && !this.homePending && this.dom && this.contentOffScreen()) this.goHome(650);
+    this.tellBlock();
+    // Separadas ocupan más: si nadie ha movido la cámara, se encuadran otra vez (con animación, al terminar: ver `stepLifts`).
+    // Y si lo que se ve queda del todo fuera de la pantalla, la cámara va a buscarlo.
+    if (fresh || this.homePending || !this.dom) return;
+    if ((lifting && this.reducedMotion && !this.moved) || this.contentOffScreen()) this.goHome(650);
   }
 
   /**
@@ -1042,7 +1060,7 @@ export class Engine {
     const content = this.content;
     const props = this.props;
     if (!content || !props) return;
-    const visible = [...this.visibleFloors];
+    const visible = this.shownFloors();
     const low = Math.min(...visible);
     const high = Math.max(...visible);
     const model = props.model;
@@ -1059,10 +1077,25 @@ export class Engine {
       content.layers.wires.setFilter(detailed);
       content.layers.conduitsFar.setFilter(simple);
     }
+    this.showStructure();
+  }
+
+  /** Plantas a la vista: las elegidas menos, con el edificio cerrado, las que quedan bajo la acera. */
+  private shownFloors(): number[] {
+    return [...this.visibleFloors].filter((index) => index >= this.groundFloor);
+  }
+
+  private showStructure() {
+    const content = this.content;
+    if (!content) return;
+    const structure = this.viewState.display !== "install";
+    const shown = this.shownFloors();
+    const lowest = Math.min(...shown);
     content.slots.forEach((slot, index) => {
       if (!slot.surface) return;
-      const structure = this.viewState.display !== "install";
-      slot.surface.mesh.visible = structure && this.visibleFloors.has(index);
+      slot.surface.mesh.visible = structure && shown.includes(index);
+      // Sombra de apoyo: solo bajo la más baja.
+      slot.surface.shadow.visible = structure && index === lowest;
     });
   }
 
@@ -1072,13 +1105,13 @@ export class Engine {
     const table = this.shared.uFloorTable.value;
     const data = table.image.data as Float32Array;
     data.fill(0);
-    const visible = [...this.visibleFloors];
+    const visible = this.shownFloors();
     const low = Math.min(...visible);
     const high = Math.max(...visible);
     content.slots.forEach((_slot, index) => {
       if (index >= FLOOR_TABLE_SIZE) return;
       data[index * 4] = this.lifts[index];
-      data[index * 4 + 1] = this.visibleFloors.has(index) ? 1 : 0;
+      data[index * 4 + 1] = visible.includes(index) ? 1 : 0;
       // Entre la más baja y la más alta que se ven: los montantes pasan por ellas.
       data[index * 4 + 2] = index >= low && index <= high ? 1 : 0;
       data[index * 4 + 3] = this.cutWorldAt(index);
@@ -1102,6 +1135,7 @@ export class Engine {
     const content = this.content;
     if (next && content && next.content === content) {
       if ("furniture" in next.data) this.furnish(content, next.data.furniture);
+      else if ("facade" in next.data) this.placeFacade(content, next.data.facade);
       else this.place(content, next.data);
     }
     // Las de un edificio que ya no se ve se tiran.
@@ -1110,7 +1144,7 @@ export class Engine {
   };
 
   /** Mete en la escena la base de una planta o su instalación. */
-  private place(content: Content, data: Exclude<FloorData, { part: "furniture" }>) {
+  private place(content: Content, data: Exclude<FloorData, { part: "furniture" | "facade" }>) {
     if ("base" in data) {
       content.addBase(data.base);
       this.applyNight(this.nightNow);
@@ -1326,8 +1360,6 @@ export class Engine {
     this.lineStyles.uEdgeStyle.value.set(palette.edge.r, palette.edge.g, palette.edge.b, palette.edgeAlpha);
     this.lineStyles.uMarkStyle.value.set(palette.mark.r, palette.mark.g, palette.mark.b, 0.5);
     this.materials.halos.uniforms.uOpacity.value = palette.haloAlpha;
-    const content = this.content;
-    if (content) for (const item of content.themed) content.batches[item.batch].setColor(item.index, palette.cap);
     this.applyLighting();
     // De noche el lienzo se oscurece aunque la página esté en claro (los rótulos de dentro toman los colores del tema oscuro).
     const root = this.dom?.root;
@@ -1406,6 +1438,104 @@ export class Engine {
       this.invalidate();
     };
     this.renderer.compileAsync(group, this.rig.camera, this.scene).then(show, show);
+  }
+
+  // ----- Fachada -----
+
+  /** Cierra el edificio con sus fachadas (y deja de elegir, medir o mirar por dentro) o lo abre. */
+  setFacade(facade: boolean) {
+    if (facade) {
+      if (this.measuring) this.setMeasuring(false);
+      if (this.viewMode === "walk") this.leaveWalk(true);
+      if (this.viewState.display !== "normal") this.setDisplay("normal");
+      if (this.props?.selection) this.events?.onSelect(null);
+      if (this.props?.selectedUnit) this.events?.onSelectUnit(null);
+      if (this.viewState.view === "top") this.setView("perspective");
+      this.setHover(null);
+    }
+    this.setViewState({ facade });
+    // El edificio cerrado es algo más alto: si nadie ha movido la cámara, se encuadra otra vez.
+    if (!this.moved && this.dom) this.goHome(RESHAPE_MS);
+    this.invalidate();
+  }
+
+  /** Lo que se pide ver está dentro: el edificio no puede seguir cerrado. */
+  private openFacade() {
+    if (this.viewState.facade) this.setFacade(false);
+  }
+
+  /** La barra enseña «Fachada» o «Muebles» según haya a la vista un edificio o una sola planta. */
+  private tellBlock() {
+    this.setViewState({ block: this.visibleFloors.size > 1 && this.viewMode === "orbit" });
+  }
+
+  /** Por arriba se cierra con la cubierta: están puestas todas las plantas hasta la última, sin separar ni cortar. */
+  private roofed(): boolean {
+    const visible = [...this.visibleFloors];
+    const [low, high] = [Math.min(...visible), Math.max(...visible)];
+    return this.content !== null && high === this.content.slots.length - 1 && visible.length === high - low + 1 && this.viewState.cut === null && this.props?.separated !== true;
+  }
+
+  private facadeWanted(): boolean {
+    return this.viewState.facade && this.visibleFloors.size > 1 && this.viewMode === "orbit" && !this.props?.preview;
+  }
+
+  /** Primera planta que se ve: con el edificio cerrado, la que pisa la calle. */
+  private lowestShown(): number {
+    if (!this.content || !this.facadeWanted() || !this.roofed()) return 0;
+    const street = this.content.slots.findIndex((slot) => onStreet(slot.floor));
+    return this.visibleFloors.has(street) ? street : 0;
+  }
+
+  /** Si una planta tiene otra apoyada encima. */
+  private coveredByNext(index: number): boolean {
+    return this.visibleFloors.has(index + 1) && Math.abs(this.lifts[index + 1] - this.lifts[index]) < 0.01;
+  }
+
+  /** Sube o baja la fachada, y la pide la primera vez que hace falta. Cerrado del todo, lo de dentro deja de pintarse. */
+  private stepFacade(dt: number): boolean {
+    const content = this.content;
+    const dom = this.dom;
+    if (!content || !dom || content.building.single) return false;
+    const wanted = this.facadeWanted();
+    const lowest = this.lowestShown();
+    if (lowest !== this.groundFloor) {
+      this.groundFloor = lowest;
+      this.writeFloorTable();
+      this.refreshLayerFilter();
+    }
+    const visible = this.shownFloors();
+    if (wanted && dom.root.dataset.ready === "true") {
+      for (const floorIndex of visible) {
+        const slot = content.slots[floorIndex];
+        if (content.shell.has(floorIndex) || slot.requested.has("facade")) continue;
+        slot.requested.add("facade");
+        requestFloorData(content.building, { floorIndex, part: "facade" })
+          .then((data) => {
+            if (this.content === content) this.queueArrival(content, data);
+          })
+          .catch(() => slot.requested.delete("facade"));
+      }
+    }
+    const roofed = this.roofed();
+    content.shell.setRange(Math.min(...visible), Math.max(...visible), roofed ? Math.max(...visible) : -1, visible.filter((index) => this.coveredByNext(index)));
+    const box = this.visibleBox();
+    const changing = content.shell.update(wanted && visible.every((index) => content.shell.has(index)), box.min.y - 0.35, box.max.y + 0.35, dt, this.reducedMotion);
+    const sealed = wanted && roofed && content.shell.raised;
+    if (sealed !== this.sealed) {
+      this.sealed = sealed;
+      content.inside.visible = !sealed;
+      content.shell.setSealed(sealed);
+      this.needsRender = true;
+    }
+    this.setData(dom.root, "facade", !wanted && !content.shell.shown ? "" : sealed ? "closed" : content.shell.raised && wanted ? "open" : "moving");
+    return changing;
+  }
+
+  private placeFacade(content: Content, facade: FloorFacade) {
+    content.shell.addFacade(facade);
+    this.warmUp();
+    this.invalidate();
   }
 
   // ----- Pulso del circuito elegido -----
@@ -1488,12 +1618,15 @@ export class Engine {
 
   setView(view: ViewName, animate = true) {
     if (this.viewMode === "walk") this.leaveWalk(true);
+    // En planta solo se vería la cubierta.
+    if (view === "top") this.openFacade();
     this.setViewState({ view });
     this.moved = true;
     this.flyToView(view, animate ? 750 : 0);
   }
 
   setDisplay(display: DisplayMode) {
+    if (display !== "normal") this.openFacade();
     this.setViewState({ display });
     this.applyDisplay();
     this.invalidate();
@@ -1510,12 +1643,7 @@ export class Engine {
     content.layers.lines.setWanted(structure);
     content.layers.glass.setWanted(structure);
     content.batches.joinery.setWanted(structure);
-    const lowest = Math.min(...this.visibleFloors);
-    content.slots.forEach((slot, index) => {
-      if (!slot.surface) return;
-      slot.surface.mesh.visible = structure && this.visibleFloors.has(index);
-      slot.surface.shadow.visible = structure && index === lowest;
-    });
+    this.showStructure();
     this.refreshGlass();
     this.doorsChanged = true;
   }
@@ -1617,12 +1745,18 @@ export class Engine {
     const box = new THREE.Box3();
     const content = this.content;
     if (!content) return box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(8, 3, 8));
+    const lowest = this.lowestShown();
     for (const index of this.visibleFloors) {
+      if (index < lowest) continue;
       const slot = content.slots[index];
       const piece = slot.bounds.clone();
       piece.max.y += (slot.floor.repeat - 1) * slot.floor.heightM;
       piece.translate(new THREE.Vector3(0, this.liftGoal[index], 0));
       box.union(piece);
+    }
+    if (this.facadeWanted() && this.roofed()) {
+      const { bounds, floor } = content.slots[content.slots.length - 1];
+      box.max.y = bounds.min.y + floor.repeat * floor.heightM + ROOF_TOP_M;
     }
     if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(8, 3, 8));
     return box;
@@ -1634,10 +1768,20 @@ export class Engine {
     const home = single ? HOME.dwelling : HOME.building;
     if (view === "perspective") {
       const direction = home.direction.clone().normalize().negate();
-      return this.rig.frame(box, Math.atan2(-direction.x, -direction.z), Math.asin(-direction.y), false, home.fill, ORBIT_FOV);
+      return this.rig.frame(box, Math.atan2(-direction.x, -direction.z), Math.asin(-direction.y), false, home.fill, ORBIT_FOV, this.pavement(box));
     }
     const angles = VIEW_ANGLES[view];
     return this.rig.frame(box, angles.yaw, angles.pitch, true, 0.9);
+  }
+
+  /** Esquinas de la acera, si se ve: que tampoco se salga del encuadre. */
+  private pavement(box: THREE.Box3): THREE.Vector3[] {
+    const content = this.content;
+    if (!content || content.building.single) return [];
+    const lowest = Math.max(Math.min(...this.visibleFloors), this.lowestShown());
+    if (!onStreet(content.slots[lowest].floor)) return [];
+    const m = STREET_FRAME_M;
+    return [box.min.x - m, box.max.x + m].flatMap((x) => [box.min.z - m, box.max.z + m].map((z) => new THREE.Vector3(x, box.min.y, z)));
   }
 
   private goHome(duration: number, onDone?: () => void) {
@@ -1799,6 +1943,7 @@ export class Engine {
     if (this.fadeDoors(dt)) active = true;
     if (this.fadeSymbols(dt)) active = true;
     if (this.stepFurniture(dt)) active = true;
+    if (this.stepFacade(dt)) active = true;
     if ((this.needsRender || active) && !this.warming) {
       this.needsRender = false;
       this.adaptResolution(now, active || this.drag !== null || this.twoFinger !== null || this.keys.size > 0);
@@ -2025,6 +2170,42 @@ export class Engine {
 
   // ----- Rótulos y marcadores -----
 
+  /** Desde dónde se mira ese punto (en las vistas sin perspectiva, desde muy lejos). */
+  private eyeOn(point: THREE.Vector3): THREE.Vector3 {
+    return this.rig.ortho ? point.clone().addScaledVector(this.rig.forward(), -1000) : this.rig.position;
+  }
+
+  /** Si lo tapan los paños de la fachada, de su planta o de otra que quede delante. */
+  private behindFacade(point: THREE.Vector3): boolean {
+    const content = this.content;
+    if (!content?.shell.raised) return false;
+    const eye = this.eyeOn(point);
+    for (const index of this.visibleFloors) {
+      const front = content.shell.facesOf(index);
+      const base = content.slots[index].bounds.min.y + this.lifts[index];
+      if (front && hiddenByWalls(front, base, this.cutWorldAt(index), false, eye.x, eye.y, eye.z, point.x, point.y, point.z)) return true;
+    }
+    return false;
+  }
+
+  /** Si un forjado o la fachada tapan lo que señala un rótulo: puesto encima parecería de otra planta. */
+  private outOfSight(content: Content, { x, y, z, floorIndex }: LabelSpec): boolean {
+    if (this.viewState.display === "install") return false;
+    const height = y + this.lifts[floorIndex];
+    const point = new THREE.Vector3(x, height, z);
+    if (this.behindFacade(point)) return true;
+    const eye = this.eyeOn(point);
+    for (const index of this.visibleFloors) {
+      // Dónde cruza ese forjado lo que se mira, también desde abajo.
+      const { bounds } = content.slots[index];
+      const share = (bounds.min.y + this.lifts[index] - height) / (eye.y - height);
+      if (!(share > 0 && share < 1)) continue;
+      const [atX, atZ] = [x + (eye.x - x) * share, z + (eye.z - z) * share];
+      if (atX > bounds.min.x && atX < bounds.max.x && atZ > bounds.min.z && atZ < bounds.max.z) return true;
+    }
+    return false;
+  }
+
   private layoutLabels() {
     const content = this.content;
     const props = this.props;
@@ -2041,6 +2222,14 @@ export class Engine {
     const topView = this.viewState.view === "top";
     // Apiladas y vistas desde arriba (o cortadas), solo se ve por dentro la de más arriba.
     const onlyFloor = !this.cutsEveryFloor() && !oneFloor && (topView || this.viewState.cut !== null) ? this.cutFloorIndex() : -1;
+    const chosen = (spec: LabelSpec) => spec.kind === "unit" && props.selectedUnit !== null && spec.id.endsWith(`:${props.selectedUnit}`);
+    // Una unidad en varias plantas (las zonas comunes están en todas) lleva un solo rótulo: donde sea más grande, de lo que se ve.
+    const largest = new Map<string, LabelSpec>();
+    for (const spec of content.labels) {
+      if (!spec.shared || oneFloor || !this.visibleFloors.has(spec.floorIndex) || (onlyFloor >= 0 && spec.floorIndex !== onlyFloor)) continue;
+      const best = largest.get(spec.shared.unit)?.shared;
+      if ((!best || spec.shared.areaM2 > best.areaM2) && !this.outOfSight(content, spec)) largest.set(spec.shared.unit, spec);
+    }
     this.labels.layout(
       {
         width: this.rig.width,
@@ -2051,7 +2240,7 @@ export class Engine {
         },
       },
       (spec) => {
-        if (!this.visibleFloors.has(spec.floorIndex)) return false;
+        if (!this.visibleFloors.has(spec.floorIndex) || spec.floorIndex < this.groundFloor || (this.sealed && spec.kind !== "floor")) return false;
         if (spec.y + this.lifts[spec.floorIndex] > this.cutWorldAt(spec.floorIndex) + 0.1) return false;
         // Desde arriba, los rótulos de las plantas caerían uno encima de otro.
         if (spec.kind === "floor") return !single && !oneFloor && !topView;
@@ -2059,9 +2248,10 @@ export class Engine {
         if (onlyFloor >= 0 && spec.floorIndex !== onlyFloor) return false;
         if (spec.kind === "room") return single || oneFloor;
         if (spec.kind === "enclosure") return props.model === "telecom";
-        return true;
+        if (chosen(spec) || oneFloor) return true;
+        return spec.shared ? largest.get(spec.shared.unit) === spec : !this.outOfSight(content, spec);
       },
-      (spec) => (spec.kind === "unit" && props.selectedUnit !== null && spec.id.endsWith(`:${props.selectedUnit}`) ? 200 : 0),
+      (spec) => (chosen(spec) ? 200 : 0),
     );
     // Aro del mecanismo elegido.
     const selection = props.selection;
@@ -2177,11 +2367,12 @@ export class Engine {
   private pickAt(x: number, y: number, tolerancePx: number): Pick | null {
     const content = this.content;
     const props = this.props;
-    if (!content || !props) return null;
+    if (!content || !props || this.sealed) return null;
     const ray = this.rig.ray(x, y);
     let best: (Pick & { gap: number }) | null = null;
     const consider = (candidate: Pick & { gap: number }) => {
-      if (!best || candidate.gap < best.gap - 0.5 || (Math.abs(candidate.gap - best.gap) <= 0.5 && candidate.depth < best.depth)) best = candidate;
+      const better = !best || candidate.gap < best.gap - 0.5 || (Math.abs(candidate.gap - best.gap) <= 0.5 && candidate.depth < best.depth);
+      if (better && !this.behindFacade(candidate.at)) best = candidate;
     };
     const scratch = new THREE.Vector3();
     const position = new THREE.Vector3();
@@ -2246,6 +2437,8 @@ export class Engine {
     const content = this.content;
     if (!content || this.viewState.display === "install") return null;
     const xray = this.viewState.display === "xray";
+    // Con la fachada puesta, los muros de fuera también son macizos vistos desde la calle.
+    const closed = content.shell.shown;
     let hit: SolidHit | null = null;
     const point = new THREE.Vector3();
     for (const index of this.visibleFloors) {
@@ -2261,32 +2454,42 @@ export class Engine {
         const cell = cellIndexAt(map, this.planX(slot.floor, point.x), this.planY(slot.floor, point.z));
         if (cell >= 0 && map.inside[cell] === 1 && point.y <= cutY) hit = { at: point.clone(), depth: t, floorIndex: index, onFloor, normal: null };
       };
-      if (Math.abs(ray.direction.y) > 1e-6) {
+      // Muros: solo las caras macizas (desde fuera, la cara que da a su estancia).
+      const walls = (faces: Float32Array, tall: number | null) => {
+        for (let i = 0; i < faces.length; i += 9) {
+          const kind = faces[i + 6];
+          const nx = faces[i + 7];
+          const nz = faces[i + 8];
+          if (!this.interior && !closed && kind > 1.5) continue;
+          if (!this.interior && kind < 0.5 && ray.direction.x * nx + ray.direction.z * nz > 0) continue;
+          const ax = faces[i];
+          const az = faces[i + 1];
+          const sx = faces[i + 2] - ax;
+          const sz = faces[i + 3] - az;
+          const denominator = ray.direction.x * sz - ray.direction.z * sx;
+          if (Math.abs(denominator) < 1e-12) continue;
+          const t = ((ax - ray.origin.x) * sz - (az - ray.origin.z) * sx) / denominator;
+          const u = ((ax - ray.origin.x) * ray.direction.z - (az - ray.origin.z) * ray.direction.x) / denominator;
+          if (t <= 0 || u < 0 || u > 1 || (hit && t >= hit.depth)) continue;
+          const h = ray.origin.y + ray.direction.y * t;
+          if (h < base + faces[i + 4] || h > base + (tall ?? faces[i + 5]) || h > cutY) continue;
+          hit = { at: ray.origin.clone().addScaledVector(ray.direction, t), depth: t, floorIndex: index, onFloor: false, normal: { x: nx, z: nz } };
+        }
+      };
+      const sloped = Math.abs(ray.direction.y) > 1e-6;
+      // Los paños de la fachada tapan con sus ventanas y todo. Con el edificio cerrado no hay más que ellos y las cubiertas.
+      const front = content.shell.facesOf(index);
+      const storeys = slot.floor.repeat * slot.floor.heightM;
+      if (front) walls(front, this.sealed ? storeys : null);
+      if (this.sealed) {
+        if (sloped) level(base + storeys, false);
+        continue;
+      }
+      if (sloped) {
         level(base, true);
         if (withCeiling && ray.direction.y > 0) level(base + this.clearOf(slot), false);
       }
-      // Muros: solo las caras macizas (desde fuera, la cara que da a su estancia).
-      const faces = slot.base?.faces;
-      if (!faces || xray) continue;
-      for (let i = 0; i < faces.length; i += 9) {
-        const kind = faces[i + 6];
-        const nx = faces[i + 7];
-        const nz = faces[i + 8];
-        if (!this.interior && kind > 1.5) continue;
-        if (!this.interior && kind < 0.5 && ray.direction.x * nx + ray.direction.z * nz > 0) continue;
-        const ax = faces[i];
-        const az = faces[i + 1];
-        const sx = faces[i + 2] - ax;
-        const sz = faces[i + 3] - az;
-        const denominator = ray.direction.x * sz - ray.direction.z * sx;
-        if (Math.abs(denominator) < 1e-12) continue;
-        const t = ((ax - ray.origin.x) * sz - (az - ray.origin.z) * sx) / denominator;
-        const u = ((ax - ray.origin.x) * ray.direction.z - (az - ray.origin.z) * ray.direction.x) / denominator;
-        if (t <= 0 || u < 0 || u > 1 || (hit && t >= (hit as SolidHit).depth)) continue;
-        const h = ray.origin.y + ray.direction.y * t;
-        if (h < base + faces[i + 4] || h > base + faces[i + 5] || h > cutY) continue;
-        hit = { at: ray.origin.clone().addScaledVector(ray.direction, t), depth: t, floorIndex: index, onFloor: false, normal: { x: nx, z: nz } };
-      }
+      if (slot.base?.faces && !xray) walls(slot.base.faces, null);
     }
     return hit;
   }
@@ -2300,14 +2503,18 @@ export class Engine {
     return hit ? { ...hit, pick: null } : null;
   }
 
+  /** Vivienda, local o zona común de lo tocado: la de ese suelo o, en la fachada, la que hay detrás. */
   private unitAt(hit: SurfaceHit): string | null {
     const content = this.content;
-    if (!content || !hit.onFloor) return null;
-    const slot = content.slots[hit.floorIndex];
-    const map = slot.floor.analysis.floor;
-    const cell = cellIndexAt(map, this.planX(slot.floor, hit.at.x), this.planY(slot.floor, hit.at.z));
-    const room = cell >= 0 ? map.roomIds[cell] : 0;
-    return room > 0 ? (slot.floor.roomUnits[room] ?? null) : null;
+    if (!content || (!hit.onFloor && !(this.sealed && hit.normal))) return null;
+    const { floor } = content.slots[hit.floorIndex];
+    for (const depth of hit.onFloor || !hit.normal ? [0] : BEHIND_FACADE_M) {
+      const [x, z] = [hit.at.x - (hit.normal?.x ?? 0) * depth, hit.at.z - (hit.normal?.z ?? 0) * depth];
+      const cell = cellIndexAt(floor.analysis.floor, this.planX(floor, x), this.planY(floor, z));
+      const unit = cell >= 0 ? floor.roomUnits[floor.analysis.floor.roomIds[cell]] : undefined;
+      if (unit) return unit;
+    }
+    return null;
   }
 
   private describe(pick: Pick): [string, string] {
@@ -2369,6 +2576,7 @@ export class Engine {
   setMeasuring(measuring: boolean) {
     if (measuring === this.viewState.measuring) return;
     this.setHover(null);
+    if (measuring) this.openFacade();
     this.setViewState({ measuring });
     if (this.renderer) this.renderer.domElement.style.cursor = this.measuring ? "crosshair" : "";
     if (measuring && this.props?.selection) this.events?.onSelect(null);
@@ -2618,7 +2826,7 @@ export class Engine {
     if (!content) return false;
     const rig = this.rig;
     const walls = this.viewState.display === "normal";
-    const key = [rig.position.x, rig.position.y, rig.position.z, rig.yaw, rig.pitch, rig.ortho, this.interior, walls, this.viewState.cut, ...this.visibleFloors, ...content.slots.map((slot, index) => `${this.lifts[index]}${slot.base ? "b" : ""}`)].join();
+    const key = [rig.position.x, rig.position.y, rig.position.z, rig.yaw, rig.pitch, rig.ortho, this.interior, walls, content.shell.raised, this.viewState.cut, ...this.visibleFloors, ...content.slots.map((slot, index) => `${this.lifts[index]}${slot.base ? "b" : ""}`)].join();
     const moved = key !== this.sightKey;
     this.sightKey = key;
     // Con una sola planta a la vista no hay forjado que tape: el símbolo puede adelantarse más y no lo muerde ningún canto.
@@ -2629,7 +2837,11 @@ export class Engine {
         forward: rig.forward(),
         ortho: rig.ortho,
         interior: this.interior,
-        floors: content.slots.map((slot, index) => ({ faces: walls && slot.base && this.visibleFloors.has(index) ? slot.base.faces : null, base: slot.bounds.min.y + this.lifts[index], lift: this.lifts[index], cutY: this.cutWorldAt(index) })),
+        floors: content.slots.map((slot, index) => {
+          // Con la fachada puesta, una planta con otra encima no se ve por ningún lado.
+          const front = content.shell.facesOf(index);
+          return { faces: walls && slot.base && this.visibleFloors.has(index) ? slot.base.faces : null, base: slot.bounds.min.y + this.lifts[index], lift: this.lifts[index], cutY: this.cutWorldAt(index), front, closed: front !== null && this.coveredByNext(index) };
+        }),
       },
       moved,
       dt,
@@ -2768,7 +2980,9 @@ export class Engine {
       this.events?.onModeChange("orbit");
       return;
     }
+    this.openFacade();
     this.viewMode = "walk";
+    this.tellBlock();
     this.setViewState({ view: "perspective" });
     this.standOn(start.floorIndex);
     if (this.dom) this.dom.root.dataset.mode = "walk";
@@ -2781,6 +2995,7 @@ export class Engine {
   private leaveWalk(fly: boolean) {
     if (this.viewMode !== "walk") return;
     this.viewMode = "orbit";
+    this.tellBlock();
     this.setViewState({ walkFloor: null });
     this.keys.clear();
     this.walkGoal = null;
@@ -3165,20 +3380,19 @@ export class Engine {
       [left, right] = [Math.min(left, x), Math.max(right, x)];
       [top, bottom] = [Math.min(top, y), Math.max(bottom, y)];
     };
-    const corner = new THREE.Vector3();
-    for (const index of this.visibleFloors) {
+    const whole = this.visibleBox();
+    const corners = this.pavement(whole);
+    const last = content.slots.length - 1;
+    for (const index of this.shownFloors()) {
       const { bounds, floor } = content.slots[index];
       const lift = this.lifts[index];
-      const roof = Math.min(bounds.max.y + lift + (floor.repeat - 1) * floor.heightM, this.cutWorldAt(index));
-      for (const x of [bounds.min.x, bounds.max.x]) {
-        for (const y of [bounds.min.y + lift, roof]) {
-          for (const z of [bounds.min.z, bounds.max.z]) {
-            const at = this.rig.project(corner.set(x, y, z));
-            if (!at) return full;
-            reach(at.x, at.y);
-          }
-        }
-      }
+      const roof = this.sealed && index === last ? whole.max.y : Math.min(bounds.max.y + lift + (floor.repeat - 1) * floor.heightM, this.cutWorldAt(index));
+      for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y + lift, roof]) for (const z of [bounds.min.z, bounds.max.z]) corners.push(new THREE.Vector3(x, y, z));
+    }
+    for (const corner of corners) {
+      const at = this.rig.project(corner);
+      if (!at) return full;
+      reach(at.x, at.y);
     }
     for (const box of boxes) {
       reach(box.left, box.top);
@@ -3211,6 +3425,7 @@ export class Engine {
     if (!content.building.single) parts.push(this.viewMode === "walk" ? content.slots[this.walkFloor].floor.name : this.visibleFloors.size === 1 ? content.slots[Math.min(...this.visibleFloors)].floor.name : "Edificio");
     if (this.viewMode === "walk") parts.push(this.roomHere()?.name ?? "Recorrido interior");
     else parts.push(VIEW_NAMES[this.viewState.view]);
+    if (this.sealed) parts.push("Fachada");
     if (this.viewState.cut !== null) parts.push(`Corte a ${metersText(this.viewState.cut)}`);
     if (this.viewState.display !== "normal") parts.push(DISPLAY_NAMES[this.viewState.display]);
     return parts.join(" · ");
@@ -3241,6 +3456,7 @@ export class Engine {
 
   /** Circuitos (o redes) que se ven, una vez cada uno y por orden. */
   private legend(): ViewerSnapshot["legend"] {
+    if (this.sealed) return [];
     const content = this.content!;
     const { building, channels } = content;
     const shown = new Set([...this.visibleFloors].map((index) => content.slots[index].floor.key));
