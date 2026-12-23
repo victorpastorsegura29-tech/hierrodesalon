@@ -246,7 +246,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
   };
 
   return (
-    <Card id={id} className={cn("overflow-hidden", expanded && "fixed inset-0 z-[45] flex flex-col rounded-none border-0")} data-expanded={expanded}>
+    <Card id={id} className={cn("overflow-hidden max-sm:-order-1", expanded && "fixed inset-0 z-[45] flex flex-col rounded-none border-0")} data-expanded={expanded}>
       <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-2 sm:px-6 sm:py-4", expanded && "max-sm:py-2")}>
         <h2 className={cn("label-instrument text-muted-foreground", !onLeaveIsolated || expanded ? "max-sm:sr-only" : "")}>{title}</h2>
         <div className="flex flex-wrap gap-1.5 max-sm:w-full sm:gap-2">
@@ -298,7 +298,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
       {showing3D ? <ViewToolbar className={cn("px-2 pb-2 sm:px-6 sm:pb-3", !toolsOpen && "max-sm:hidden")} /> : null}
 
       <div className={cn("relative", expanded && "flex min-h-0 flex-1 flex-col")}>
-        <div ref={stageRef} className={cn("relative border-y border-border", expanded ? "min-h-0 flex-1" : "h-[max(24rem,min(64svh,34rem))] sm:h-[34rem]")} style={{ background: STAGE_BACKGROUND }}>
+        <div ref={stageRef} className={cn("relative border-y border-border", expanded ? "min-h-0 flex-1" : "h-[max(22rem,min(57svh,34rem))] sm:h-[34rem]")} style={{ background: STAGE_BACKGROUND }}>
           {showing3D ? (
             <Visor3D
               building={building}
