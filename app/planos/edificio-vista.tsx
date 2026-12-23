@@ -1034,7 +1034,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
             ]}
             value={model}
             onChange={setModel}
-            className="w-full shrink-0 max-sm:[&>legend]:sr-only lg:w-96"
+            className="w-full shrink-0 max-sm:[&>legend]:sr-only max-[359px]:[&_label]:px-0.5 max-[359px]:[&_label]:text-[0.8125rem] lg:w-96"
           />
         </div>
       </Card>
