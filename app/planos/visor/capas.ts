@@ -4,7 +4,7 @@
 // tenga.
 
 import * as THREE from "three";
-import type { InstanceChunk, MeshChunk } from "./datos";
+import type { InstanceChunk, MeshChunk } from "./piezas";
 
 type Drawable = THREE.Mesh | THREE.LineSegments | THREE.Points;
 
@@ -207,6 +207,15 @@ export class MergedLayer {
   }
 }
 
+/** Atributos de cada copia, además de su matriz y su color: nombre, números por copia y de dónde salen. */
+const INSTANCE_ATTRIBUTES: ReadonlyArray<[string, number, "channels" | "floors" | "opacity" | "symbols" | "lights"]> = [
+  ["aChannel", 1, "channels"],
+  ["aFloor", 1, "floors"],
+  ["aOpacity", 1, "opacity"],
+  ["aSymbol", 1, "symbols"],
+  ["aLight", 4, "lights"],
+];
+
 /** Copias de una pieza (caja, cilindro...) de todas las plantas, en una o dos pasadas. */
 export class InstanceBatch {
   readonly meshes: THREE.InstancedMesh[];
@@ -239,8 +248,8 @@ export class InstanceBatch {
     const first = this.meshes[0];
     const matrix = copy(this.capacity > 0 ? first.instanceMatrix : null, 16);
     const color = copy(this.capacity > 0 ? first.instanceColor : null, 3);
-    for (const name of ["aChannel", "aFloor", "aOpacity", "aSymbol"]) {
-      this.geometry.setAttribute(name, copy(this.capacity > 0 ? (this.geometry.getAttribute(name) as THREE.BufferAttribute) : null, 1));
+    for (const [name, size] of INSTANCE_ATTRIBUTES) {
+      this.geometry.setAttribute(name, copy(this.capacity > 0 ? (this.geometry.getAttribute(name) as THREE.BufferAttribute) : null, size));
     }
     for (const mesh of this.meshes) {
       mesh.instanceMatrix = matrix;
@@ -269,10 +278,10 @@ export class InstanceBatch {
     };
     write(first.instanceMatrix, chunk.matrices, 16);
     write(first.instanceColor!, chunk.colors, 3);
-    write(this.geometry.getAttribute("aChannel") as THREE.BufferAttribute, chunk.channels, 1, remap ? (value) => (value < 0 ? value : remap(value)) : undefined);
-    write(this.geometry.getAttribute("aFloor") as THREE.BufferAttribute, chunk.floors, 1);
-    write(this.geometry.getAttribute("aOpacity") as THREE.BufferAttribute, chunk.opacity, 1);
-    write(this.geometry.getAttribute("aSymbol") as THREE.BufferAttribute, chunk.symbols, 1);
+    for (const [name, size, source] of INSTANCE_ATTRIBUTES) {
+      const map = name === "aChannel" && remap ? (value: number) => (value < 0 ? value : remap(value)) : undefined;
+      write(this.geometry.getAttribute(name) as THREE.BufferAttribute, chunk[source], size, map);
+    }
     this.count += chunk.count;
     for (const mesh of this.meshes) {
       mesh.count = this.count;

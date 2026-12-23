@@ -65,6 +65,24 @@ function instrument() {
   }
 }
 
+/** Llamadas de dibujo de una imagen mientras el modelo gira (la que más tiene de unas cuantas seguidas). */
+async function drawsPerFrame(page, cardId) {
+  return page.evaluate(async (id) => {
+    const stats = window.__prueba;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    document.querySelector(`${id} [role=application]`)?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    let most = 0;
+    let last = stats.draws;
+    for (let i = 0; i < 6; i++) {
+      await frame();
+      most = Math.max(most, stats.draws - last);
+      last = stats.draws;
+    }
+    return most;
+  }, cardId);
+}
+
 function parseCamera(text) {
   const [x, y, z, yaw, pitch, half] = String(text).split(",");
   return { x: Number(x), y: Number(y), z: Number(z), yaw: Number(yaw), pitch: Number(pitch), half: half === "p" ? null : Number(half) };
@@ -139,6 +157,24 @@ class Viewer {
         const y = Math.round(box.y + box.height * fy);
         const hover = await this.hoverAt(x, y);
         if (hover && (!wantCircuit || !hover.startsWith("punto-"))) return { x, y, hover };
+      }
+    }
+    return null;
+  }
+
+  /** Busca en pantalla un punto cuya ficha se titule `title` y lo deja elegido. */
+  async findPoint(title) {
+    const box = await this.box();
+    const seen = new Set();
+    for (let fy = 0.2; fy <= 0.85; fy += 0.03) {
+      for (let fx = 0.15; fx <= 0.85; fx += 0.02) {
+        const x = Math.round(box.x + box.width * fx);
+        const y = Math.round(box.y + box.height * fy);
+        const hover = await this.hoverAt(x, y);
+        if (!hover.startsWith("punto-") || seen.has(hover)) continue;
+        seen.add(hover);
+        const tip = await this.card.locator("[role=application]").first().innerText();
+        if (tip.includes(title)) return { x, y, hover };
       }
     }
     return null;
@@ -438,6 +474,33 @@ async function dwellingDesktop(page) {
   await viewer.key("Home");
   await viewer.settle();
 
+  // De noche, con las lámparas encendidas, y un interruptor que apaga las de su estancia.
+  {
+    const night = card.getByRole("button", { name: "De noche" });
+    const before = await night.getAttribute("aria-pressed");
+    await night.click();
+    await page_.waitForTimeout(900);
+    check("«De noche» enciende las lámparas", before === "false" && (await night.getAttribute("aria-pressed")) === "true" && (await viewer.data("night")) === "true");
+    await viewer.key("Home");
+    await viewer.settle();
+    const found = await viewer.findPoint("Interruptor");
+    if (found) {
+      await page_.mouse.click(found.x, found.y);
+      await page_.waitForTimeout(500);
+      const off = await viewer.data("apagadas");
+      // Con la ficha abierta el modelo se aparta: al cerrarla, el interruptor vuelve a su sitio.
+      await viewer.key("Escape");
+      await viewer.settle();
+      await page_.mouse.click(found.x, found.y);
+      await page_.waitForTimeout(500);
+      check("Tocar un interruptor apaga las lámparas de su estancia, y otra vez las enciende", off === "1" && (await viewer.data("apagadas")) === "0", `${off} → ${await viewer.data("apagadas")}`);
+      await viewer.key("Escape");
+    } else check("Tocar un interruptor apaga las lámparas de su estancia, y otra vez las enciende", false, "no se encontró ningún interruptor");
+    await night.click();
+    await page_.waitForTimeout(700);
+    check("Vuelve el día", (await viewer.data("night")) === "false");
+  }
+
   // Recorrido por dentro.
   await card.getByRole("button", { name: "Recorrer por dentro" }).click();
   await viewer.settle(900);
@@ -488,14 +551,7 @@ async function dwellingDesktop(page) {
   // Llamadas de dibujo por imagen.
   await viewer.key("Home");
   await viewer.settle();
-  const draws = await page_.evaluate(async () => {
-    const stats = window.__prueba;
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    stats.draws = 0;
-    document.querySelector("#modelo-de-la-instalacion [role=application]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return stats.draws;
-  });
+  const draws = await drawsPerFrame(page_, "#modelo-de-la-instalacion");
   check("Menos de 40 llamadas de dibujo por imagen en la vivienda", draws > 0 && draws < 40, `${draws}`);
 }
 
@@ -583,15 +639,8 @@ async function buildingDesktop(page) {
   await viewer.key("Home");
   await viewer.settle();
 
-  const draws = await page.evaluate(async () => {
-    const stats = window.__prueba;
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    stats.draws = 0;
-    document.querySelector("#modelo-del-edificio [role=application]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return stats.draws;
-  });
-  check("Menos de 60 llamadas de dibujo por imagen en el edificio", draws > 0 && draws < 60, `${draws}`);
+  const draws = await drawsPerFrame(page, "#modelo-del-edificio");
+  check("Menos de 40 llamadas de dibujo por imagen en el edificio", draws > 0 && draws < 40, `${draws}`);
 
   await buildingPlan(page, viewer);
 }
@@ -868,6 +917,19 @@ async function dwellingMobile(page, cdp) {
   // Doble toque en el vacío: vuelve al encuadre de la vista.
   await viewer.key("1");
   await viewer.settle();
+  // En el móvil, el resto de opciones va en un menú.
+  {
+    await page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first().tap();
+    await page.getByRole("menuitemcheckbox", { name: "De noche" }).tap();
+    await page.waitForTimeout(900);
+    const night = await viewer.data("night");
+    await page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first().tap();
+    await page.getByRole("menuitemcheckbox", { name: "De noche" }).tap();
+    await page.waitForTimeout(900);
+    check("El menú del móvil pone la noche y la quita", night === "true" && (await viewer.data("night")) === "false" && (await page.getByRole("menu").count()) === 0);
+    await viewer.key("Home");
+    await viewer.settle();
+  }
   await fingers(cdp, [[mx - 60, my]], [[mx + 20, my - 30]], 6);
   await viewer.settle();
   await page.touchscreen.tap(fresh.x + 24, fresh.y + 60);

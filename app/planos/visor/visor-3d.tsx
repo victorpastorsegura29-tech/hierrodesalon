@@ -120,7 +120,7 @@ export default function Visor3D(props: Visor3DProps) {
   return (
     <div
       ref={rootRef}
-      className="relative h-full w-full touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className="relative h-full w-full touch-none overflow-hidden outline-none transition-colors duration-500 select-none data-[night=true]:bg-display focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       data-ready="false"
       tabIndex={0}
       role="application"

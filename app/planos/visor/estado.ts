@@ -42,6 +42,8 @@ export interface ViewState {
   /** Planta en la que corta y hasta dónde se puede subir el corte. */
   cutFloor: string;
   cutMax: number;
+  /** `true` de noche, con las lámparas encendidas. Mientras no se elija, sigue al tema de la web. */
+  night: boolean;
 }
 
 /** Órdenes que entiende el visor 3D montado. */
@@ -49,6 +51,7 @@ export interface ViewCommands {
   setView: (view: ViewName) => void;
   setDisplay: (display: DisplayMode) => void;
   setCut: (height: number | null) => void;
+  setNight: (night: boolean) => void;
 }
 
 /**
@@ -66,10 +69,11 @@ export interface PlanLink {
 type Listener = () => void;
 
 const listeners = new Set<Listener>();
-let state: ViewState = { view: "perspective", display: "normal", cut: null, cutFloor: "", cutMax: 2.5 };
+let state: ViewState = { view: "perspective", display: "normal", cut: null, cutFloor: "", cutMax: 2.5, night: false };
 let commands: ViewCommands | null = null;
 let cube: HTMLElement | null = null;
 let planLink: PlanLink | null = null;
+let nightChosen = false;
 
 export const viewStore = {
   subscribe(listener: Listener): () => void {
@@ -102,6 +106,15 @@ export const viewStore = {
   setCut(height: number | null) {
     if (commands) commands.setCut(height);
     else viewStore.set({ cut: height });
+  },
+  setNight(night: boolean) {
+    nightChosen = true;
+    if (commands) commands.setNight(night);
+    else viewStore.set({ night });
+  },
+  /** Si se ha elegido a mano entre día y noche (si no, manda el tema de la web). */
+  nightChosen(): boolean {
+    return nightChosen;
   },
   /** Cubo de orientación: el visor lo gira en cada imagen sin pasar por React. */
   setCube(element: HTMLElement | null) {

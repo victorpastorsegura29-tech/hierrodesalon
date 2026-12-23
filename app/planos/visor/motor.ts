@@ -19,13 +19,16 @@ import { isMouseWheelNotch, watchWheelGestures, wheelPixels, wheelZoomFactor } f
 import type { ModelSelection, ViewMode } from "../visor-tipos";
 import { CameraRig, isFlatView, ORTHO_MAX_SHARE, VIEW_ANGLES, type Pose } from "./camara";
 import { InstanceBatch, MergedLayer } from "./capas";
-import { buildingFrame, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorData, type FloorInstall, type InstanceKind, type ModelKind } from "./datos";
+import { buildingFrame, FLAT_PIECE, FLAT_PIECE_STRIDE, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorData, type FloorInstall, type InstanceKind, type ModelKind, type PointPick, type SurfaceData } from "./datos";
 import { VIEW_ORDER, viewStore, type DisplayMode, type PlanLink, type ViewName, type ViewState } from "./estado";
 import { requestFloorData } from "./fuente";
 import { drawSymbolAtlas, SYMBOL_KEYS } from "../simbolos-mecanismos";
 import { TOUCH_ORBIT_RAD_PER_PX, twistTurn, wrapAngle } from "./gestos";
+import { bevelBox, bevelCylinder, lampDome, socketFace } from "./geometrias";
 import {
   applySurfaceTheme,
+  BAKE_INSIDE,
+  BAKE_OUTSIDE,
   CHANNEL_TABLE_WIDTH,
   CONDUIT_MIN_RADIUS_PX,
   createChannelTable,
@@ -44,11 +47,15 @@ import {
   createWireMaterial,
   DOOR_GHOST_OPACITY,
   FLOOR_TABLE_SIZE,
-  readPalette,
+  paletteAt,
+  SYMBOL_LIFT_M,
+  type FlowUniforms,
   type LineStyles,
-  type Palette,
+  type SkyColors,
   type SurfaceFloor,
 } from "./materiales";
+import { ROOM_TABLE_WIDTH, roomSlot } from "./piezas";
+import { SymbolSight } from "./simbolos-vista";
 import { floorLabelText, LabelLayer, roomLabelText, unitLabelRoom, unitLabelText, type LabelSpec } from "./rotulos";
 
 // ---------------------------------------------------------------------------
@@ -66,13 +73,24 @@ const TURN_SPEED_RAD_S = 1.7;
 const WALK_PIVOT_M = 0.01;
 /** Desde dónde se mira al empezar: una vivienda desde arriba y un poco de lado; un edificio, más bajo. */
 const HOME = { dwelling: { direction: new THREE.Vector3(-0.32, 1, 0.8), fill: 0.86 }, building: { direction: new THREE.Vector3(-0.5, 0.72, 0.9), fill: 0.88 } };
-/** Intensidad de cada luz desde fuera (maqueta) o por dentro. */
+/**
+ * Luces que dan forma a las piezas, desde fuera (maqueta), por dentro y de
+ * noche. La claridad de cada sitio no sale de aquí: la trae calculada cada
+ * planta (`luz.ts`).
+ */
 const LIGHTING = {
-  outside: { sky: 1.6, sun: 1.75, bounce: 0.6, sunShadow: 0.42 },
-  inside: { sky: 1.75, sun: 1.3, bounce: 0.9, sunShadow: 0 },
+  outside: { sky: 1.6, sun: 1.75, bounce: 0.6 },
+  inside: { sky: 2.55, sun: 0.6, bounce: 0.65 },
+  night: { sky: 2.3, sun: 0.75, bounce: 0.75 },
   environment: 0.12,
-  darkFactor: 0.86,
+  /** Sombra del sol en la maqueta y mancha de sol de las ventanas por dentro. */
+  sunShadow: 0.36,
+  sunPatch: 0.42,
 };
+/** Lo que tardan en cambiar el día y la noche, el encendido de una lámpara y la luz al entrar en la casa. */
+const NIGHT_MS = 700;
+const LAMP_MS = 220;
+const BAKE_MS = 260;
 const CLOSE_UP_TUBE_PX = 92;
 /** Una imagen que tarda más que esto mientras se mueve es lenta (no da para ir suave). */
 const SLOW_FRAME_MS = 40;
@@ -140,6 +158,9 @@ const TOUCH_TOLERANCE_PX = 20;
 const TAP_MOVE_PX = 7;
 const TAP_TIME_MS = 450;
 const DOUBLE_TAP_MS = 320;
+/** Pulso del circuito elegido: metros de tubo por segundo y cuánto dura. */
+const FLOW_SPEED_M = 3.4;
+const FLOW_TIME_S = 7;
 /** Velocidad de giro al arrastrar con el ratón: una pantalla de alto son 0,9 vueltas. */
 const ORBIT_SPEED = 0.9;
 const KEY_ZOOM = 1.5;
@@ -233,6 +254,8 @@ interface SurfaceHit {
   pick: Pick | null;
 }
 
+const WHITE = new THREE.Color(0xffffff);
+
 const easeInOut = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 function lengthLabel(meters: number): string {
@@ -264,8 +287,8 @@ interface DoorState {
   toM: number;
   floorIndex: number;
   opacity: number;
-  panel: number;
-  metals: number[];
+  /** Copias que forman la hoja (tableros, manetas y bisagras). */
+  pieces: number[];
 }
 
 /** Lo que se ha preparado de un edificio: piezas, tablas y datos para apuntar. */
@@ -273,6 +296,8 @@ class Content {
   readonly group = new THREE.Group();
   readonly frame: BuildingFrame;
   readonly slots: FloorSlot[];
+  /** Símbolos que tapan las paredes. */
+  readonly symbols: SymbolSight;
   readonly layers: Record<"walls" | "lines" | "glass" | "conduits" | "conduitsFar" | "wires" | "dots" | "halos", MergedLayer>;
   readonly batches: Record<InstanceKind, InstanceBatch>;
   readonly channels: ChannelInfo[] = [];
@@ -325,24 +350,27 @@ class Content {
     halos.frustumCulled = false;
     halos.renderOrder = 4;
     this.layers = {
-      walls: new MergedLayer({ position: 3, normal: 3, aShade: 1, aKind: 1, aFloor: 1 }, true, [wallSolid, wallVeil]),
+      walls: new MergedLayer({ position: 3, normal: 3, aWall: 4, aLight: 4, aFloor: 1 }, true, [wallSolid, wallVeil]),
       lines: new MergedLayer({ position: 3, aRole: 1, aFloor: 1 }, false, [lines]),
-      glass: new MergedLayer({ position: 3, aFloor: 1 }, true, [mesh(m.glass, 3)]),
+      glass: new MergedLayer({ position: 3, aPane: 1, aFloor: 1 }, true, [mesh(m.glass, 3)]),
       conduits: new MergedLayer({ position: 3, normal: 3, aAxis: 3, aAlong: 1, aChannel: 1, aFloors: 1 }, true, [conduitA, conduitB]),
       conduitsFar: new MergedLayer({ position: 3, normal: 3, aAxis: 3, aAlong: 1, aChannel: 1, aFloors: 1 }, true, [conduitFarA, conduitFarB]),
       wires: new MergedLayer({ position: 3, normal: 3, aChannel: 1, aFloors: 1, aWire: 1 }, true, [mesh(m.wire, 0)]),
-      dots: new MergedLayer({ position: 3, aSymbol: 1, aSize: 1, aChannel: 1, aFloor: 1 }, false, [dots]),
-      halos: new MergedLayer({ position: 3, aChannel: 1, aFloor: 1 }, false, [halos]),
+      dots: new MergedLayer({ position: 3, aSymbol: 1, aSize: 1, aSeen: 1, aChannel: 1, aFloor: 1 }, false, [dots]),
+      halos: new MergedLayer({ position: 3, aRoom: 1, aChannel: 1, aFloor: 1 }, false, [halos]),
     };
+    this.symbols = new SymbolSight(this.layers.dots);
     const g = engine.unitGeometries;
     this.batches = {
       litBox: new InstanceBatch(g.box, [m.instances.lit], [0]),
       litCylinder: new InstanceBatch(g.cylinder, [m.instances.lit], [0]),
+      socketFace: new InstanceBatch(g.socket, [m.instances.lit], [0]),
       unlitBox: new InstanceBatch(g.box, [m.instances.unlit], [0]),
-      unlitSphere: new InstanceBatch(g.sphere, [m.instances.unlit], [0]),
+      lampDome: new InstanceBatch(g.dome, [m.instances.lamp], [0]),
       glassBox: new InstanceBatch(g.box, [m.instances.glass], [3]),
-      doorPanel: new InstanceBatch(g.box, [m.instances.door, m.instances.doorGhost], [0, 2]),
-      doorMetal: new InstanceBatch(g.box, [m.instances.door, m.instances.doorGhost], [0, 2]),
+      joinery: new InstanceBatch(g.box, [m.instances.joinery, m.instances.joineryGhost], [0, 2]),
+      furnitureBox: new InstanceBatch(g.box, [m.instances.lit], [0]),
+      furnitureRound: new InstanceBatch(g.cylinder, [m.instances.lit], [0]),
     };
     for (const layer of Object.values(this.layers)) for (const object of layer.objects) this.group.add(object);
     for (const batch of Object.values(this.batches)) for (const item of batch.meshes) this.group.add(item);
@@ -368,16 +396,16 @@ class Content {
     this.layers.walls.append(base.walls, base.floorIndex, null);
     this.layers.lines.append(base.lines, base.floorIndex, null);
     this.layers.glass.append(base.glass, base.floorIndex, null);
-    // Puertas: cada hoja con sus copias (hoja y manetas) para poder aclararlas.
+    // Puertas: cada hoja con sus copias para poder aclararlas (los marcos y las ventanas no se aclaran).
     const doorStart = this.doors.length;
-    const panelStart = base.instances.doorPanel ? this.batches.doorPanel.append(base.instances.doorPanel) : 0;
-    const metalStart = base.instances.doorMetal ? this.batches.doorMetal.append(base.instances.doorMetal) : 0;
-    const metals = base.instances.doorMetal;
     for (let i = 0; i < base.doors.length / 5; i++) {
-      const state: DoorState = { ax: base.doors[i * 5], az: base.doors[i * 5 + 1], bx: base.doors[i * 5 + 2], bz: base.doors[i * 5 + 3], toM: base.doors[i * 5 + 4], floorIndex: base.floorIndex, opacity: 1, panel: panelStart + i, metals: [] };
-      if (metals) for (let j = 0; j < metals.count; j++) if (metals.channels[j] === i) state.metals.push(metalStart + j);
-      this.doors.push(state);
+      this.doors.push({ ax: base.doors[i * 5], az: base.doors[i * 5 + 1], bx: base.doors[i * 5 + 2], bz: base.doors[i * 5 + 3], toM: base.doors[i * 5 + 4], floorIndex: base.floorIndex, opacity: 1, pieces: [] });
       slot.doors.push(doorStart + i);
+    }
+    const joinery = base.instances.joinery;
+    if (joinery) {
+      const start = this.batches.joinery.append(joinery);
+      for (let j = 0; j < joinery.count; j++) if (joinery.channels[j] >= 0) this.doors[doorStart + joinery.channels[j]]?.pieces.push(start + j);
     }
     for (const kind of ["litBox", "glassBox"] as const) {
       const chunk = base.instances[kind];
@@ -388,9 +416,9 @@ class Content {
     // Suelo, techo y remates de esta planta, con sus imágenes de datos.
     const surface = base.surface;
     const data = new THREE.DataTexture(surface.data, surface.width, surface.height, THREE.RGBAFormat);
-    const units = new THREE.DataTexture(surface.units, surface.width, surface.height, THREE.RedFormat);
+    const places = new THREE.DataTexture(surface.places, surface.width, surface.height, THREE.RGBAFormat);
     const tints = new THREE.DataTexture(new Uint8Array(256 * 4), 256, 1, THREE.RGBAFormat);
-    for (const texture of [data, units, tints]) {
+    for (const texture of [data, places, tints]) {
       texture.magFilter = THREE.NearestFilter;
       texture.minFilter = THREE.NearestFilter;
       texture.generateMipmaps = false;
@@ -398,11 +426,26 @@ class Content {
     }
     const sizeX = surface.width * surface.texel;
     const sizeZ = surface.height * surface.texel;
-    const uniforms: SurfaceFloor = { uSurface: { value: data }, uUnits: { value: units }, uUnitTints: { value: tints }, uSurfaceSize: { value: new THREE.Vector2(sizeX, sizeZ) }, uSectionY: { value: -1e6 } };
-    const geometry = surfaceGeometry(surface.x0, surface.z0, sizeX, sizeZ, base.elevation, base.ceilingM, base.floorIndex);
+    const light = new THREE.DataTexture(base.light.data, base.light.width, base.light.height, THREE.RGBAFormat);
+    light.magFilter = THREE.LinearFilter;
+    light.minFilter = THREE.LinearFilter;
+    light.generateMipmaps = false;
+    light.needsUpdate = true;
+    const uniforms: SurfaceFloor = {
+      uSurface: { value: data },
+      uLight: { value: light },
+      uLightScale: { value: new THREE.Vector2(sizeX / (base.light.width * base.light.texel), sizeZ / (base.light.height * base.light.texel)) },
+      uPlaces: { value: places },
+      uUnitTints: { value: tints },
+      uSurfaceSize: { value: new THREE.Vector2(sizeX, sizeZ) },
+      uSectionY: { value: -1e6 },
+      uSectionH: { value: 0 },
+      uLintelH: { value: surface.lintelM },
+    };
+    const geometry = surfaceGeometry(surface, base.elevation, base.ceilingM, base.floorIndex);
     const meshObject = new THREE.Mesh(geometry, createSurfaceMaterial(this.engine.shared, this.engine.surfaceTheme, uniforms));
     meshObject.frustumCulled = false;
-    const shadowGeometry = surfaceGeometry(surface.x0, surface.z0, sizeX, sizeZ, base.elevation - 0.03, 0, base.floorIndex, true);
+    const shadowGeometry = surfaceGeometry(surface, base.elevation - 0.03, 0, base.floorIndex, true);
     const shadow = new THREE.Mesh(shadowGeometry, createGroundShadowMaterial(this.engine.shared, this.engine.surfaceTheme, uniforms));
     shadow.frustumCulled = false;
     shadow.renderOrder = -1;
@@ -424,11 +467,11 @@ class Content {
       [this.layers.conduits, install.conduits],
       [this.layers.conduitsFar, install.conduitsFar],
       [this.layers.wires, install.wires],
-      [this.layers.dots, install.dots],
       [this.layers.halos, install.halos],
     ] as const) {
       layer.append(chunk, install.floorIndex, install.model, remap);
     }
+    this.symbols.add(install.dots, install.floorIndex, install.model, remap);
     for (const [kind, chunk] of Object.entries(install.instances) as Array<[InstanceKind, NonNullable<FloorInstall["instances"][InstanceKind]>]>) this.batches[kind].append(chunk, remap);
     // Datos para apuntar, ya con los canales del visor.
     const segments = install.segments;
@@ -495,7 +538,8 @@ class Content {
       slot.surface.shadow.geometry.dispose();
       (slot.surface.shadow.material as THREE.Material).dispose();
       slot.surface.uniforms.uSurface.value.dispose();
-      slot.surface.uniforms.uUnits.value.dispose();
+      slot.surface.uniforms.uLight.value.dispose();
+      slot.surface.uniforms.uPlaces.value.dispose();
       slot.surface.tints.dispose();
     }
     this.group.removeFromParent();
@@ -530,36 +574,47 @@ function footprintOf(floor: BuildingFloor, frame: BuildingFrame): THREE.Box3 {
   return new THREE.Box3(new THREE.Vector3(x(minX), y, z(maxY + 4)), new THREE.Vector3(x(maxX + 4), y + floor.clearHeightM, z(minY)));
 }
 
-/** Cuatro cuadrados sobre la imagen de la planta: suelo, techo (mira hacia abajo), remate y remate del corte. */
-function surfaceGeometry(x0: number, z0: number, sizeX: number, sizeZ: number, elevation: number, ceiling: number, floorIndex: number, single = false): THREE.BufferGeometry {
+/** Suelo, techo y remates de una planta, y sus piezas planas (antepechos y pletinas). `aKind` dice qué es cada cara. */
+function surfaceGeometry(surface: SurfaceData, elevation: number, ceiling: number, floorIndex: number, single = false): THREE.BufferGeometry {
+  const { x0, z0, pieces } = surface;
+  const sizeX = surface.width * surface.texel;
+  const sizeZ = surface.height * surface.texel;
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
   const kinds: number[] = [];
   const index: number[] = [];
-  const quad = (y: number, kind: number, down: boolean) => {
+  // Esquinas en el mundo (x, z), en el orden de la imagen: la V crece hacia la Y del plano (−Z).
+  const quad = (corners: ReadonlyArray<readonly [number, number]>, y: number, kind: number, down: boolean) => {
     const first = positions.length / 3;
-    // Esquinas: (x0, z0) es la esquina de la Y del plano más baja (la Z más alta).
-    const corners: Array<[number, number, number, number]> = [
-      [x0, z0, 0, 0],
-      [x0 + sizeX, z0, 1, 0],
-      [x0 + sizeX, z0 - sizeZ, 1, 1],
-      [x0, z0 - sizeZ, 0, 1],
-    ];
-    for (const [x, z, u, v] of corners) {
+    for (const [x, z] of corners) {
       positions.push(x, y, z);
       normals.push(0, down ? -1 : 1, 0);
-      uvs.push(u, v);
+      uvs.push((x - x0) / sizeX, (z0 - z) / sizeZ);
       kinds.push(kind);
     }
     if (down) index.push(first, first + 2, first + 1, first, first + 3, first + 2);
     else index.push(first, first + 1, first + 2, first, first + 2, first + 3);
   };
-  quad(elevation, 0, false);
+  const whole = [
+    [x0, z0],
+    [x0 + sizeX, z0],
+    [x0 + sizeX, z0 - sizeZ],
+    [x0, z0 - sizeZ],
+  ] as const;
+  quad(whole, elevation, 0, false);
   if (!single) {
-    quad(elevation + ceiling, 1, true);
-    quad(elevation + ceiling + 0.003, 2, false);
-    quad(elevation, 3, false);
+    quad(whole, elevation + ceiling, 1, true);
+    quad(whole, elevation + ceiling + 0.003, 2, false);
+    quad(whole, elevation, 3, false);
+    for (let i = 0; i < pieces.length; i += FLAT_PIECE_STRIDE) {
+      let corners: Array<[number, number]> = [0, 2, 4, 6].map((k) => [pieces[i + k], pieces[i + k + 1]]);
+      // Vista desde arriba, siempre en el mismo sentido.
+      const turn = (corners[1][0] - corners[0][0]) * (corners[2][1] - corners[0][1]) - (corners[1][1] - corners[0][1]) * (corners[2][0] - corners[0][0]);
+      if (turn > 0) corners = corners.reverse();
+      const kind = pieces[i + 8];
+      quad(corners, elevation + (kind === FLAT_PIECE.strip ? 0.003 : 0.0015), kind + (kind === FLAT_PIECE.sillCap ? pieces[i + 9] / 10 : 0), false);
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -582,12 +637,15 @@ export class Engine {
   readonly scene = new THREE.Scene();
   readonly shared = createSharedUniforms();
   readonly surfaceTheme = createSurfaceTheme();
-  readonly lineStyles: LineStyles = { uEdgeStyle: { value: new THREE.Vector4() }, uFrameStyle: { value: new THREE.Vector4() }, uMarkStyle: { value: new THREE.Vector4() } };
+  readonly lineStyles: LineStyles = { uEdgeStyle: { value: new THREE.Vector4() }, uMarkStyle: { value: new THREE.Vector4() } };
+  readonly sky: SkyColors = { uSkyLow: { value: new THREE.Color() }, uSkyHigh: { value: new THREE.Color() } };
+  readonly flow: FlowUniforms = { uFlow: { value: 0 }, uFlowOn: { value: 0 } };
   readonly materials;
   readonly unitGeometries = {
-    box: new THREE.BoxGeometry(1, 1, 1),
-    cylinder: new THREE.CylinderGeometry(1, 1, 1, 16),
-    sphere: new THREE.SphereGeometry(1, 12, 8),
+    box: bevelBox(),
+    cylinder: bevelCylinder(24),
+    socket: socketFace(),
+    dome: lampDome(),
   };
   readonly rig = new CameraRig();
   private content: Content | null = null;
@@ -595,7 +653,6 @@ export class Engine {
   private events: VisorEvents | null = null;
   private dom: VisorDom | null = null;
   private labels = new LabelLayer();
-  private palette: Palette | null = null;
   private lights = { sky: new THREE.HemisphereLight(0xf4f7ff, 0xe9edf3, 1), sun: new THREE.DirectionalLight(0xfff3e0, 1), bounce: new THREE.DirectionalLight(0xffffff, 1) };
   // Estado de la escena.
   private lifts: number[] = [];
@@ -603,6 +660,14 @@ export class Engine {
   private liftAnimation: { from: number[]; elapsed: number } | null = null;
   private visibleFloors = new Set<number>();
   private interior = false;
+  /** Cámara y plantas con las que se miró por última vez qué símbolos tapan las paredes. */
+  private sightKey = "";
+  /** 0 de día y 1 de noche; entre medias mientras cambia. */
+  private nightNow = 0;
+  /** Lámparas apagadas a mano: planta (clave) y estancia. */
+  private lampsOff = new Set<string>();
+  /** Circuito por el que corre (o ha corrido) el pulso. */
+  private flowChannel: string | null = null;
   private viewMode: ViewMode = "orbit";
   private walkFloor = 0;
   private moved = false;
@@ -683,17 +748,17 @@ export class Engine {
 
   constructor() {
     const instances = createInstanceMaterials(this.shared);
-    const walls = createWallMaterials(this.shared);
+    const walls = createWallMaterials(this.shared, this.surfaceTheme);
     this.materials = {
       wallSolid: walls.solid,
       wallVeil: walls.veil,
       lines: createLineMaterial(this.shared, this.lineStyles),
-      glass: createGlassMaterial(this.shared),
+      glass: createGlassMaterial(this.shared, this.sky),
       instances,
-      conduitA: createConduitMaterial(this.shared, 0),
-      conduitB: createConduitMaterial(this.shared, 1),
-      conduitFarA: createConduitMaterial(this.shared, 0, true),
-      conduitFarB: createConduitMaterial(this.shared, 1, true),
+      conduitA: createConduitMaterial(this.shared, this.flow, 0),
+      conduitB: createConduitMaterial(this.shared, this.flow, 1),
+      conduitFarA: createConduitMaterial(this.shared, this.flow, 0, true),
+      conduitFarB: createConduitMaterial(this.shared, this.flow, 1, true),
       wire: createWireMaterial(this.shared),
       dots: createDotsMaterial(this.shared, createSymbolAtlas(drawSymbolAtlas)),
       halos: createHaloMaterial(this.shared),
@@ -760,16 +825,13 @@ export class Engine {
     this.hud.clear();
     dom.root.dataset.quality = this.quality?.name ?? "normal";
     dom.root.dataset.resolution = "normal";
-    this.applyTheme();
-    this.themeObserver = new MutationObserver(() => {
-      this.applyTheme();
-      this.invalidate();
-    });
+    this.followTheme(true);
+    this.themeObserver = new MutationObserver(() => this.followTheme(false));
     this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(dom.host);
     this.attachEvents();
-    viewStore.connect({ setView: (view) => this.setView(view), setDisplay: (display) => this.setDisplay(display), setCut: (height) => this.setCut(height) });
+    viewStore.connect({ setView: (view) => this.setView(view), setDisplay: (display) => this.setDisplay(display), setCut: (height) => this.setCut(height), setNight: (night) => this.setNight(night) });
     this.update(props, events);
     // Al volver a montarse con lo mismo, `update` no pide nada: aquí se dice si ya está todo.
     this.requestVisible();
@@ -822,6 +884,7 @@ export class Engine {
       this.requestVisible();
     }
     this.refreshChannels();
+    this.updateFlow();
     if (!previous || previous.hiddenSymbols !== props.hiddenSymbols) this.refreshSymbols();
     if (!previous || previous.selectedUnit !== props.selectedUnit || previous.building !== props.building) this.refreshUnitTints();
     if (!previous || previous.coverLeft !== props.coverLeft) this.setCover(props.coverLeft);
@@ -847,6 +910,9 @@ export class Engine {
     this.detailFloor = -1;
     this.mechanismParts = null;
     this.labels.setLabels(this.content.labels);
+    this.resetLamps();
+    this.flowChannel = null;
+    this.flow.uFlowOn.value = 0;
     this.lifts.fill(0);
     this.liftGoal.fill(0);
     this.liftAnimation = null;
@@ -963,8 +1029,10 @@ export class Engine {
     const content = this.content;
     if (next && content && next.content === content) {
       const data = next.data;
-      if (data.part === "base") content.addBase(data.base);
-      else content.addInstall(data.install);
+      if (data.part === "base") {
+        content.addBase(data.base);
+        this.applyNight(this.nightNow);
+      } else content.addInstall(data.install);
       this.refreshChannels();
       this.refreshUnitTints();
       this.updateFloors(false);
@@ -1073,6 +1141,7 @@ export class Engine {
       data[row1] = hidden ? 1 : 0;
       data[row1 + 1] = strong ? 2 : soft ? 1 : 0;
       data[row1 + 2] = 1;
+      data[row1 + 3] = info.wireRadiusM;
     });
     // Atenuar los demás: más si hay uno elegido que si solo se pasa por encima.
     const anySoft = hoverKey !== null || highlight !== null;
@@ -1133,43 +1202,156 @@ export class Engine {
     this.invalidate();
   }
 
-  // ----- Tema -----
+  // ----- Día y noche -----
 
-  private applyTheme() {
-    const palette = readPalette();
-    this.palette = palette;
-    const dim = palette.dark ? LIGHTING.darkFactor : 1;
-    this.lights.sky.color.set(palette.dark ? 0xe6ecff : 0xf4f7ff);
-    this.lights.sky.groundColor.set(palette.dark ? 0x8793ad : 0xe9edf3);
-    this.lights.sun.color.set(palette.dark ? 0xffffff : 0xfff3e0);
-    this.scene.environmentIntensity = LIGHTING.environment * dim;
-    this.applyLighting();
+  /** Mientras no se elija a mano, de noche con el tema oscuro y de día con el claro. */
+  private followTheme(now: boolean) {
+    if (viewStore.nightChosen()) {
+      if (now) this.applyNight(this.viewState.night ? 1 : 0);
+    } else this.setNight(document.documentElement.dataset.theme === "dark", now);
+    this.labels.remeasure();
+    this.invalidate();
+  }
+
+  /** Cambia poco a poco entre el día y la noche. */
+  setNight(night: boolean, now = false) {
+    this.setViewState({ night });
+    const goal = night ? 1 : 0;
+    if (now || this.reducedMotion || !this.dom) {
+      this.applyNight(goal);
+      return;
+    }
+    const from = this.nightNow;
+    if (from === goal) return;
+    let elapsed = 0;
+    this.animations.add((dt) => {
+      if (this.viewState.night !== night) return false;
+      elapsed += dt * 1000;
+      const t = Math.min(1, elapsed / NIGHT_MS);
+      this.applyNight(from + (goal - from) * easeInOut(t));
+      this.needsRender = true;
+      return t < 1;
+    });
+    this.invalidate();
+  }
+
+  private applyNight(night: number) {
+    this.nightNow = night;
+    this.shared.uNight.value = night;
+    const palette = paletteAt(night);
     applySurfaceTheme(this.surfaceTheme, palette);
     this.materials.wallSolid.color.copy(palette.wall);
-    this.materials.wallVeil.color.copy(palette.dark ? palette.foreground : palette.mutedForeground);
-    this.materials.wallVeil.opacity = palette.dark ? 0.07 : 0.09;
+    this.materials.wallVeil.color.copy(palette.veil);
+    this.materials.wallVeil.opacity = palette.veilAlpha;
     this.materials.glass.color.copy(palette.glass);
-    const style = (target: THREE.Vector4, color: THREE.Color, alpha: number) => target.set(color.r, color.g, color.b, alpha);
-    style(this.lineStyles.uEdgeStyle.value, palette.foreground, palette.dark ? 0.32 : 0.42);
-    style(this.lineStyles.uFrameStyle.value, palette.glass, 0.85);
-    style(this.lineStyles.uMarkStyle.value, palette.mutedForeground, 0.55);
-    // Los símbolos llevan su propio borde claro y su sombra: valen para los dos temas.
-    this.materials.halos.uniforms.uOpacity.value = palette.dark ? 0.85 : 0.7;
+    this.sky.uSkyLow.value.copy(palette.skyLow);
+    this.sky.uSkyHigh.value.copy(palette.skyHigh);
+    this.lineStyles.uEdgeStyle.value.set(palette.edge.r, palette.edge.g, palette.edge.b, palette.edgeAlpha);
+    this.lineStyles.uMarkStyle.value.set(palette.mark.r, palette.mark.g, palette.mark.b, 0.5);
+    this.materials.halos.uniforms.uOpacity.value = palette.haloAlpha;
     const content = this.content;
     if (content) for (const item of content.themed) content.batches[item.batch].setColor(item.index, palette.cap);
-    this.labels.remeasure();
+    this.applyLighting();
+    // De noche el lienzo se oscurece aunque la página esté en claro (los rótulos de dentro toman los colores del tema oscuro).
+    const root = this.dom?.root;
+    if (root) {
+      root.dataset.night = this.viewState.night ? "true" : "false";
+      if (this.viewState.night) root.dataset.theme = "dark";
+      else delete root.dataset.theme;
+    }
   }
 
   private applyLighting() {
-    const palette = this.palette;
-    const mood = this.interior ? LIGHTING.inside : LIGHTING.outside;
-    const dim = palette?.dark ? LIGHTING.darkFactor : 1;
-    this.lights.sky.intensity = mood.sky * dim;
-    this.lights.sun.intensity = mood.sun * dim;
-    this.lights.bounce.intensity = mood.bounce * dim;
-    const sun = new THREE.Vector3(-0.38, 1, 0.3).normalize();
-    this.lights.sun.position.copy(sun);
-    this.surfaceTheme.uSunShadow.value = isFlatView(this.viewState.view) ? 0 : mood.sunShadow;
+    const night = this.nightNow;
+    const day = this.interior ? LIGHTING.inside : LIGHTING.outside;
+    const mix = (from: number, to: number) => from + (to - from) * night;
+    this.lights.sky.intensity = mix(day.sky, LIGHTING.night.sky);
+    this.lights.sun.intensity = mix(day.sun, LIGHTING.night.sun);
+    this.lights.bounce.intensity = mix(day.bounce, LIGHTING.night.bounce);
+    this.lights.sky.color.set(0xf4f7ff);
+    this.lights.sky.groundColor.set(0xe9edf3);
+    this.lights.sun.color.set(0xfff3e0).lerp(WHITE, night);
+    this.lights.sun.position.set(-0.38, 1, 0.3).normalize();
+    this.scene.environmentIntensity = LIGHTING.environment;
+    const flat = isFlatView(this.viewState.view);
+    this.surfaceTheme.uSunShadow.value = this.interior || flat ? 0 : LIGHTING.sunShadow * (1 - night);
+    this.surfaceTheme.uSunPatch.value = this.interior ? LIGHTING.sunPatch * (1 - night) : 0;
+  }
+
+  // ----- Pulso del circuito elegido -----
+
+  /**
+   * Al elegir un circuito (o uno de sus puntos), unos pulsos salen del cuadro y
+   * lo recorren unos segundos: así se ve de dónde viene y hasta dónde llega. No
+   * se queda en marcha para no gastar batería, y no sale si en el dispositivo
+   * se ha pedido menos movimiento.
+   */
+  private updateFlow() {
+    const chosen = this.chosenChannel();
+    if (chosen === this.flowChannel) return;
+    this.flowChannel = chosen;
+    this.flow.uFlowOn.value = 0;
+    if (!chosen || this.reducedMotion || !this.dom) return;
+    let elapsed = 0;
+    this.animations.add((dt) => {
+      if (this.flowChannel !== chosen) return false;
+      elapsed += dt;
+      this.flow.uFlow.value = elapsed * FLOW_SPEED_M;
+      this.flow.uFlowOn.value = Math.min(1, elapsed / 0.3, Math.max(0, (FLOW_TIME_S - elapsed) / 0.8));
+      this.needsRender = true;
+      return elapsed < FLOW_TIME_S;
+    });
+  }
+
+  // ----- Lámparas -----
+
+  /** Estancia a la que mira un mecanismo. */
+  private roomOf(point: PointPick): number {
+    const content = this.content;
+    const floor = content?.slots[point.floorIndex]?.floor;
+    if (!content || !floor) return 0;
+    const x = point.x + point.fx * 0.12 - floor.offset.x + content.frame.originX;
+    const y = -(point.z + point.fz * 0.12) - floor.offset.y + content.frame.originY;
+    return roomIdAt(floor.analysis.floor, x, y);
+  }
+
+  private lampKey(floorIndex: number, room: number): string {
+    return `${this.content?.slots[floorIndex]?.floor.key ?? floorIndex}|${room}`;
+  }
+
+  /** Enciende o apaga las lámparas de una estancia. */
+  private toggleLamps(floorIndex: number, room: number) {
+    if (room <= 0) return;
+    const key = this.lampKey(floorIndex, room);
+    const off = !this.lampsOff.has(key);
+    if (off) this.lampsOff.add(key);
+    else this.lampsOff.delete(key);
+    const table = this.shared.uRoomTable.value;
+    const data = table.image.data as Uint8Array;
+    const at = floorIndex * ROOM_TABLE_WIDTH + roomSlot(room);
+    const from = data[at];
+    const goal = off ? 0 : 255;
+    let elapsed = 0;
+    this.animations.add((dt) => {
+      if (this.lampsOff.has(key) !== off) return false;
+      elapsed += dt * 1000;
+      const t = this.reducedMotion ? 1 : Math.min(1, elapsed / LAMP_MS);
+      data[at] = Math.round(from + (goal - from) * t);
+      table.needsUpdate = true;
+      this.needsRender = true;
+      return t < 1;
+    });
+    if (this.dom) this.setData(this.dom.root, "apagadas", String(this.lampsOff.size));
+    this.invalidate();
+  }
+
+  /** Todas las lámparas encendidas (al abrir otro plano). */
+  private resetLamps() {
+    this.lampsOff.clear();
+    const table = this.shared.uRoomTable.value;
+    (table.image.data as Uint8Array).fill(255);
+    table.needsUpdate = true;
+    if (this.dom) this.setData(this.dom.root, "apagadas", "0");
   }
 
   // ----- Vistas, modos y corte -----
@@ -1197,8 +1379,7 @@ export class Engine {
     content.layers.walls.setWanted(structure);
     content.layers.lines.setWanted(structure);
     content.layers.glass.setWanted(structure);
-    content.batches.doorPanel.setWanted(structure);
-    content.batches.doorMetal.setWanted(structure);
+    content.batches.joinery.setWanted(structure);
     const lowest = Math.min(...this.visibleFloors);
     content.slots.forEach((slot, index) => {
       if (!slot.surface) return;
@@ -1278,6 +1459,7 @@ export class Engine {
       if (!other.surface) continue;
       const cutsHere = cut !== null && (every ? this.visibleFloors.has(i) : i === index);
       other.surface.uniforms.uSectionY.value = cutsHere ? other.bounds.min.y + Math.min(cut, this.clearOf(other)) - 0.003 : -1e6;
+      other.surface.uniforms.uSectionH.value = cutsHere ? cut : 0;
     }
     this.writeFloorTable();
   }
@@ -1480,6 +1662,7 @@ export class Engine {
     this.keepAboveGround();
     this.updateSurroundings();
     if (this.fadeDoors(dt)) active = true;
+    if (this.fadeSymbols(dt)) active = true;
     if ((this.needsRender || active) && !this.warming) {
       this.needsRender = false;
       this.adaptResolution(now, active || this.drag !== null || this.twoFinger !== null || this.keys.size > 0);
@@ -1606,8 +1789,9 @@ export class Engine {
     if (parts !== this.mechanismParts) {
       this.mechanismParts = parts;
       content.batches.litCylinder.setWanted(parts);
+      content.batches.socketFace.setWanted(parts);
       content.batches.unlitBox.setWanted(parts);
-      content.batches.unlitSphere.setWanted(parts);
+      content.batches.lampDome.setWanted(parts);
     }
     if (this.dom) this.setData(this.dom.root, "detalle", `${near ? "cerca" : "lejos"}${wires ? "+conductores" : ""}${parts ? "" : "+sin-piezas"}`);
   }
@@ -1671,9 +1855,26 @@ export class Engine {
       this.interior = inside;
       this.shared.uInterior.value = inside ? 1 : 0;
       this.applyLighting();
+      this.settleBake(inside);
       dom.root.dataset.interior = String(inside);
     }
     this.rig.walkNear = this.viewMode === "walk";
+  }
+
+  /** Al entrar o salir de la casa, la luz de cada sitio pasa a notarse más o menos, sin saltos. */
+  private settleBake(inside: boolean) {
+    const from = this.shared.uBake.value;
+    const goal = inside ? BAKE_INSIDE : BAKE_OUTSIDE;
+    let elapsed = 0;
+    this.animations.add((dt) => {
+      if (this.interior !== inside) return false;
+      elapsed += dt * 1000;
+      const t = this.reducedMotion ? 1 : Math.min(1, elapsed / BAKE_MS);
+      this.shared.uBake.value = from + (goal - from) * t;
+      this.needsRender = true;
+      return t < 1;
+    });
+    this.invalidate();
   }
 
   private planX(floor: BuildingFloor, worldX: number): number {
@@ -2050,19 +2251,42 @@ export class Engine {
       if (door.opacity === wanted && !this.doorsChanged) continue;
       const next = door.opacity + (wanted - door.opacity) * (this.reducedMotion ? 1 : Math.min(1, dt * 9));
       door.opacity = Math.abs(next - wanted) < 0.01 ? wanted : next;
-      content.batches.doorPanel.setOpacity(door.panel, door.opacity);
-      for (const metal of door.metals) content.batches.doorMetal.setOpacity(metal, door.opacity);
+      for (const piece of door.pieces) content.batches.joinery.setOpacity(piece, door.opacity);
       if (door.opacity !== wanted) changing = true;
     }
     // La pasada translúcida de las puertas solo se pinta si hay alguna aclarada.
     const anyGhost = this.viewState.display === "xray" || content.doors.some((door) => door.opacity <= 0.98);
     const structure = this.viewState.display !== "install";
-    for (const batch of [content.batches.doorPanel, content.batches.doorMetal]) {
-      batch.meshes[0].visible = structure && batch.count > 0 && this.viewState.display !== "xray";
-      batch.meshes[1].visible = structure && batch.count > 0 && anyGhost;
-    }
+    const joinery = content.batches.joinery;
+    joinery.meshes[0].visible = structure && joinery.count > 0 && this.viewState.display !== "xray";
+    joinery.meshes[1].visible = structure && joinery.count > 0 && anyGhost;
     this.doorsChanged = false;
     return changing;
+  }
+
+  /** Los símbolos que tapa una pared se apagan enteros. */
+  private fadeSymbols(dt: number): boolean {
+    const content = this.content;
+    if (!content) return false;
+    const rig = this.rig;
+    const walls = this.viewState.display === "normal";
+    const key = [rig.position.x, rig.position.y, rig.position.z, rig.yaw, rig.pitch, rig.ortho, this.interior, walls, this.viewState.cut, ...this.visibleFloors, ...content.slots.map((slot, index) => `${this.lifts[index]}${slot.base ? "b" : ""}`)].join();
+    const moved = key !== this.sightKey;
+    this.sightKey = key;
+    // Con una sola planta a la vista no hay forjado que tape: el símbolo puede adelantarse más y no lo muerde ningún canto.
+    this.materials.dots.uniforms.uLift.value = this.visibleFloors.size > 1 ? SYMBOL_LIFT_M.building : SYMBOL_LIFT_M.floor;
+    return content.symbols.update(
+      {
+        eye: rig.position,
+        forward: rig.forward(),
+        ortho: rig.ortho,
+        interior: this.interior,
+        floors: content.slots.map((slot, index) => ({ faces: walls && slot.base && this.visibleFloors.has(index) ? slot.base.faces : null, base: slot.bounds.min.y + this.lifts[index], lift: this.lifts[index], cutY: this.cutWorldAt(index) })),
+      },
+      moved,
+      dt,
+      this.reducedMotion,
+    );
   }
 
   // ----- Recorrido interior -----
@@ -2791,6 +3015,11 @@ export class Engine {
     const content = this.content;
     if (!events || !props || !content) return;
     const pick = this.pickAt(x, y, touch ? TOUCH_TOLERANCE_PX : HOVER_TOLERANCE_PX);
+    // Un interruptor hace lo suyo: apaga o enciende las lámparas de su estancia (con un doble toque, las deja como estaban).
+    if (pick?.kind === "point" && pick.pointId !== null) {
+      const point = this.findPoint(pick.pointId, content.slots[pick.floorIndex].floor.key);
+      if (point?.kind === "switch") this.toggleLamps(point.floorIndex, this.roomOf(point));
+    }
     if (double && this.viewMode === "orbit") {
       // Doble toque: acercarse a lo tocado y centrarlo; en el vacío, volver al inicio.
       if (pick) {

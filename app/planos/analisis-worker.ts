@@ -92,7 +92,7 @@ scope.onmessage = async (event) => {
       current = null;
       return { name: file.name, source: file.document };
     }), options);
-    analyses.set(id, cached || { building, scenes: new SceneCache(building), preview });
+    analyses.set(id, cached || { building, scenes: new SceneCache(), preview });
     for (const old of [...analyses.keys()].slice(0, -KEPT_ANALYSES)) analyses.delete(old);
     scope.postMessage({ id, building });
   } catch (problem) {

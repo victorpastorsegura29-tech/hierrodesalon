@@ -9,6 +9,7 @@
 import * as THREE from "three";
 import { CONDUCTOR_DRAW_COLORS, PROTECTION_STRIPE_COLOR } from "../colores";
 import { ATLAS_COLUMNS, SYMBOL_INDEX, SYMBOL_SLOTS } from "../simbolos-mecanismos";
+import { ROOM_TABLE_WIDTH } from "./piezas";
 
 /**
  * Plantas que caben en la tabla de plantas. Cada planta ocupa un texel:
@@ -38,6 +39,12 @@ export interface SharedUniforms {
   uStructure: { value: number };
   /** 1 si se ven los mecanismos de cada símbolo (por su número en `SYMBOL_KEYS`), 0 si se han ocultado en la leyenda. */
   uSymbolShown: { value: Float32Array };
+  /** 0 de día y 1 de noche (entre medias, mientras cambia). */
+  uNight: { value: number };
+  /** Cuánto manda la luz calculada de cada sitio: algo menos en la maqueta vista desde fuera que por dentro. */
+  uBake: { value: number };
+  /** Lámparas encendidas: una fila por planta y una columna por estancia. */
+  uRoomTable: { value: THREE.DataTexture };
 }
 
 export function createFloorTable(): THREE.DataTexture {
@@ -56,6 +63,15 @@ export function createChannelTable(rows: number): THREE.DataTexture {
   return texture;
 }
 
+/** Tabla de lámparas, con todas encendidas. */
+export function createRoomTable(): THREE.DataTexture {
+  const texture = new THREE.DataTexture(new Uint8Array(ROOM_TABLE_WIDTH * FLOOR_TABLE_SIZE).fill(255), ROOM_TABLE_WIDTH, FLOOR_TABLE_SIZE, THREE.RedFormat);
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export function createSharedUniforms(): SharedUniforms {
   return {
     uFloorTable: { value: createFloorTable() },
@@ -68,8 +84,15 @@ export function createSharedUniforms(): SharedUniforms {
     uChosenActive: { value: 0 },
     uStructure: { value: 1 },
     uSymbolShown: { value: new Float32Array(SYMBOL_SLOTS).fill(1) },
+    uNight: { value: 0 },
+    uBake: { value: BAKE_OUTSIDE },
+    uRoomTable: { value: createRoomTable() },
   };
 }
+
+/** Cuánto manda la luz calculada: en la maqueta y por dentro. */
+export const BAKE_OUTSIDE = 0.62;
+export const BAKE_INSIDE = 1;
 
 // ---------------------------------------------------------------------------
 // Trozos de GLSL comunes
@@ -81,6 +104,7 @@ uniform highp sampler2D uChannelTable;
 uniform float uStructure;
 uniform float uEmphasisActive;
 uniform float uXray;
+uniform float uViewportHeight;
 uniform float uSymbolShown[ ${SYMBOL_SLOTS} ];
 varying float vEngineY;
 varying float vEngineCut;
@@ -90,6 +114,35 @@ vec4 engineFloor( float index ) {
 vec4 engineChannel( float index, int row ) {
   int i = int( index + 0.5 );
   return texelFetch( uChannelTable, ivec2( i % ${CHANNEL_TABLE_WIDTH}, ( i / ${CHANNEL_TABLE_WIDTH} ) * 2 + row ), 0 );
+}
+// Metros que ocupa un píxel a esa distancia de la cámara (en las vistas sin perspectiva, a cualquiera).
+float engineMetersPerPixel( float depth ) {
+  return mix( 1.0, max( 0.0001, depth ), - projectionMatrix[ 2 ][ 3 ] ) * 2.0 / ( projectionMatrix[ 1 ][ 1 ] * uViewportHeight );
+}
+`;
+
+/** Si las lámparas de una estancia están encendidas (la estancia 0 es ninguna: siempre). */
+const LAMP_STATE = /* glsl */ `
+uniform sampler2D uRoomTable;
+float engineLamps( float room, float floorIndex ) {
+  if ( room < 0.5 ) return 1.0;
+  return texelFetch( uRoomTable, ivec2( int( room + 0.5 ), int( floorIndex + 0.5 ) ), 0 ).r;
+}
+`;
+
+/**
+ * Color de la luz en un sitio, a partir de la que le llega de las ventanas y de
+ * las lámparas (0–1). De día es casi blanca y algo azulada en la sombra; de
+ * noche solo quedan la penumbra y la luz cálida de las lámparas encendidas.
+ */
+const LIGHT_COLOR = /* glsl */ `
+uniform float uNight;
+uniform float uBake;
+vec3 engineLight( float day, float lamp ) {
+  vec3 fromWindows = vec3( 0.60, 0.61, 0.635 ) + vec3( 0.66, 0.645, 0.60 ) * day;
+  vec3 byDay = mix( vec3( 0.98 ), fromWindows, uBake ) + vec3( 0.10, 0.072, 0.03 ) * lamp;
+  vec3 byNight = vec3( 0.05, 0.062, 0.092 ) + vec3( 1.24, 1.0, 0.72 ) * lamp * ( 0.6 + 0.7 * lamp );
+  return mix( byDay, byNight, uNight );
 }
 `;
 
@@ -110,7 +163,7 @@ const FLOOR_PAIR = /* glsl */ `
   float engineShow = abs( engineA - engineB ) < 0.5 ? engineF.y : engineF.z * engineFB.z;
 `;
 
-/** Canal de cada vértice o copia: color, radio, oculto y resaltado. Los negativos son piezas de obra. */
+/** Canal de cada vértice o copia: color y radio; oculto, resaltado, cuánto se ve y radio de sus conductores. Los negativos son piezas de obra. */
 const CHANNEL = /* glsl */ `
   vec4 engineC0 = vec4( 0.5, 0.5, 0.5, 0.0 );
   vec4 engineC1 = vec4( 0.0, 0.0, 1.0, 0.0 );
@@ -142,6 +195,12 @@ gl_Position = projectionMatrix * mvPosition;
 if ( engineShow < 0.5 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
 `;
 
+/** Acerca a la cámara lo que se dibuja, lo que ocupan `pixels` píxeles a su distancia. */
+const forwardStep = (pixels: number) => `mvPosition = viewMatrix * engineWorld;
+float engineStep = ${pixels.toFixed(2)} * engineMetersPerPixel( 1.0 );
+if ( projectionMatrix[ 2 ][ 3 ] == 0.0 ) mvPosition.z += engineStep;
+else mvPosition.xyz *= 1.0 - engineStep;`;
+
 const FRAGMENT_PARS = /* glsl */ `
 uniform float uInterior;
 uniform float uXray;
@@ -163,6 +222,8 @@ interface PatchOptions {
   vertexPars?: string;
   /** Código al principio de main(), después de calcular la planta y el canal. */
   vertexMain?: string;
+  /** Píxeles que se acerca a la cámara (sin moverse en pantalla), para las rayas que van justo encima de una cara. */
+  forward?: number;
   /** Sustituye a begin_vertex (si hace falta otro `transformed`). */
   beginVertex?: string;
   fragmentPars?: string;
@@ -170,6 +231,17 @@ interface PatchOptions {
   /** Sustituciones en el fragment shader: [trozo de three.js, código nuevo]. */
   fragmentReplace?: Array<[string, string]>;
   uniforms?: Record<string, { value: unknown }>;
+}
+
+/**
+ * Las caras de menos de un píxel, vistas casi de canto, se dibujan con una
+ * profundidad poco fiable y podían soltar puntos a través de una pared. Con
+ * esto quedan siempre un pelo más atrás; en las demás no se nota.
+ */
+function settleSlivers(material: THREE.Material) {
+  material.polygonOffset = true;
+  material.polygonOffsetFactor = 0.08;
+  material.polygonOffsetUnits = 0;
 }
 
 /** Pone el código común (plantas, canales, corte) en un material de three.js. */
@@ -180,7 +252,7 @@ function patch(material: THREE.Material, shared: SharedUniforms, key: string, op
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${VERTEX_PARS}\n${attributes}\n${options.vertexPars ?? ""}`)
       .replace("void main() {", `void main() {\n${options.floors === "single" ? FLOOR_SINGLE : FLOOR_PAIR}\n${options.channel ? CHANNEL : ""}\n${options.symbol ? SYMBOL : ""}\n  engineShow *= ${options.channel ? "1.0" : "uStructure"};\n${options.vertexMain ?? ""}`)
-      .replace("#include <project_vertex>", PROJECT);
+      .replace("#include <project_vertex>", options.forward ? PROJECT.replace("mvPosition = viewMatrix * engineWorld;", forwardStep(options.forward)) : PROJECT);
     if (options.beginVertex) shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", options.beginVertex);
     let fragment = shader.fragmentShader
       .replace("#include <common>", `#include <common>\n${FRAGMENT_PARS}\n${options.fragmentPars ?? ""}`)
@@ -188,19 +260,22 @@ function patch(material: THREE.Material, shared: SharedUniforms, key: string, op
     for (const [from, to] of options.fragmentReplace ?? []) fragment = fragment.replace(from, to);
     shader.fragmentShader = fragment;
   };
-  material.customProgramCacheKey = () => `instalacalc-${key}-1`;
+  material.customProgramCacheKey = () => `instalacalc-${key}-6`;
 }
 
 // ---------------------------------------------------------------------------
-// Colores del tema
+// Colores del modelo, de día y de noche
 // ---------------------------------------------------------------------------
 
 export interface Palette {
-  dark: boolean;
-  foreground: THREE.Color;
-  mutedForeground: THREE.Color;
-  card: THREE.Color;
-  primary: THREE.Color;
+  /** Aristas de los muros y su opacidad. */
+  edge: THREE.Color;
+  edgeAlpha: number;
+  /** Trazas de la carpintería en el suelo. */
+  mark: THREE.Color;
+  /** Muros vistos por detrás, casi transparentes. */
+  veil: THREE.Color;
+  veilAlpha: number;
   floor: THREE.Color;
   wood: THREE.Color;
   wall: THREE.Color;
@@ -209,51 +284,79 @@ export interface Palette {
   threshold: THREE.Color;
   ceiling: THREE.Color;
   glass: THREE.Color;
+  shade: THREE.Color;
+  occlusion: number;
+  shadowAlpha: number;
+  /** Cielo que se ve por las ventanas desde dentro: abajo y arriba. */
+  skyLow: THREE.Color;
+  skyHigh: THREE.Color;
+  haloAlpha: number;
 }
 
-function themeColor(style: CSSStyleDeclaration | null, name: string, fallback: string): THREE.Color {
-  const value = style ? style.getPropertyValue(name).trim() : "";
-  const color = new THREE.Color();
-  try {
-    color.setStyle(value || fallback);
-  } catch {
-    color.setStyle(fallback);
+const color = (hex: string) => new THREE.Color(hex);
+
+/** De día: papel, madera clara y paredes blancas. */
+const DAY_PALETTE: Palette = {
+  edge: color("#0e1110"),
+  edgeAlpha: 0.34,
+  mark: color("#4f5650"),
+  veil: color("#4f5650"),
+  veilAlpha: 0.09,
+  floor: color("#e7e8e6"),
+  wood: color("#dcc6a6"),
+  wall: color("#fbfaf8"),
+  footprint: color("#3a403b"),
+  cap: color("#3d433e"),
+  threshold: color("#cfd2cb"),
+  ceiling: color("#ffffff"),
+  glass: color("#5aa9e6"),
+  shade: color("#0e1110"),
+  occlusion: 0.24,
+  shadowAlpha: 0.2,
+  skyLow: color("#f3f8fb"),
+  skyHigh: color("#a9d2f0"),
+  haloAlpha: 0.45,
+};
+
+/** De noche: los mismos materiales, con los remates claros para que se lea la planta sobre el fondo oscuro. */
+const NIGHT_PALETTE: Palette = {
+  edge: color("#f1f3ee"),
+  edgeAlpha: 0.26,
+  mark: color("#a3aba5"),
+  veil: color("#f1f3ee"),
+  veilAlpha: 0.055,
+  floor: color("#dcdedd"),
+  wood: color("#d3b58c"),
+  wall: color("#f4f1ec"),
+  footprint: color("#060a14"),
+  cap: color("#8d948f"),
+  threshold: color("#bfc2bc"),
+  ceiling: color("#f6f4ef"),
+  glass: color("#6fa8d8"),
+  shade: color("#000000"),
+  occlusion: 0.42,
+  shadowAlpha: 0.5,
+  skyLow: color("#22324f"),
+  skyHigh: color("#0a1120"),
+  haloAlpha: 0.9,
+};
+
+/** Colores entre el día (0) y la noche (1). */
+export function paletteAt(night: number): Palette {
+  const result = {} as Record<keyof Palette, THREE.Color | number>;
+  for (const key of Object.keys(DAY_PALETTE) as Array<keyof Palette>) {
+    const from = DAY_PALETTE[key];
+    const to = NIGHT_PALETTE[key];
+    result[key] = typeof from === "number" ? from + ((to as number) - from) * night : from.clone().lerp(to as THREE.Color, night);
   }
-  return color;
-}
-
-/** Colores del modelo, sacados del tema de la web. */
-export function readPalette(): Palette {
-  // Los estilos se calculan una vez y de ahí se leen todos los colores.
-  const style = typeof window === "undefined" ? null : getComputedStyle(document.documentElement);
-  const foreground = themeColor(style, "--foreground", "#0f172a");
-  const card = themeColor(style, "--card", "#ffffff");
-  const muted = themeColor(style, "--muted", "#f1f5f9");
-  const primary = themeColor(style, "--primary", "#1d4ed8");
-  const mutedForeground = themeColor(style, "--muted-foreground", "#475569");
-  const dark = card.getHSL({ h: 0, s: 0, l: 0 }).l < 0.4;
-  return {
-    dark,
-    foreground,
-    mutedForeground,
-    card,
-    primary,
-    floor: dark ? muted.clone().lerp(foreground, 0.12) : new THREE.Color("#e6eaf0"),
-    wood: dark ? new THREE.Color("#6a5846") : new THREE.Color("#dfceb6"),
-    wall: dark ? card.clone().lerp(foreground, 0.3) : new THREE.Color("#fbfbfc"),
-    footprint: dark ? new THREE.Color("#060a14") : mutedForeground.clone().lerp(foreground, 0.35),
-    cap: dark ? card.clone().lerp(foreground, 0.62) : mutedForeground.clone().lerp(foreground, 0.3),
-    threshold: dark ? muted.clone().lerp(foreground, 0.16) : muted.clone().lerp(mutedForeground, 0.22),
-    ceiling: dark ? card.clone().lerp(foreground, 0.16) : new THREE.Color("#ffffff"),
-    glass: new THREE.Color(dark ? "#7cc4ff" : "#5aa9e6"),
-  };
+  return result as unknown as Palette;
 }
 
 // ---------------------------------------------------------------------------
 // Suelo, techo y remates
 // ---------------------------------------------------------------------------
 
-/** Valores del suelo que dependen del tema (compartidos por todas las plantas). */
+/** Valores del suelo que cambian con el día y la noche (compartidos por todas las plantas). */
 export interface SurfaceTheme {
   uTile: { value: THREE.Color };
   uWood: { value: THREE.Color };
@@ -262,12 +365,11 @@ export interface SurfaceTheme {
   uCapColor: { value: THREE.Color };
   uCeiling: { value: THREE.Color };
   uShade: { value: THREE.Color };
-  uWarm: { value: THREE.Color };
   uOcclusionStrength: { value: number };
-  uGlowStrength: { value: number };
-  uCeilingGlow: { value: number };
-  /** Cuánto oscurece la sombra del sol (0 por dentro). */
+  /** Cuánto oscurece la sombra del sol (0 por dentro y de noche). */
   uSunShadow: { value: number };
+  /** Cuánto aclara el sol que entra por las ventanas (solo por dentro y de día). */
+  uSunPatch: { value: number };
   uShadowAlpha: { value: number };
 }
 
@@ -280,11 +382,9 @@ export function createSurfaceTheme(): SurfaceTheme {
     uCapColor: { value: new THREE.Color() },
     uCeiling: { value: new THREE.Color() },
     uShade: { value: new THREE.Color() },
-    uWarm: { value: new THREE.Color("#ffd98a") },
     uOcclusionStrength: { value: 0.2 },
-    uGlowStrength: { value: 0.2 },
-    uCeilingGlow: { value: 0.3 },
     uSunShadow: { value: 0.42 },
+    uSunPatch: { value: 0 },
     uShadowAlpha: { value: 0.2 },
   };
 }
@@ -296,29 +396,38 @@ export function applySurfaceTheme(theme: SurfaceTheme, palette: Palette) {
   theme.uThreshold.value.copy(palette.threshold);
   theme.uCapColor.value.copy(palette.cap);
   theme.uCeiling.value.copy(palette.ceiling);
-  theme.uShade.value.copy(palette.dark ? new THREE.Color("#000000") : palette.foreground);
-  theme.uOcclusionStrength.value = palette.dark ? 0.45 : 0.2;
-  theme.uGlowStrength.value = palette.dark ? 0.3 : 0.2;
-  theme.uCeilingGlow.value = palette.dark ? 0.35 : 0.3;
-  theme.uShadowAlpha.value = palette.dark ? 0.5 : 0.2;
+  theme.uShade.value.copy(palette.shade);
+  theme.uOcclusionStrength.value = palette.occlusion;
+  theme.uShadowAlpha.value = palette.shadowAlpha;
 }
 
 /** Valores propios de cada planta. */
 export interface SurfaceFloor {
   uSurface: { value: THREE.DataTexture };
-  uUnits: { value: THREE.DataTexture };
+  /** Luz del suelo y del techo, y cuánto hay que estirar las coordenadas para mirarla. */
+  uLight: { value: THREE.DataTexture };
+  uLightScale: { value: THREE.Vector2 };
+  /** Unidad, estancia y canto de los muros de cada píxel. */
+  uPlaces: { value: THREE.DataTexture };
   uUnitTints: { value: THREE.DataTexture };
   /** Tamaño de la imagen en metros. */
   uSurfaceSize: { value: THREE.Vector2 };
   /** Altura del remate del corte (en el mundo, sin separar), o muy bajo si no hay corte en esta planta. */
   uSectionY: { value: number };
+  /** Altura del corte desde el suelo de la planta, en metros, y la de los dinteles. */
+  uSectionH: { value: number };
+  uLintelH: { value: number };
 }
 
 const SURFACE_FRAGMENT = /* glsl */ `
 uniform sampler2D uSurface;
-uniform sampler2D uUnits;
+uniform sampler2D uLight;
+uniform sampler2D uPlaces;
 uniform sampler2D uUnitTints;
 uniform vec2 uSurfaceSize;
+uniform vec2 uLightScale;
+uniform float uSectionH;
+uniform float uLintelH;
 uniform vec3 uTile;
 uniform vec3 uWood;
 uniform vec3 uFootprint;
@@ -326,13 +435,13 @@ uniform vec3 uThreshold;
 uniform vec3 uCapColor;
 uniform vec3 uCeiling;
 uniform vec3 uShade;
-uniform vec3 uWarm;
 uniform float uOcclusionStrength;
-uniform float uGlowStrength;
-uniform float uCeilingGlow;
 uniform float uSunShadow;
+uniform float uSunPatch;
 varying vec2 vSurfaceUv;
 varying float vSurfaceKind;
+varying float vSurfaceFloor;
+vec3 surfaceLight = vec3( 1.0 );
 float engineHash( float a, float b ) {
   return fract( sin( a * 127.1 + b * 311.7 ) * 43758.5453 );
 }
@@ -341,73 +450,139 @@ float engineJoint( float distance, float width, float pixel ) {
   float line = 1.0 - smoothstep( width - pixel, width + pixel, distance );
   return line * clamp( width * 2.0 / max( pixel, 1e-5 ), 0.0, 1.0 );
 }
+// Tarima: tablas de 14 cm con su veta, que solo se ve de cerca.
 float plankTone( vec2 p, vec2 pixel ) {
   float row = floor( p.y / 0.14 );
   float along = p.x + engineHash( row, 7.0 ) * 1.25;
   float column = floor( along / 1.25 );
-  float joint = max( engineJoint( p.y - row * 0.14, 0.01, pixel.y ), engineJoint( along - column * 1.25, 0.01, pixel.x ) );
-  return ( 0.95 + engineHash( row, column ) * 0.1 ) * mix( 1.0, 0.86, joint );
+  float joint = max( engineJoint( p.y - row * 0.14, 0.004, pixel.y ), engineJoint( along - column * 1.25, 0.004, pixel.x ) );
+  float board = engineHash( row, column );
+  float across = ( p.y - row * 0.14 ) / 0.14 + board * 9.0;
+  float grain = sin( across * 34.0 + sin( along * 3.1 + board * 40.0 ) * 1.7 ) * 0.5 + sin( across * 71.0 + along * 1.3 ) * 0.3;
+  float close = 1.0 - smoothstep( 0.0015, 0.007, max( pixel.x, pixel.y ) );
+  return ( 0.945 + board * 0.11 + grain * 0.022 * close ) * mix( 1.0, 0.72, joint );
 }
 float tileTone( vec2 p, vec2 pixel ) {
   float column = floor( p.x / 0.45 );
   float row = floor( p.y / 0.45 );
-  float joint = max( engineJoint( p.x - column * 0.45, 0.01, pixel.x ), engineJoint( p.y - row * 0.45, 0.01, pixel.y ) );
-  return mix( 0.985 + engineHash( column, row ) * 0.03, 0.9, joint );
+  float joint = max( engineJoint( p.x - column * 0.45, 0.006, pixel.x ), engineJoint( p.y - row * 0.45, 0.006, pixel.y ) );
+  return mix( 0.985 + engineHash( column, row ) * 0.03, 0.84, joint );
+}
+// Un canal de una de las imágenes del suelo, suavizado entre píxeles.
+float smoothChannel( sampler2D image, vec2 uv, int channel ) {
+  vec2 size = vec2( textureSize( image, 0 ) );
+  vec2 at = uv * size - 0.5;
+  ivec2 base = ivec2( floor( at ) );
+  ivec2 top = ivec2( size ) - 1;
+  vec2 share = fract( at );
+  float a = texelFetch( image, clamp( base, ivec2( 0 ), top ), 0 )[ channel ];
+  float b = texelFetch( image, clamp( base + ivec2( 1, 0 ), ivec2( 0 ), top ), 0 )[ channel ];
+  float c = texelFetch( image, clamp( base + ivec2( 0, 1 ), ivec2( 0 ), top ), 0 )[ channel ];
+  float d = texelFetch( image, clamp( base + ivec2( 1, 1 ), ivec2( 0 ), top ), 0 )[ channel ];
+  return mix( mix( a, b, share.x ), mix( c, d, share.x ), share.y );
+}
+vec4 surfaceShade( ivec2 at ) {
+  vec4 data = texelFetch( uSurface, clamp( at, ivec2( 0 ), textureSize( uSurface, 0 ) - 1 ), 0 );
+  return vec4( data.gba, floor( data.r * 255.0 / 16.0 + 0.01 ) / 15.0 );
+}
+// Rincones, lo que se apoya en el suelo, sol que entra y sombra del sol, suavizados entre píxeles.
+vec4 surfaceShades( vec2 uv ) {
+  vec2 at = uv * vec2( textureSize( uSurface, 0 ) ) - 0.5;
+  ivec2 base = ivec2( floor( at ) );
+  vec2 share = fract( at );
+  vec4 near = mix( surfaceShade( base ), surfaceShade( base + ivec2( 1, 0 ) ), share.x );
+  vec4 far = mix( surfaceShade( base + ivec2( 0, 1 ) ), surfaceShade( base + ivec2( 1, 1 ) ), share.x );
+  return mix( near, far, share.y );
+}
+// Parte de este píxel de pantalla que queda dentro de un muro (0–1), con el canto justo.
+float insideWall( vec2 uv, int channel ) {
+  float gap = smoothChannel( uPlaces, uv, channel ) - 0.5;
+  return clamp( 0.5 - gap / max( fwidth( gap ), 1e-4 ), 0.0, 1.0 );
 }
 `;
 
+/**
+ * Suelo, techo y remates de los muros. Va con las piezas translúcidas (se pinta
+ * después de las macizas) para que el canto de los muros salga suavizado
+ * también en los móviles, donde el lienzo no suaviza nada.
+ */
 export function createSurfaceMaterial(shared: SharedUniforms, theme: SurfaceTheme, floor: SurfaceFloor): THREE.MeshLambertMaterial {
-  const material = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const material = new THREE.MeshLambertMaterial({ color: 0xffffff, dithering: true, transparent: true });
   patch(material, shared, "surface", {
     floors: "single",
     channel: false,
-    vertexPars: "attribute float aKind;\nuniform float uSectionY;\nvarying vec2 vSurfaceUv;\nvarying float vSurfaceKind;",
+    vertexPars: "attribute float aKind;\nuniform float uSectionY;\nuniform float uSectionH;\nvarying vec2 vSurfaceUv;\nvarying float vSurfaceKind;\nvarying float vSurfaceFloor;",
     vertexMain: `
   vSurfaceUv = uv;
-  vSurfaceKind = aKind;
+  // Los remates de los antepechos llevan su altura en los decimales del tipo.
+  vSurfaceKind = floor( aKind + 0.001 );
+  vSurfaceFloor = aFloor;
+  bool sectionPiece = vSurfaceKind > 2.5 && vSurfaceKind < 3.5;
+  bool sillPiece = vSurfaceKind > 4.5 && vSurfaceKind < 5.5;
   // El remate del corte solo existe con corte en esta planta; techo y remates no se ven con rayos X.
-  if ( aKind > 2.5 && uSectionY < -1e5 ) engineShow = 0.0;
-  if ( aKind > 1.5 && uXray > 0.5 ) engineShow = 0.0;`,
-    beginVertex: `vec3 transformed = vec3( position );\nif ( aKind > 2.5 ) transformed.y = uSectionY;`,
-    fragmentPars: SURFACE_FRAGMENT,
+  if ( sectionPiece && uSectionY < -1e5 ) engineShow = 0.0;
+  if ( sillPiece && ( uSectionY < -1e5 || uSectionH > ( aKind - 5.0 ) * 10.0 ) ) engineShow = 0.0;
+  if ( vSurfaceKind > 1.5 && vSurfaceKind != 4.0 && uXray > 0.5 ) engineShow = 0.0;`,
+    beginVertex: `vec3 transformed = vec3( position );\nif ( sectionPiece || sillPiece ) transformed.y = uSectionY;`,
+    fragmentPars: LAMP_STATE + LIGHT_COLOR + SURFACE_FRAGMENT,
     fragmentReplace: [
       [
         "#include <map_fragment>",
         `
-  vec4 surfaceData = texture2D( uSurface, vSurfaceUv );
-  float surfaceCode = floor( surfaceData.r * 255.0 + 0.5 );
-  float surfaceClass = mod( surfaceCode, 8.0 );
-  float surfaceLintel = mod( floor( surfaceCode / 8.0 ), 2.0 );
-  float surfaceSun = floor( surfaceCode / 16.0 ) / 15.0;
-  if ( vSurfaceKind < 0.5 ) {
-    if ( surfaceClass < 0.5 ) discard;
-    vec2 plan = vSurfaceUv * uSurfaceSize;
-    vec2 pixel = fwidth( plan );
-    vec3 base = uFootprint;
-    if ( surfaceClass < 1.5 ) base = uTile * tileTone( plan, pixel );
-    else if ( surfaceClass < 2.5 ) base = uWood * plankTone( plan, pixel );
-    else if ( surfaceClass < 3.5 ) base = uThreshold;
-    if ( surfaceClass < 2.5 ) {
-      base = mix( base, uShade, surfaceData.g * uOcclusionStrength );
-      base = mix( base, uWarm, surfaceData.b * uGlowStrength );
-      base *= 1.0 - surfaceSun * uSunShadow;
-      float unit = floor( texture2D( uUnits, vSurfaceUv ).r * 255.0 + 0.5 );
-      if ( unit > 0.5 ) {
-        vec4 tint = texelFetch( uUnitTints, ivec2( int( unit ), 0 ), 0 );
-        base = mix( base, tint.rgb, tint.a );
+  // Cuánto de este píxel se pinta: el borde de los muros se recorta aquí.
+  float cover = 1.0;
+  if ( vSurfaceKind < 1.5 ) {
+    vec4 surfaceData = texture2D( uSurface, vSurfaceUv );
+    float surfaceClass = mod( floor( surfaceData.r * 255.0 + 0.5 ), 16.0 );
+    float wallPart = insideWall( vSurfaceUv, 2 );
+    if ( surfaceClass < 0.5 ) cover = vSurfaceKind < 0.5 ? wallPart : 0.0;
+    // Unidad y estancia de este sitio, y la luz que le llega.
+    vec2 place = floor( texture2D( uPlaces, vSurfaceUv ).rg * 255.0 + 0.5 );
+    vec4 light = texture2D( uLight, vSurfaceUv * uLightScale );
+    float lamps = engineLamps( place.g, vSurfaceFloor );
+    if ( vSurfaceKind < 0.5 ) {
+      vec2 plan = vSurfaceUv * uSurfaceSize;
+      vec2 pixel = fwidth( plan );
+      vec3 base = uFootprint;
+      if ( surfaceClass > 0.5 ) {
+        if ( surfaceClass < 1.5 ) base = uTile * tileTone( plan, pixel );
+        else if ( surfaceClass < 2.5 ) base = uWood * plankTone( plan, pixel );
+        else base = uThreshold;
+        surfaceLight = engineLight( light.r, light.g * lamps );
+        if ( surfaceClass < 2.5 ) {
+          vec4 shades = surfaceShades( vSurfaceUv );
+          base = mix( base, uShade, shades.x * uOcclusionStrength );
+          base *= ( 1.0 - shades.y ) * ( 1.0 - shades.w * uSunShadow );
+          if ( place.r > 0.5 ) {
+            vec4 tint = texelFetch( uUnitTints, ivec2( int( place.r ), 0 ), 0 );
+            base = mix( base, tint.rgb, tint.a );
+          }
+          surfaceLight += vec3( 1.0, 0.9, 0.7 ) * shades.z * uSunPatch;
+        }
+        base = mix( base, uFootprint, wallPart );
+        surfaceLight = mix( surfaceLight, vec3( 1.0 ), wallPart );
       }
+      diffuseColor.rgb = base;
+    } else {
+      diffuseColor.rgb = uCeiling;
+      surfaceLight = engineLight( light.b, light.a * lamps );
     }
-    diffuseColor.rgb = base;
-  } else if ( vSurfaceKind < 1.5 ) {
-    if ( surfaceClass < 0.5 ) discard;
-    diffuseColor.rgb = mix( uCeiling, uWarm, min( 1.0, surfaceData.b * 1.6 ) * uCeilingGlow );
-  } else {
-    bool capHere = surfaceClass > 3.5 || ( vSurfaceKind < 2.5 && surfaceClass > 2.5 && surfaceLintel > 0.5 );
-    if ( !capHere ) discard;
+  } else if ( vSurfaceKind < 3.5 ) {
+    // Remate de los muros: arriba del todo, o a la altura del corte (los dinteles, solo si el corte pasa por ellos).
+    cover = insideWall( vSurfaceUv, vSurfaceKind < 2.5 || uSectionH > uLintelH ? 3 : 2 );
     diffuseColor.rgb = uCapColor;
-  }`,
+  } else if ( vSurfaceKind < 4.5 ) diffuseColor.rgb = uFootprint;
+  else if ( vSurfaceKind < 5.5 ) diffuseColor.rgb = uCapColor;
+  else {
+    // Pletina entre dos suelos distintos, con la luz de su sitio.
+    vec4 light = texture2D( uLight, vSurfaceUv * uLightScale );
+    diffuseColor.rgb = uThreshold * 0.94;
+    surfaceLight = engineLight( light.r, light.g );
+  }
+  if ( cover < 0.02 ) discard;
+  diffuseColor.a = cover;`,
       ],
-      ["#include <opaque_fragment>", "if ( vSurfaceKind > 1.5 ) outgoingLight = diffuseColor.rgb;\n#include <opaque_fragment>"],
+      ["#include <opaque_fragment>", "outgoingLight *= surfaceLight;\nif ( vSurfaceKind > 1.5 && vSurfaceKind < 5.5 && vSurfaceKind != 4.0 ) outgoingLight = diffuseColor.rgb;\n#include <opaque_fragment>"],
     ],
     uniforms: { ...theme, ...floor } as unknown as Record<string, { value: unknown }>,
   });
@@ -433,35 +608,94 @@ export function createGroundShadowMaterial(shared: SharedUniforms, theme: Surfac
 // Muros, líneas y vidrios
 // ---------------------------------------------------------------------------
 
-export function createWallMaterials(shared: SharedUniforms): { solid: THREE.MeshLambertMaterial; veil: THREE.MeshBasicMaterial } {
-  const solid = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
-  const wallVertex = { vertexPars: "attribute float aShade;\nattribute float aKind;\nvarying float vShade;\nvarying float vKind;", vertexMain: "vShade = aShade;\nvKind = aKind;" };
+const WALL_VERTEX = {
+  vertexPars: `${LAMP_STATE}
+attribute vec4 aWall;
+attribute vec4 aLight;
+varying vec4 vWall;
+varying vec2 vWallLight;
+varying float vKind;
+varying float vStyle;
+varying float vWallAlong;
+varying float vSectionSeen;`,
+  vertexMain: `
+  vWall = aWall;
+  vWallLight = vec2( aLight.x, aLight.y * engineLamps( aLight.z, aFloor ) );
+  vStyle = floor( aLight.w / 4.0 + 0.01 );
+  vKind = aLight.w - vStyle * 4.0;
+  // Metros a lo largo de la pared, para el dibujo de los azulejos.
+  vWallAlong = position.x * normal.z - position.z * normal.x;
+  // El corte de un muro en una esquina solo se ve si se ve la cara de ese muro (aWall dice hacia dónde mira).
+  vec3 sectionEye = isOrthographic ? vec3( viewMatrix[ 0 ][ 2 ], viewMatrix[ 1 ][ 2 ], viewMatrix[ 2 ][ 2 ] ) : cameraPosition - ( modelMatrix * vec4( position, 1.0 ) ).xyz;
+  vSectionSeen = vStyle < 2.5 || aWall.z < 0.5 ? 1.0 : dot( vec3( aWall.x, 0.0, aWall.y ), sectionEye );`,
+};
+
+export function createWallMaterials(shared: SharedUniforms, theme: SurfaceTheme): { solid: THREE.MeshLambertMaterial; veil: THREE.MeshBasicMaterial } {
+  const solid = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, dithering: true });
   patch(solid, shared, "wall-solid", {
     floors: "single",
     channel: false,
-    ...wallVertex,
-    fragmentPars: "varying float vShade;\nvarying float vKind;",
+    ...WALL_VERTEX,
+    fragmentPars: `${LIGHT_COLOR}
+uniform vec3 uCapColor;
+varying vec4 vWall;
+varying vec2 vWallLight;
+varying float vKind;
+varying float vStyle;
+varying float vWallAlong;
+varying float vSectionSeen;
+float wallJoint( float distance, float width, float pixel ) {
+  float line = 1.0 - smoothstep( width - pixel, width + pixel, distance );
+  return line * clamp( width * 2.0 / max( pixel, 1e-5 ), 0.0, 1.0 );
+}`,
     fragmentMain: `
   // Desde fuera, cada cara solo se pinta por el lado de su estancia (maqueta abierta).
   if ( uXray > 0.5 ) discard;
+  if ( vKind > 0.5 && vKind < 1.5 && !gl_FrontFacing ) discard;
   if ( uInterior < 0.5 ) {
     if ( vKind < 0.5 && !gl_FrontFacing ) discard;
     if ( vKind > 1.5 ) discard;
-  }`,
-    fragmentReplace: [["#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vShade;"]],
+  }
+  if ( vStyle > 2.5 && ( vSectionSeen <= 0.0 || uInterior > 0.5 ) ) discard;`,
+    fragmentReplace: [
+      [
+        "#include <color_fragment>",
+        `#include <color_fragment>
+  // Un poco más oscura junto al suelo, al techo y en los rincones, como en una habitación de verdad.
+  float wallShade = 1.0 - 0.17 * exp( - vWall.y * 8.0 ) - 0.12 * exp( - vWall.w * 7.0 ) - 0.12 * exp( - min( vWall.x, vWall.z ) * 7.0 );
+  vec2 wallPixel = vec2( fwidth( vWallAlong ), fwidth( vWall.y ) );
+  if ( vStyle < 0.5 ) {
+    // Rodapié de 8 cm con su canto.
+    float board = 1.0 - smoothstep( 0.08 - wallPixel.y * 0.5, 0.08 + wallPixel.y * 0.5, vWall.y );
+    float edge = wallJoint( abs( vWall.y - 0.081 ), 0.003, wallPixel.y );
+    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.93, 0.92, 0.90 ), board ) * ( 1.0 - 0.3 * edge );
+  } else if ( vStyle < 1.5 && vWall.y < 2.1 ) {
+    // Alicatado de 30 × 60 hasta la altura de la puerta.
+    float row = floor( vWall.y / 0.3 );
+    float along = vWallAlong + mod( row, 2.0 ) * 0.3;
+    float joint = max( wallJoint( vWall.y - row * 0.3, 0.003, wallPixel.y ), wallJoint( mod( along, 0.6 ), 0.003, wallPixel.x ) );
+    diffuseColor.rgb *= vec3( 0.965, 0.98, 0.985 ) * ( 1.0 - 0.2 * joint );
+  }
+  diffuseColor.rgb *= wallShade;`,
+      ],
+      // El muro cortado es una mancha lisa, del mismo color que su remate por arriba.
+      ["#include <opaque_fragment>", "outgoingLight = vStyle > 2.5 ? uCapColor : outgoingLight * engineLight( vWallLight.x, vWallLight.y );\n#include <opaque_fragment>"],
+    ],
+    uniforms: { uCapColor: theme.uCapColor },
   });
   const veil = new THREE.MeshBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.09, side: THREE.DoubleSide, depthWrite: false });
   patch(veil, shared, "wall-veil", {
     floors: "single",
     channel: false,
-    ...wallVertex,
-    fragmentPars: "uniform float uXrayAlpha;\nvarying float vShade;\nvarying float vKind;",
+    ...WALL_VERTEX,
+    fragmentPars: "uniform float uXrayAlpha;\nvarying float vKind;\nvarying float vStyle;",
     fragmentMain: `
+  if ( vStyle > 2.5 ) discard;
   if ( uXray < 0.5 ) {
     if ( uInterior > 0.5 ) discard;
     if ( vKind > 0.5 && vKind < 1.5 ) discard;
     if ( vKind < 0.5 && gl_FrontFacing ) discard;
-  }`,
+  } else if ( vKind > 0.5 && vKind < 1.5 && !gl_FrontFacing ) discard;`,
     fragmentReplace: [["#include <color_fragment>", "#include <color_fragment>\nif ( uXray > 0.5 ) diffuseColor.a = uXrayAlpha;"]],
     uniforms: { uXrayAlpha: { value: 0.1 } },
   });
@@ -471,7 +705,6 @@ export function createWallMaterials(shared: SharedUniforms): { solid: THREE.Mesh
 /** Estilo de cada tipo de línea: color y opacidad. */
 export interface LineStyles {
   uEdgeStyle: { value: THREE.Vector4 };
-  uFrameStyle: { value: THREE.Vector4 };
   uMarkStyle: { value: THREE.Vector4 };
 }
 
@@ -480,17 +713,19 @@ export function createLineMaterial(shared: SharedUniforms, styles: LineStyles): 
   patch(material, shared, "lines", {
     floors: "single",
     channel: false,
+    forward: 1.6,
     vertexPars: "attribute float aRole;\nvarying float vRole;",
     vertexMain: "vRole = aRole;",
-    fragmentPars: "uniform vec4 uEdgeStyle;\nuniform vec4 uFrameStyle;\nuniform vec4 uMarkStyle;\nvarying float vRole;",
+    fragmentPars: "uniform vec4 uEdgeStyle;\nuniform vec4 uMarkStyle;\nvarying float vRole;",
     fragmentReplace: [
       [
         "#include <color_fragment>",
         `#include <color_fragment>
-  vec4 lineStyle = vRole < 0.5 ? uEdgeStyle : ( vRole < 1.5 ? uFrameStyle : uMarkStyle );
-  // Por dentro las aristas de arriba coinciden con el techo y parpadean.
-  if ( vRole < 0.5 && uInterior > 0.5 ) discard;
-  diffuseColor = vec4( lineStyle.rgb, lineStyle.a * ( uXray > 0.5 && vRole < 0.5 ? 0.6 : 1.0 ) );`,
+  bool isMark = vRole > 1.5;
+  vec4 lineStyle = isMark ? uMarkStyle : uEdgeStyle;
+  // Por dentro las aristas de arriba coinciden con el techo y parpadean; las que tapa la carpintería, solo con rayos X.
+  if ( !isMark && ( uInterior > 0.5 || ( vRole > 0.5 && uXray < 0.5 ) ) ) discard;
+  diffuseColor = vec4( lineStyle.rgb, lineStyle.a * ( uXray > 0.5 && !isMark ? 0.6 : 1.0 ) );`,
       ],
     ],
     uniforms: { ...styles } as unknown as Record<string, { value: unknown }>,
@@ -498,9 +733,31 @@ export function createLineMaterial(shared: SharedUniforms, styles: LineStyles): 
   return material;
 }
 
-export function createGlassMaterial(shared: SharedUniforms): THREE.MeshBasicMaterial {
+/** Cielo de las ventanas vistas desde dentro. */
+export interface SkyColors {
+  uSkyLow: { value: THREE.Color };
+  uSkyHigh: { value: THREE.Color };
+}
+
+/** Vidrio: desde fuera, un velo azulado; desde dentro, la claridad de la calle. */
+export function createGlassMaterial(shared: SharedUniforms, sky: SkyColors): THREE.MeshBasicMaterial {
   const material = new THREE.MeshBasicMaterial({ color: 0x5aa9e6, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
-  patch(material, shared, "glass", { floors: "single", channel: false });
+  patch(material, shared, "glass", {
+    floors: "single",
+    channel: false,
+    vertexPars: "attribute float aPane;\nvarying float vPane;",
+    vertexMain: "vPane = aPane;",
+    fragmentPars: "uniform vec3 uSkyLow;\nuniform vec3 uSkyHigh;\nvarying float vPane;",
+    fragmentReplace: [
+      [
+        "#include <color_fragment>",
+        `#include <color_fragment>
+  if ( uInterior > 0.5 && uXray < 0.5 ) diffuseColor = vec4( mix( uSkyLow, uSkyHigh, smoothstep( 0.1, 1.0, vPane ) ), 0.93 );
+  else diffuseColor.a *= 0.8 + 0.5 * vPane;`,
+      ],
+    ],
+    uniforms: { ...sky } as unknown as Record<string, { value: unknown }>,
+  });
   return material;
 }
 
@@ -508,38 +765,110 @@ export function createGlassMaterial(shared: SharedUniforms): THREE.MeshBasicMate
 // Copias (mecanismos, puertas, cajas)
 // ---------------------------------------------------------------------------
 
-const INSTANCE_OPACITY = { vertexPars: "attribute float aOpacity;\nvarying float vOpacity;", vertexMain: "vOpacity = aOpacity;" };
+/**
+ * Canto matado: cada vértice se mete hacia dentro los milímetros que diga su
+ * copia, sea cual sea el tamaño al que se ha estirado la pieza.
+ */
+const BEVEL = {
+  pars: `${LAMP_STATE}
+attribute vec4 aInset;
+attribute vec4 aLight;
+varying float vTone;
+varying vec2 vPieceLight;`,
+  main: `
+  vTone = aInset.w;
+  vPieceLight = vec2( aLight.x, aLight.y * engineLamps( aLight.z, aFloor ) );`,
+  begin: `
+// De lejos el canto mide menos que un píxel y parpadearía: se deshace, y del todo cuando ya no se ve.
+vec4 pieceCentre = modelViewMatrix * ( instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) + vec4( 0.0, engineLift, 0.0, 0.0 ) );
+float pieceBevelPx = aLight.w / engineMetersPerPixel( - pieceCentre.z );
+float pieceBevel = pieceBevelPx < 0.45 ? 0.0 : aLight.w * smoothstep( 0.2, 1.0, pieceBevelPx );
+vec3 pieceSize = vec3( length( instanceMatrix[ 0 ].xyz ), length( instanceMatrix[ 1 ].xyz ), length( instanceMatrix[ 2 ].xyz ) );
+vec3 transformed = position + aInset.xyz * min( vec3( pieceBevel ) / max( pieceSize, vec3( 1e-6 ) ), vec3( 0.46 ) );`,
+};
+const PIECE_FRAGMENT = `${LIGHT_COLOR}\nvarying float vTone;\nvarying vec2 vPieceLight;`;
+const PIECE_TONE: [string, string] = ["#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vTone;"];
+const PIECE_LIGHT: [string, string] = ["#include <opaque_fragment>", "outgoingLight *= engineLight( vPieceLight.x, vPieceLight.y );\n#include <opaque_fragment>"];
+const PIECE_OPACITY: [string, string] = ["#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vTone;\ndiffuseColor.a *= vOpacity;"];
 
 export function createInstanceMaterials(shared: SharedUniforms) {
-  const lit = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 });
-  patch(lit, shared, "instance-lit", { floors: "single", channel: true, symbol: true });
+  const lit = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0 });
+  patch(lit, shared, "instance-lit", {
+    floors: "single",
+    channel: true,
+    symbol: true,
+    vertexPars: BEVEL.pars,
+    vertexMain: BEVEL.main,
+    beginVertex: BEVEL.begin,
+    fragmentPars: PIECE_FRAGMENT,
+    fragmentReplace: [PIECE_TONE, PIECE_LIGHT],
+  });
+  // Color propio, sin sombras: el filete y la maneta de cada circuito.
   const unlit = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  patch(unlit, shared, "instance-unlit", { floors: "single", channel: true, symbol: true });
-  const glass = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0, transparent: true, depthWrite: false });
+  patch(unlit, shared, "instance-unlit", {
+    floors: "single",
+    channel: true,
+    symbol: true,
+    vertexPars: BEVEL.pars,
+    vertexMain: BEVEL.main,
+    beginVertex: BEVEL.begin,
+  });
+  // Difusor de una lámpara: encendido, casi blanco; apagado, gris como el plástico.
+  const lamp = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  patch(lamp, shared, "instance-lamp", {
+    floors: "single",
+    channel: true,
+    symbol: true,
+    vertexPars: `${BEVEL.pars}\nvarying float vLampOn;\nvarying float vLampRim;`,
+    vertexMain: `${BEVEL.main}\n  vLampOn = engineLamps( aLight.z, aFloor );\n  vLampRim = 1.0 + normal.y;`,
+    beginVertex: BEVEL.begin,
+    fragmentPars: "uniform float uNight;\nvarying float vLampOn;\nvarying float vLampRim;",
+    fragmentReplace: [
+      [
+        "#include <color_fragment>",
+        `vec3 lampLit = mix( vec3( 1.0, 0.985, 0.94 ), vec3( 1.0, 0.93, 0.74 ), uNight ) * ( 1.0 - 0.14 * vLampRim );
+  vec3 lampOff = mix( vec3( 0.72, 0.735, 0.75 ), vec3( 0.045, 0.05, 0.065 ), uNight ) * ( 1.0 - 0.3 * vLampRim );
+  diffuseColor.rgb = mix( lampOff, lampLit, vLampOn );`,
+      ],
+    ],
+  });
+  const glass = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.12, metalness: 0, transparent: true, depthWrite: false });
   patch(glass, shared, "instance-glass", {
     floors: "single",
     channel: true,
     symbol: true,
-    ...INSTANCE_OPACITY,
-    fragmentPars: "varying float vOpacity;",
-    fragmentReplace: [["#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= vOpacity;"]],
+    vertexPars: `${BEVEL.pars}\nattribute float aOpacity;\nvarying float vOpacity;`,
+    vertexMain: `${BEVEL.main}\n  vOpacity = aOpacity;`,
+    beginVertex: BEVEL.begin,
+    fragmentPars: `${PIECE_FRAGMENT}\nvarying float vOpacity;`,
+    fragmentReplace: [PIECE_OPACITY, PIECE_LIGHT],
   });
-  // Puertas: la pasada maciza se salta las hojas aclaradas, y la translúcida solo pinta esas.
-  const doorVertex = (ghost: boolean) => `
+  // Carpintería: la pasada maciza se salta las hojas aclaradas, y la translúcida solo pinta esas.
+  const joineryVertex = (ghost: boolean) => `${BEVEL.main}
   vOpacity = uXray > 0.5 ? min( aOpacity, ${DOOR_GHOST_OPACITY.toFixed(2)} ) : aOpacity;
   if ( ${ghost ? "vOpacity > 0.98" : "vOpacity <= 0.98"} ) engineShow = 0.0;`;
-  const door = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.05 });
-  patch(door, shared, "door", { floors: "single", channel: false, vertexPars: "attribute float aOpacity;\nvarying float vOpacity;", vertexMain: doorVertex(false) });
-  const doorGhost = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.05, transparent: true, depthWrite: false });
-  patch(doorGhost, shared, "door-ghost", {
+  const joinery = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.04 });
+  patch(joinery, shared, "joinery", {
     floors: "single",
     channel: false,
-    vertexPars: "attribute float aOpacity;\nvarying float vOpacity;",
-    vertexMain: doorVertex(true),
-    fragmentPars: "varying float vOpacity;",
-    fragmentReplace: [["#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= vOpacity;"]],
+    vertexPars: `${BEVEL.pars}\nattribute float aOpacity;\nvarying float vOpacity;`,
+    vertexMain: joineryVertex(false),
+    beginVertex: BEVEL.begin,
+    fragmentPars: PIECE_FRAGMENT,
+    fragmentReplace: [PIECE_TONE, PIECE_LIGHT],
   });
-  return { lit, unlit, glass, door, doorGhost };
+  const joineryGhost = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.04, transparent: true, depthWrite: false });
+  patch(joineryGhost, shared, "joinery-ghost", {
+    floors: "single",
+    channel: false,
+    vertexPars: `${BEVEL.pars}\nattribute float aOpacity;\nvarying float vOpacity;`,
+    vertexMain: joineryVertex(true),
+    beginVertex: BEVEL.begin,
+    fragmentPars: `${PIECE_FRAGMENT}\nvarying float vOpacity;`,
+    fragmentReplace: [PIECE_OPACITY, PIECE_LIGHT],
+  });
+  for (const material of [lit, unlit, lamp, joinery]) settleSlivers(material);
+  return { lit, unlit, lamp, glass, joinery, joineryGhost };
 }
 
 /** Cuánto se ve una hoja de puerta aclarada (1 = maciza). */
@@ -557,6 +886,14 @@ const REVEAL_FROM_PX = 16;
 const REVEAL_TO_PX = 46;
 /** Separación de los anillos del tubo corrugado, en metros. */
 const RING_PITCH_M = 0.0036;
+/** Metros de tubo entre un pulso y el siguiente. */
+const FLOW_SPACING_M = 3.2;
+
+/** Pulso que recorre el circuito elegido: metros que ha avanzado y cuánto se ve (0–1). */
+export interface FlowUniforms {
+  uFlow: { value: number };
+  uFlowOn: { value: number };
+}
 
 /**
  * Tubos: el grosor lo pone la tarjeta gráfica en cada punto (nunca menos de
@@ -564,17 +901,16 @@ const RING_PITCH_M = 0.0036;
  * vuelve translúcido y deja ver los conductores. La pasada 1 pinta, encima de
  * todo, los circuitos resaltados.
  */
-export function createConduitMaterial(shared: SharedUniforms, pass: 0 | 1, far = false): THREE.MeshStandardMaterial {
+export function createConduitMaterial(shared: SharedUniforms, flow: FlowUniforms, pass: 0 | 1, far = false): THREE.MeshStandardMaterial {
   // De lejos el tubo nunca se aclara: basta su cara de fuera (y se dibuja en una sola pasada).
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.46, metalness: 0, transparent: true, side: far ? THREE.FrontSide : THREE.DoubleSide });
   patch(material, shared, "conduit", {
     floors: "pair",
     channel: true,
-    uniforms: { uPass: { value: pass }, uMinRadiusPx: { value: CONDUIT_MIN_RADIUS_PX }, uHighlightRadiusPx: { value: CONDUIT_HIGHLIGHT_RADIUS_PX } },
+    uniforms: { ...flow, uPass: { value: pass }, uMinRadiusPx: { value: CONDUIT_MIN_RADIUS_PX }, uHighlightRadiusPx: { value: CONDUIT_HIGHLIGHT_RADIUS_PX } },
     vertexPars: `
 attribute vec3 aAxis;
 attribute float aAlong;
-uniform float uViewportHeight;
 uniform float uPass;
 uniform float uMinRadiusPx;
 uniform float uHighlightRadiusPx;
@@ -599,8 +935,7 @@ float conduitDepth = max( 0.0001, - conduitCenter.z );
 // 1 en perspectiva y 0 en ortográfica: en ortográfica un metro ocupa lo mismo a cualquier distancia.
 float conduitPerspective = - projectionMatrix[ 2 ][ 3 ];
 float conduitScale = mix( 1.0, conduitDepth, conduitPerspective );
-float metersPerPixel = conduitScale * 2.0 / ( projectionMatrix[ 1 ][ 1 ] * uViewportHeight );
-float conduitRadius = max( engineC0.w, ( conduitEmphasis > 0.5 ? uHighlightRadiusPx : uMinRadiusPx ) * metersPerPixel );
+float conduitRadius = max( engineC0.w, ( conduitEmphasis > 0.5 ? uHighlightRadiusPx : uMinRadiusPx ) * engineMetersPerPixel( conduitDepth ) );
 vConduitDepth = conduitScale;
 vPixelsPerMeter = projectionMatrix[ 1 ][ 1 ] * uViewportHeight / 2.0;
 vAxisView = normalMatrix * aAxis;
@@ -614,6 +949,8 @@ vec3 transformed = position + normal * conduitRadius;`,
 uniform float uRevealFrom;
 uniform float uRevealTo;
 uniform float uRingPitch;
+uniform float uFlow;
+uniform float uFlowOn;
 varying float vConduitDepth;
 varying float vPixelsPerMeter;
 varying vec3 vAxisView;
@@ -630,13 +967,24 @@ varying float vRadius;`,
 float conduitReveal = smoothstep( uRevealFrom, uRevealTo, 2.0 * vRadius * vPixelsPerMeter / max( vConduitDepth, 0.0001 ) );
 float conduitRim = pow( 1.0 - abs( dot( normalize( normal ), normalize( vViewPosition ) ) ), 1.5 );
 float ringPhase = vAlong * 6.28318530718 / uRingPitch;
-float ringStrength = conduitReveal * step( 0.25, dot( vAxisView, vAxisView ) );
+// De lejos, o casi de punta, los anillos caben en menos de un píxel: se borran en vez de hacer aguas.
+float ringStrength = conduitReveal * step( 0.25, dot( vAxisView, vAxisView ) ) * ( 1.0 - smoothstep( 0.22, 0.5, fwidth( vAlong ) / uRingPitch ) );
 float ringWave = 0.5 + 0.5 * cos( ringPhase );
 normal = normalize( normal + normalize( vAxisView + vec3( 0.0, 0.0, 1e-6 ) ) * sin( ringPhase ) * 0.45 * ringStrength );
 diffuseColor.rgb *= 1.0 - 0.2 * ringStrength * ringWave;
 diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.95 ), conduitReveal * ( 1.0 - conduitRim ) * 0.55 );`,
       ],
-      ["#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance = vChannelColor * ( vEmphasis > 0.5 ? 0.34 : 0.16 );"],
+      [
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+totalEmissiveRadiance = vChannelColor * ( vEmphasis > 0.5 ? 0.34 : 0.16 );
+if ( uFlowOn > 0.0 && vEmphasis > 1.5 ) {
+  // Pulso que sale del cuadro y recorre el circuito elegido, con su estela.
+  float behind = uFlow - vAlong;
+  float pulse = behind < 0.0 ? 0.0 : exp( - mod( behind, ${FLOW_SPACING_M.toFixed(1)} ) / 0.28 );
+  totalEmissiveRadiance += ( vec3( 1.0 ) - vChannelColor * 0.4 ) * pulse * uFlowOn * 0.85;
+}`,
+      ],
       [
         "#include <opaque_fragment>",
         `float glassAlpha = mix( 0.12, 0.92, conduitRim ) + 0.12 * ringWave * ringStrength;
@@ -654,6 +1002,7 @@ diffuseColor.a *= mix( 1.0, glassAlpha, conduitReveal ) * backFade * vFade;
     shader.uniforms.uRevealTo = { value: REVEAL_TO_PX };
     shader.uniforms.uRingPitch = { value: RING_PITCH_M };
   };
+  settleSlivers(material);
   return material;
 }
 
@@ -674,6 +1023,11 @@ export function createWireMaterial(shared: SharedUniforms): THREE.MeshStandardMa
     },
     vertexPars: "attribute float aWire;\nvarying float vWire;",
     vertexMain: "vWire = aWire;",
+    // Solo tienen grueso donde el tubo se aclara. Más lejos no se verían y, de tan finos, soltarían puntos a través de las paredes.
+    beginVertex: `
+vec4 wireCentre = modelViewMatrix * vec4( position + vec3( 0.0, engineLift, 0.0 ), 1.0 );
+float wireShown = step( ${(REVEAL_FROM_PX * 0.9).toFixed(1)}, 2.0 * engineC0.w / engineMetersPerPixel( - wireCentre.z ) );
+vec3 transformed = position + normal * engineC1.w * wireShown;`,
     fragmentPars: "uniform vec3 uPhase;\nuniform vec3 uNeutral;\nuniform vec3 uProtection;\nuniform vec3 uStripe;\nvarying float vWire;",
     fragmentReplace: [
       [
@@ -688,6 +1042,7 @@ export function createWireMaterial(shared: SharedUniforms): THREE.MeshStandardMa
       ["#include <emissivemap_fragment>", `#include <emissivemap_fragment>\ntotalEmissiveRadiance = diffuseColor.rgb * ${WIRE_GLOW.toFixed(2)};`],
     ],
   });
+  settleSlivers(material);
   return material;
 }
 
@@ -720,8 +1075,12 @@ const REAL_MECHANISM_M = 0.082;
 /** De lejos (un píxel son varios centímetros) los símbolos se encogen hasta esta parte, para no taparse unos a otros. */
 const FAR_SYMBOL_SCALE = 0.66;
 const ATLAS_ROWS = Math.ceil(SYMBOL_SLOTS / ATLAS_COLUMNS);
-/** Cuánto se adelanta cada símbolo hacia la cámara (metros): más que el radio de un tubo y menos que el grueso de un tabique. */
-const SYMBOL_LIFT_M = 0.18;
+/**
+ * Cuánto se adelanta cada símbolo hacia la cámara (metros), para que no lo
+ * cruce el tubo que le llega ni lo muerda el canto de una pared. En un edificio,
+ * menos que el grueso de un forjado.
+ */
+export const SYMBOL_LIFT_M = { floor: 4, building: 0.18 };
 
 /**
  * Símbolos de lejos: cada mecanismo con el dibujo de su tipo, tomado de una
@@ -742,11 +1101,14 @@ export function createDotsMaterial(shared: SharedUniforms, atlas: THREE.Texture 
       uSymbolShown: shared.uSymbolShown,
       uAtlas: { value: atlas },
       uRealSize: { value: REAL_MECHANISM_M },
+      uLift: { value: SYMBOL_LIFT_M.building },
     },
     vertexShader: /* glsl */ `
 ${POINTS_VERTEX_PARS}
 attribute float aSymbol;
 attribute float aSize;
+attribute float aSeen;
+uniform float uLift;
 uniform float uRealSize;
 uniform float uChosenActive;
 uniform float uSymbolShown[ ${SYMBOL_SLOTS} ];
@@ -760,14 +1122,14 @@ void main() {
   // El símbolo se adelanta hacia la cámara (sin moverse en pantalla) para que
   // el tubo que llega al mecanismo no lo cruce por delante.
   float depth = length( viewPosition.xyz );
-  if ( projectionMatrix[ 2 ][ 3 ] == 0.0 ) viewPosition.z += ${SYMBOL_LIFT_M.toFixed(2)};
-  else if ( depth > ${(SYMBOL_LIFT_M * 2).toFixed(2)} ) viewPosition.xyz *= 1.0 - ${SYMBOL_LIFT_M.toFixed(2)} / depth;
-  gl_Position = projectionMatrix * viewPosition;
   float metersPerPixel = pointsMetersPerPixel( viewPosition );
+  if ( projectionMatrix[ 2 ][ 3 ] == 0.0 ) viewPosition.z += uLift;
+  else viewPosition.xyz *= 1.0 - min( uLift / depth, 0.45 );
+  gl_Position = projectionMatrix * viewPosition;
   float size = aSize * mix( 1.0, ${FAR_SYMBOL_SCALE.toFixed(2)}, smoothstep( 0.03, 0.1, metersPerPixel ) );
   float realPx = uRealSize / metersPerPixel;
   int symbol = int( aSymbol + 0.5 );
-  float alpha = floorData.y * ( 1.0 - c1.x ) * uSymbolShown[ symbol ] * ( 1.0 - smoothstep( size * 1.1, size * 2.6, realPx ) );
+  float alpha = aSeen * floorData.y * ( 1.0 - c1.x ) * uSymbolShown[ symbol ] * ( 1.0 - smoothstep( size * 0.95, size * 1.7, realPx ) );
   // Por encima del corte no se ve.
   if ( world.y > floorData.w ) alpha = 0.0;
   // Con un circuito elegido, los mecanismos de los demás se apagan (el cuadro no).
@@ -824,10 +1186,13 @@ export function createHaloMaterial(shared: SharedUniforms): THREE.ShaderMaterial
       uPixelRatio: shared.uPixelRatio,
       uStructure: shared.uStructure,
       uSymbolShown: shared.uSymbolShown,
+      uRoomTable: shared.uRoomTable,
       uOpacity: { value: 0.7 },
     },
     vertexShader: /* glsl */ `
 ${POINTS_VERTEX_PARS}
+${LAMP_STATE}
+attribute float aRoom;
 uniform float uSymbolShown[ ${SYMBOL_SLOTS} ];
 varying float vAlpha;
 void main() {
@@ -837,8 +1202,8 @@ void main() {
   vec4 viewPosition = viewMatrix * vec4( world, 1.0 );
   gl_Position = projectionMatrix * viewPosition;
   float sizePx = ${HALO_M.toFixed(2)} / pointsMetersPerPixel( viewPosition );
-  // Si las luces se han ocultado en la leyenda, su halo tampoco se ve.
-  vAlpha = floorData.y * ( 1.0 - c1.x ) * uSymbolShown[ ${SYMBOL_INDEX.light} ] * ( 1.0 - smoothstep( 300.0, 600.0, sizePx ) );
+  // Si las luces se han ocultado en la leyenda o están apagadas, su halo tampoco se ve.
+  vAlpha = engineLamps( aRoom, aFloor ) * floorData.y * ( 1.0 - c1.x ) * uSymbolShown[ ${SYMBOL_INDEX.light} ] * ( 1.0 - smoothstep( 300.0, 600.0, sizePx ) );
   if ( world.y > floorData.w ) vAlpha = 0.0;
   gl_PointSize = min( sizePx, 600.0 ) * uPixelRatio;
   if ( vAlpha < 0.01 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );

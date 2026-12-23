@@ -280,12 +280,17 @@ describe("escena del modelo 3D", () => {
   it("el piso de ejemplo tiene sus puertas y ventanas como huecos de paso", () => {
     const analysis = analyzePlan(exampleDxf(EXAMPLE_PLANS[0]));
     const scene = buildPlanScene(analysis);
-    // Cada cierre de hueco queda sobre suelo de paso.
+    // Cada cierre de hueco queda sobre suelo de paso, salvo el de una ventana con antepecho, que no se atraviesa.
+    let walls = 0;
     for (const closure of analysis.geometry.closures) {
-      const index = cellIndexAt(analysis.floor, (closure.a.x + closure.b.x) / 2, (closure.a.y + closure.b.y) / 2);
+      const middle = { x: (closure.a.x + closure.b.x) / 2, y: (closure.a.y + closure.b.y) / 2 };
+      const window = scene.openings.some((opening) => opening.sillM > 0 && Math.hypot((opening.a.x + opening.b.x) / 2 - middle.x, (opening.a.y + opening.b.y) / 2 - middle.y) < 0.3);
+      const index = cellIndexAt(analysis.floor, middle.x, middle.y);
       expect(index).toBeGreaterThanOrEqual(0);
-      expect(scene.walkable[index]).toBe(1);
+      expect(scene.walkable[index]).toBe(window ? 0 : 1);
+      if (window) walls++;
     }
+    expect(walls).toBeGreaterThan(0);
     // Hay dinteles sobre los huecos, vidrio en las ventanas y una hoja por puerta.
     expect(scene.faces.some((face) => face.fromM > 0)).toBe(true);
     expect(scene.glass.length).toBeGreaterThan(0);

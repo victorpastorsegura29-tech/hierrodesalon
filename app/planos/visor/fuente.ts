@@ -91,7 +91,7 @@ function computeHere(building: BuildingAnalysis, request: FloorRequest): Promise
           try {
             let scenes = localScenes.get(building);
             if (!scenes) {
-              scenes = new SceneCache(building);
+              scenes = new SceneCache();
               localScenes.set(building, scenes);
             }
             resolve(buildFloorData(building, request, scenes));

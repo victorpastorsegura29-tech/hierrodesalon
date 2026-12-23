@@ -3,11 +3,13 @@
 // Barra de las vistas del modelo 3D (vista, corte y modo) y cubo de
 // orientación. No carga el visor: habla con él a través de `viewStore`.
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore, type ComponentType } from "react";
 import { Box, Cable, Check, ChevronDown, Cuboid, Grid2x2, PanelBottom, PanelLeft, PanelRight, PanelTop, Rotate3d, ScanEye, Scissors } from "lucide-react";
 import { formatNumber } from "@/lib/formato";
 import { cn } from "@/lib/utils";
+import { ToolButtons, ToolsMenu } from "./ambiente";
 import { DEFAULT_CUT_M, DISPLAY_NAMES, DISPLAY_ORDER, VIEW_NAMES, VIEW_ORDER, viewStore, type DisplayMode, type ViewName } from "./estado";
+import { useMenu } from "./menu";
 
 type Icon = ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
 
@@ -37,48 +39,14 @@ const useViewState = () => useSyncExternalStore(viewStore.subscribe, viewStore.g
 /** Desplegable de las vistas, con su icono, su nombre y la tecla que la elige. */
 function ViewMenu() {
   const { view } = useViewState();
-  const [open, setOpen] = useState(false);
   const menuId = useId();
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  // Al abrir, el foco va a la vista que está puesta.
+  const { open, setOpen, close, triggerRef, menuRef, onKeyDown } = useMenu('[role="menuitemradio"]', '[aria-checked="true"]');
   const CurrentIcon = VIEW_ICONS[view];
 
-  useEffect(() => {
-    if (!open) return;
-    // Al abrir, el foco va a la vista que está puesta.
-    menuRef.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointerDown, true);
-    return () => window.removeEventListener("pointerdown", onPointerDown, true);
-  }, [open]);
-
   const choose = (next: ViewName) => {
-    setOpen(false);
     viewStore.setView(next);
-    triggerRef.current?.focus();
-  };
-
-  const onMenuKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])];
-    const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    const move = (index: number) => items[(index + items.length) % items.length]?.focus();
-    if (event.key === "ArrowDown") move(at + 1);
-    else if (event.key === "ArrowUp") move(at - 1);
-    else if (event.key === "Home") move(0);
-    else if (event.key === "End") move(items.length - 1);
-    else if (event.key === "Escape") {
-      setOpen(false);
-      triggerRef.current?.focus();
-    } else if (event.key === "Tab") {
-      setOpen(false);
-      return;
-    } else return;
-    event.preventDefault();
-    event.stopPropagation();
+    close();
   };
 
   return (
@@ -103,7 +71,7 @@ function ViewMenu() {
           id={menuId}
           role="menu"
           aria-label="Vistas del modelo"
-          onKeyDown={onMenuKey}
+          onKeyDown={onKeyDown}
           className="absolute top-full left-0 z-30 mt-1.5 w-60 rounded-control border border-border bg-card p-1 shadow-raised"
         >
           {VIEW_ORDER.map((item, index) => {
@@ -220,7 +188,9 @@ export function ViewToolbar({ className }: { className?: string }) {
     <div role="group" aria-label="Vista del modelo 3D" className={cn("flex flex-wrap items-center gap-2", className)}>
       <ViewMenu />
       <CutControl />
+      <ToolsMenu />
       <DisplayControl />
+      <ToolButtons />
     </div>
   );
 }
