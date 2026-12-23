@@ -30,7 +30,7 @@ const reserveShare = formatCompact(RESERVE_MODULES.shareOfUnassignedSpaces * 100
 
 function StepsTable({ steps, caption }: { steps: readonly EvPowerStep[]; caption: string }) {
   return (
-    <div className="tabla">
+    <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
       <table>
         <caption>{caption}</caption>
         <thead>

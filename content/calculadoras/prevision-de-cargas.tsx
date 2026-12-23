@@ -104,7 +104,7 @@ export function LoadForecastContent() {
 
       <h2>Cómo se calcula la carga de un edificio</h2>
       <p>La potencia total del edificio es la suma de cuatro partes:</p>
-      <pre>{`P total = P viviendas + P servicios generales + P locales + P garaje
+      <pre tabIndex={0}>{`P total = P viviendas + P servicios generales + P locales + P garaje
 
 P viviendas = potencia media por vivienda · coeficiente de simultaneidad`}</pre>
       <ul>
@@ -128,7 +128,7 @@ P viviendas = potencia media por vivienda · coeficiente de simultaneidad`}</pre
       </ul>
 
       <h3>Coeficiente de simultaneidad</h3>
-      <div className="mb-4 overflow-x-auto">
+      <div className="mb-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Tabla">
         <table className="w-full min-w-[20rem] border-collapse text-left font-mono text-sm">
           <thead>
             <tr className="border-b border-border text-muted-foreground">
@@ -160,7 +160,7 @@ P viviendas = potencia media por vivienda · coeficiente de simultaneidad`}</pre
         Un edificio con 12 viviendas de electrificación básica y 4 de elevada, 15 kW de servicios generales, dos
         locales de 80 m² y 20 m², y un garaje de 300 m² con ventilación forzada.
       </p>
-      <pre>{`Potencia media = (12 · ${formatCompact(basic)} + 4 · ${formatCompact(high)}) / 16 = ${w(example.meanDwellingPowerW)}
+      <pre tabIndex={0}>{`Potencia media = (12 · ${formatCompact(basic)} + 4 · ${formatCompact(high)}) / 16 = ${w(example.meanDwellingPowerW)}
 Coeficiente para 16 viviendas = ${formatCompact(example.simultaneity)}
 Viviendas = ${formatCompact(example.meanDwellingPowerW, 1)} · ${formatCompact(example.simultaneity)} = ${w(example.dwellingsLoadW)}
 

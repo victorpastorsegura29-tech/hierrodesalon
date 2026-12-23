@@ -123,7 +123,7 @@ export function CableSectionContent() {
       </ol>
 
       <h2>Fórmulas</h2>
-      <pre>{`Intensidad de cálculo
+      <pre tabIndex={0}>{`Intensidad de cálculo
 Monofásica:  Ib = P / (U · cos φ)
 Trifásica:   Ib = P / (√3 · U · cos φ)
 
@@ -162,7 +162,7 @@ Ib ≤ In ≤ Iz`}</pre>
         aislamiento de PVC en tubo empotrado en obra (método B1, la fila B de la tabla), sin otros circuitos en el
         mismo tubo.
       </p>
-      <pre>{`Ib = 3.680 / (230 · 1) = ${formatNumber(ib, 2)} A`}</pre>
+      <pre tabIndex={0}>{`Ib = 3.680 / (230 · 1) = ${formatNumber(ib, 2)} A`}</pre>
       {full ? (
         <>
           <p>
@@ -190,7 +190,7 @@ Ib ≤ In ≤ Iz`}</pre>
           <p>
             <strong>Por caída de tensión</strong> (límite del {formatCompact(limit)} %):
           </p>
-          <pre>{`Con 2,5 mm²:  e = 2 · 30 · 3.680 / (${formatCompact(drop25.conductivity)} · 2,5 · 230) = ${formatNumber(drop25.dropV, 2)} V = ${formatNumber(drop25.dropPercent, 2)} %   ${drop25.compliant ? "cumple" : "no cumple"}
+          <pre tabIndex={0}>{`Con 2,5 mm²:  e = 2 · 30 · 3.680 / (${formatCompact(drop25.conductivity)} · 2,5 · 230) = ${formatNumber(drop25.dropV, 2)} V = ${formatNumber(drop25.dropPercent, 2)} %   ${drop25.compliant ? "cumple" : "no cumple"}
 Con 4 mm²:    e = 2 · 30 · 3.680 / (${formatCompact(drop4.conductivity)} · 4 · 230) = ${formatNumber(drop4.dropV, 2)} V = ${formatNumber(drop4.dropPercent, 2)} %   ${drop4.compliant ? "cumple" : "no cumple"}`}</pre>
           <p>
             {!drop25.compliant && drop4.compliant

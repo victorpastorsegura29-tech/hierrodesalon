@@ -534,7 +534,7 @@ function ActaEditor() {
                   : "Todas las pruebas cumplen"}
             </p>
           </div>
-          <ul className="max-h-80 divide-y divide-border overflow-y-auto">
+          <ul tabIndex={0} aria-label="Comprobaciones" className="max-h-80 divide-y divide-border overflow-y-auto">
             {evaluation.checks.map((check) => (
               <li key={check.subject} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
                 <span className="min-w-0">

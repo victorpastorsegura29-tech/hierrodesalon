@@ -59,7 +59,7 @@ export function Content() {
         </li>
       </ul>
       <p>Los de la electrificación básica:</p>
-      <div className="tabla">
+      <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
             <tr>
@@ -98,7 +98,7 @@ export function Content() {
         La ITC-BT-25 pide, como mínimo, un diferencial por cada {DWELLING_RCD.circuitsPerRcd} circuitos instalados. Se
         cuenta cada circuito, también los adicionales:
       </p>
-      <div className="tabla">
+      <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
             <tr>

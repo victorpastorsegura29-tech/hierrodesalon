@@ -82,7 +82,7 @@ export function SignalUnitsContent() {
       </ul>
 
       <h2>Fórmulas de conversión</h2>
-      <pre>{`dBmV = dBµV − 60
+      <pre tabIndex={0}>{`dBmV = dBµV − 60
 dBm  = dBµV − ${offset}        (sobre ${Z} Ω)
 mW   = 10 ^ (dBm / 10)
 
@@ -98,7 +98,7 @@ dBm  = 10 · log10(mW)`}</pre>
 
       <h2>Ejemplo resuelto</h2>
       <p>Un medidor marca 60 dBµV en una toma. En las demás unidades:</p>
-      <pre>{`dBmV = 60 − 60 = ${formatNumber(example.dBmV, 2)} dBmV
+      <pre tabIndex={0}>{`dBmV = 60 − 60 = ${formatNumber(example.dBmV, 2)} dBmV
 dBm  = 60 − ${offset} = ${formatNumber(example.dBm, 2)} dBm
 P    = 10 ^ (${formatNumber(example.dBm, 2)} / 10) = ${formatNumber(examplePower.value, 2)} ${examplePower.unit}`}</pre>
       <p>
@@ -108,7 +108,7 @@ P    = 10 ^ (${formatNumber(example.dBm, 2)} / 10) = ${formatNumber(examplePower
       </p>
 
       <h2>Tabla de equivalencias sobre {Z} Ω</h2>
-      <div className="mb-4 overflow-x-auto">
+      <div className="mb-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Tabla">
         <table className="w-full min-w-[26rem] border-collapse text-left font-mono text-sm">
           <thead>
             <tr className="border-b border-border text-muted-foreground">

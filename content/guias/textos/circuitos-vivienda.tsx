@@ -21,7 +21,7 @@ const watts = (value: number) => `${formatCompact(value)} W`;
 
 function CircuitTable({ codes }: { codes: DwellingCircuitCode[] }) {
   return (
-    <div className="tabla">
+    <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
       <table>
         <thead>
           <tr>

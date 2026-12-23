@@ -85,7 +85,7 @@ export function SignalLevelsContent() {
       </p>
 
       <h2>Fórmula</h2>
-      <pre>{`Nivel en toma = nivel de salida de cabecera − atenuación total del camino
+      <pre tabIndex={0}>{`Nivel en toma = nivel de salida de cabecera − atenuación total del camino
 
 Atenuación del camino =
     cable (metros · dB/100 m / 100)
@@ -123,7 +123,7 @@ Atenuación del camino =
         {formatCompact(exampleInput.cableLossHighDbPer100m)} dB/100 m a {fHigh} MHz. Los derivadores son de 20, 16 y 12
         dB, con 1,5 dB de paso. Para la toma más lejana de la planta 2, a {fHigh} MHz:
       </p>
-      <pre>{`Cable: 6 + 3 + 6 + 14 = ${formatCompact(path.cableLengthM)} m  →  ${formatCompact(path.cableLengthM)} · ${formatCompact(exampleInput.cableLossHighDbPer100m)} / 100 = ${formatNumber(path.cableLossDb, 2)} dB
+      <pre tabIndex={0}>{`Cable: 6 + 3 + 6 + 14 = ${formatCompact(path.cableLengthM)} m  →  ${formatCompact(path.cableLengthM)} · ${formatCompact(exampleInput.cableLossHighDbPer100m)} / 100 = ${formatNumber(path.cableLossDb, 2)} dB
 Paso del derivador de la planta 3: ${formatCompact(path.throughLossDb)} dB
 Derivación: ${formatCompact(path.tapLossDb)} dB · PAU: ${formatCompact(path.pauLossDb)} dB · Toma: ${formatCompact(path.outletLossDb)} dB
 

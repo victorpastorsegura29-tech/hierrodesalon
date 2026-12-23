@@ -58,7 +58,7 @@ export function Steps({ steps, className }: { steps: CalcStep[]; className?: str
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-foreground">{step.title}</p>
-                  <div className="mt-1.5 overflow-x-auto rounded-control border border-border bg-background px-3.5 py-3 font-mono text-[0.8125rem] leading-[1.7]">
+                  <div tabIndex={0} role="group" aria-label={step.title} className="mt-1.5 overflow-x-auto rounded-control border border-border bg-background px-3.5 py-3 font-mono text-[0.8125rem] leading-[1.7]">
                     <p className="whitespace-nowrap text-muted-foreground">{step.formula}</p>
                     <p className="whitespace-nowrap text-foreground">{step.substitution}</p>
                     <p className="whitespace-nowrap font-bold text-foreground">= {step.result}</p>

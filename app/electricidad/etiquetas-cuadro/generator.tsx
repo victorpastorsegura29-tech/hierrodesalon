@@ -573,6 +573,9 @@ function PanelLabelsGenerator({
           <div
             className="overflow-x-auto rounded-control border border-border bg-white p-4"
             data-testid="vista-previa"
+            tabIndex={0}
+            role="group"
+            aria-label="Vista previa de las etiquetas"
           >
             {printable}
           </div>
