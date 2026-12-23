@@ -544,6 +544,24 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     }
   });
 
+  it("UX17 al borrar la cuenta, el historial del presupuesto sigue en este dispositivo", async () => {
+    const { page, open } = await device(await newUser("free"));
+    await open("/presupuesto");
+    await page.getByRole("button", { name: /ejemplo/i }).first().click(SOON);
+    const versions = page.getByRole("button", { name: "Versiones", exact: true });
+    await versions.click(SOON);
+    await page.getByLabel("Nombre de la versión").fill("Primera visita");
+    await page.keyboard.press("Enter");
+    await page.getByRole("dialog").getByText("Primera visita", { exact: true }).waitFor(SOON);
+    await open("/cuenta");
+    await page.getByRole("button", { name: "Quiero borrar mi cuenta" }).click(SOON);
+    await page.getByRole("button", { name: "Sí, borrar para siempre" }).click(SOON);
+    await page.getByLabel("Contraseña").first().waitFor(SOON);
+    await open("/presupuesto");
+    await versions.click(SOON);
+    await page.getByRole("dialog").getByText("Primera visita", { exact: true }).waitFor(SOON);
+  });
+
   it("Pro con planos: las correcciones del plano se guardan y vuelven al abrirlo en otro dispositivo", async () => {
     const user = await newUser("proPlanos");
     const laptop = await device(user);

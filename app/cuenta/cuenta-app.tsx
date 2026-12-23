@@ -11,6 +11,7 @@ import { features, owner } from "@/config/sitio";
 import { authErrorMessage } from "@/lib/cuentas/errores";
 import { getSupabase, type Profile } from "@/lib/cuentas/supabase";
 import { notifySessionChange } from "@/lib/cuentas/sesion-local";
+import { releaseVersions } from "@/lib/dispositivo/versiones";
 import { WITHDRAW_LABEL, WITHDRAW_PATH } from "@/lib/desistir/datos";
 import { isValidEmail, normalizeEmail } from "@/lib/aviso-pro/datos";
 import { cn } from "@/lib/utils";
@@ -475,6 +476,8 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
       setBusy(false);
       return;
     }
+    // Lo de este dispositivo no se toca: su historial de versiones queda como el de un invitado
+    await releaseVersions(session.user.id).catch(() => {});
     // La sesión ya no vale: se borra también del navegador.
     await supabase.auth.signOut({ scope: "local" });
     setBusy(false);

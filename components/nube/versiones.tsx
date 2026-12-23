@@ -106,6 +106,12 @@ export function Versiones<T>({ documentId, description, value, parse, restore }:
           <>
             <label className="block text-sm font-medium">Nombre de la versión
               <input value={name} onChange={event => setName(event.target.value)} maxLength={70} disabled={busy}
+                onKeyDown={event => {
+                  // Sin <form>, para no meter uno dentro del formulario de la página
+                  if (event.key !== "Enter" || event.nativeEvent.isComposing || busy || !name.trim()) return;
+                  event.preventDefault();
+                  void run("save");
+                }}
                 placeholder="Ej. Primera visita" className="mt-1 mb-2 min-h-12 w-full rounded-control border border-input bg-card px-3 text-base" />
             </label>
             <Button size="compact" disabled={busy || !name.trim()} onClick={() => run("save")}>Guardar versión</Button>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readBackup } from "@/lib/dispositivo/copia";
-import { readBackupVersions, toBackupVersions, versionsToRestore } from "@/lib/dispositivo/versiones";
+import { readBackupVersions, scopeWithoutAccount, toBackupVersions, versionsToRestore } from "@/lib/dispositivo/versiones";
 
 const row = (owner: string | null, documentId: string, name = "Visita", date = 1) => ({ scope: JSON.stringify([owner, documentId]), name, date, data: "{}" });
 
@@ -28,5 +28,14 @@ describe("versiones en la copia de seguridad", () => {
     expect(readBackupVersions([null, 3, { documentId: "a" }])).toEqual([]);
     const read = readBackup(JSON.stringify({ kind: "instalacalc-copia", version: 1, data: {} }));
     expect(read.ok && read.versions).toEqual([]);
+  });
+
+  it("al borrar la cuenta, las suyas pasan a invitado y las de otros no cambian", () => {
+    const scope = (owner: string | null, documentId: string) => row(owner, documentId).scope;
+    expect(scopeWithoutAccount(scope("ana", "presupuesto:1"), "ana")).toBe(scope(null, "presupuesto:1"));
+    expect(scopeWithoutAccount(scope("ana", "memoria:proyecto-7"), "ana")).toBe(scope(null, "memoria:local"));
+    expect(scopeWithoutAccount(scope("luis", "presupuesto:1"), "ana")).toBeNull();
+    expect(scopeWithoutAccount(scope(null, "memoria:local"), "ana")).toBeNull();
+    expect(scopeWithoutAccount("roto", "ana")).toBeNull();
   });
 });

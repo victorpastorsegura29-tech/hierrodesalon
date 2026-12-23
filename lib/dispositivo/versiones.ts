@@ -166,3 +166,31 @@ export function deleteVersionsOf(documentId: string): Promise<void> {
     return () => undefined;
   });
 }
+
+/**
+ * Ámbito que le queda a una versión cuando su dueño borra la cuenta: pasa a ser
+ * de invitado, como el resto de lo que hay en el dispositivo. Sus proyectos ya
+ * no existen, así que las de un proyecto van con los borradores de Memorias.
+ * Null si la versión no es suya.
+ */
+export function scopeWithoutAccount(scope: string, userId: string): string | null {
+  const parsed = parseScope(scope);
+  if (!parsed || parsed[0] !== userId) return null;
+  return JSON.stringify([null, parsed[1].startsWith("memoria:proyecto-") ? "memoria:local" : parsed[1]]);
+}
+
+/** Al borrar la cuenta, sus versiones siguen a la vista en este dispositivo (y se pueden borrar). */
+export function releaseVersions(userId: string): Promise<void> {
+  return transact("readwrite", (store) => {
+    const cursor = store.openCursor();
+    cursor.onsuccess = () => {
+      const row = cursor.result;
+      if (!row) return;
+      const version = row.value as Version;
+      const scope = scopeWithoutAccount(version.scope, userId);
+      if (scope) row.update({ ...version, scope });
+      row.continue();
+    };
+    return () => undefined;
+  });
+}
