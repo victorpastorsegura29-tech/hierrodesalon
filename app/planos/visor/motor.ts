@@ -630,6 +630,10 @@ export class Engine {
   // Detalle que se ve ahora (`null`: aún sin decidir para este edificio).
   private wiresShown: boolean | null = null;
   private nearConduits: boolean | null = null;
+  /** Planta en la que está la cámara, o -1 si mira desde fuera. */
+  private cameraFloor = -1;
+  /** Única planta con tubos y conductores completos (la de la cámara), o -1 si los llevan todas. */
+  private detailFloor = -1;
   private mechanismParts: boolean | null = null;
   /** Piezas del trabajador que esperan su imagen para entrar en la escena. */
   private arrivals: Array<{ content: Content; data: FloorData }> = [];
@@ -840,6 +844,7 @@ export class Engine {
     // Las capas nuevas empiezan con todo: el detalle se decide otra vez en la primera imagen.
     this.wiresShown = null;
     this.nearConduits = null;
+    this.detailFloor = -1;
     this.mechanismParts = null;
     this.labels.setLabels(this.content.labels);
     this.lifts.fill(0);
@@ -903,6 +908,17 @@ export class Engine {
     const model = props.model;
     const filter = (floorIndex: number, chunkModel: string | null) => floorIndex >= low && floorIndex <= high && (chunkModel === null || chunkModel === model);
     for (const layer of Object.values(content.layers)) layer.setFilter(filter);
+    const own = this.detailFloor;
+    if (own >= 0) {
+      // Los montantes que llegan desde abajo son del trozo de la planta anterior.
+      const detailed = (floorIndex: number, chunkModel: string | null) =>
+        filter(floorIndex, chunkModel) && (floorIndex === own || (floorIndex === own - 1 && "links"));
+      const simple = (floorIndex: number, chunkModel: string | null) =>
+        filter(floorIndex, chunkModel) && floorIndex !== own && (floorIndex !== own - 1 || "rest");
+      content.layers.conduits.setFilter(detailed);
+      content.layers.wires.setFilter(detailed);
+      content.layers.conduitsFar.setFilter(simple);
+    }
     content.slots.forEach((slot, index) => {
       if (!slot.surface) return;
       const structure = this.viewState.display !== "install";
@@ -1566,10 +1582,20 @@ export class Engine {
     const movingBlock = this.lowRes && this.quality?.name !== "normal" &&
       this.visibleFloors.size > 1 && !inside && !this.rig.ortho;
     const near = !movingBlock && reaches(content.maxConduitRadius, NEAR_CONDUIT_PX);
-    if (near !== this.nearConduits) {
+    // Dentro de una planta, suelo, techo y muros tapan las demás: basta con que
+    // la de la cámara lleve el detalle completo. No vale si algo deja ver a
+    // través (rayos X, solo instalación, corte o un circuito resaltado).
+    const enclosed = near && inside && !this.rig.ortho && this.visibleFloors.size > 1 && this.viewState.display === "normal" &&
+      this.viewState.cut === null && this.shared.uEmphasisActive.value < 0.5;
+    const detailFloor = enclosed ? this.cameraFloor : -1;
+    if (near !== this.nearConduits || detailFloor !== this.detailFloor) {
       this.nearConduits = near;
+      if (detailFloor !== this.detailFloor) {
+        this.detailFloor = detailFloor;
+        this.refreshLayerFilter();
+      }
       content.layers.conduits.setWanted(near);
-      content.layers.conduitsFar.setWanted(!near);
+      content.layers.conduitsFar.setWanted(!near || detailFloor >= 0);
     }
     const wires = !movingBlock && reaches(content.maxWireRadius, WIRE_REVEAL_PX);
     if (wires !== this.wiresShown) {
@@ -1625,6 +1651,7 @@ export class Engine {
     if (!content || !dom) return;
     // Con la cámara dentro de una planta, los muros se pintan macizos.
     let inside = false;
+    this.cameraFloor = this.viewMode === "walk" ? this.walkFloor : -1;
     if (!this.rig.ortho) {
       const position = this.rig.position;
       for (const index of this.visibleFloors) {
@@ -1635,6 +1662,7 @@ export class Engine {
         const cell = cellIndexAt(slot.floor.analysis.floor, this.planX(slot.floor, position.x), this.planY(slot.floor, position.z));
         if (cell >= 0 && slot.floor.analysis.floor.inside[cell] === 1) {
           inside = true;
+          this.cameraFloor = index;
           break;
         }
       }
