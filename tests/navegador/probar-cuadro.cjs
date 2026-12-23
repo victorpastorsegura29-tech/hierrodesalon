@@ -283,6 +283,12 @@ const openDesign = (store) => store?.items?.find((item) => item.id === store.cur
   const bar = page.locator('section[aria-label="Tus cuadros"]');
   const picker = page.getByLabel(/^Cuadro abierto/);
   await bar.scrollIntoViewIfNeeded();
+  // En el móvil, duplicar, renombrar y borrar van plegados
+  const openMore = async () => {
+    const toggle = bar.getByRole("button", { name: "Más", exact: true, expanded: false });
+    if (await toggle.isVisible()) await toggle.click();
+  };
+  await openMore();
   await bar.getByRole("button", { name: "Renombrar" }).click();
   await page.getByLabel("Nombre del cuadro (la obra o el cliente)").fill("Reforma de prueba");
   await bar.getByRole("button", { name: "Guardar nombre" }).click();
@@ -325,6 +331,7 @@ const openDesign = (store) => store?.items?.find((item) => item.id === store.cur
   check("Al abrir otro cuadro salen sus cables", now.wires === withKit && now.powered === now.total, now.text);
   await picker.selectOption({ label: "Reforma de prueba (copia)" });
   await page.waitForTimeout(200);
+  await openMore();
   await bar.getByRole("button", { name: "Borrar" }).click();
   await bar.getByRole("button", { name: "Sí, borrarlo" }).click();
   await page.waitForTimeout(300);
