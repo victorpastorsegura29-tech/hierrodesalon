@@ -22,7 +22,7 @@ export default function CondicionesPage() {
       label="Condiciones de compra"
       title="Cómo funcionan los pagos"
       intro="Sin permanencia y sin letra pequeña: lo que pagas, qué recibes, cómo cancelar y cuándo te devolvemos el dinero."
-      updated="22 de diciembre de 2026"
+      updated="23 de diciembre de 2026"
     >
       <LegalSection title="Quién te vende">
         <p>
