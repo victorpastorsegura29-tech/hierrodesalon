@@ -52,7 +52,7 @@ export function Content() {
         vivienda. Cobre, PVC, monofásica a {NOMINAL_VOLTAGE.singlePhase} V, cos φ = 1 y la intensidad del automático (el
         lado seguro).
       </p>
-      <div className="tabla">
+      <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
             <tr>
@@ -87,10 +87,10 @@ export function Content() {
       <p>
         En monofásica, la longitud máxima por la intensidad es un número fijo para cada sección:
       </p>
-      <pre>{`L máx · I = e máx · γ · S / 2      (cos φ = 1)
+      <pre tabIndex={0}>{`L máx · I = e máx · γ · S / 2      (cos φ = 1)
 e máx = ${formatCompact(limit)} % de ${NOMINAL_VOLTAGE.singlePhase} V = ${formatNumber(maxDropV, 2)} V   ·   γ = ${CONDUCTIVITY.copper[70]} m/(Ω·mm²)`}</pre>
       <p>Divide el valor de la tabla por la intensidad de tu línea y te sale la longitud máxima en metros.</p>
-      <div className="tabla">
+      <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
             <tr>

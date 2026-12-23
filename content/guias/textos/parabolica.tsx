@@ -114,7 +114,7 @@ export function Content() {
       <h2>
         {astra.name} e {hispasat.name} por capitales de provincia
       </h2>
-      <div className="tabla">
+      <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
             <tr>

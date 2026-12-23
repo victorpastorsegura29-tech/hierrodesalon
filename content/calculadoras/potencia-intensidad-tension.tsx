@@ -68,7 +68,7 @@ export function PowerContent() {
       </p>
 
       <h2>Fórmulas</h2>
-      <pre>{`Monofásica:  P = U · I · cos φ
+      <pre tabIndex={0}>{`Monofásica:  P = U · I · cos φ
 Trifásica:   P = √3 · U · I · cos φ
 
 Despejando la intensidad:
@@ -93,7 +93,7 @@ Trifásica:   I = P / (√3 · U · cos φ)`}</pre>
         </li>
       </ul>
       <p>La potencia aparente (S, en VA) y la reactiva (Q, en var) salen de la activa y del cos φ:</p>
-      <pre>{`S = P / cos φ
+      <pre tabIndex={0}>{`S = P / cos φ
 Q = √(S² − P²)`}</pre>
 
       <h2>Ejemplos resueltos</h2>
@@ -101,13 +101,13 @@ Q = √(S² − P²)`}</pre>
       <p>
         Un termo de 2.000 W a {U1} V. Es una resistencia, así que su cos φ es 1.
       </p>
-      <pre>{`I = 2.000 / (${U1} · 1) = ${formatNumber(heater.currentA, 2)} A`}</pre>
+      <pre tabIndex={0}>{`I = 2.000 / (${U1} · 1) = ${formatNumber(heater.currentA, 2)} A`}</pre>
 
       <h3>Un motor trifásico</h3>
       <p>
         Un motor de 7,5 kW a {U3} V con cos φ = 0,85.
       </p>
-      <pre>{`I = 7.500 / (1,732 · ${U3} · 0,85) = ${formatNumber(motor.currentA, 2)} A
+      <pre tabIndex={0}>{`I = 7.500 / (1,732 · ${U3} · 0,85) = ${formatNumber(motor.currentA, 2)} A
 S = 7.500 / 0,85 = ${formatNumber(motor.apparentVA, 0)} VA`}</pre>
       <p>
         Si se olvida el cos φ, la cuenta da {formatNumber(motorWithoutCos.currentA, 2)} A: un{" "}
@@ -120,7 +120,7 @@ S = 7.500 / 0,85 = ${formatNumber(motor.apparentVA, 0)} VA`}</pre>
         Un circuito monofásico protegido con un magnetotérmico de 25 A, con carga resistiva, puede alimentar como
         máximo:
       </p>
-      <pre>{`P = ${U1} · 25 · 1 = ${formatNumber(breaker.powerW, 0)} W`}</pre>
+      <pre tabIndex={0}>{`P = ${U1} · 25 · 1 = ${formatNumber(breaker.powerW, 0)} W`}</pre>
 
       <h2>Errores frecuentes</h2>
       <ul>

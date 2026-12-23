@@ -79,7 +79,7 @@ export function DwellingCircuitsContent() {
       </p>
 
       <h2>Tabla de circuitos de la ITC-BT-25</h2>
-      <div className="mb-4 overflow-x-auto">
+      <div className="mb-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Tabla">
         <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-border text-muted-foreground">
@@ -119,7 +119,7 @@ export function DwellingCircuitsContent() {
       </ul>
 
       <h2>Cómo se cuentan los circuitos</h2>
-      <pre>{`C6  = ⌈puntos de luz / ${C.C1.maxPoints}⌉ − 1
+      <pre tabIndex={0}>{`C6  = ⌈puntos de luz / ${C.C1.maxPoints}⌉ − 1
 C7  = ⌈tomas de uso general / ${C.C2.maxPoints}⌉ − 1     (al menos 1 si S > ${surfaceLimit} m²)
 C12 = ⌈tomas de baños y cocina / ${C.C5.maxPoints}⌉ − 1
 
@@ -137,7 +137,7 @@ Diferenciales = ⌈número de circuitos / ${DWELLING_RCD.circuitsPerRcd}⌉`}</p
         Un piso de 110 m² con 34 puntos de luz, 22 tomas de uso general, 6 tomas entre baños y cocina, aire
         acondicionado y secadora.
       </p>
-      <pre>{`C6  = ⌈34 / ${C.C1.maxPoints}⌉ − 1 = 1
+      <pre tabIndex={0}>{`C6  = ⌈34 / ${C.C1.maxPoints}⌉ − 1 = 1
 C7  = ⌈22 / ${C.C2.maxPoints}⌉ − 1 = 1
 C12 = ⌈6 / ${C.C5.maxPoints}⌉ − 1 = 0
 

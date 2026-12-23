@@ -964,3 +964,12 @@ html[data-obra] :is(input[type="text"], input[type="number"], input[type="search
     display: none;
   }
 }
+
+/* Safari en iPhone acerca la página al tocar un campo de menos de 16 px. Solo
+   en pantallas táctiles y solo a los campos con letra pequeña, para no encoger
+   los grandes ni cambiar el ordenador. El zoom del usuario queda libre. */
+@media (pointer: coarse) {
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):is([class*="text-[0."], .text-sm, .text-xs) {
+    font-size: 1rem;
+  }
+}

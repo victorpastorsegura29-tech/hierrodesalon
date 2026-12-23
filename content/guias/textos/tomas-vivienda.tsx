@@ -62,7 +62,7 @@ export function Content() {
       </p>
 
       <h2>Tabla por número de estancias</h2>
-      <div className="tabla">
+      <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
             <tr>

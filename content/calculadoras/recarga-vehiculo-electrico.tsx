@@ -100,7 +100,7 @@ export function EvChargingContent() {
         Toda vivienda unifamiliar nueva con aparcamiento lleva un circuito exclusivo para la recarga, el C13, con el
         esquema 4a. La potencia del circuito se elige entre los escalones de la tabla 1 de la ITC-BT-52:
       </p>
-      <div className="mb-4 overflow-x-auto">
+      <div className="mb-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Tabla">
         <table className="w-full min-w-[20rem] border-collapse text-left font-mono text-sm">
           <thead>
             <tr className="border-b border-border text-muted-foreground">
@@ -162,7 +162,7 @@ export function EvChargingContent() {
         {w(BUILDING_EV_FORECAST.powerPerSpaceW)} por el {share} % de las plazas construidas. Esa potencia se suma al
         resto del edificio con un factor de simultaneidad que depende del esquema:
       </p>
-      <pre>{`P edificio = (P1 + P2 + P3 + P4) + ${formatCompact(EV_SIMULTANEITY.collectiveWithSpl)} · P5   (esquema colectivo con SPL)
+      <pre tabIndex={0}>{`P edificio = (P1 + P2 + P3 + P4) + ${formatCompact(EV_SIMULTANEITY.collectiveWithSpl)} · P5   (esquema colectivo con SPL)
 P edificio = (P1 + P2 + P3 + P4) + P5         (sin SPL y resto de esquemas)`}</pre>
       <p>
         P1 son las viviendas, P2 los servicios generales, P3 los locales y oficinas y P4 el garaje sin la recarga:
@@ -173,7 +173,7 @@ P edificio = (P1 + P2 + P3 + P4) + P5         (sin SPL y resto de esquemas)`}</p
         Si se instalan ya estaciones con un esquema colectivo (1a, 1b o 4b), cada circuito colectivo trifásico sale de
         uno de los escalones de la tabla 2:
       </p>
-      <div className="mb-4 overflow-x-auto">
+      <div className="mb-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Tabla">
         <table className="w-full min-w-[20rem] border-collapse text-left font-mono text-sm">
           <thead>
             <tr className="border-b border-border text-muted-foreground">
@@ -201,12 +201,12 @@ P edificio = (P1 + P2 + P3 + P4) + P5         (sin SPL y resto de esquemas)`}</p
 
       <h2>Ejemplos resueltos</h2>
       <p>Vivienda unifamiliar con un wallbox monofásico de 7.360 W a 15 m del cuadro, con cable de 6 mm² de PVC:</p>
-      <pre>{`Escalón de la tabla 1: ${dwellingExample.breakerA} A → ${w(dwellingExample.installedPowerW)}
+      <pre tabIndex={0}>{`Escalón de la tabla 1: ${dwellingExample.breakerA} A → ${w(dwellingExample.installedPowerW)}
 Intensidad = ${formatCompact(dwellingExample.installedPowerW)} / 230 = ${formatNumber(dwellingExample.currentA, 1)} A
 Derivación individual = ${formatCompact(ELECTRIFICATION_MIN_POWER_W.high)} + ${formatCompact(dwellingExample.installedPowerW)} = ${w(dwellingExample.totalW)}
 Caída de tensión = 2 · 15 · ${formatCompact(dwellingExample.installedPowerW)} / (48 · 6 · 230) = ${formatNumber(dwellingExample.dropPercent ?? 0, 2)} %  (máx. ${EV_MAX_VOLTAGE_DROP_PERCENT} %)`}</pre>
       <p>Garaje de 40 plazas, 4 de ellas sin vivienda asociada, con esquema colectivo y SPL:</p>
-      <pre>{`P5 = ${formatCompact(BUILDING_EV_FORECAST.powerPerSpaceW)} · ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces)} · 40 = ${w(buildingExample.evPowerW)}
+      <pre tabIndex={0}>{`P5 = ${formatCompact(BUILDING_EV_FORECAST.powerPerSpaceW)} · ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces)} · 40 = ${w(buildingExample.evPowerW)}
 Recarga en la LGA = ${formatCompact(buildingExample.evPowerW)} · ${formatCompact(buildingExample.simultaneity)} = ${w(buildingExample.evLoadW)}
 Módulos de reserva = máx(1; 0,2 · 4) = ${buildingExample.reserveModules}`}</pre>
 

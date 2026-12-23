@@ -41,7 +41,7 @@ export function Content() {
         Algunas instalaciones, además del certificado del instalador, tienen que pasar una inspección de un{" "}
         <strong>organismo de control</strong> antes de ponerse en servicio. Son las del apartado 4.1 de la ITC-BT-05:
       </p>
-      <div className="tabla">
+      <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
             <tr>

@@ -86,7 +86,7 @@ export function OutletsContent() {
       </ul>
 
       <h2>Fórmulas</h2>
-      <pre>{`principales  = mín(estancias; ${rules.mainRooms})
+      <pre tabIndex={0}>{`principales  = mín(estancias; ${rules.mainRooms})
 resto        = estancias − principales
 
 Pares        = ${rules.perMainRoom.twistedPair} × principales + ${rules.perOtherRoom.twistedPair} × resto
@@ -99,7 +99,7 @@ Total        = Pares + TBA + RTV + Fibra + Configurable`}</pre>
 
       <h2>Ejemplo resuelto</h2>
       <p>Una vivienda con salón, cocina y tres dormitorios: 5 estancias. Los dos baños no cuentan.</p>
-      <pre>{`principales  = mín(5; ${rules.mainRooms}) = ${example.mainRooms}
+      <pre tabIndex={0}>{`principales  = mín(5; ${rules.mainRooms}) = ${example.mainRooms}
 resto        = 5 − ${example.mainRooms} = ${example.otherRooms}
 
 Pares        = ${rules.perMainRoom.twistedPair} × ${example.mainRooms} + ${rules.perOtherRoom.twistedPair} × ${example.otherRooms} = ${example.twistedPairRegisters}

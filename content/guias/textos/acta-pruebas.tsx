@@ -44,7 +44,7 @@ export function Content() {
         Se mide con el medidor de aislamiento y la instalación sin tensión. La tabla 3 de la ITC-BT-19 fija el mínimo según
         la tensión de la instalación:
       </p>
-      <div className="tabla">
+      <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
             <tr>
@@ -88,7 +88,7 @@ export function Content() {
         {TOUCH_VOLTAGE_LIMIT_V.normal} V en general y {TOUCH_VOLTAGE_LIMIT_V.conductive} V en locales o emplazamientos
         conductores (ITC-BT-18, apdo. 9). Si hay diferenciales de varias sensibilidades, manda el de la mayor.
       </p>
-      <div className="tabla">
+      <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
             <tr>
