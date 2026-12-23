@@ -52,6 +52,9 @@ export function insulationText(line: Pick<Line, "insulation">): string {
   return line.insulation === "XLPE" ? "XLPE" : "PVC";
 }
 
+/** «Canal protectora» o «canaleta», pero no «canalización enterrada», que es cualquier sistema. */
+export const TRUNKING = /\bcanal(es|eta|etas)?\b/;
+
 /**
  * Tipo de instalación con las siglas de la ITC-BT-20 que da el impreso (nota
  * 1 de la página 3). Se deduce del sistema que escribió el usuario y, si no
@@ -63,7 +66,7 @@ export function bt20Code(line: Pick<LinkLine, "system" | "method">): string {
   if (/prefabricad/.test(system)) return "C.E.P.";
   if (/bandeja/.test(system)) return "BANDJ.";
   if (/moldura/.test(system)) return "MOLD.";
-  if (/canal/.test(system)) return "C.P.";
+  if (TRUNKING.test(system)) return "C.P.";
   if (/enterrad|subterr/.test(system)) return "ENTR.";
   if (/hueco/.test(system)) return "I.H.C.";
   if (/a[eé]re|posad|tensad/.test(system)) return "AERO";

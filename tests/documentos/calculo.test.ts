@@ -361,6 +361,25 @@ describe("casos que no cumplen", () => {
     expect(find(calculateDossier(local), "rcd-rated")?.status).toBe("limite");
   });
 
+  it("un local sin ningún diferencial se avisa; con uno general, no", () => {
+    const local = premises();
+    expect(find(calculateDossier(local), "rcd-none")).toBeUndefined();
+    local.board.rcds = [];
+    local.board.mainRcd = { present: false, ratedA: null, sensitivityMa: null };
+    expect(find(calculateDossier(local), "rcd-none")?.status).toBe("limite");
+    local.board.mainRcd = { present: true, ratedA: 63, sensitivityMa: 30 };
+    expect(find(calculateDossier(local), "rcd-none")).toBeUndefined();
+  });
+
+  it("dos diferenciales en serie con la misma sensibilidad no son selectivos (ITC-BT-17, apdo. 1.2)", () => {
+    const local = premises();
+    local.board.rcds = local.board.rcds.map((rcd) => ({ ...rcd, sensitivityMa: 30 }));
+    local.board.mainRcd = { present: true, ratedA: 63, sensitivityMa: 30 };
+    expect(find(calculateDossier(local), "rcd-series")?.status).toBe("limite");
+    local.board.mainRcd.sensitivityMa = 300;
+    expect(find(calculateDossier(local), "rcd-series")).toBeUndefined();
+  });
+
   it("tierra alta en emplazamiento conductor (24 V) y aislamiento bajo", () => {
     const dossier = dwelling();
     dossier.link.earth.conductiveLocation = true;

@@ -123,6 +123,8 @@ describe("impreso de la Comunidad de Madrid", () => {
     expect(bt20Code({ system: "Tubo empotrado", method: "B" })).toBe("T.P.");
     expect(bt20Code({ system: "Bandeja perforada", method: "E" })).toBe("BANDJ.");
     expect(bt20Code({ system: "Canal protectora", method: "B2" })).toBe("C.P.");
+    expect(bt20Code({ system: "Canalización enterrada bajo tubo", method: "D1" })).toBe("ENTR.");
+    expect(bt20Code({ system: "Canaleta de PVC", method: "B" })).toBe("C.P.");
     expect(bt20Code({ system: "", method: "C" })).toBe("F.D.P.");
     expect(bt20Code({ system: "", method: "E" })).toBe("");
   });

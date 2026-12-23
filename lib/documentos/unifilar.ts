@@ -11,7 +11,7 @@ import { formatCompact } from "@/lib/formato";
 import type { LineType } from "@/lib/normativa/rebt";
 import type { DossierResult } from "./calculo";
 import { BLACK, GREY, type PageItem, type Rgb } from "./pagina";
-import { sanitizeText, truncateText, wrapText } from "./texto";
+import { sanitizeText, textWidth, truncateText, wrapText } from "./texto";
 import type { Circuit, Dossier, Rcd } from "./tipos";
 
 /** Rectángulo de la página donde se dibuja el esquema. */
@@ -48,13 +48,40 @@ export function conductorsText(lineType: LineType, sectionMm2: number | null): s
   return protective === section ? `${active}×${section}+T` : `${active}×${section}+T${protective}`;
 }
 
-function rcdText(rcd: { ratedA: number | null; sensitivityMa: number | null }, lineType: LineType, type?: string): string {
+function rcdParts(rcd: { ratedA: number | null; sensitivityMa: number | null }, lineType: LineType, type?: string): string[] {
   const parts = [POLES[lineType]];
   if (rcd.ratedA !== null) parts.push(`${formatCompact(rcd.ratedA)} A`);
   if (rcd.sensitivityMa !== null) parts.push(`${formatCompact(rcd.sensitivityMa)} mA`);
   if (type) parts.push(`tipo ${type}`);
-  return parts.join(" · ");
+  return parts;
 }
+
+/** Junta los datos en renglones que caben en `width`, sin partir ninguno. */
+function joinParts(parts: ReadonlyArray<string>, width: number, size: number, separator = " · "): string[] {
+  const lines: string[] = [];
+  for (const part of parts) {
+    const joined = lines.length > 0 ? `${lines[lines.length - 1]}${separator}${part}` : part;
+    if (lines.length > 0 && textWidth(joined, size) <= width) lines[lines.length - 1] = joined;
+    else lines.push(part);
+  }
+  return lines;
+}
+
+/**
+ * Datos de un diferencial en el hueco que le deja el de al lado: en uno, dos o
+ * tres renglones y, si aun así no caben, con la letra algo menor. Nunca se
+ * corta la sensibilidad ni el calibre mientras haya otra manera.
+ */
+function fitParts(parts: ReadonlyArray<string>, width: number, size: number): { lines: string[]; size: number } {
+  for (let tried = size; tried >= MIN_DETAIL_SIZE; tried -= 0.2) {
+    const lines = joinParts(parts, width, tried);
+    if (lines.length <= MAX_DETAIL_LINES && lines.every((line) => textWidth(line, tried) <= width)) return { lines, size: tried };
+  }
+  return { lines: joinParts(parts, width, MIN_DETAIL_SIZE).slice(0, MAX_DETAIL_LINES).map((line) => truncateText(line, width, MIN_DETAIL_SIZE)), size: MIN_DETAIL_SIZE };
+}
+
+const MAX_DETAIL_LINES = 3;
+const MIN_DETAIL_SIZE = 4;
 
 /** Agrupa los circuitos por su diferencial, en el orden del cuadro. */
 export function unifilarGroups(dossier: Dossier): UnifilarGroup[] {
@@ -174,6 +201,11 @@ export interface UnifilarOptions {
 export const MIN_CIRCUIT_PITCH = 25;
 /** Separación entre grupos, en columnas. */
 const GROUP_GAP = 0.45;
+/** Separación entre la línea del suministro y sus rótulos, y hueco mínimo que se les busca, en puntos. */
+const SIDE_GAP = 16;
+/** Hueco que se deja a la derecha del último diferencial para su rótulo, en puntos. */
+const LAST_LABEL_WIDTH = 42;
+const MIN_SIDE_ROOM = 134;
 
 /** Columnas que ocupan unos grupos (circuitos más separaciones). */
 export function unifilarColumns(groups: ReadonlyArray<UnifilarGroup>): number {
@@ -240,9 +272,12 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
 
   // ----- Reparto horizontal -----
   const columns = Math.max(unifilarColumns(groups), 1);
-  const pitch = Math.max(Math.min((box.width - 10) / columns, maxPitch), Math.min(MIN_CIRCUIT_PITCH, (box.width - 10) / columns));
+  // Columnas hasta el centro del último grupo: a su derecha va el rótulo del diferencial y necesita su hueco
+  const toLastCentre = groups.length > 0 ? columns - groups[groups.length - 1].circuits.length / 2 : 0;
+  const labelledWidth = box.width - 5 - LAST_LABEL_WIDTH;
+  const pitch = Math.min((box.width - 10) / columns, maxPitch, toLastCentre > 0 ? labelledWidth / toLastCentre : maxPitch);
   const totalWidth = columns * pitch;
-  const left = box.x + (box.width - totalWidth) / 2;
+  const left = box.x + Math.min((box.width - totalWidth) / 2, box.width - LAST_LABEL_WIDTH - toLastCentre * pitch);
   let cursor = left;
   const groupSpans = groups.map((group) => {
     const start = cursor;
@@ -251,11 +286,36 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
     return { group, centers, centre: (centers[0] + centers[centers.length - 1]) / 2 };
   });
   const feedX = groupSpans.length > 0 ? (groupSpans[0].centre + groupSpans[groupSpans.length - 1].centre) / 2 : box.x + box.width / 2;
-  // Los rótulos del suministro van a la derecha de la línea si hay sitio, y si no a la izquierda
-  const labelRight = feedX + 150 < box.x + box.width;
-  const sideX = labelRight ? feedX + 16 : feedX - 16;
+
+  // Derivación individual, en un renglón
+  const diText = [
+    link.di.sectionMm2 !== null ? `${conductorsText(supplyType, link.di.sectionMm2)} mm² ${link.di.material === "copper" ? "Cu" : "Al"}` : "",
+    link.di.cable.trim(),
+    link.di.conduitMm !== null ? `tubo Ø${formatCompact(link.di.conduitMm)}` : "",
+    link.di.lengthM !== null ? `${formatCompact(link.di.lengthM)} m` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const mainRcdText = `Diferencial general · ${rcdParts(board.mainRcd, supplyType).join(" · ")}`;
+  // Los rótulos del suministro van a la derecha de la línea si caben, y si no al lado que tenga más sitio
+  const roomRight = box.x + box.width - feedX - SIDE_GAP;
+  const roomLeft = feedX - SIDE_GAP - box.x;
+  const widest = Math.max(
+    MIN_SIDE_ROOM,
+    options.continuation || compact ? 0 : textWidth(sanitizeText(diText || " "), size),
+    options.continuation || !board.mainRcd.present ? 0 : textWidth(sanitizeText(mainRcdText), size),
+  );
+  const labelRight = widest <= roomRight || roomRight >= roomLeft;
+  const sideX = labelRight ? feedX + SIDE_GAP : feedX - SIDE_GAP;
   const sideAlign: "left" | "right" = labelRight ? "left" : "right";
-  const side = (y: number, value: string, bold = false) => items.push(label(sideX, y, value, size, { bold, align: sideAlign }));
+  const sideRoom = labelRight ? roomRight : roomLeft;
+  const side = (y: number, value: string, bold = false) => {
+    const clean = sanitizeText(value);
+    const font = bold ? "bold" : "regular";
+    // Un cable con un nombre muy largo: primero letra algo menor y, si no, se corta
+    const fitted = Math.max(size * 0.8, Math.min(size, (size * sideRoom) / Math.max(textWidth(clean, size, font), 1)));
+    items.push(label(sideX, y, truncateText(clean, sideRoom, fitted, font), fitted, { bold, align: sideAlign }));
+  };
 
   let y = box.y + 2;
 
@@ -284,14 +344,8 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
     // Derivación individual
     const diHeight = rowHeight + 6;
     items.push(vline(feedX, y, y + diHeight));
-    const diParts = [
-      `${conductorsText(supplyType, link.di.sectionMm2)} mm² ${link.di.material === "copper" ? "Cu" : "Al"}`.trim(),
-      link.di.cable.trim(),
-      link.di.conduitMm !== null ? `tubo Ø${formatCompact(link.di.conduitMm)}` : "",
-      link.di.lengthM !== null ? `${formatCompact(link.di.lengthM)} m` : "",
-    ].filter(Boolean);
     side(y + diHeight / 2 - 1, "Derivación individual", true);
-    side(y + diHeight / 2 + size + 0.5, diParts.join(" · "));
+    side(y + diHeight / 2 + size + 0.5, diText);
     if (result.di.dropPercent !== null) side(y + diHeight / 2 + 2 * size + 2, `ΔU = ${formatCompact(result.di.dropPercent, 2)} %`);
     y += diHeight;
   } else {
@@ -312,7 +366,7 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
 
     if (board.mainRcd.present) {
       items.push(...rcdSymbol(feedX, y, rowHeight));
-      side(y + rowHeight / 2 + 2, `Diferencial general · ${rcdText(board.mainRcd, supplyType)}`);
+      side(y + rowHeight / 2 + 2, mainRcdText);
       y += rowHeight;
     }
   }
@@ -332,7 +386,9 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
     // Su rótulo va a la izquierda, en la franja libre entre las dos barras; si no hay sitio, no se pone
     const room = surgeX - 7 - box.x;
     if (!compact && room >= 70) {
-      const lines = wrapText(`Sobretensiones: ${board.surge.trim()}`, Math.min(room, 150), small).slice(0, 3);
+      const width = Math.min(room, 150);
+      const lines = wrapText(sanitizeText(`Sobretensiones: ${board.surge.trim()}`), width, small);
+      if (lines.length > 3) lines.splice(2, lines.length, truncateText(`${lines[2]} ${lines[3]}`, width, small));
       lines.forEach((line, index) => items.push(label(surgeX - 7, y + 9 + index * (small + 1), line, small, { color: GREY, align: "right" })));
     }
   }
@@ -349,17 +405,24 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
   const earthNoteHeight = compact ? 0 : size + 6;
   const labelSpace = Math.max(20, box.y + box.height - labelTop - earthNoteHeight - 2);
 
-  for (const { group, centers, centre } of groupSpans) {
+  groupSpans.forEach(({ group, centers, centre }, groupIndex) => {
+    // Sitio para el rótulo: hasta el símbolo del diferencial siguiente o hasta el borde
+    const next = groupSpans[groupIndex + 1];
+    const room = (next ? next.centre - 8 : box.x + box.width) - (centre + 5);
     if (group.rcd) {
       items.push(...rcdSymbol(centre, rcdTop, rowHeight + 6));
       const name = `ID${group.rcdNumber ?? ""}${group.continued ? " (sigue)" : ""}`;
-      const detail = rcdText(group.rcd, supplyType, compact ? undefined : group.rcd.type);
-      const room = Math.max(centers.length * pitch - 12, 30);
-      items.push(label(centre + 5, rcdTop + rowHeight * 0.42, name, size, { bold: true }));
-      items.push(label(centre + 5, rcdTop + rowHeight * 0.42 + small + 1, truncateText(sanitizeText(detail), room + pitch * 0.4, small), small));
+      const detail = fitParts(rcdParts(group.rcd, supplyType, compact ? undefined : group.rcd.type).map(sanitizeText), room, small);
+      // Con tres renglones se empieza más arriba para no tocar la barra del grupo
+      const nameY = rcdTop + rowHeight * (detail.lines.length > 2 ? 0.3 : 0.42);
+      items.push(label(centre + 5, nameY, truncateText(sanitizeText(name), room, size, "bold"), size, { bold: true }));
+      detail.lines.forEach((line, index) => items.push(label(centre + 5, nameY + (index + 1) * (small + 1), line, detail.size)));
     } else {
       items.push(vline(centre, rcdTop, groupBusY));
-      items.push(label(centre + 4, rcdTop + rowHeight * 0.5, board.mainRcd.present ? "Solo ID general" : "Sin diferencial", small, { color: GREY }));
+      const words = board.mainRcd.present ? ["Solo", "ID general"] : ["Sin", "diferencial"];
+      joinParts(words, room, small, " ").forEach((line, index) =>
+        items.push(label(centre + 4, rcdTop + rowHeight * 0.5 + index * (small + 1), line, small, { color: GREY })),
+      );
     }
     if (centers.length > 1) items.push(hline(centers[0], centers[centers.length - 1], groupBusY, 1));
 
@@ -411,7 +474,7 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
         });
       }
     });
-  }
+  });
 
   // ----- Puesta a tierra -----
   if (!compact) {

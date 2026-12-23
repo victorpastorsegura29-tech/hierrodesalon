@@ -650,6 +650,24 @@ export function calculateDossier(dossier: Dossier): DossierResult {
       "ITC-BT-25, apdos. 2.1 y 2.3.2 y tabla 1, nota 8",
     );
   }
+  if (!dwelling && dossier.circuits.length > 0 && rcds.length === 0 && !general.present) {
+    addBoard(
+      "rcd-none",
+      "limite",
+      "El cuadro no tiene ningún diferencial. Hace falta uno general, o uno por cada circuito o grupo de circuitos, salvo que la protección contra contactos indirectos se haga con otros dispositivos.",
+      "ITC-BT-17, apdo. 1.2 e ITC-BT-24",
+    );
+  }
+  // Dos diferenciales en serie con la misma sensibilidad: saltarían los dos
+  const downstreamMa = Math.max(0, ...rcds.map((rcd) => rcd.sensitivityMa ?? 0));
+  if (general.present && general.sensitivityMa !== null && general.sensitivityMa > 0 && general.sensitivityMa <= downstreamMa) {
+    addBoard(
+      "rcd-series",
+      "limite",
+      `El diferencial general es de ${formatCompact(general.sensitivityMa)} mA y debajo tiene otro de ${formatCompact(downstreamMa)} mA: con una fuga pueden saltar los dos. Entre diferenciales en serie tiene que haber selectividad (por ejemplo, un general de 300 mA tipo S con los de 30 mA debajo).`,
+      "ITC-BT-17, apdo. 1.2",
+    );
+  }
   rcds.forEach((rcd, index) => {
     const name = `Diferencial ${index + 1}`;
     if (rcd.ratedA !== null && board.mainBreakerA !== null && rcd.ratedA < board.mainBreakerA) {
