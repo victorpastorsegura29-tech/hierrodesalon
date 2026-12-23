@@ -14,6 +14,18 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-23",
+    title: "Vuelve a una versión anterior, y menos que bajar en el móvil",
+    href: "/presupuesto",
+    items: [
+      "«Versiones», en Presupuestos y en Memorias: guarda con un nombre cómo está el trabajo y vuelve a ello cuando quieras. Antes de recuperar una versión, se guarda también lo que tenías. Con Pro con planos, también para las correcciones de tus planos.",
+      "Las versiones se quedan en tu dispositivo y van en la copia de seguridad.",
+      "En el móvil, Memorias y el Cuadro enseñan antes el trabajo: los ejemplos, las copias y los textos largos quedan recogidos.",
+      "El modelo 3D va más suelto al girarlo y al recorrerlo por dentro.",
+      "En el iPhone, la página ya no se acerca sola al tocar una casilla.",
+    ],
+  },
+  {
+    date: "2026-12-23",
     title: "De Pro a Pro con planos, pagando solo la diferencia",
     href: "/precios",
     items: ["Si ya tienes Pro, pasas a Pro con planos desde Tu cuenta sin cancelar. Se descuentan los días de Pro que no has usado, ves el importe antes de pagar y tu fecha de renovación no cambia."],
