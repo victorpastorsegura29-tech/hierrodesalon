@@ -76,7 +76,7 @@ export class PlanMotion {
   /** Encuadre que tiene pintado el SVG. */
   private shown: PlanFrame | null = null;
   private pointers = new Map<number, { x: number; y: number }>();
-  private drag: { id: number; x: number; y: number; from: PlanFrame; moved: boolean; time: number; samples: Sample[] } | null = null;
+  private drag: { id: number; x: number; y: number; from: PlanFrame; moved: boolean; time: number; samples: Sample[]; wait?: boolean } | null = null;
   private pinch: { gap: number; x: number; y: number; from: PlanFrame } | null = null;
   private lastTap: { x: number; y: number; time: number } | null = null;
   private tapTimer = 0;
@@ -121,6 +121,8 @@ export class PlanMotion {
       if (this.pointers.size === 1) {
         const time = eventTime(event);
         this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, from: frame, moved: false, time, samples: [{ t: time, x: event.clientX, y: event.clientY }] };
+        // Donde un dedo en vertical baja la página, no se mueve el plano hasta saber hacia dónde va.
+        this.drag.wait = event.pointerType === "touch" && getComputedStyle(root).touchAction === "pan-y";
       } else if (this.pointers.size === 2) {
         const [first, second] = [...this.pointers.values()];
         this.drag = null;
@@ -162,6 +164,10 @@ export class PlanMotion {
       const now = eventTime(event);
       drag.samples.push({ t: now, x: event.clientX, y: event.clientY });
       while (drag.samples.length > 2 && now - drag.samples[1].t > SAMPLE_WINDOW_MS) drag.samples.shift();
+      if (drag.wait) {
+        if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy)) return;
+        drag.wait = false;
+      }
       if (!drag.moved && Math.hypot(dx, dy) > TAP_MOVE_PX) {
         drag.moved = true;
         root.dataset.dragging = "true";
@@ -195,6 +201,7 @@ export class PlanMotion {
         if (!this.throwFrom(started.samples, eventTime(event))) this.settleSoon(0);
         return;
       }
+      if (started.wait && Math.hypot(event.clientX - started.x, event.clientY - started.y) > TAP_MOVE_PX) return;
       if (eventTime(event) - started.time <= TAP_TIME_MS) this.tap(event.clientX, event.clientY, eventTime(event), event.pointerType !== "mouse");
     };
 

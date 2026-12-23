@@ -7,6 +7,7 @@
 // metro: se dibuja lo que ha salido de la medición (/lib/planos).
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useTwoFingers } from "./dos-dedos";
 import type { PlanAnalysis } from "@/lib/planos/analizar";
 import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
 import { circuitColor } from "./colores";
@@ -92,6 +93,7 @@ function targetOf(element: Element | null): { circuit: string | null; point: num
 /** Vista en planta: muros, estancias, puntos y el recorrido de cada circuito. */
 export function PlanView2D({ analysis, floorKey, hidden, hiddenSymbols, selection, onSelect, highlight, apiRef, onPlace = null }: PlanView2DProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  useTwoFingers(rootRef);
   const svgRef = useRef<SVGSVGElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const barTextRef = useRef<HTMLSpanElement>(null);
@@ -340,7 +342,7 @@ export function PlanView2D({ analysis, floorKey, hidden, hiddenSymbols, selectio
   return (
     <div
       ref={rootRef}
-      className="group/plano relative h-full w-full cursor-grab data-[placing=true]:cursor-crosshair touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[dragging=true]:cursor-grabbing"
+      className="group/plano relative h-full w-full cursor-grab data-[placing=true]:cursor-crosshair touch-pan-y [[data-expanded=true]_&]:touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[dragging=true]:cursor-grabbing"
       tabIndex={0}
       role="group"
       aria-label="Vista en planta. Rueda o dos dedos para acercar, arrastrar para mover y más o menos en el teclado."

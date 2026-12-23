@@ -346,7 +346,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
                     Arrastra para girar alrededor de lo que tocas y usa la rueda o dos dedos para acercarte: de cerca se ven los conductores dentro de cada tubo. Con el botón derecho, Mayús o dos dedos se mueve la vista; con doble toque se va hasta ese sitio. Toca un tubo o un mecanismo para ver sus datos.
                   </span>
                   <span className="hidden pointer-coarse:inline">
-                    Con un dedo giras alrededor de lo que hay en el centro. Con dos dedos pellizca para acercarte, arrastra para mover la vista o tuércelos para girarla. Con doble toque vas hasta ese sitio: de cerca se ven los conductores dentro de cada tubo. Toca un tubo o un mecanismo para ver sus datos.
+                    Desliza un dedo de lado para girar el modelo, y hacia arriba o abajo para seguir por la página; si empiezas de lado, también lo inclinas. A pantalla completa, un dedo gira en cualquier dirección. Con dos dedos pellizca para acercarte, arrastra para mover la vista o tuércelos para girarla. Con doble toque vas hasta ese sitio: de cerca se ven los conductores dentro de cada tubo. Toca un tubo o un mecanismo para ver sus datos.
                   </span>
                 </>
               )

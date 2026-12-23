@@ -10,6 +10,7 @@
 // salido de la medición (/lib/planos).
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useTwoFingers } from "./dos-dedos";
 import { formatNumber } from "@/lib/formato";
 import type { Segment } from "@/lib/planos/aplanar";
 import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
@@ -569,6 +570,7 @@ function boostOf(selectedUnit: string | null): (spec: LabelSpec) => number {
 /** Vista en planta del edificio: las plantas elegidas una junto a otra. */
 export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSelectUnit, selection, onSelect, onIsolateFloor, apiRef, coverLeft = 0, hiddenSymbols }: BuildingPlan2DProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  useTwoFingers(rootRef);
   const svgRef = useRef<SVGSVGElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -895,7 +897,7 @@ export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSel
   return (
     <div
       ref={rootRef}
-      className="relative h-full w-full cursor-grab touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[dragging=true]:cursor-grabbing data-[hit=true]:cursor-pointer"
+      className="relative h-full w-full cursor-grab touch-pan-y [[data-expanded=true]_&]:touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[dragging=true]:cursor-grabbing data-[hit=true]:cursor-pointer"
       tabIndex={0}
       role="group"
       aria-label="Plantas del edificio en planta. Rueda o dos dedos para acercar, arrastrar para mover y más o menos en el teclado. Toca una vivienda, un local, un tubo o un mecanismo para ver sus datos."

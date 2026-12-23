@@ -659,6 +659,7 @@ export class Engine {
     samples: GestureSample[];
     /** Radianes de giro por píxel de arrastre. */
     rate: number;
+    wait?: boolean;
   } | null = null;
   private twoFinger: {
     gap: number;
@@ -734,7 +735,6 @@ export class Engine {
       this.renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
       this.renderer.setClearColor(0x000000, 0);
       this.renderer.domElement.style.display = "block";
-      this.renderer.domElement.style.touchAction = "none";
       this.renderer.domElement.style.width = "100%";
       this.renderer.domElement.style.height = "100%";
       // Reflejos suaves para tubos, conductores y mecanismos (una sola vez). En
@@ -2590,6 +2590,8 @@ export class Engine {
       const anchor = mode === "look" ? { point: this.rig.position.clone(), depth: 1 } : mode === "orbit" && touch ? this.centerAnchor() : this.anchorAt(x, y);
       const rate = touch ? TOUCH_ORBIT_RAD_PER_PX : (2 * Math.PI * ORBIT_SPEED) / this.rig.height;
       this.drag = { id: event.pointerId, startX: x, startY: y, lastX: x, lastY: y, time: eventTime(event), mode, pivot: anchor.point, depth: anchor.depth, samples: [{ t: eventTime(event), x, y }], rate };
+      // Donde un dedo en vertical baja la página, no se gira hasta saber hacia dónde va.
+      this.drag.wait = touch && getComputedStyle(root).touchAction === "pan-y";
       root.dataset.gesture = mode;
     };
 
@@ -2648,6 +2650,11 @@ export class Engine {
       const now = eventTime(event);
       drag.samples.push({ t: now, x, y });
       while (drag.samples.length > 2 && now - drag.samples[1].t > SAMPLE_WINDOW_MS) drag.samples.shift();
+      if (drag.wait) {
+        const across = Math.abs(x - drag.startX);
+        if (across < 12 || across < Math.abs(y - drag.startY)) return;
+        drag.wait = false;
+      }
       const height = this.rig.height;
       if (drag.mode === "orbit") {
         this.rig.orbit(-dx * drag.rate, dy * drag.rate, drag.pivot);
@@ -2684,6 +2691,8 @@ export class Engine {
         this.onTap(x, y, known.type === "touch", eventTime(event));
         return;
       }
+      // No llegó a moverse de lado: era para la página y no lanza el modelo.
+      if (drag.wait) return;
       // Inercia corta con la velocidad de las últimas décimas de segundo.
       if (this.reducedMotion) return;
       const speed = releaseSpeed(drag.samples, eventTime(event));
