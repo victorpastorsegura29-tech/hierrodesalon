@@ -252,6 +252,8 @@ export class PanelEngine {
   private wall: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null = null;
   private wireMeshes: { main: THREE.Mesh; ink: THREE.Mesh; fluor: THREE.Mesh; shadow: THREE.Mesh } | null = null;
   private ghost: { edge: THREE.Mesh; core: THREE.Mesh; key: string } | null = null;
+  /** Los cables y el que se propone: con la tapa puesta no se ven, y no se dibujan. */
+  private readonly wiring = new THREE.Group();
   private rings: { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>; spot: THREE.InstancedBufferAttribute; look: THREE.InstancedBufferAttribute } | null = null;
 
   // ----- Estado de lo que se mueve -----
@@ -419,11 +421,12 @@ export class PanelEngine {
       fluor: wires(wireHull(this.wireData, BRAND.fluor, this.grow, 0.021)),
       shadow: wires(wireDepth(this.wireData)),
     };
-    this.world.add(this.wireMeshes.ink, this.wireMeshes.fluor, this.wireMeshes.main);
+    this.wiring.add(this.wireMeshes.ink, this.wireMeshes.fluor, this.wireMeshes.main);
     this.shadowWorld.add(this.wireMeshes.shadow);
     this.ghost = { edge: wires(ghostMaterial(this.shared, true)), core: wires(ghostMaterial(this.shared, false)), key: "" };
     this.ghost.edge.visible = this.ghost.core.visible = false;
-    this.world.add(this.ghost.edge, this.ghost.core);
+    this.wiring.add(this.ghost.edge, this.ghost.core);
+    this.world.add(this.wiring);
 
     const { geometry, attributes } = spotGeometry(MAX_RINGS, { aSpot: 4, aLook: 4 });
     const mesh = new THREE.Mesh(geometry, ringMaterial(this.shared));
@@ -1020,6 +1023,8 @@ export class PanelEngine {
     cover.group.visible = coverLook > 0.004;
     cover.shadow.visible = coverLook > 0.5;
     for (const material of cover.materials) material.uniforms.uOpacity.value = coverLook;
+    // Con la tapa puesta, los cables y los tornillos no se ven. Si se dibujaran, alguno asomaría como un punto suelto.
+    this.wiring.visible = this.wireMeshes!.shadow.visible = content.screws.mesh.visible = lifted > 0;
     this.shadowDirty = true;
     this.actionsStale = true;
   }
@@ -1250,9 +1255,9 @@ export class PanelEngine {
   private tick = (time: number) => {
     this.frame = 0;
     if (!this.dom || !this.props || !this.content) return;
+    // Tras un descanso, el primer paso es corto; en un aparato muy lento, lo que haya tardado la imagen, con un tope
     const gap = this.lastTime ? (time - this.lastTime) / 1000 : 0;
-    // Tras un descanso, el primer paso es corto: nada da un salto
-    const dt = gap > 0 && gap < 0.25 ? gap : 1 / 60;
+    const dt = gap > 0 ? Math.min(gap, 0.25) : 1 / 60;
     this.lastTime = time;
     this.shared.uTime.value = (this.shared.uTime.value + dt) % 3600;
     let moving = this.stepStage(dt);
@@ -1261,7 +1266,7 @@ export class PanelEngine {
     moving = this.stepNight(dt) || moving;
     const camera = this.stepCamera(dt);
     // Si las imágenes van lentas mientras se gira, con menos píxeles hasta que se para
-    if (camera && gap > 0.04 && gap < 0.25) this.slow++;
+    if (camera && gap > 0.04) this.slow++;
     else if (!camera) this.slow = 0;
     const coarse = camera && this.slow >= 4;
     if (coarse !== this.coarse && (coarse || !this.pointers.size)) {
