@@ -14,6 +14,16 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-24",
+    title: "Más cómodo con el móvil en la mano",
+    href: "/planos",
+    items: [
+      "Planos: el modelo 3D sale antes, sin tener que bajar tanto, y dos flechas mueven la página sin girarlo.",
+      "Cuadro: si el dedo cae entre dos bornas, te pregunta cuál querías con dos botones grandes.",
+      "Calculadoras: los datos empiezan más arriba.",
+    ],
+  },
+  {
+    date: "2026-12-24",
     title: "Tus planos en 3D, mucho más parecidos a la obra",
     href: "/planos",
     items: [
