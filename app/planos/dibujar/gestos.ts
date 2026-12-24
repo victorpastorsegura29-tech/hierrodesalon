@@ -30,8 +30,6 @@ export interface GestureHandlers<T> {
 
 /** Lo que se puede mover un dedo o el ratón y que siga siendo un toque, en píxeles. */
 const TAP_SLOP = { touch: 9, mouse: 4 };
-/** Desde esta franja de cada lado de la pantalla, deslizar es cambiar de página en el iPhone. */
-const SWIPE_EDGE_PX = 24;
 
 type Mode = "idle" | "wait" | "drag" | "pan" | "pinch";
 
@@ -151,11 +149,10 @@ export function watchGestures<T>(root: HTMLElement, handlers: () => GestureHandl
     later(() => handlers().onHover(null));
   };
   const stop = (event: Event) => event.preventDefault();
-  // Una estancia pegada al borde se arrastra sin salirse del editor. Los botones (las medidas) necesitan su clic.
+  // En el iPhone, deslizar el dedo hacia un lado cambia de página, y dentro de otra aplicación desde
+  // cualquier sitio: en el lienzo es arrastrar. Los botones que hay encima siguen siendo botones.
   const stay = (event: TouchEvent) => {
-    const { clientX } = event.changedTouches[0];
-    const edge = clientX < SWIPE_EDGE_PX || clientX > window.innerWidth - SWIPE_EDGE_PX;
-    if (edge && event.cancelable && !(event.target instanceof Element && event.target.closest("button"))) event.preventDefault();
+    if (event.cancelable && !(event.target instanceof Element && event.target.closest("button"))) event.preventDefault();
   };
 
   root.addEventListener("pointerdown", down);

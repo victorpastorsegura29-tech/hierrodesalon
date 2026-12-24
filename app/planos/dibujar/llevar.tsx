@@ -76,9 +76,10 @@ export function useCarry({ canvas, ready, onPut }: CarryOptions): Carry {
     setAway(placed ? null : { ...carried });
   };
 
-  const letGo = (keep: boolean) => {
+  /** `pointer`: el dedo que se levanta; si es otro, se sigue llevando. */
+  const letGo = (pointer: number, keep: boolean) => {
     const carried = held.current;
-    if (!carried) return;
+    if (carried?.pointer !== pointer) return;
     if (frame.current !== 0) {
       cancelAnimationFrame(frame.current);
       follow();
@@ -115,8 +116,8 @@ export function useCarry({ canvas, ready, onPut }: CarryOptions): Carry {
       }
       if (frame.current === 0) frame.current = requestAnimationFrame(follow);
     },
-    onPointerUp: () => letGo(true),
-    onPointerCancel: () => letGo(false),
+    onPointerUp: (event) => letGo(event.pointerId, true),
+    onPointerCancel: (event) => letGo(event.pointerId, false),
     onClickCapture: (event) => {
       if (!swallow.current) return;
       swallow.current = false;

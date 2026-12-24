@@ -362,17 +362,16 @@ export function Canvas({ ref, state, dispatch, draft, onDraft, onMeasure, measur
   const chosenRoom = shownSelection?.type === "room" ? roomById(drawing, shownSelection.id) : undefined;
   const editing = step === "rooms" && chosenRoom !== undefined;
   const pickingShape = tool?.type === "notch" || tool?.type === "corners";
-  const wiring = step === "points" || step === "result";
+  // Mientras se ponen estancias y puertas, los mecanismos van muy claros.
+  const faint = step === "rooms" || step === "openings";
   const symbols = useMemo(
     () =>
-      wiring
-        ? drawing.points.flatMap((point) => {
-            const spot = spotOf(drawing, point);
-            const out = point.edge === undefined ? 0 : symbolM / 2;
-            return spot ? [{ x: spot.position.x + spot.facing.x * out, y: spot.position.y + spot.facing.y * out }] : [];
-          })
-        : undefined,
-    [drawing, symbolM, wiring],
+      drawing.points.flatMap((point) => {
+        const spot = spotOf(drawing, point);
+        const out = point.edge === undefined ? 0 : symbolM / 2;
+        return spot ? [{ x: spot.position.x + spot.facing.x * out, y: spot.position.y + spot.facing.y * out }] : [];
+      }),
+    [drawing, symbolM],
   );
   const [ox, oy] = [-view.x * view.k, -view.y * view.k];
   const lid = dragging ? READOUT : measuring ? MEASURE_BAR : null;
@@ -422,10 +421,10 @@ export function Canvas({ ref, state, dispatch, draft, onDraft, onMeasure, measur
                 {ghost?.selection?.type === "opening" ? <OpeningsLayer drawing={ghost.drawing} only={ghost.selection.id} ghost /> : null}
               </g>
               <g transform={`translate(${ox} ${oy})`}>
-                <LabelsLayer rooms={drawing.rooms} k={view.k} areas={!wiring} avoid={symbols} radius={(symbolM * view.k) / 2} over={over.length > 0 ? over : undefined} />
+                <LabelsLayer rooms={drawing.rooms} k={view.k} areas={faint} avoid={symbols} radius={(symbolM * view.k) / 2} faint={faint} over={over.length > 0 ? over : undefined} />
               </g>
               <g transform={`translate(${ox} ${oy}) scale(${view.k})`}>
-                <PointsLayer drawing={drawing} scale={scale} selected={shownSelection?.type === "point" ? shownSelection.id : null} faint={step === "rooms" || step === "openings"} />
+                <PointsLayer drawing={drawing} scale={scale} selected={shownSelection?.type === "point" ? shownSelection.id : null} faint={faint} />
                 {ghost?.selection?.type === "point" ? <PointsLayer drawing={ghost.drawing} scale={scale} only={ghost.selection.id} selected={ghost.selection.id} /> : null}
                 {draft?.guides.map((guide, index) => <Guide key={index} line={guide} />)}
               </g>

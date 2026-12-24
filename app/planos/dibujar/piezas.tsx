@@ -82,7 +82,7 @@ export function PaletteButton({ label, icon, pressed, grip, mode = false, classN
         "inline-flex min-h-[3.75rem] w-19 shrink-0 flex-col items-center justify-center gap-1 rounded-control border-[1.5px] px-1 py-1 text-center text-xs leading-[1.15] font-medium transition-colors duration-[120ms] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 lg:w-auto [&_svg]:size-[1.375rem]",
         pressed ? "border-primary bg-primary text-primary-foreground" : cn("text-foreground hover:border-foreground", mode ? "border-dashed border-input bg-transparent" : "border-border bg-card"),
         // Lo que no deja deslizar el navegador es hacia donde se coge: hacia arriba en la fila, hacia el lado en la rejilla.
-        grip && "touch-pan-x select-none [-webkit-touch-callout:none] lg:touch-pan-y",
+        grip && "select-none [-webkit-touch-callout:none] max-lg:touch-pan-x lg:touch-pan-y",
         className,
       )}
       {...props}

@@ -242,7 +242,15 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
   const stepProps: StepProps = { drawing, state, dispatch, say, show, canvas };
 
   return createPortal(
-    <div ref={rootRef} role="dialog" aria-label={`Editor del plano ${present.name}`} tabIndex={-1} className="fixed inset-x-0 z-50 flex flex-col bg-background text-foreground outline-none" style={{ top: area.top, height: area.height || "100dvh" }}>
+    <div
+      ref={rootRef}
+      role="dialog"
+      aria-label={`Editor del plano ${present.name}`}
+      tabIndex={-1}
+      // El editor ocupa lo que deja libre el teclado. Mientras sube y baja, el fondo lo cubre todo y la página de detrás no asoma.
+      className="fixed inset-x-0 z-50 flex flex-col bg-background text-foreground outline-none before:fixed before:inset-x-0 before:-inset-y-1/2 before:-z-10 before:bg-background"
+      style={{ top: area.top, height: area.height || "100dvh" }}
+    >
       <header className={cn("flex h-14 shrink-0 items-center gap-1 border-b border-border bg-background px-1.5 lg:gap-3 lg:px-3 sideways:h-12", area.keyboard && "sideways:not-focus-within:hidden")}>
         <IconButton
           label="Salir a mis planos"

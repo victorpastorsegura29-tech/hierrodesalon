@@ -312,6 +312,14 @@ async function starting(browser) {
   check("... y una luz, al centro del techo", light && near(light.x, living.x + living.w / 2) && near(light.y, living.y + living.h / 2));
 
   if (MOBILE) {
+    // Si el navegador se queda con el gesto, en el iPhone se sale del editor.
+    const kept = await page.locator("[data-canvas]").evaluate((canvas) => {
+      const event = new TouchEvent("touchstart", { bubbles: true, cancelable: true, changedTouches: [new Touch({ identifier: 9, target: canvas, clientX: 200, clientY: 200 })] });
+      canvas.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    check("Deslizar el dedo por el lienzo no cambia de página", kept);
+
     // Con el teclado fuera se sigue viendo la estancia que se mide.
     await toStep(page, /Estancias/);
     map = await screenOf(page);
@@ -327,6 +335,8 @@ async function starting(browser) {
     const [a, b] = [canvas.map.at(living.x, living.y), canvas.map.at(living.x + living.w, living.y + living.h)];
     const bar = await page.getByRole("group", { name: "Medida de la pared" }).boundingBox();
     check("Con el teclado fuera se ve la estancia entera, debajo de la medida", a.x > canvas.x && a.y >= bar.y + bar.height && b.x < canvas.x + canvas.width && b.y < canvas.y + canvas.height && b.y < SAFARI_HEIGHT - KEYBOARD_HEIGHT, `lienzo de ${canvas.width.toFixed(0)} × ${canvas.height.toFixed(0)}, a ${canvas.map.k.toFixed(0)} px/m`);
+    const covered = await page.evaluate(() => Boolean(document.elementFromPoint(window.innerWidth / 2, window.innerHeight - 40)?.closest("[role='dialog']")));
+    check("Mientras sube y baja el teclado no asoma la página de detrás", covered);
     await page.evaluate(() => window.keyboard(0));
     await page.keyboard.press("Escape");
     await settled();
@@ -338,6 +348,13 @@ async function starting(browser) {
     await shot(page, "00-tumbado");
     check("Con el móvil tumbado queda sitio para dibujar", canvas.width > 340 && canvas.height > 260, `${canvas.width.toFixed(0)} × ${canvas.height.toFixed(0)}`);
     await review(page, "Móvil tumbado");
+
+    // La fila se desliza de lado y la rejilla de la tableta, hacia abajo: hacia el otro lado se coge.
+    const slides = () => inPalette(page, "Añadir una estancia", "Cocina").evaluate((button) => getComputedStyle(button).touchAction);
+    const row = await slides();
+    await page.setViewportSize({ width: 1180, height: 760 });
+    const grid = await slides();
+    check("Los botones de las estancias dejan deslizar su fila y su rejilla", row === "pan-x" && grid === "pan-y", `${row} y ${grid}`);
   }
   check("El principio: sin errores en la consola", errors.length === 0, errors.slice(0, 3).join(" | "));
   await context.close();

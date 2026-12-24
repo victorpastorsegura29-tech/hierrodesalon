@@ -287,6 +287,8 @@ function clearShift(room: DrawnRoom, p: Vec, k: number, half: Vec, obstacles: Re
 
 /** Un nombre que tapa más de medio símbolo, o que asoma por debajo de una medida, ni se lee ni deja leer: sale al acercarse. */
 const MAX_COVERED = 0.5;
+/** Un símbolo muy claro casi no molesta: el nombre se aparta si hay sitio, pero nunca deja de salir por él. */
+const FAINT_WEIGHT = 0.02;
 
 interface LabelsProps {
   rooms: ReadonlyArray<DrawnRoom>;
@@ -297,12 +299,14 @@ interface LabelsProps {
   /** Símbolos que no hay que tapar y lo que ocupan alrededor de su centro, en píxeles. */
   avoid?: ReadonlyArray<Vec>;
   radius?: number;
+  /** Los símbolos van muy claros. */
+  faint?: boolean;
   /** Lo que va por encima del plano y taparía los nombres. */
   over?: ReadonlyArray<LabelObstacle>;
 }
 
 /** Nombre y superficie de cada estancia, en píxeles. */
-export const LabelsLayer = memo(function LabelsLayer({ rooms, k, areas, avoid = [], radius = 9, over = [] }: LabelsProps) {
+export const LabelsLayer = memo(function LabelsLayer({ rooms, k, areas, avoid = [], radius = 9, faint = false, over = [] }: LabelsProps) {
   return (
     <>
       {rooms.map((room) => {
@@ -322,10 +326,10 @@ export const LabelsLayer = memo(function LabelsLayer({ rooms, k, areas, avoid = 
           const half = { x: Math.max(name ? textWidth(name.text, size) : 0, showArea ? textWidth(area, 10.5) : 0) / 2, y: name && showArea ? 14 : size * 0.45 };
           return turned ? { x: half.y, y: half.x } : half;
         };
-        const obstacles = [...avoid.filter((spot) => insidePolygon(room.vertices, spot)).map((spot): LabelObstacle => ({ at: { x: spot.x * k, y: spot.y * k }, half: { x: radius, y: radius }, weight: 1 })), ...over];
+        const obstacles = [...avoid.filter((spot) => insidePolygon(room.vertices, spot)).map((spot): LabelObstacle => ({ at: { x: spot.x * k, y: spot.y * k }, half: { x: radius, y: radius }, weight: faint ? FAINT_WEIGHT : 1 })), ...over];
         let spot = clearShift(room, p, k, halfOf(name?.size ?? 10), obstacles);
         // Entre muchos símbolos, en pequeño.
-        if (name && name.size > 10 && spot.hits > 0) {
+        if (!faint && name && name.size > 10 && spot.hits > 0) {
           name = { ...name, size: 10 };
           spot = clearShift(room, p, k, halfOf(10), obstacles);
         }
