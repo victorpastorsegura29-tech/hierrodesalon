@@ -12,7 +12,7 @@ import { bringIntoView, fitView, keepInSight, MAX_K, MIN_K, panBy, resizeView, s
 import { placeMissing } from "@/lib/planos/dibujo/colocar";
 import { checkDrawing } from "@/lib/planos/dibujo/comprobar";
 import { addRoom, outlineForNew, renameRoom, roomArea } from "@/lib/planos/dibujo/estancias";
-import { boxOf, distance, innerPoint, overlapDepth, type Box, type Vec } from "@/lib/planos/dibujo/geometria";
+import { boxOf, distance, growBox, innerPoint, overlapDepth, type Box, type Vec } from "@/lib/planos/dibujo/geometria";
 import { isBlank } from "@/lib/planos/dibujo/guardar";
 import { backingsOf, edgesOf, onEdge } from "@/lib/planos/dibujo/paredes";
 import { newDrawing, ROOM_KIND_ORDER, type DrawnRoomKind, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
@@ -29,7 +29,7 @@ const phone = { width: 390, height: 560 };
 const insets = { top: 20, right: 20, bottom: 20, left: 20 };
 const boxOfDrawing = (drawing: PlanDrawing): Box => boxOf(drawing.rooms.flatMap((room) => room.vertices));
 
-const sceneOf = (drawing: PlanDrawing, extra: Partial<Scene> = {}): Scene => ({ drawing, view: fitView(boxOfDrawing(drawing), phone, insets), step: "rooms", selection: null, tool: null, magnet: null, ...extra });
+const sceneOf = (drawing: PlanDrawing, extra: Partial<Scene> = {}): Scene => ({ drawing, view: fitView(boxOfDrawing(drawing), phone, insets), step: "rooms", selection: null, tool: null, magnet: null, whole: false, ...extra });
 
 describe("encuadre del lienzo", () => {
   const view: View = { k: 60, x: -1.2, y: 3.4 };
@@ -130,7 +130,7 @@ describe("tocar el plano", () => {
     expect(pickTarget({ ...scene, tool: { type: "room", kind: "bedroom" } }, { x: 195, y: 280 }, true, 0.3)).toEqual({ type: "draw", kind: "bedroom" });
   });
 
-  it("con el dedo solo se arrastra lo que ya está elegido", () => {
+  it("con el dedo y sin ver el plano entero, solo se arrastra lo que ya está elegido", () => {
     const scene = sceneOf(piso);
     const id = piso.rooms[0].id;
     expect(grabs(scene, { type: "room", id }, true)).toBe(false);
@@ -161,8 +161,7 @@ describe("tocar el plano", () => {
     expect(boxes[1]).toEqual(boxes[0]);
     expect(boxes[2]).toEqual(boxes[0]);
     expect(boxes[0].maxX - boxes[0].minX).toBeCloseTo(4, 1);
-    // Un toque sin arrastrar no dibuja nada.
-    expect(dragTarget(scene, { type: "draw", kind: "bedroom" }, a, { x: a.x + 3, y: a.y + 3 }, true)).toBeNull();
+    expect(dragTarget(scene, { type: "draw", kind: "bedroom" }, a, b, true)!.small).toBe(false);
   });
 
   it("una puerta arrastrada a cualquier sitio acaba en un muro de verdad o no se mueve", () => {
@@ -192,7 +191,8 @@ describe("tocar el plano", () => {
   });
 
   it("de lo elegido se sabe la caja, para traerlo a la vista", () => {
-    expect(selectionBox(piso, { type: "room", id: piso.rooms[0].id })).toEqual(boxOf(piso.rooms[0].vertices));
+    // La de una estancia, con sus muros.
+    expect(selectionBox(piso, { type: "room", id: piso.rooms[0].id })).toEqual(growBox(boxOf(piso.rooms[0].vertices), piso.walls.outer));
     for (const opening of piso.openings) expect(selectionBox(piso, { type: "opening", id: opening.id })).not.toBeNull();
     for (const point of piso.points) expect(selectionBox(piso, { type: "point", id: point.id })).not.toBeNull();
     expect(selectionBox(piso, null)).toBeNull();

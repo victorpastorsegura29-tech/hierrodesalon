@@ -3,9 +3,9 @@
 // para que las fachadas y los pasillos queden rectos.
 
 import type { Magnet } from "../calco/iman";
-import { boxesMeet, boxOf, cross, dot, EPS, growBox, place, sub, toMm, type Box, type Line, type Vec } from "./geometria";
+import { add, boxesMeet, boxOf, cross, dot, EPS, growBox, length, overlapDepth, place, sub, toMm, type Box, type Line, type Vec } from "./geometria";
 import { wallBetween, type DrawnRoom, type DrawnRoomKind, type PlanDrawing } from "./modelo";
-import { edgesOf, onEdge, type Edge } from "./paredes";
+import { areTouching, edgesOf, onEdge, OVERLAP_SLACK_M, type Edge } from "./paredes";
 
 /** Un ajuste posible: moverse `by` metros en la dirección `n` deja lo arrastrado encajado. */
 interface Fit {
@@ -34,6 +34,8 @@ export interface SnapPoint {
 
 /** Hasta dónde llega el alineado con una pared que no está justo al lado, en metros. */
 const ALIGN_REACH_M = 12;
+/** Una estancia que se lleva un poco encima de otra se pone a su lado: como mucho se corre esto, en metros, y nunca más de media estancia. */
+const PUSH_M = 1.5;
 
 /** Lo que se solapan (o lo que les falta para solaparse, en negativo) dos paredes paralelas, a lo largo. */
 function sharedAlong(edge: Pick<Edge, "a" | "u" | "length">, other: Edge): number {
@@ -70,33 +72,69 @@ function fitsOf(drawing: PlanDrawing, kind: DrawnRoomKind, edge: Edge, others: R
 
 const weight = (fit: Fit, reach: number): number => Math.abs(fit.by) + (fit.kind === "align" ? reach * 0.25 : 0) + fit.apart * reach * 0.02;
 
-/** El mejor par de ajustes en dos direcciones distintas, sumados. */
-function combine(fits: Fit[], reach: number): SnapResult {
-  if (fits.length === 0) return { shift: { x: 0, y: 0 }, guides: [] };
-  const sorted = [...fits].sort((a, b) => weight(a, reach) - weight(b, reach));
-  const first = sorted[0];
-  const second = sorted.find((fit) => Math.abs(cross(fit.n, first.n)) > 0.2);
-  if (!second) return { shift: { x: first.n.x * first.by, y: first.n.y * first.by }, guides: [first.guide] };
-  // Desplazamiento que cumple los dos a la vez.
+/** Dos ajustes que se pueden cumplir a la vez: van en direcciones distintas. */
+const areApart = (a: Fit, b: Fit): boolean => Math.abs(cross(a.n, b.n)) > 0.2;
+
+/** Desplazamiento que cumple un ajuste, o dos a la vez. */
+function shiftOf([first, second]: ReadonlyArray<Fit>): Vec {
+  if (!first) return { x: 0, y: 0 };
+  if (!second) return { x: first.n.x * first.by, y: first.n.y * first.by };
   const determinant = cross(first.n, second.n);
-  const shift = {
+  return {
     x: (first.by * second.n.y - second.by * first.n.y) / determinant,
     y: (first.n.x * second.by - second.n.x * first.by) / determinant,
   };
-  return { shift, guides: [first.guide, second.guide] };
+}
+
+/** El mejor ajuste y, si lo hay, el mejor en otra dirección. */
+function bestFits(fits: ReadonlyArray<Fit>, reach: number): Fit[] {
+  const [first, ...rest] = [...fits].sort((a, b) => weight(a, reach) - weight(b, reach));
+  if (!first) return [];
+  const second = rest.find((fit) => areApart(fit, first));
+  return second ? [first, second] : [first];
+}
+
+const movedBy = (room: DrawnRoom, by: Vec): DrawnRoom => ({ ...room, vertices: room.vertices.map((vertex) => ({ ...vertex, x: vertex.x + by.x, y: vertex.y + by.y })) });
+
+/** Estancias a las que pisa una, o a las que se arrima tanto que no queda tabique. */
+export const crowdedBy = (room: DrawnRoom, others: ReadonlyArray<DrawnRoom>): DrawnRoom[] => others.filter((other) => overlapDepth(room.vertices, other.vertices) > OVERLAP_SLACK_M || areTouching(room, other));
+
+/** Cómo sacar de encima de las demás a una estancia que las pisa un poco: lo que menos la mueva. Vacío si no las pisa, o si está tan encima que será a propósito. */
+function pushOut(drawing: PlanDrawing, room: DrawnRoom, others: ReadonlyArray<DrawnRoom>): Fit[] {
+  if (crowdedBy(room, others).length === 0) return [];
+  const box = boxOf(room.vertices);
+  const ways: Fit[] = [];
+  for (const other of others) {
+    const wall = wallBetween(drawing, room.kind, other.kind);
+    for (const edge of edgesOf(room)) {
+      const half = (Math.abs(edge.n.x) * (box.maxX - box.minX) + Math.abs(edge.n.y) * (box.maxY - box.minY)) / 2;
+      for (const face of edgesOf(other)) {
+        if (dot(edge.u, face.u) > -0.999 || sharedAlong(edge, face) < EPS) continue;
+        const inside = dot(sub(face.a, edge.a), edge.n);
+        if (inside > -wall + EPS && inside <= Math.min(PUSH_M, half)) ways.push({ n: edge.n, by: inside + wall, guide: { a: face.a, b: face.b }, kind: "wall", apart: 0 });
+      }
+    }
+  }
+  const pairs = ways.flatMap((first, index) => ways.slice(index + 1).flatMap((second) => (areApart(first, second) ? [[first, second]] : [])));
+  const tries = [...ways.map((way) => [way]), ...pairs].sort((a, b) => length(shiftOf(a)) - length(shiftOf(b)));
+  return tries.find((fits) => crowdedBy(movedBy(room, shiftOf(fits)), others).length === 0) ?? [];
 }
 
 /** Lo que hay que correr una estancia (ya desplazada `shift`) para que encaje con las demás. */
 export function snapRoom(drawing: PlanDrawing, room: DrawnRoom, shift: Vec, reach: number): SnapResult {
-  const others = drawing.rooms.filter((other) => other.id !== room.id);
-  const moved: DrawnRoom = { ...room, vertices: room.vertices.map((vertex) => ({ ...vertex, x: vertex.x + shift.x, y: vertex.y + shift.y })) };
+  const moved = movedBy(room, shift);
   const box = growBox(boxOf(moved.vertices), ALIGN_REACH_M);
-  const near = others.filter((other) => boxesMeet(box, boxOf(other.vertices)));
-  const result = combine(
+  const near = drawing.rooms.filter((other) => other.id !== room.id && boxesMeet(box, boxOf(other.vertices)));
+  const fits = bestFits(
     edgesOf(moved).flatMap((edge) => fitsOf(drawing, room.kind, edge, near, reach)),
     reach,
   );
-  return { shift: { x: toMm(shift.x + result.shift.x), y: toMm(shift.y + result.shift.y) }, guides: result.guides };
+  const fitted = add(shift, shiftOf(fits));
+  const out = pushOut(drawing, movedBy(room, fitted), near);
+  const total = add(fitted, shiftOf(out));
+  // Al sacarla de encima de otra, lo que ya encajaba en la otra dirección sigue encajando.
+  const guides = [...out, ...fits.filter((fit) => out.every((way) => Math.abs(dot(way.n, fit.n)) < 0.05))].map((fit) => fit.guide);
+  return { shift: { x: toMm(total.x), y: toMm(total.y) }, guides };
 }
 
 /** Lo que se busca en el plano calcado, en metros: con el plano muy lejos o muy cerca, ni media habitación ni nada. */

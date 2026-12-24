@@ -20,7 +20,7 @@ import { planFileName } from "./archivos";
 import type { StepProps } from "./editor";
 import type { Selection, Step } from "./estado";
 import type { PrintablePlan } from "./lamina";
-import { PanelHeading } from "./piezas";
+import { BlankPlan, PanelHeading } from "./piezas";
 import { usefulArea } from "./resumen";
 
 // Solo se descarga cuando se pide el PDF.
@@ -31,16 +31,7 @@ export function ResultStep({ drawing, say, issues, onGo, onFlush }: StepProps & 
   const [printing, setPrinting] = useState<PrintablePlan | null>(null);
   const missing = useMemo(() => missingPoints(drawing), [drawing]);
 
-  if (drawing.rooms.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        El plano está en blanco.{" "}
-        <button type="button" onClick={() => onGo("rooms")} className="font-semibold text-foreground underline underline-offset-4">
-          Dibuja las estancias
-        </button>
-      </p>
-    );
-  }
+  if (drawing.rooms.length === 0) return <BlankPlan onStart={() => onGo("rooms")} />;
 
   const open3d = () => {
     if (!onFlush()) return say("No se ha podido guardar el dibujo en este dispositivo, así que no se puede abrir en 3D.", "bad");
@@ -55,7 +46,7 @@ export function ResultStep({ drawing, say, issues, onGo, onFlush }: StepProps & 
   return (
     <div className="flex flex-col gap-5">
       <section aria-label="Lo que sale del plano" className="flex flex-col gap-2.5">
-        <Button variant="accent" size="lg" block onClick={open3d}>
+        <Button variant="accent" size="lg" block onClick={open3d} className="sideways:px-3 sideways:text-[0.9375rem]">
           <Box aria-hidden />
           {drawing.points.length > 0 ? "Verlo en 3D y medir el cable" : "Verlo en 3D"}
         </Button>

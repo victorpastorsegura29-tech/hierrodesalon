@@ -3,44 +3,72 @@
 // El lienzo: enseña el dibujo, lo mueve y lo acerca, y convierte los toques en
 // cambios. El dibujo y lo elegido los tiene el editor; aquí solo está la vista.
 
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type Dispatch, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState, type Dispatch, type ReactNode, type Ref } from "react";
 import { Eye, EyeOff, Maximize, Minus, Plus } from "lucide-react";
 import { formatNumber } from "@/lib/formato";
-import { addOpening } from "@/lib/planos/dibujo/huecos";
-import { depthBehind } from "@/lib/planos/dibujo/encajar";
+import { findLibraryBlock } from "@/lib/planos/bloques";
+import { crowdedBy, depthBehind } from "@/lib/planos/dibujo/encajar";
 import { bumpEdge, notchCorner, roomArea, roomSize, splitEdge } from "@/lib/planos/dibujo/estancias";
-import { boxOf, distance, growBox, insidePolygon, middle, place, type Box, type Line, type Vec } from "@/lib/planos/dibujo/geometria";
-import { OPENING_KINDS, ROOM_KINDS, roomById, type DrawnRoom, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
+import { boxOf, distance, insidePolygon, middle, place, type Box, type Line, type Vec } from "@/lib/planos/dibujo/geometria";
+import { isBlank } from "@/lib/planos/dibujo/guardar";
+import { OPENING_KINDS, roomById, type DrawnRoom, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
 import { backingsOf, edgeById, edgesOf, outlineOf, type Edge } from "@/lib/planos/dibujo/paredes";
-import { addPoint, dropPoint, spotOf } from "@/lib/planos/dibujo/puntos";
+import { spotOf } from "@/lib/planos/dibujo/puntos";
 import { cn } from "@/lib/utils";
 import { ZOOM_STEP } from "../gesto-rueda";
 import type { LoadedUnderlay } from "./calcar/usar-fondo";
 import { FloorsLayer, type LabelObstacle, LabelsLayer, OpeningsLayer, PointsLayer, SYMBOL_M, symbolScale, WallsLayer } from "./capas";
-import type { EditorAction, EditorState } from "./estado";
+import { FIRST_ROOM_HINT, type EditorAction, type EditorState, type Fixture, type Piece, type Selection } from "./estado";
 import { watchGestures } from "./gestos";
-import { dragTarget, grabs, openingSpot, pickTarget, reachOf, selectionBox, vertexUnder, type DragResult, type Scene, type Target } from "./tocar";
-import { bringIntoView, fitView, keepInSight, panBy, resizeView, scaleBar, toScreen, toWorld, zoomAt, type Insets, type Size, type View } from "./vista";
+import { dragTarget, grabs, pickTarget, roomAround, selectionBox, vertexUnder, type DragResult, type Scene, type Target } from "./tocar";
+import { useCanvasView } from "./usar-vista";
+import { edgePull, isInView, reachesRuler, scaleBar, toScreen, toWorld, underControls, type Size, type View } from "./vista";
 
-/** Lo que se ve al empezar con el papel en blanco, en metros. */
-const BLANK: Box = { minX: -1, minY: -1, maxX: 8, maxY: 7 };
 /** Esquina que se quita y pilar que se saca de primeras, en metros: luego se ponen a su medida. */
 const NOTCH_M = 0.8;
 const PILLAR_M = 0.3;
 /** Lo que acercan los botones y las teclas + y −. */
 const KEY_ZOOM = ZOOM_STEP * ZOOM_STEP;
-
-/** Lo que se deja libre alrededor del plano al encuadrarlo: en el móvil, lo justo. */
-function insetsOf(size: Size, bar: boolean): Insets {
-  const small = size.width < 700;
-  return { top: bar ? 78 : small ? 22 : 40, right: small ? 22 : 72, bottom: small ? 62 : 44, left: small ? 22 : 44 };
-}
-/** Con el plano entero a la vista más pequeño que esto (px/m), para poner mecanismos se acerca la estancia. */
-const CLOSE_K = 55;
+/** Lo que va por encima del dedo lo que se trae de la fila, en píxeles: así no lo tapa. */
+const LIFT_PX = 40;
+const EDGES = { top: 0, right: 0, bottom: 0, left: 0 };
 
 const metres = (value: number): string => `${formatNumber(value, 2)} m`;
 
+/** Dónde tiene que ir una puerta o un mecanismo que no se ha podido poner. */
+function missed(fixture: Fixture): string {
+  if (fixture.type === "point") return findLibraryBlock(fixture.block)?.mount === "pared" ? "Ahí no hay ninguna pared cerca." : "Va en el techo de una estancia.";
+  if (fixture.kind === "open") return "Va en el tabique entre dos estancias.";
+  return OPENING_KINDS[fixture.kind].outside ? "Ahí no cabe: va en una pared que dé fuera." : "Ahí no cabe: va en una pared con sitio.";
+}
+
+/** Algo que se está arrastrando. Se calcula siempre desde cómo estaba todo al cogerlo. */
+interface Drag {
+  scene: Scene;
+  target: Target;
+  from: Vec;
+  /** Dónde va el dedo o el ratón. */
+  at: Vec;
+  touch: boolean;
+  /** Se está poniendo ahora: viene de una fila de botones o se dibuja. */
+  fresh: boolean;
+  /** Lo que no se puede perder de vista si el papel se corre al llegar al borde. Sin nada más dibujado, no se corre. */
+  anchor: Box | null;
+  /** Está sobre el lienzo: lo que viene de la fila sale de fuera. */
+  over: boolean;
+  /** Cómo queda ahora mismo. */
+  result: DragResult | null;
+}
+
+export interface CanvasHandle {
+  /** Trae una pieza de la fila: por dónde va el dedo o el ratón, en la ventana. Dice si ya se ve en su sitio del plano. */
+  carry: (piece: Piece, pointer: Vec, touch: boolean) => boolean;
+  /** La suelta; `keep`: se queda donde está. Devuelve la estancia puesta, si era una. */
+  letGo: (keep: boolean) => string | null;
+}
+
 export interface CanvasProps {
+  ref?: Ref<CanvasHandle>;
   state: EditorState;
   dispatch: Dispatch<EditorAction>;
   /** Dibujo a medio arrastrar. */
@@ -51,7 +79,7 @@ export interface CanvasProps {
   /** Pared que se está midiendo, para señalarla. */
   measuring: string | null;
   say: (message: string, tone?: "ok" | "bad") => void;
-  /** Al cambiar, trae esa caja a la vista (o encuadra todo, si es `null`). */
+  /** Al cambiar, esa caja tiene que verse (o el plano entero, si es `null`). */
   focus: { box: Box | null; nonce: number };
   /** Imagen que se calca, si la hay. */
   underlay: LoadedUnderlay | null;
@@ -59,26 +87,20 @@ export interface CanvasProps {
   onUnderlayShown: (shown: boolean) => void;
   /** Que lo que se traza se pegue a las paredes de la imagen. */
   magnetic: boolean;
-  /** Aviso que se enseña un momento, en la franja de abajo para no tapar el plano. */
+  /** Aviso que se enseña un momento, abajo. */
   note: ReactNode;
+  /** El teclado del móvil está fuera y queda poco sitio: solo se enseña el plano. */
+  typing: boolean;
 }
 
-export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, say, focus, underlay, underlayShown, onUnderlayShown, magnetic, note }: CanvasProps) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<Size | null>(null);
-  const [view, setView] = useState<View>({ k: 40, x: 0, y: 0 });
+export function Canvas({ ref, state, dispatch, draft, onDraft, onMeasure, measuring, say, focus, underlay, underlayShown, onUnderlayShown, magnetic, note, typing }: CanvasProps) {
   const [hover, setHover] = useState<Vec | null>(null);
-  /** Escena en la que empezó el arrastre: se calcula siempre desde ella. */
-  const started = useRef<Scene | null>(null);
-  const flight = useRef(0);
-  /** Mientras nadie acerque ni mueva la vista, el plano se queda encuadrado; `room` si se ha acercado una estancia al elegirla. */
-  const framing = useRef<"plan" | "room" | "free">("plan");
+  const held = useRef<Drag | null>(null);
 
   const { step, selection, tool } = state;
-  const drawing = draft?.drawing ?? state.history.present;
+  const { present } = state.history;
+  const drawing = draft?.drawing ?? present;
   const shownSelection = draft?.selection ?? selection;
-  const scale = symbolScale(view.k, step === "result" ? "look" : "touch");
-  const symbolM = SYMBOL_M * scale;
 
   // --- Vista ---------------------------------------------------------------
 
@@ -88,140 +110,163 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
   const tracing = step === "rooms" ? placed : null;
   const below = tracing && underlay ? underlay.ink : null;
   // Mientras se calca se encuadra lo que hay dibujado en la imagen; después, el plano.
-  const plan = useMemo(() => {
-    const own = planBox(drawing);
-    if (!own || !below) return own ?? below;
-    return { minX: Math.min(own.minX, below.minX), minY: Math.min(own.minY, below.minY), maxX: Math.max(own.maxX, below.maxX), maxY: Math.max(own.maxY, below.maxY) };
-  }, [drawing, below]);
-
-  const fly = useCallback((to: View) => {
-    cancelAnimationFrame(flight.current);
-    const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 260;
-    let from: View | null = null;
-    let begin = 0;
-    const next = (now: number) => {
-      if (begin === 0) begin = now;
-      const t = duration === 0 ? 1 : Math.min(1, (now - begin) / duration);
-      const ease = 1 - Math.pow(1 - t, 3);
-      setView((current) => {
-        from ??= current;
-        // El zoom, en proporción; el sitio, siguiendo al zoom para que no se vea dar un rodeo.
-        const k = from.k * Math.pow(to.k / from.k, ease);
-        const share = Math.abs(to.k - from.k) < 1e-6 ? ease : (1 / from.k - 1 / k) / (1 / from.k - 1 / to.k);
-        return t === 1 ? to : { k, x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share };
-      });
-      if (t < 1) flight.current = requestAnimationFrame(next);
-    };
-    flight.current = requestAnimationFrame(next);
-  }, []);
-
-  const land = () => cancelAnimationFrame(flight.current);
-
-  const bar = tool !== null || measuring !== null;
-  const wholePlan = (room: Size): View => fitView(plan ?? BLANK, room, insetsOf(room, bar));
-
-  const onResize = useEffectEvent((next: Size) => {
-    if (next.width < 1 || next.height < 1) return;
-    if (!size) setView(wholePlan(next));
-    else if (framing.current === "plan") fly(wholePlan(next));
-    // Si cambia el ancho (se gira el móvil) se guarda el centro; si solo sube el panel, lo elegido no se queda debajo.
-    else if (Math.abs(next.width - size.width) > 1) setView((current) => resizeView(current, size, next));
-    else {
-      const box = selectionBox(drawing, selection);
-      if (box) fly(bringIntoView(view, box, next, insetsOf(next, bar)));
-    }
-    setSize(next);
+  const plan = useMemo(() => around(planBox(present), below), [present, below]);
+  const chosen = useMemo(() => selectionBox(present, selection), [present, selection]);
+  const peek = underlay !== null && drawing.underlay !== undefined && step !== "result";
+  const controls = typing ? 0 : peek ? 4 : 3;
+  const camera = useCanvasView({
+    step,
+    plan,
+    chosen,
+    closeUp: step === "points" && selection?.type === "room" && chosen ? { id: selection.id, box: chosen } : null,
+    // Al calcar, la barra va y viene con cada estancia: se le deja siempre su sitio para que el plano no baile.
+    bar: tool !== null || measuring !== null || below !== null,
+    controls,
+    focus,
   });
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-    const observer = new ResizeObserver(([entry]) => onResize({ width: entry.contentRect.width, height: entry.contentRect.height }));
-    observer.observe(root);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(flight.current);
-    };
-  }, []);
-
-  const onFocus = useEffectEvent(() => {
-    if (!size) return;
-    if (!focus.box || framing.current === "plan") {
-      framing.current = "plan";
-      fly(wholePlan(size));
-    } else fly(bringIntoView(view, focus.box, size, insetsOf(size, bar)));
-  });
-  useEffect(() => {
-    if (focus.nonce > 0) onFocus();
-  }, [focus.nonce]);
-
-  // Con el plano lejos no se acierta a poner un enchufe: al elegir una estancia se acerca, y al soltarla se vuelve.
-  const chosenId = selection?.type === "room" ? selection.id : null;
-  const nothing = selection === null;
-  const onChosen = useEffectEvent(() => {
-    if (!size) return;
-    const room = chosenId && step === "points" ? roomById(drawing, chosenId) : undefined;
-    if (room && (framing.current === "room" || (framing.current === "plan" && wholePlan(size).k < CLOSE_K))) {
-      framing.current = "room";
-      fly(fitView(growBox(boxOf(room.vertices), 0.35), size, insetsOf(size, bar)));
-    } else if ((nothing || step !== "points") && framing.current === "room") {
-      framing.current = "plan";
-      fly(wholePlan(size));
-    }
-  });
-  useEffect(() => onChosen(), [chosenId, nothing, step]);
+  const { size, view } = camera;
+  const scale = symbolScale(view.k, step === "result" ? "look" : "touch");
+  const symbolM = SYMBOL_M * scale;
 
   // La imagen que se calca llega un momento después que el dibujo.
   const loaded = below !== null;
-  const onLoaded = useEffectEvent(() => {
-    if (size && framing.current === "plan") fly(wholePlan(size));
-  });
+  const onLoaded = useEffectEvent(() => camera.refit());
   useEffect(() => {
     if (loaded) onLoaded();
   }, [loaded]);
 
-  // La barra de arriba no tapa el plano: si le cae encima, baja un poco.
-  const onBar = useEffectEvent(() => {
-    if (size && framing.current === "plan" && (!bar || (plan && toScreen(view, { x: 0, y: plan.minY }).y < 72))) fly(wholePlan(size));
-  });
-  useEffect(() => onBar(), [bar]);
-
   // --- Gestos ----------------------------------------------------------------
 
-  const scene: Scene = { drawing: state.history.present, view, step, selection, tool, magnet: magnetic && tracing && underlay ? underlay.magnet : null };
+  const scene: Scene = {
+    drawing: present,
+    view,
+    step,
+    selection,
+    tool,
+    magnet: magnetic && tracing && underlay ? underlay.magnet : null,
+    whole: size !== null && plan !== null && !present.underlay && isInView(view, plan, size, EDGES),
+  };
 
-  const settleView = (next: View): View => (size ? keepInSight(next, plan ?? BLANK, size) : next);
+  /** Deja puesta una puerta o un mecanismo, sin elegirlo: así se puede seguir poniendo. */
+  const settleFixture = (result: DragResult | null, fixture: Fixture, fresh: boolean) => {
+    if (!result) return say(missed(fixture), "bad");
+    dispatch({ type: "commit", drawing: result.drawing, ...(fresh ? { tool: null } : {}) });
+    if (fixture.type === "opening") say(`${OPENING_KINDS[fixture.kind].name}: puesta. Tócala para cambiarla.`);
+  };
+
+  /** Deja puesto lo que se ha dibujado o movido, a la vista, y avisa si pisa a otra. `before`: cómo estaba todo al empezar. */
+  const settle = (before: Scene, result: DragResult, select: Selection, fresh: boolean) => {
+    dispatch({ type: "commit", drawing: result.drawing, select, ...(fresh ? { tool: null } : {}) });
+    const box = selectionBox(result.drawing, result.selection);
+    // Si se veía todo lo dibujado, se sigue viendo todo aunque algo haya quedado más lejos.
+    if (box) camera.reveal(box, before.whole ? planBox(result.drawing) : null);
+    const room = result.selection?.type === "room" ? roomById(result.drawing, result.selection.id) : undefined;
+    if (!room) return;
+    const [under] = crowdedBy(room, result.drawing.rooms.filter((other) => other.id !== room.id));
+    if (under) say(`«${room.name}» y «${under.name}» se pisan. Separa una de las dos.`, "bad");
+    else if (isBlank(present)) say(FIRST_ROOM_HINT);
+  };
+
+  const begin = (base: Scene, target: Target, from: Vec, touch: boolean, fresh: boolean): Drag => {
+    const rest = target.type === "room" ? { ...base.drawing, rooms: base.drawing.rooms.filter((room) => room.id !== target.id) } : base.drawing;
+    const drag: Drag = { scene: base, target, from, at: from, touch, fresh, anchor: around(planBox(rest), below), over: true, result: null };
+    held.current = drag;
+    return drag;
+  };
+
+  /** Lleva lo que se arrastra a donde está el dedo. El papel puede haberse corrido desde que se cogió. */
+  const follow = (drag: Drag) => {
+    const next = drag.over ? dragTarget(drag.scene, drag.target, drag.from, toScreen(drag.scene.view, toWorld(camera.live(), drag.at)), drag.touch) : null;
+    // Si ahí no puede ir, se queda en el último sitio bueno; lo que viene de la fila, en la mano.
+    if (!next && drag.over && drag.target.type !== "put") return;
+    drag.result = next;
+    onDraft(next);
+  };
+
+  const drop = (keep: boolean): Selection => {
+    const drag = held.current;
+    held.current = null;
+    onDraft(null);
+    if (!drag?.over || !keep) return null;
+    const { target, result, touch, fresh } = drag;
+    if (target.type === "put") {
+      settleFixture(result, target.fixture, fresh);
+      return null;
+    }
+    if (!result) return null;
+    if (result.small) {
+      say("Arrastra en diagonal, de una esquina a la contraria.", "bad");
+      return null;
+    }
+    // Con el dedo y sin nada elegido, al soltar tampoco se elige: así no sube el panel ni se mueve el plano.
+    settle(drag.scene, result, touch && !fresh && !drag.scene.selection ? null : result.selection, fresh);
+    return result.selection;
+  };
+
+  // Cerca del borde, el papel se corre solo mientras se arrastra.
+  const onCreep = useEffectEvent((seconds: number) => {
+    const drag = held.current;
+    if (!drag?.anchor || !size) return;
+    const pull = edgePull(drag.at, drag.from, size, drag.touch);
+    if ((pull.x !== 0 || pull.y !== 0) && camera.creep(pull.x * seconds, pull.y * seconds, drag.anchor)) follow(drag);
+  });
+  const dragging = draft !== null;
+  useEffect(() => {
+    if (!dragging) return;
+    let last = 0;
+    let frame = requestAnimationFrame(function step(time) {
+      if (last > 0) onCreep(Math.min(0.05, (time - last) / 1000));
+      last = time;
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [dragging]);
+
+  /** Coge una pieza de la fila. La estancia va ya dibujada, con su centro en el dedo. */
+  const pickUp = (piece: Piece, at: Vec, touch: boolean): Drag => {
+    camera.hold();
+    const base = { ...scene, view: camera.live() };
+    if (piece.type !== "room") return begin(base, { type: "put", fixture: piece }, at, touch, true);
+    const added = roomAround(present, piece.kind, toWorld(base.view, at));
+    return begin({ ...base, drawing: added.drawing }, { type: "room", id: added.room.id }, at, touch, true);
+  };
+
+  useImperativeHandle(ref, () => ({
+    carry: (piece, pointer, touch) => {
+      const box = camera.rootRef.current?.getBoundingClientRect();
+      if (!size || !box) return false;
+      const at = { x: pointer.x - box.left, y: pointer.y - box.top - (touch ? LIFT_PX : 0) };
+      const drag = held.current ?? pickUp(piece, at, touch);
+      drag.at = at;
+      drag.over = at.x > 0 && at.y > 0 && at.x < size.width && at.y < size.height;
+      follow(drag);
+      return drag.result !== null;
+    },
+    letGo: (keep) => {
+      const placed = drop(keep);
+      camera.release();
+      return placed?.id ?? null;
+    },
+  }));
 
   const tap = (target: Target, at: Vec, touch: boolean) => {
-    const present = state.history.present;
     const p = toWorld(view, at);
     if (target.type === "underlay") return;
     if (target.type === "draw") {
-      // Un toque sin arrastrar la pone con su medida corriente alrededor del dedo.
-      const [width, height] = ROOM_KINDS[target.kind].size;
-      const half = { x: (width / 2) * view.k, y: (height / 2) * view.k };
-      const next = dragTarget(scene, target, { x: at.x - half.x, y: at.y - half.y }, { x: at.x + half.x, y: at.y + half.y }, touch);
-      if (next) dispatch({ type: "commit", drawing: next.drawing, select: next.selection, tool: null });
+      // Un toque sin arrastrar la pone con su medida corriente alrededor del dedo; al calcar, sus lados se van a las paredes de la imagen.
+      const added = roomAround(present, target.kind, p);
+      const box = boxOf(added.room.vertices);
+      const next = scene.magnet
+        ? dragTarget(scene, target, toScreen(view, { x: box.minX, y: box.minY }), toScreen(view, { x: box.maxX, y: box.maxY }), touch)
+        : dragTarget({ ...scene, drawing: added.drawing }, { type: "room", id: added.room.id }, at, at, touch);
+      if (next) settle(scene, next, next.selection, true);
       return;
     }
     if (target.type === "chip") {
       if (selection?.type === "room") onMeasure({ roomId: selection.id, edgeId: target.edgeId });
       return;
     }
-    if (tool?.type === "opening" && target.type !== "opening") {
-      const spot = openingSpot(present, tool.kind, p, reachOf(view, touch) * 1.4);
-      const added = spot && addOpening(present, tool.kind, spot.edge, spot.at, { reach: 10 / view.k });
-      if (added) {
-        dispatch({ type: "commit", drawing: added.drawing });
-        say(`${OPENING_KINDS[tool.kind].name}: puesta. Tócala para cambiarla.`);
-      } else say(OPENING_KINDS[tool.kind].outside ? "Ahí no cabe: toca una pared que dé fuera." : tool.kind === "open" ? "Toca el tabique entre dos estancias." : "Ahí no cabe: toca una pared con sitio.", "bad");
-      return;
-    }
-    if (tool?.type === "point" && target.type !== "point") {
-      const place = dropPoint(present, tool.block, p, reachOf(view, touch) * 1.4);
-      if (place) dispatch({ type: "commit", drawing: addPoint(present, tool.block, place).drawing });
-      else say("Toca dentro de una estancia, cerca de la pared.", "bad");
-      return;
-    }
+    if ((tool?.type === "opening" || tool?.type === "point") && target.type !== tool.type) return settleFixture(dragTarget(scene, { type: "put", fixture: tool }, at, at, touch), tool, false);
     const room = selection?.type === "room" ? roomById(present, selection.id) : undefined;
     if (tool?.type === "notch" && room) {
       const vertex = vertexUnder(room, view, at, 90) ?? (insidePolygon(room.vertices, p) ? vertexUnder(room, view, at, Infinity) : null);
@@ -254,6 +299,7 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
         onMeasure({ roomId: target.roomId, edgeId: target.edgeId });
         break;
       case "vertex":
+      case "put":
         break;
       case "empty":
         dispatch({ type: "select", selection: null });
@@ -269,57 +315,38 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
 
   const handlers = useEffectEvent(() => ({
     pick: (at: Vec, touch: boolean, element: Element | null): Target => {
-      land();
+      camera.hold();
+      // Con otro dedo se está trayendo algo de la fila.
+      if (held.current) return { type: "empty" };
       const chip = element?.closest<HTMLElement>("[data-chip]")?.dataset.chip;
       return chip ? { type: "chip", edgeId: chip } : pickTarget(scene, at, touch, symbolM);
     },
     grabs: (target: Target, touch: boolean) => target.type !== "chip" && grabs(scene, target, touch),
     onTap: tap,
     onDrag: (target: Target, from: Vec, at: Vec, touch: boolean) => {
-      started.current ??= scene;
-      const next = dragTarget(started.current, target, from, at, touch);
-      if (next) onDraft(next);
+      const drag = held.current ?? begin(scene, target, from, touch, target.type === "draw");
+      drag.at = at;
+      follow(drag);
     },
-    onDrop: (target: Target, keep: boolean) => {
-      started.current = null;
-      if (keep && draft) dispatch({ type: "commit", drawing: draft.drawing, select: draft.selection, ...(target.type === "draw" ? { tool: null } : {}) });
-      onDraft(null);
-    },
-    onPan: (dx: number, dy: number) => {
-      land();
-      framing.current = "free";
-      setView((current) => settleView(panBy(current, dx, dy)));
-    },
-    onZoom: (at: Vec, factor: number) => {
-      land();
-      framing.current = "free";
-      setView((current) => settleView(zoomAt(current, at, factor)));
-    },
+    onDrop: (_target: Target, keep: boolean) => void drop(keep),
+    onPan: camera.pan,
+    onZoom: camera.zoom,
+    onEnd: camera.release,
     onHover: setHover,
   }));
 
+  const { rootRef } = camera;
   useEffect(() => {
     const root = rootRef.current;
     return root ? watchGestures<Target>(root, () => handlers()) : undefined;
-  }, []);
-
-  const zoomBy = (factor: number) => {
-    if (!size) return;
-    framing.current = "free";
-    fly(settleView(zoomAt(view, { x: size.width / 2, y: size.height / 2 }, factor)));
-  };
-  const zoomOut = () => {
-    if (!size) return;
-    framing.current = "plan";
-    fly(wholePlan(size));
-  };
+  }, [rootRef]);
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || target?.matches("input, select, textarea") || document.querySelector("[aria-modal='true']")) return;
-    if (event.key === "+") zoomBy(KEY_ZOOM);
-    else if (event.key === "-") zoomBy(1 / KEY_ZOOM);
-    else if (event.key === "0") zoomOut();
+    if (event.key === "+") camera.zoomBy(KEY_ZOOM);
+    else if (event.key === "-") camera.zoomBy(1 / KEY_ZOOM);
+    else if (event.key === "0") camera.showAll();
   });
   useEffect(() => {
     const listen = (event: KeyboardEvent) => onKey(event);
@@ -330,7 +357,8 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
   // --- Lo que se enseña ------------------------------------------------------
 
   const hovered = hover && !draft ? pickTarget(scene, hover, false, symbolM) : null;
-  const ghost = hover && !draft ? ghostOf(state, view, hover, hovered) : null;
+  // Lo que se pondría al pulsar, para verlo antes con el ratón.
+  const ghost = hover && !draft && (tool?.type === "opening" || tool?.type === "point") && hovered?.type !== tool.type ? dragTarget(scene, { type: "put", fixture: tool }, hover, hover, false) : null;
   const chosenRoom = shownSelection?.type === "room" ? roomById(drawing, shownSelection.id) : undefined;
   const editing = step === "rooms" && chosenRoom !== undefined;
   const pickingShape = tool?.type === "notch" || tool?.type === "corners";
@@ -347,12 +375,14 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
     [drawing, symbolM, wiring],
   );
   const [ox, oy] = [-view.x * view.k, -view.y * view.k];
-  const peek = underlay !== null && drawing.underlay !== undefined && step !== "result";
-  const chips = size && editing && !pickingShape && tool?.type !== "pillar" ? chipsOf(drawing, chosenRoom, view, size, peek ? 4 : 3) : NO_CHIPS;
+  const lid = dragging ? READOUT : measuring ? MEASURE_BAR : null;
+  const chips = size && editing && !pickingShape && tool?.type !== "pillar" ? chipsOf(drawing, chosenRoom, view, size, controls, lid) : NO_CHIPS;
   // El nombre de la de al lado se aparta de la medida que le cae encima. Con este peso, si le tapa una sola cifra, no sale.
   const over = chips.map(({ x, y }): LabelObstacle => ({ at: { x: x - ox, y: y - oy }, half: { x: CHIP.width / 2, y: CHIP.height / 2 }, weight: 6 }));
   const grid = view.k >= 13 ? view.k : view.k * 5;
   const ruler = scaleBar(view.k);
+  // En el móvil el plano se acerca más al borde: si llega hasta la barra de escala, manda el plano.
+  const overRuler = size !== null && plan !== null && reachesRuler(view, plan, size);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[var(--stage)]">
@@ -389,14 +419,14 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
                 <WallsLayer drawing={drawing} over={image !== null} />
                 <FloorsLayer rooms={drawing.rooms} selected={chosenRoom?.id ?? null} over={image !== null} />
                 <OpeningsLayer drawing={drawing} selected={shownSelection?.type === "opening" ? shownSelection.id : null} />
-                {ghost?.opening ? <OpeningsLayer drawing={ghost.drawing} only={ghost.opening} ghost /> : null}
+                {ghost?.selection?.type === "opening" ? <OpeningsLayer drawing={ghost.drawing} only={ghost.selection.id} ghost /> : null}
               </g>
               <g transform={`translate(${ox} ${oy})`}>
                 <LabelsLayer rooms={drawing.rooms} k={view.k} areas={!wiring} avoid={symbols} radius={(symbolM * view.k) / 2} over={over.length > 0 ? over : undefined} />
               </g>
               <g transform={`translate(${ox} ${oy}) scale(${view.k})`}>
                 <PointsLayer drawing={drawing} scale={scale} selected={shownSelection?.type === "point" ? shownSelection.id : null} faint={step === "rooms" || step === "openings"} />
-                {ghost?.point ? <PointsLayer drawing={ghost.drawing} scale={scale} only={ghost.point} selected={ghost.point} /> : null}
+                {ghost?.selection?.type === "point" ? <PointsLayer drawing={ghost.drawing} scale={scale} only={ghost.selection.id} selected={ghost.selection.id} /> : null}
                 {draft?.guides.map((guide, index) => <Guide key={index} line={guide} />)}
               </g>
               {editing && !draft ? <Handles room={chosenRoom} view={view} measuring={measuring} corners={pickingShape} vertex={tool?.type === "corners" ? tool.vertex : null} /> : null}
@@ -408,25 +438,25 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
 
       {draft ? <Readout drawing={drawing} draft={draft} /> : null}
 
-      <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex items-end gap-2.5">
-        <div aria-hidden className={cn("ml-0.5 shrink-0 font-mono text-[0.6875rem] leading-none text-muted-foreground", note && "max-lg:hidden")}>
+      <div className={cn("pointer-events-none absolute inset-x-2.5 bottom-2.5 flex items-end gap-2.5", typing && "hidden")}>
+        <div aria-hidden className={cn("ml-0.5 shrink-0 font-mono text-[0.6875rem] leading-none text-muted-foreground", note && "max-lg:hidden", overRuler && "max-lg:invisible")}>
           {ruler.metres < 1 ? `${Math.round(ruler.metres * 100)} cm` : `${ruler.metres} m`}
           <div className="mt-1 h-1.5 border-x-[1.5px] border-b-[1.5px] border-foreground/70" style={{ width: ruler.pixels }} />
         </div>
         <div className="flex min-w-0 flex-1 lg:justify-center">{note}</div>
-        <div className="pointer-events-auto flex shrink-0 overflow-hidden rounded-control border-[1.5px] border-foreground bg-card lg:flex-col-reverse">
+        <div className={cn("pointer-events-auto flex shrink-0 flex-col-reverse overflow-hidden rounded-control border-[1.5px] border-foreground bg-card", dragging && "max-lg:invisible")}>
           {peek ? (
             <CanvasButton label={underlayShown ? "Ocultar el plano calcado" : "Ver el plano calcado"} onClick={() => onUnderlayShown(!underlayShown)}>
               {underlayShown ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
             </CanvasButton>
           ) : null}
-          <CanvasButton label="Ver el plano entero" onClick={zoomOut}>
+          <CanvasButton label="Ver el plano entero" onClick={camera.showAll}>
             <Maximize aria-hidden />
           </CanvasButton>
-          <CanvasButton label="Alejar" onClick={() => zoomBy(1 / KEY_ZOOM)}>
+          <CanvasButton label="Alejar" onClick={() => camera.zoomBy(1 / KEY_ZOOM)}>
             <Minus aria-hidden />
           </CanvasButton>
-          <CanvasButton label="Acercar" onClick={() => zoomBy(KEY_ZOOM)}>
+          <CanvasButton label="Acercar" onClick={() => camera.zoomBy(KEY_ZOOM)}>
             <Plus aria-hidden />
           </CanvasButton>
         </div>
@@ -439,6 +469,9 @@ const planBox = (drawing: PlanDrawing): Box | null => {
   const points = outlineOf(drawing).flatMap((loop) => loop.points);
   return points.length > 0 ? boxOf(points) : null;
 };
+
+/** Una caja que abarca las dos, si las hay. */
+const around = (a: Box | null, b: Box | null): Box | null => (a && b ? { minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) } : (a ?? b));
 
 const nearestAlong = (edge: Edge, p: Vec): number => Math.min(edge.length, Math.max(0, (p.x - edge.a.x) * edge.u.x + (p.y - edge.a.y) * edge.u.y));
 
@@ -458,7 +491,7 @@ function pillarAt(drawing: PlanDrawing, room: DrawnRoom, edgeId: string, p: Vec)
 
 function CanvasButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} onClick={onClick} className="inline-flex size-11 items-center justify-center border-border text-foreground transition-colors not-first:border-l hover:bg-muted active:bg-border lg:not-first:border-l-0 lg:not-last:border-t [&_svg]:size-5">
+    <button type="button" aria-label={label} title={label} onClick={onClick} className="inline-flex size-11 items-center justify-center border-border text-foreground transition-colors not-last:border-t hover:bg-muted active:bg-border [&_svg]:size-5">
       {children}
     </button>
   );
@@ -509,18 +542,17 @@ interface ChipSpot {
 }
 
 const CHIP = { width: 62, height: 28 };
+/** Lo que hay arriba en el centro, encima del plano, con su margen: la medida en vivo o el campo para escribirla. */
+const READOUT = { width: 232, height: 48 };
+const MEASURE_BAR = { width: 320, height: 72 };
 const NO_CHIPS: ChipSpot[] = [];
 
-/** Con los botones de acercar abajo a la derecha, en fila o (en pantallas anchas) en columna: lo que caiga debajo no se puede tocar. */
-function underControls(p: Vec, size: Size, buttons: number): boolean {
-  const [long, short] = [buttons * 44 + 16, 60];
-  const inside = (width: number, height: number): boolean => p.x + CHIP.width / 2 > size.width - width && p.y + CHIP.height / 2 > size.height - height;
-  return inside(long, short) || (size.width >= 650 && inside(short, long));
-}
-
 /** Dónde va la medida de cada pared: por dentro si la estancia es amplia y, si no, por fuera. En un rectángulo basta con dos. */
-function chipsOf(drawing: PlanDrawing, room: DrawnRoom, view: View, size: Size, buttons: number): ChipSpot[] {
-  const inView = (p: Vec): boolean => p.x > CHIP.width / 2 + 2 && p.x < size.width - CHIP.width / 2 - 2 && p.y > CHIP.height / 2 + 2 && p.y < size.height - CHIP.height / 2 - 2 && !underControls(p, size, buttons);
+function chipsOf(drawing: PlanDrawing, room: DrawnRoom, view: View, size: Size, controls: number, lid: Size | null): ChipSpot[] {
+  const [x, y] = [CHIP.width / 2, CHIP.height / 2];
+  const underLid = (p: Vec): boolean => lid !== null && p.y - y < lid.height && Math.abs(p.x - size.width / 2) < lid.width / 2 + x;
+  const inView = (p: Vec): boolean =>
+    p.x > x + 2 && p.x < size.width - x - 2 && p.y > y + 2 && p.y < size.height - y - 2 && !underControls({ x: p.x + x, y: p.y + y }, size, controls) && !underLid(p);
   const spots = edgesOf(room).flatMap((edge) => {
     if (edge.length * view.k < 22) return [];
     const half = Math.abs(edge.n.x) * (CHIP.width / 2) + Math.abs(edge.n.y) * (CHIP.height / 2);
@@ -591,27 +623,9 @@ function readoutOf(drawing: PlanDrawing, { selection }: DragResult): string | nu
   return edge && point.at !== undefined ? `A ${metres(Math.min(point.at, edge.length - point.at))} de la esquina` : room.name;
 }
 
-/** Lo que se pondría al pulsar, para verlo antes con el ratón. */
-function ghostOf(state: EditorState, view: View, at: Vec, hovered: Target | null): { drawing: PlanDrawing; opening?: string; point?: string } | null {
-  const drawing = state.history.present;
-  const p = toWorld(view, at);
-  if (state.tool?.type === "opening" && hovered?.type !== "opening") {
-    const spot = openingSpot(drawing, state.tool.kind, p, reachOf(view, false) * 1.4);
-    const added = spot && addOpening(drawing, state.tool.kind, spot.edge, spot.at, { reach: 10 / view.k });
-    return added ? { drawing: added.drawing, opening: added.opening.id } : null;
-  }
-  if (state.tool?.type === "point" && hovered?.type !== "point") {
-    const place = dropPoint(drawing, state.tool.block, p, reachOf(view, false) * 1.4);
-    if (!place) return null;
-    const added = addPoint(drawing, state.tool.block, place);
-    return { drawing: added.drawing, point: added.point.id };
-  }
-  return null;
-}
-
 function cursorOf({ tool, step, selection }: EditorState, hovered: Target | null, drawing: PlanDrawing, dragging: boolean): string {
   if (dragging) return "grabbing";
-  if (tool?.type === "room") return "crosshair";
+  if (hovered?.type === "draw") return "crosshair";
   if (tool?.type === "underlay") return "grab";
   if (!hovered) return tool ? "crosshair" : "grab";
   if (hovered.type === "chip") return "pointer";

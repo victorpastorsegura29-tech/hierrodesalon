@@ -6,32 +6,33 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState, type Dispatch } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { ArrowLeft, Check, DoorOpen, LayoutDashboard, LayoutGrid, Minus, Plus, Plug, Redo2, Undo2 } from "lucide-react";
+import { ArrowLeft, Check, DoorOpen, LayoutDashboard, LayoutGrid, Minus, MousePointer2, Plus, Plug, Pointer, Redo2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import type { LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { findLibraryBlock } from "@/lib/planos/bloques";
 import { checkDrawing } from "@/lib/planos/dibujo/comprobar";
 import type { Extra } from "@/lib/planos/dibujo/colocar";
-import { moveRoom, removeRoom, removeVertex } from "@/lib/planos/dibujo/estancias";
+import { addRoom, moveRoom, outlineForNew, removeRoom, removeVertex } from "@/lib/planos/dibujo/estancias";
 import { isBlank } from "@/lib/planos/dibujo/guardar";
 import { fitOpening, changeOpening, removeOpening } from "@/lib/planos/dibujo/huecos";
-import { OPENING_KINDS, ROOM_KINDS, roomById, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
+import { OPENING_KINDS, ROOM_KINDS, roomById, type DrawnRoomKind, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
 import { edgeById } from "@/lib/planos/dibujo/paredes";
 import { dropPoint, movePoint, removePoint, spotOf } from "@/lib/planos/dibujo/puntos";
 import { boxOf, type Box } from "@/lib/planos/dibujo/geometria";
 import { cn } from "@/lib/utils";
 import type { TracedImage } from "./calcar/calcar";
 import { useUnderlay } from "./calcar/usar-fondo";
-import { editorReducer, startEditor, type EditorAction, type EditorState, type Selection, type Step, type Tool } from "./estado";
-import { Canvas } from "./lienzo";
+import { editorReducer, FIRST_ROOM_HINT, startEditor, type EditorAction, type EditorState, type Selection, type Step, type Tool } from "./estado";
+import { Canvas, type CanvasHandle } from "./lienzo";
+import { useCarry } from "./llevar";
 import { OpeningsStep } from "./paso-huecos";
 import { PointsStep } from "./paso-instalacion";
-import { putEdgeLength, putRoom, RoomsStep } from "./paso-estancias";
+import { putEdgeLength, RoomsStep } from "./paso-estancias";
 import { ResultStep } from "./paso-resultado";
-import { IconButton, MeasureInput } from "./piezas";
-import { selectionBox, type DragResult } from "./tocar";
-import { useVisibleArea } from "./ventana";
+import { IconButton, MeasureInput, ROOM_ICONS } from "./piezas";
+import { FIRST_KIND, selectionBox, type DragResult } from "./tocar";
+import { useFieldInView, useVisibleArea } from "./ventana";
 
 const TraceWindow = dynamic(() => import("./calcar/calcar").then((module) => module.TraceWindow), { ssr: false });
 
@@ -46,6 +47,8 @@ export interface StepProps {
   say: (message: string, tone?: "ok" | "bad") => void;
   /** Trae una pieza a la vista. `drawing`: si acaba de cambiar. */
   show: (selection: Selection, drawing?: PlanDrawing) => void;
+  /** El lienzo, para llevarle lo que se coge de las filas de botones. */
+  canvas: () => CanvasHandle | null;
 }
 
 const STEPS: ReadonlyArray<{ id: Step; name: string; short: string; icon: typeof LayoutGrid }> = [
@@ -64,11 +67,13 @@ interface EditorProps {
 }
 
 export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
-  const [state, dispatch] = useReducer(editorReducer, initial, startEditor);
+  const [state, act] = useReducer(editorReducer, initial, startEditor);
   const [draft, setDraft] = useState<DragResult | null>(null);
   const [measuring, setMeasuring] = useState<{ roomId: string; edgeId: string } | null>(null);
   const [notice, setNotice] = useState<{ message: string; tone: "ok" | "bad"; nonce: number } | null>(null);
   const [focus, setFocus] = useState<{ box: Box | null; nonce: number }>({ box: null, nonce: 0 });
+  /** La estancia que se acaba de añadir: en el ordenador, lista para teclear su medida. */
+  const [fresh, setFresh] = useState<string | null>(null);
   /** Con un plano debajo, lo natural es trazar encima. */
   const [tracing, setTracing] = useState(initial.underlay !== undefined);
   const [extras, setExtras] = useState<ReadonlySet<Extra>>(new Set());
@@ -76,6 +81,7 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
   const [underlayShown, setUnderlayShown] = useState(true);
   const [magnetic, setMagnetic] = useState(true);
   const area = useVisibleArea();
+  const canvasRef = useRef<CanvasHandle>(null);
   const present = state.history.present;
   const drawing = draft?.drawing ?? present;
 
@@ -100,6 +106,11 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
   // --- Avisos y vista -----------------------------------------------------------
 
   const say = useCallback((message: string, tone: "ok" | "bad" = "ok") => setNotice((last) => ({ message, tone, nonce: (last?.nonce ?? 0) + 1 })), []);
+  // Un aviso habla de lo último que se ha hecho: con lo siguiente se quita, y no tapa el plano.
+  const dispatch = useCallback((action: EditorAction) => {
+    if (action.type !== "settle") setNotice(null);
+    act(action);
+  }, []);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(null), notice.tone === "bad" ? 5200 : 3800);
@@ -116,9 +127,18 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
 
   const goTo = (step: Step, selection: Selection = null) => {
     setMeasuring(null);
-    setNotice(null);
     dispatch({ type: "step", step, selection });
     if (selection) show(selection);
+  };
+
+  /** Pone una estancia con su medida corriente, pegada a la elegida si la hay. */
+  const putRoom = (kind: DrawnRoomKind) => {
+    const added = addRoom(present, kind, outlineForNew(present, kind, state.selection?.type === "room" ? state.selection.id : undefined));
+    const selection: Selection = { type: "room", id: added.room.id };
+    dispatch({ type: "commit", drawing: added.drawing, select: selection, tool: null });
+    show(selection, added.drawing);
+    setFresh(added.room.id);
+    if (present.rooms.length === 0) say(FIRST_ROOM_HINT);
   };
 
   const { loaded: underlay, missing: underlayMissing } = useUnderlay(present.underlay);
@@ -158,7 +178,8 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
     if (event.defaultPrevented || document.querySelector("[aria-modal='true']")) return;
     const writing = target?.matches("input, select, textarea") ?? false;
     const command = event.ctrlKey || event.metaKey;
-    if (command && !writing && (event.key.toLowerCase() === "z" || event.key.toLowerCase() === "y")) {
+    // En una medida que aún no se ha tocado no hay nada escrito que deshacer: se deshace lo del plano.
+    if (command && (!writing || target?.dataset.untouched) && (event.key.toLowerCase() === "z" || event.key.toLowerCase() === "y")) {
       event.preventDefault();
       dispatch({ type: event.shiftKey || event.key.toLowerCase() === "y" ? "redo" : "undo" });
       return;
@@ -215,12 +236,14 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
   useEffect(() => {
     panelRef.current?.scrollTo({ top: 0 });
   }, [shown]);
+  useFieldInView(panelRef, area);
 
-  const stepProps: StepProps = { drawing, state, dispatch, say, show };
+  const canvas = () => canvasRef.current;
+  const stepProps: StepProps = { drawing, state, dispatch, say, show, canvas };
 
   return createPortal(
     <div ref={rootRef} role="dialog" aria-label={`Editor del plano ${present.name}`} tabIndex={-1} className="fixed inset-x-0 z-50 flex flex-col bg-background text-foreground outline-none" style={{ top: area.top, height: area.height || "100dvh" }}>
-      <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border bg-background px-1.5 lg:gap-3 lg:px-3">
+      <header className={cn("flex h-14 shrink-0 items-center gap-1 border-b border-border bg-background px-1.5 lg:gap-3 lg:px-3 sideways:h-12", area.keyboard && "sideways:not-focus-within:hidden")}>
         <IconButton
           label="Salir a mis planos"
           onClick={() => {
@@ -246,17 +269,18 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
             {problem === "lleno" ? "Sin sitio para guardar" : problem ? "Este navegador no deja guardar" : present === saved ? "Guardado en este dispositivo" : "Guardando…"}
           </span>
         </div>
-        <nav aria-label="Pasos" className="hidden flex-1 justify-center gap-1 lg:flex">
+        <nav aria-label="Pasos" className="hidden flex-1 justify-center gap-1 lg:flex sideways:flex sideways:flex-none">
           {STEPS.map((step, index) => (
             <button
               key={step.id}
               type="button"
               aria-current={step.id === state.step ? "step" : undefined}
               onClick={() => goTo(step.id)}
-              className={cn("inline-flex min-h-11 items-center gap-2 rounded-control px-3.5 text-sm font-semibold transition-colors", step.id === state.step ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}
+              className={cn("inline-flex min-h-11 items-center gap-2 rounded-control px-3.5 text-sm font-semibold transition-colors sideways:px-2.5", step.id === state.step ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}
             >
-              <span className="font-mono text-xs opacity-70">{index + 1}</span>
-              {step.name}
+              <span className="font-mono text-xs opacity-70 sideways:hidden">{index + 1}</span>
+              <span className="sideways:hidden">{step.name}</span>
+              <span className="hidden sideways:inline">{step.short}</span>
             </button>
           ))}
         </nav>
@@ -270,9 +294,10 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <div className="relative min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row sideways:flex-row">
+        <div className="relative min-h-0 min-w-0 flex-1">
           <Canvas
+            ref={canvasRef}
             state={state}
             dispatch={dispatch}
             draft={draft}
@@ -293,15 +318,10 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
                 </p>
               ) : null
             }
+            typing={area.keyboard}
           />
-          {state.step === "rooms" && isBlank(present) && !tracing ? (
-            <FirstRoom
-              onAdd={() => {
-                const added = putRoom(present, "living");
-                dispatch({ type: "commit", drawing: added.drawing, select: added.selection, tool: null });
-                show(added.selection, added.drawing);
-              }}
-            />
+          {state.step === "rooms" && isBlank(present) && !state.tool ? (
+            <FirstRoom canvas={canvas} hidden={draft !== null} onAdd={() => putRoom(FIRST_KIND)} onPut={setFresh} />
           ) : null}
           <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center p-2.5">
             {draft ? null : measured && measuredEdge ? (
@@ -322,15 +342,24 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
           </div>
         </div>
 
-        <aside ref={panelRef} aria-label={STEPS.find((step) => step.id === state.step)?.name} className={cn("shrink-0 overflow-y-auto overscroll-contain border-border bg-background px-4 pt-2 pb-4 max-lg:border-t lg:w-[23rem] lg:border-l lg:pt-3", area.keyboard ? "max-lg:max-h-[58%]" : "max-lg:max-h-[46%]")}>
-          {state.step === "rooms" ? <RoomsStep {...stepProps} tracing={tracing} onTracing={setTracing} underlay={{ missing: underlayMissing, magnetic, onMagnetic: setMagnetic, onChoose: () => setUnderlayWindow({ mode: "choose", file: null }), onMeasure: () => setUnderlayWindow({ mode: "measure", file: null }) }} /> : null}
+        <aside
+          ref={panelRef}
+          aria-label={STEPS.find((step) => step.id === state.step)?.name}
+          data-typing={area.keyboard || undefined}
+          className={cn(
+            "shrink-0 overflow-y-auto overscroll-contain border-border bg-background px-4 pt-2 pb-4 max-lg:border-t lg:w-[23rem] lg:border-l lg:pt-3 sideways:w-72 sideways:border-t-0 sideways:border-l",
+            // Con el teclado fuera casi no queda sitio: el panel solo está si se escribe en él; si se escribe en el plano, el plano se queda con todo.
+            area.keyboard ? "max-lg:max-h-[min(56%,8.75rem)] max-lg:not-focus-within:hidden sideways:max-h-none" : "max-lg:max-h-[max(42%,13.25rem)] sideways:max-h-none",
+          )}
+        >
+          {state.step === "rooms" ? <RoomsStep {...stepProps} fresh={fresh} onFresh={setFresh} onAdd={putRoom} tracing={tracing} onTracing={setTracing} underlay={{ missing: underlayMissing, magnetic, onMagnetic: setMagnetic, onChoose: () => setUnderlayWindow({ mode: "choose", file: null }), onMeasure: () => setUnderlayWindow({ mode: "measure", file: null }) }} /> : null}
           {state.step === "openings" ? <OpeningsStep {...stepProps} /> : null}
           {state.step === "points" ? <PointsStep {...stepProps} extras={extras} onExtras={setExtras} /> : null}
           {state.step === "result" ? <ResultStep {...stepProps} issues={issues} onGo={goTo} onFlush={flush} /> : null}
         </aside>
       </div>
 
-      <nav aria-label="Pasos" className={cn("grid shrink-0 grid-cols-4 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] lg:hidden", area.keyboard && "hidden")}>
+      <nav aria-label="Pasos" className={cn("grid shrink-0 grid-cols-4 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] lg:hidden sideways:hidden", area.keyboard && "hidden")}>
         {STEPS.map((step) => {
           const Icon = step.icon;
           const active = step.id === state.step;
@@ -350,19 +379,30 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
   );
 }
 
-/** Con el papel en blanco, por dónde se empieza. */
-function FirstRoom({ onAdd }: { onAdd: () => void }) {
+/**
+ * Con el papel en blanco, por dónde se empieza: el salón de un toque, o dibujado
+ * con el dedo. Todo lo que no es el botón es papel. `hidden`: ya se está dibujando.
+ * Los márgenes son los del lienzo: el salón sale justo ahí.
+ */
+function FirstRoom({ canvas, hidden, onAdd, onPut }: { canvas: () => CanvasHandle | null; hidden: boolean; onAdd: () => void; onPut: (id: string) => void }) {
+  const { root, gripOf, tag } = useCarry({ canvas, onPut });
+  const Icon = ROOM_ICONS[FIRST_KIND];
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4 max-lg:pb-14">
-      <div className="flex w-64 flex-col items-center gap-3 rounded-thumb border-[1.5px] border-dashed border-foreground/50 px-4 py-7 text-center">
-        <Button variant="accent" onClick={onAdd} className="pointer-events-auto">
+    <div ref={root} className={cn("pointer-events-none absolute inset-0 flex items-center justify-center pr-15 pl-4.5 lg:pr-18 lg:pl-11", hidden && "invisible")}>
+      <div className="relative flex w-64 flex-col items-center gap-3 px-4 py-7 text-center">
+        <span aria-hidden className="draw-corner absolute top-0 left-0 rounded-thumb border-[1.5px] border-dashed border-foreground/50 text-foreground">
+          <Pointer className="absolute -right-4 -bottom-5 size-6 fill-background pointer-fine:hidden" />
+          <MousePointer2 className="absolute -right-4 -bottom-4 hidden size-5 fill-background pointer-fine:block" />
+        </span>
+        <Button variant="accent" onClick={onAdd} {...gripOf({ piece: { type: "room", kind: FIRST_KIND }, label: ROOM_KINDS[FIRST_KIND].name, icon: <Icon aria-hidden /> })} className={cn("relative touch-none select-none", !hidden && "pointer-events-auto")}>
           <Plus aria-hidden />
           Poner el salón
         </Button>
-        <p className="text-sm leading-snug text-muted-foreground">
-          Sale con una medida corriente y le pones la suya. O elige otra estancia <span className="lg:hidden">aquí abajo</span>
-          <span className="hidden lg:inline">en el panel</span>.
+        <p className="relative text-sm leading-snug text-muted-foreground">
+          O dibújalo: arrastra <span className="pointer-fine:hidden">el dedo</span>
+          <span className="hidden pointer-fine:inline">con el ratón</span> de una esquina a la contraria.
         </p>
+        {tag}
       </div>
     </div>
   );

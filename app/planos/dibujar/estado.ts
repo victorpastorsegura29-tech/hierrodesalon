@@ -9,18 +9,24 @@ export type Step = "rooms" | "openings" | "points" | "result";
 /** Lo elegido en el plano. */
 export type Selection = { type: "room" | "opening" | "point"; id: string } | null;
 
+/** Lo que va en una pared o en el techo. */
+export type Fixture = { type: "opening"; kind: DrawnOpeningKind } | { type: "point"; block: string };
+/** Lo que se pone en el plano desde las filas de botones. */
+export type Piece = { type: "room"; kind: DrawnRoomKind } | Fixture;
+
 /** Lo que se hace al tocar o arrastrar sobre el plano. */
 export type Tool =
-  /** Dibujar una estancia de esquina a esquina. */
-  | { type: "room"; kind: DrawnRoomKind }
-  | { type: "opening"; kind: DrawnOpeningKind }
-  | { type: "point"; block: string }
+  /** Dibujar una estancia de esquina a esquina, o ir tocando dónde va cada puerta o mecanismo. */
+  | Piece
   /** Quitarle una esquina a la estancia elegida, sacarle un pilar o mover sus esquinas. */
   | { type: "notch" }
   | { type: "pillar" }
   | { type: "corners"; vertex: string | null }
   /** Mover la imagen que se calca. */
   | { type: "underlay" };
+
+/** Lo que toca hacer con la primera estancia recién puesta. */
+export const FIRST_ROOM_HINT = "Toca una medida para poner la tuya.";
 
 export interface EditorState {
   history: History;

@@ -22,12 +22,16 @@ export interface GestureHandlers<T> {
   onPan: (dx: number, dy: number) => void;
   /** Acercar `factor` veces con ese punto quieto. */
   onZoom: (at: Vec, factor: number) => void;
+  /** Ya no queda ningún dedo en el lienzo. */
+  onEnd?: () => void;
   /** El ratón pasa por encima sin pulsar; `null` al salir. */
   onHover: (at: Vec | null) => void;
 }
 
 /** Lo que se puede mover un dedo o el ratón y que siga siendo un toque, en píxeles. */
 const TAP_SLOP = { touch: 9, mouse: 4 };
+/** Desde esta franja de cada lado de la pantalla, deslizar es cambiar de página en el iPhone. */
+const SWIPE_EDGE_PX = 24;
 
 type Mode = "idle" | "wait" | "drag" | "pan" | "pinch";
 
@@ -120,18 +124,17 @@ export function watchGestures<T>(root: HTMLElement, handlers: () => GestureHandl
     if (!pointers.has(event.pointerId)) return;
     flush();
     pointers.delete(event.pointerId);
-    if (mode === "pinch") {
-      // Queda un dedo: sigue moviendo el plano, y al levantarlo no cuenta como toque.
-      const [left] = [...pointers.values()];
-      if (left) [mode, last] = ["pan", left];
-      else mode = "idle";
+    const [left] = [...pointers.values()];
+    if (left) {
+      // Queda un dedo del pellizco: sigue moviendo el plano, y al levantarlo no cuenta como toque.
+      if (mode === "pinch") [mode, last] = ["pan", left];
       return;
     }
-    if (pointers.size > 0) return;
     const [done, piece] = [mode, target as T];
     [mode, target] = ["idle", null];
     if (done === "drag") handlers().onDrop(piece, keep);
     else if (done === "wait" && keep) handlers().onTap(piece, start, touch);
+    handlers().onEnd?.();
   };
   const up = (event: PointerEvent) => lift(event, true);
   const cancel = (event: PointerEvent) => lift(event, false);
@@ -148,6 +151,12 @@ export function watchGestures<T>(root: HTMLElement, handlers: () => GestureHandl
     later(() => handlers().onHover(null));
   };
   const stop = (event: Event) => event.preventDefault();
+  // Una estancia pegada al borde se arrastra sin salirse del editor. Los botones (las medidas) necesitan su clic.
+  const stay = (event: TouchEvent) => {
+    const { clientX } = event.changedTouches[0];
+    const edge = clientX < SWIPE_EDGE_PX || clientX > window.innerWidth - SWIPE_EDGE_PX;
+    if (edge && event.cancelable && !(event.target instanceof Element && event.target.closest("button"))) event.preventDefault();
+  };
 
   root.addEventListener("pointerdown", down);
   root.addEventListener("pointermove", move);
@@ -155,6 +164,7 @@ export function watchGestures<T>(root: HTMLElement, handlers: () => GestureHandl
   root.addEventListener("pointercancel", cancel);
   root.addEventListener("pointerleave", leave);
   root.addEventListener("wheel", wheel, { passive: false });
+  root.addEventListener("touchstart", stay, { passive: false });
   // Safari del iPhone amplía la página entera con el pellizco si no se le dice que no.
   root.addEventListener("gesturestart", stop);
   root.addEventListener("contextmenu", stop);
@@ -166,6 +176,7 @@ export function watchGestures<T>(root: HTMLElement, handlers: () => GestureHandl
     root.removeEventListener("pointercancel", cancel);
     root.removeEventListener("pointerleave", leave);
     root.removeEventListener("wheel", wheel);
+    root.removeEventListener("touchstart", stay);
     root.removeEventListener("gesturestart", stop);
     root.removeEventListener("contextmenu", stop);
   };

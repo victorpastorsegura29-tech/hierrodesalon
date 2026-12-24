@@ -51,6 +51,9 @@ export const MIN_ROOM_M = 0.4;
 // Crear
 // ---------------------------------------------------------------------------
 
+/** Centro del papel en blanco: ahí sale la primera estancia. Es el del salón de medida corriente con su esquina en el origen. */
+export const SHEET_CENTRE: Vec = { x: ROOM_KINDS.living.size[0] / 2, y: ROOM_KINDS.living.size[1] / 2 };
+
 /** Rectángulo de `width` × `height` con su esquina de arriba a la izquierda en (x, y). */
 export function rectangleOutline(x: number, y: number, width: number, height: number): Vec[] {
   return [
@@ -82,7 +85,12 @@ const TOUCH_M = 0.8;
  * derecha de todo. `score`: cuanto menos, mejor.
  */
 function bestSpot(drawing: PlanDrawing, kind: DrawnRoomKind, width: number, height: number, nextTo?: string): Vec & { score: number } {
-  if (drawing.rooms.length === 0) return { x: 0, y: 0, score: 0 };
+  if (drawing.rooms.length === 0) {
+    // La primera, en el centro del papel; si se calca una imagen, en el de la imagen.
+    const { underlay } = drawing;
+    const centre = underlay ? { x: underlay.x + (underlay.width * underlay.metersPerPixel) / 2, y: underlay.y + (underlay.height * underlay.metersPerPixel) / 2 } : SHEET_CENTRE;
+    return { x: toMm(centre.x - width / 2), y: toMm(centre.y - height / 2), score: 0 };
+  }
   const items = drawing.rooms.map((room) => ({ room, box: boxOf(room.vertices), wall: wallBetween(drawing, kind, room.kind) }));
   const chosen = items.find((item) => item.room.id === nextTo);
   const order = [...(chosen ? [chosen] : []), ...[...items].reverse().filter((item) => item !== chosen)];
@@ -127,7 +135,8 @@ function bestSpot(drawing: PlanDrawing, kind: DrawnRoomKind, width: number, heig
       ...along("y", height).map((y) => ({ x: box.minX - wall - width, y })),
       ...along("x", width).map((x) => ({ x, y: box.minY - wall - height })),
     ];
-    const ranked = spots.map((spot) => ({ ...spot, score: spread(spot) - SHARED_WEIGHT * shared(spot) })).sort((a, b) => a.score - b.score);
+    // Entre sitios igual de buenos, el primero de la lista: sin redondear lo decidirían los decimales que arrastra la cuenta.
+    const ranked = spots.map((spot) => ({ ...spot, score: toMm(spread(spot) - SHARED_WEIGHT * shared(spot)) })).sort((a, b) => a.score - b.score);
     const best = ranked.find(free);
     if (best) return { x: toMm(best.x), y: toMm(best.y), score: best.score };
   }

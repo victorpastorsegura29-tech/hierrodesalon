@@ -1,20 +1,22 @@
 "use client";
 
-// Paso 1: las estancias. Se añaden de un toque, se les da su medida y se
-// arrastran a su sitio; los muros salen solos.
+// Paso 1: las estancias. Se añaden de un toque o llevándolas al plano, se les da
+// su medida y se arrastran a su sitio; los muros salen solos.
 
 import { useState } from "react";
 import { ChevronDown, Copy, FlipHorizontal2, ImageUp, MoveHorizontal, MoveVertical, RotateCw, Spline, Square, SquareDashedMousePointer, Trash2, X } from "lucide-react";
 import { formatNumber } from "@/lib/formato";
-import { addRoom, duplicateRoom, isRectangle, mirrorRoom, outlineForNew, removeRoom, renameRoom, roomArea, roomSize, rotateRoom, setEdgeLength, setRoomKind, squareRoom } from "@/lib/planos/dibujo/estancias";
+import { duplicateRoom, isRectangle, mirrorRoom, removeRoom, renameRoom, roomArea, roomSize, rotateRoom, setEdgeLength, setRoomKind, squareRoom } from "@/lib/planos/dibujo/estancias";
 import { perimeterOf } from "@/lib/planos/dibujo/geometria";
 import { INNER_WALL_OPTIONS, MAX_ROOMS, MAX_SIDE_M, OUTER_WALL_OPTIONS, ROOM_KIND_ORDER, ROOM_KINDS, roomById, type DrawnRoom, type DrawnRoomKind, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
 import { edgesOf } from "@/lib/planos/dibujo/paredes";
 import { cn } from "@/lib/utils";
 import { UnderlayPanel, type UnderlayControls } from "./calcar/panel-fondo";
 import type { StepProps } from "./editor";
+import { useCarry } from "./llevar";
 import { ActionButton, Choice, IconButton, MeasureInput, Palette, PaletteButton, PanelHeading, QuickPick, ROOM_ICONS, TextInput } from "./piezas";
 import { usefulArea } from "./resumen";
+import { FIRST_KIND } from "./tocar";
 
 /** Pone una pared a su medida; si no se puede, dice por qué. */
 export function putEdgeLength(drawing: PlanDrawing, roomId: string, edgeId: string, wanted: number): { drawing: PlanDrawing } | { problem: string } {
@@ -23,25 +25,29 @@ export function putEdgeLength(drawing: PlanDrawing, roomId: string, edgeId: stri
   return next ? { drawing: next } : { problem: "Con esa medida la estancia no cierra bien." };
 }
 
-/** Pone una estancia con su medida corriente, pegada a la elegida si la hay. */
-export function putRoom(drawing: PlanDrawing, kind: DrawnRoomKind, beside?: string) {
-  const added = addRoom(drawing, kind, outlineForNew(drawing, kind, beside));
-  return { drawing: added.drawing, selection: { type: "room" as const, id: added.room.id } };
+interface PaletteProps {
+  /** Pone una con su medida corriente. */
+  onAdd: (kind: DrawnRoomKind) => void;
+  /** Se dibujan arrastrando: elegir una estancia de la fila la deja en la mano. */
+  tracing: boolean;
+  onTracing: (tracing: boolean) => void;
+  /** La que se acaba de poner, lista para escribir su medida. */
+  onFresh: (id: string) => void;
 }
 
-export function RoomsStep(props: StepProps & { tracing: boolean; onTracing: (tracing: boolean) => void; underlay: UnderlayControls }) {
-  const { drawing, state, dispatch, underlay } = props;
-  /** La que se acaba de añadir: en el ordenador, lista para teclear su medida. */
-  const [fresh, setFresh] = useState<string | null>(null);
+export function RoomsStep(props: StepProps & PaletteProps & { fresh: string | null; underlay: UnderlayControls }) {
+  const { drawing, state, dispatch, fresh, underlay } = props;
   const room = state.selection?.type === "room" ? roomById(drawing, state.selection.id) : undefined;
+  // Mientras se arrastra la primera, el panel no cambia: si encogiera, el lienzo se movería debajo del dedo.
+  const started = state.history.present.rooms.length > 0;
   return (
     <div className="flex flex-col gap-4">
-      <RoomPalette {...props} onAdded={setFresh} />
+      <RoomPalette {...props} />
       {room ? (
         <RoomPanel key={room.id} {...props} room={room} fresh={room.id === fresh} />
       ) : (
         <>
-          {drawing.rooms.length > 0 ? <RoomsSummary {...props} onUnderlay={underlay.onChoose} /> : drawing.underlay ? <TraceHint /> : <BlankHint onUnderlay={underlay.onChoose} />}
+          {started ? <RoomsSummary {...props} onUnderlay={underlay.onChoose} /> : drawing.underlay ? <TraceHint /> : <BlankHint onUnderlay={underlay.onChoose} />}
           <UnderlayPanel state={state} dispatch={dispatch} controls={underlay} />
         </>
       )}
@@ -49,18 +55,16 @@ export function RoomsStep(props: StepProps & { tracing: boolean; onTracing: (tra
   );
 }
 
-function RoomPalette({ state, dispatch, say, show, tracing, onTracing, onAdded }: StepProps & { tracing: boolean; onTracing: (tracing: boolean) => void; onAdded: (id: string) => void }) {
-  const drawing = state.history.present;
-  const add = (kind: DrawnRoomKind) => {
-    if (drawing.rooms.length >= MAX_ROOMS) return say(`Hasta ${MAX_ROOMS} estancias por plano.`, "bad");
-    if (tracing) return dispatch({ type: "tool", tool: state.tool?.type === "room" && state.tool.kind === kind ? null : { type: "room", kind } });
-    const added = putRoom(drawing, kind, state.selection?.type === "room" ? state.selection.id : undefined);
-    dispatch({ type: "commit", drawing: added.drawing, select: added.selection, tool: null });
-    show(added.selection, added.drawing);
-    onAdded(added.selection.id);
+function RoomPalette({ state, dispatch, say, canvas, onAdd, tracing, onTracing, onFresh }: StepProps & PaletteProps) {
+  const { rooms } = state.history.present;
+  const ready = (): boolean => {
+    if (rooms.length < MAX_ROOMS) return true;
+    say(`Hasta ${MAX_ROOMS} estancias por plano.`, "bad");
+    return false;
   };
+  const { root, gripOf, tag } = useCarry({ canvas, ready, onPut: onFresh });
   return (
-    <Palette label="Añadir una estancia">
+    <Palette ref={root} label="Añadir una estancia">
       <PaletteButton
         mode
         label="Trazar"
@@ -69,14 +73,31 @@ function RoomPalette({ state, dispatch, say, show, tracing, onTracing, onAdded }
         pressed={tracing}
         onClick={() => {
           onTracing(!tracing);
-          if (state.tool?.type === "room") dispatch({ type: "tool", tool: null });
-          if (!tracing) say("Elige qué estancia es y arrastra de esquina a esquina sobre el plano.");
+          // Se empieza ya con una en la mano; si era otra, se elige en la fila.
+          if (!tracing) dispatch({ type: "tool", tool: { type: "room", kind: rooms.length === 0 ? FIRST_KIND : "bedroom" } });
+          else if (state.tool?.type === "room") dispatch({ type: "tool", tool: null });
         }}
       />
       {ROOM_KIND_ORDER.map((kind) => {
         const Icon = ROOM_ICONS[kind];
-        return <PaletteButton key={kind} label={ROOM_KINDS[kind].name} icon={<Icon aria-hidden />} pressed={tracing ? state.tool?.type === "room" && state.tool.kind === kind : undefined} onClick={() => add(kind)} />;
+        const load = { piece: { type: "room", kind } as const, label: ROOM_KINDS[kind].name, icon: <Icon aria-hidden /> };
+        const inHand = state.tool?.type === "room" && state.tool.kind === kind;
+        return (
+          <PaletteButton
+            key={kind}
+            label={load.label}
+            icon={load.icon}
+            pressed={tracing ? inHand : undefined}
+            grip={gripOf(load)}
+            onClick={() => {
+              if (!ready()) return;
+              if (tracing) dispatch({ type: "tool", tool: inHand ? null : load.piece });
+              else onAdd(kind);
+            }}
+          />
+        );
       })}
+      {tag}
     </Palette>
   );
 }
@@ -85,9 +106,9 @@ function BlankHint({ onUnderlay }: { onUnderlay: () => void }) {
   return (
     <div className="flex flex-col gap-3 text-sm leading-relaxed text-muted-foreground">
       <p>
-        Empieza por la estancia más grande, casi siempre el salón. Ponle la medida que da el medidor, de pared a pared, y ve pegando las demás: <strong className="font-semibold text-foreground">los muros salen solos</strong>.
+        Empieza por la más grande: tócala o arrástrala al plano, ponle su medida por dentro y ve pegando las demás. <strong className="font-semibold text-foreground">Los muros salen solos.</strong>
       </p>
-      <button type="button" onClick={onUnderlay} className="inline-flex min-h-12 items-center justify-center gap-2 self-start rounded-control border-[1.5px] border-foreground bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted">
+      <button type="button" onClick={onUnderlay} className="inline-flex min-h-12 items-center justify-center gap-2 self-start rounded-control border-[1.5px] border-foreground bg-card px-3.5 text-sm font-semibold text-foreground hover:bg-muted">
         <ImageUp aria-hidden className="size-4.5" />
         Calcar una foto o un escaneo
       </button>
@@ -160,7 +181,7 @@ function RoomPanel({ room, fresh, state, dispatch, say, show }: StepProps & { ro
         <Choice label="Qué es" value={room.kind} options={roomKindOptions} onChange={(kind) => dispatch({ type: "commit", drawing: setRoomKind(drawing, room.id, kind as DrawnRoomKind) })} />
       </div>
 
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-4 gap-2 sideways:grid-cols-3">
         <ActionButton label="Girar" icon={<RotateCw aria-hidden />} onClick={() => change(rotateRoom(drawing, room.id), "")} />
         <ActionButton label="Espejo" icon={<FlipHorizontal2 aria-hidden />} onClick={() => change(mirrorRoom(drawing, room.id), "")} />
         <ActionButton

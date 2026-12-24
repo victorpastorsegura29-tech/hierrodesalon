@@ -1,15 +1,16 @@
 // Qué se toca y qué pasa al arrastrarlo. Todo se mide en píxeles de pantalla:
 // un dedo es igual de gordo con el plano lejos que cerca.
 
-import { boxOf, distance, dot, insidePolygon, nearestOn, sub, type Box, type Line, type Vec } from "@/lib/planos/dibujo/geometria";
+import { boxOf, distance, dot, growBox, insidePolygon, nearestOn, sub, type Box, type Line, type Vec } from "@/lib/planos/dibujo/geometria";
 import type { Magnet } from "@/lib/planos/calco/iman";
 import { snapBox, snapEdge, snapRoom, snapVertex } from "@/lib/planos/dibujo/encajar";
 import { addRoom, MIN_ROOM_M, moveRoom, moveVertex, pushLimit, rectangleOutline } from "@/lib/planos/dibujo/estancias";
-import { changeOpening, edgeNear, fitOpening, freeSpans, placeOf, placedOpenings } from "@/lib/planos/dibujo/huecos";
-import { roomById, type DrawnOpeningKind, type DrawnRoom, type DrawnRoomKind, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
+import { addOpening, changeOpening, edgeNear, fitOpening, freeSpans, placeOf, placedOpenings } from "@/lib/planos/dibujo/huecos";
+import { isBlank } from "@/lib/planos/dibujo/guardar";
+import { outerWallOf, ROOM_KINDS, roomById, type DrawnOpeningKind, type DrawnRoom, type DrawnRoomKind, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
 import { edgeById, edgesOf, type Edge } from "@/lib/planos/dibujo/paredes";
-import { dropPoint, movePoint, roomUnder, spotOf } from "@/lib/planos/dibujo/puntos";
-import type { Selection, Step, Tool } from "./estado";
+import { addPoint, dropPoint, movePoint, roomUnder, spotOf } from "@/lib/planos/dibujo/puntos";
+import type { Fixture, Selection, Step, Tool } from "./estado";
 import { toScreen, toWorld, type View } from "./vista";
 
 export type Target =
@@ -21,8 +22,10 @@ export type Target =
   | { type: "room"; id: string }
   | { type: "opening"; id: string }
   | { type: "point"; id: string }
-  /** Con una estancia por dibujar en la mano, todo el lienzo es papel. */
+  /** Con una estancia por dibujar en la mano, o sin ninguna puesta, todo el lienzo es papel. */
   | { type: "draw"; kind: DrawnRoomKind }
+  /** Una puerta o un mecanismo que se está poniendo: va en la pared o en la estancia que tenga más cerca. */
+  | { type: "put"; fixture: Fixture }
   /** La imagen que se calca, cuando se está moviendo. */
   | { type: "underlay" }
   | { type: "empty" };
@@ -35,7 +38,12 @@ export interface Scene {
   tool: Tool | null;
   /** Paredes del plano que se calca, si hay uno a la vista. */
   magnet: Magnet | null;
+  /** El plano se ve entero: no hace falta desplazarlo, así que el dedo coge la estancia que toca. */
+  whole: boolean;
 }
+
+/** Por la que se empieza en un papel en blanco. */
+export const FIRST_KIND: DrawnRoomKind = "living";
 
 /** Radio con el que se acierta, en píxeles. */
 const REACH_PX = { touch: 24, mouse: 11 };
@@ -43,6 +51,8 @@ const REACH_PX = { touch: 24, mouse: 11 };
 const SNAP_PX = { touch: 11, mouse: 8 };
 /** Con las paredes, el dedo entra menos hacia dentro (ahí se mueve la estancia) que hacia fuera. */
 const WALL_INSIDE_PX = { touch: 13, mouse: 7 };
+/** Y en una estancia que se ve pequeña, menos aún: siempre queda sitio en medio para cogerla. */
+const WALL_INSIDE_SHARE = 0.2;
 
 const input = (touch: boolean): "touch" | "mouse" => (touch ? "touch" : "mouse");
 
@@ -51,12 +61,14 @@ export const reachOf = (view: View, touch: boolean): number => REACH_PX[input(to
 /** Pared de una estancia que queda bajo el dedo. */
 export function wallUnder(room: DrawnRoom, view: View, at: Vec, touch: boolean): { edge: Edge; at: number } | null {
   const p = toWorld(view, at);
+  const box = boxOf(room.vertices);
   let best: { edge: Edge; at: number; gap: number } | null = null;
   for (const edge of edgesOf(room)) {
     const near = nearestOn(p, edge.a, edge.b);
     const inside = dot(sub(p, edge.a), edge.n) > 0;
     const gap = near.distance * view.k;
-    const reach = inside ? WALL_INSIDE_PX[input(touch)] : REACH_PX[input(touch)];
+    const deep = (Math.abs(edge.n.x) * (box.maxX - box.minX) + Math.abs(edge.n.y) * (box.maxY - box.minY)) * view.k;
+    const reach = inside ? Math.min(WALL_INSIDE_PX[input(touch)], deep * WALL_INSIDE_SHARE) : REACH_PX[input(touch)];
     if (gap <= reach && (!best || gap < best.gap)) best = { edge, at: near.along, gap };
   }
   return best;
@@ -99,6 +111,8 @@ export function pickTarget(scene: Scene, at: Vec, touch: boolean, symbolM: numbe
   const p = toWorld(view, at);
   if (tool?.type === "room") return { type: "draw", kind: tool.kind };
   if (tool?.type === "underlay") return { type: "underlay" };
+  // Sin nada puesto no hay nada que mover: el dedo dibuja la primera estancia, casi siempre el salón.
+  if (step === "rooms" && isBlank(drawing)) return { type: "draw", kind: FIRST_KIND };
   // Con una herramienta en la mano, lo que ya hay solo se coge si se toca de lleno.
   const reach = tool ? 11 : REACH_PX[input(touch)];
   if (step === "openings") {
@@ -122,8 +136,12 @@ export function pickTarget(scene: Scene, at: Vec, touch: boolean, symbolM: numbe
   return room ? { type: "room", id: room.id } : { type: "empty" };
 }
 
-/** Con el dedo solo se arrastra lo que ya está elegido: así no se descoloca nada al mover el plano. */
-export function grabs({ step, selection, tool }: Scene, target: Target, touch: boolean): boolean {
+/**
+ * Con el dedo solo se arrastra lo que ya está elegido: así no se descoloca nada
+ * al mover el plano. Mientras el plano se ve entero no hay que moverlo, y las
+ * estancias se cogen directamente.
+ */
+export function grabs({ step, selection, tool, whole }: Scene, target: Target, touch: boolean): boolean {
   if (target.type === "draw" || target.type === "underlay") return true;
   if (tool?.type === "corners") return target.type === "vertex" || target.type === "wall";
   if (tool) return false;
@@ -132,7 +150,7 @@ export function grabs({ step, selection, tool }: Scene, target: Target, touch: b
     case "wall":
       return true;
     case "room":
-      return step === "rooms" && chosen("room", target.id);
+      return step === "rooms" && (whole || chosen("room", target.id));
     case "opening":
       return chosen("opening", target.id);
     case "point":
@@ -148,6 +166,14 @@ export interface DragResult {
   guides: Line[];
   /** Lo que se está moviendo o dibujando. */
   selection: Selection;
+  /** Lo dibujado es tan estrecho que todavía no es una estancia: se enseña, pero al soltarlo no se queda. */
+  small?: boolean;
+}
+
+/** Una estancia nueva de medida corriente, con su centro en ese punto del plano. */
+export function roomAround(drawing: PlanDrawing, kind: DrawnRoomKind, centre: Vec): { drawing: PlanDrawing; room: DrawnRoom } {
+  const [width, height] = ROOM_KINDS[kind].size;
+  return addRoom(drawing, kind, rectangleOutline(centre.x - width / 2, centre.y - height / 2, width, height));
 }
 
 /** Cómo queda el dibujo al arrastrar una pieza de `from` a `at` (en píxeles). `null`: así no se puede. */
@@ -180,10 +206,11 @@ export function dragTarget({ drawing, view, magnet }: Scene, target: Target, fro
     }
     case "draw": {
       const { box, guides } = snapBox(drawing, target.kind, toWorld(view, from), toWorld(view, at), reach, photo);
-      const [width, height] = [box.maxX - box.minX, box.maxY - box.minY];
-      if (width < MIN_ROOM_M || height < MIN_ROOM_M) return null;
-      const added = addRoom(drawing, target.kind, rectangleOutline(box.minX, box.minY, width, height));
-      return { drawing: added.drawing, guides, selection: { type: "room", id: added.room.id } };
+      const [width, height] = [Math.max(MIN_ROOM_M, box.maxX - box.minX), Math.max(MIN_ROOM_M, box.maxY - box.minY)];
+      const small = box.maxX - box.minX < MIN_ROOM_M || box.maxY - box.minY < MIN_ROOM_M;
+      // Mientras es muy estrecha crece hacia donde va el dedo, para que se vea desde el principio que se está dibujando.
+      const added = addRoom(drawing, target.kind, rectangleOutline(at.x < from.x ? box.maxX - width : box.minX, at.y < from.y ? box.maxY - height : box.minY, width, height));
+      return { drawing: added.drawing, guides: small ? [] : guides, selection: { type: "room", id: added.room.id }, small };
     }
     case "opening": {
       const opening = drawing.openings.find((item) => item.id === target.id);
@@ -203,6 +230,8 @@ export function dragTarget({ drawing, view, magnet }: Scene, target: Target, fro
       const place = dropPoint(drawing, point.block, snap.point, (REACH_PX[input(touch)] * 2) / view.k);
       return place ? { drawing: movePoint(drawing, point.id, place), guides: snap.guides, selection: { type: "point", id: point.id } } : null;
     }
+    case "put":
+      return putFixture(drawing, view, target.fixture, at, touch);
     case "underlay": {
       const { underlay } = drawing;
       return underlay ? { drawing: { ...drawing, underlay: { ...underlay, x: underlay.x + shift.x, y: underlay.y + shift.y } }, guides: [], selection: null } : null;
@@ -212,8 +241,25 @@ export function dragTarget({ drawing, view, magnet }: Scene, target: Target, fro
   }
 }
 
+/** Pone una puerta, una ventana o un mecanismo donde está el dedo. `null`: ahí no va. */
+function putFixture(drawing: PlanDrawing, view: View, fixture: Fixture, at: Vec, touch: boolean): DragResult | null {
+  const p = toWorld(view, at);
+  const reach = reachOf(view, touch) * 1.4;
+  if (fixture.type === "opening") {
+    const spot = openingSpot(drawing, fixture.kind, p, reach);
+    const added = spot && addOpening(drawing, fixture.kind, spot.edge, spot.at, { reach: 10 / view.k });
+    return added ? { drawing: added.drawing, guides: [], selection: { type: "opening", id: added.opening.id } } : null;
+  }
+  const place = dropPoint(drawing, fixture.block, p, reach);
+  if (!place) return null;
+  // Las del techo encajan ya al ponerlas, igual que al moverlas.
+  const snap = place.edge === undefined ? snapCeiling(drawing, null, p, SNAP_PX[input(touch)] / view.k) : null;
+  const added = addPoint(drawing, fixture.block, (snap && dropPoint(drawing, fixture.block, snap.point, reach)) ?? place);
+  return { drawing: added.drawing, guides: snap?.guides ?? [], selection: { type: "point", id: added.point.id } };
+}
+
 /** Una luz encaja en los ejes de la estancia y en línea con las otras del techo. */
-function snapCeiling(drawing: PlanDrawing, id: string, p: Vec, reach: number): { point: Vec; guides: Line[] } {
+function snapCeiling(drawing: PlanDrawing, id: string | null, p: Vec, reach: number): { point: Vec; guides: Line[] } {
   const room = roomUnder(drawing, p);
   if (!room) return { point: p, guides: [] };
   const box = boxOf(room.vertices);
@@ -252,12 +298,12 @@ export function openingSpot(drawing: PlanDrawing, kind: DrawnOpeningKind, p: Vec
   return near;
 }
 
-/** Caja de lo elegido, para traerlo a la vista. */
+/** Caja de lo elegido, para traerlo a la vista. La de una estancia, con sus muros. */
 export function selectionBox(drawing: PlanDrawing, selection: Selection): Box | null {
   if (!selection) return null;
   if (selection.type === "room") {
     const room = roomById(drawing, selection.id);
-    return room ? boxOf(room.vertices) : null;
+    return room ? growBox(boxOf(room.vertices), outerWallOf(drawing, room)) : null;
   }
   if (selection.type === "opening") {
     const opening = drawing.openings.find((item) => item.id === selection.id);

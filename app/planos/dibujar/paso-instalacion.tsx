@@ -19,8 +19,9 @@ import { changePoint, circuitOf, dropPoint, goesHigh, movePoint, removePoint, se
 import { cn } from "@/lib/utils";
 import { pointStroke } from "./capas";
 import type { StepProps } from "./editor";
+import { useCarry } from "./llevar";
 import { endNames } from "./paso-huecos";
-import { ActionButton, Choice, IconButton, MeasureInput, Palette, PaletteButton, PanelHeading, PointGlyph } from "./piezas";
+import { ActionButton, BlankPlan, Choice, IconButton, MeasureInput, Palette, PaletteButton, PanelHeading, PointGlyph } from "./piezas";
 
 // ---------------------------------------------------------------------------
 // Qué se puede poner
@@ -117,9 +118,10 @@ const NEED_NAMES: Record<NeedId, [string, string]> = {
 const lackingText = (need: Need): string => `${lackingOf(need)} ${NEED_NAMES[need.id][lackingOf(need) === 1 ? 0 : 1]}`;
 
 export function PointsStep(props: StepProps & { extras: ReadonlySet<Extra>; onExtras: (extras: ReadonlySet<Extra>) => void }) {
-  const { drawing, state } = props;
+  const { drawing, state, dispatch } = props;
   const point = state.selection?.type === "point" ? drawing.points.find((item) => item.id === state.selection?.id) : undefined;
   const room = state.selection?.type === "room" ? roomById(drawing, state.selection.id) : undefined;
+  if (drawing.rooms.length === 0) return <BlankPlan onStart={() => dispatch({ type: "step", step: "rooms" })} />;
   return (
     <div className="flex flex-col gap-4">
       <PointPalette {...props} />
@@ -128,11 +130,17 @@ export function PointsStep(props: StepProps & { extras: ReadonlySet<Extra>; onEx
   );
 }
 
-function PointPalette({ state, dispatch, drawing, say }: StepProps) {
+function PointPalette({ state, dispatch, say, canvas }: StepProps) {
   const [group, setGroup] = useState(GROUPS[0].id);
   const shown = GROUPS.find((item) => item.id === group) ?? GROUPS[0];
+  const ready = (): boolean => {
+    if (state.history.present.points.length < MAX_POINTS) return true;
+    say(`Hasta ${MAX_POINTS} mecanismos por plano.`, "bad");
+    return false;
+  };
+  const { root, gripOf, tag } = useCarry({ canvas, ready });
   return (
-    <section aria-label="Poner mecanismos" className="flex flex-col gap-1.5">
+    <section aria-label="Poner mecanismos" className="flex flex-col gap-1.5 in-data-typing:hidden">
       <div role="tablist" aria-label="Grupos de mecanismos" className="-mx-1 flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {GROUPS.map((item) => (
           <button
@@ -147,23 +155,25 @@ function PointPalette({ state, dispatch, drawing, say }: StepProps) {
           </button>
         ))}
       </div>
-      <Palette label={shown.name}>
+      <Palette ref={root} label={shown.name}>
         {shown.items.map(({ block, label }) => {
+          const load = { piece: { type: "point", block } as const, label, icon: <PointGlyph block={block} /> };
           const pressed = state.tool?.type === "point" && state.tool.block === block;
           return (
             <PaletteButton
               key={block}
               label={label}
               title={findLibraryBlock(block)?.title}
-              icon={<PointGlyph block={block} />}
+              icon={load.icon}
               pressed={pressed}
+              grip={gripOf(load)}
               onClick={() => {
-                if (!pressed && drawing.points.length >= MAX_POINTS) return say(`Hasta ${MAX_POINTS} mecanismos por plano.`, "bad");
-                dispatch({ type: "tool", tool: pressed ? null : { type: "point", block } });
+                if (pressed || ready()) dispatch({ type: "tool", tool: pressed ? null : load.piece });
               }}
             />
           );
         })}
+        {tag}
       </Palette>
     </section>
   );
@@ -197,7 +207,6 @@ function Requirements({ drawing, state, dispatch, say, show, extras, onExtras }:
     if (automatic) dispatch({ type: "commit", drawing: replaceAuto(state.history.present, { extras: next }), select: null });
   };
 
-  if (drawing.rooms.length === 0) return <p className="text-sm text-muted-foreground">Dibuja antes las estancias.</p>;
   return (
     <section aria-label="Lo que pide la ITC-BT-25" className="flex flex-col gap-3">
       <div className="flex flex-col gap-3 rounded-card border border-border bg-card p-3.5">
@@ -209,7 +218,7 @@ function Requirements({ drawing, state, dispatch, say, show, extras, onExtras }:
           </p>
         </div>
         {missing > 0 || !automatic ? (
-          <Button onClick={place} variant={missing > 0 ? "primary" : "outline"} block>
+          <Button onClick={place} variant={missing > 0 ? "primary" : "outline"} block className="sideways:px-2 sideways:text-sm">
             <WandSparkles aria-hidden />
             {drawing.points.length === 0 ? "Poner lo que pide la norma" : "Completar lo que falta"}
           </Button>

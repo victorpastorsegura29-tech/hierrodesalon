@@ -3,13 +3,15 @@
 // Piezas sueltas de los paneles del editor: botones, campos de medida y dibujos
 // pequeños de lo que se puede poner.
 
-import { useId, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useId, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
 import { Bath, BedDouble, Car, CookingPot, DoorOpen, LampDesk, MoveHorizontal, Package, Shirt, Sofa, Square, Sun, Toilet, Trees, WashingMachine, type LucideIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { blockSvg, findLibraryBlock } from "@/lib/planos/bloques";
 import type { DrawnOpeningKind, DrawnRoomKind } from "@/lib/planos/dibujo/modelo";
 import { formatNumber, parseDecimal } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 import { symbolPath } from "./capas";
+import type { Grip } from "./llevar";
 
 export const ROOM_ICONS: Record<DrawnRoomKind, LucideIcon> = {
   living: Sofa,
@@ -69,15 +71,18 @@ export function ActionButton({ label, icon, tone = "plain", pressed, className, 
   );
 }
 
-/** Lo que se puede poner en el plano. `mode`: no pone nada, cambia cómo se pone (va con el borde a trazos). */
-export function PaletteButton({ label, icon, pressed, mode = false, className, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; icon: ReactNode; pressed?: boolean; mode?: boolean }) {
+/** Lo que se puede poner en el plano. `grip`: se lleva arrastrando. `mode`: no pone nada, cambia cómo se pone (va con el borde a trazos). */
+export function PaletteButton({ label, icon, pressed, grip, mode = false, className, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; icon: ReactNode; pressed?: boolean; grip?: Grip; mode?: boolean }) {
   return (
     <button
       type="button"
       aria-pressed={pressed}
+      {...grip}
       className={cn(
         "inline-flex min-h-[3.75rem] w-19 shrink-0 flex-col items-center justify-center gap-1 rounded-control border-[1.5px] px-1 py-1 text-center text-xs leading-[1.15] font-medium transition-colors duration-[120ms] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 lg:w-auto [&_svg]:size-[1.375rem]",
         pressed ? "border-primary bg-primary text-primary-foreground" : cn("text-foreground hover:border-foreground", mode ? "border-dashed border-input bg-transparent" : "border-border bg-card"),
+        // Lo que no deja deslizar el navegador es hacia donde se coge: hacia arriba en la fila, hacia el lado en la rejilla.
+        grip && "touch-pan-x select-none [-webkit-touch-callout:none] lg:touch-pan-y",
         className,
       )}
       {...props}
@@ -89,10 +94,22 @@ export function PaletteButton({ label, icon, pressed, mode = false, className, .
 }
 
 /** Fila que se desliza con el dedo en el móvil y rejilla en el ordenador. */
-export function Palette({ label, children }: { label: string; children: ReactNode }) {
+export function Palette({ label, children, ref }: { label: string; children: ReactNode; ref?: Ref<HTMLDivElement> }) {
   return (
-    <div role="group" aria-label={label} className="-mx-4 flex gap-1.5 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:none] lg:mx-0 lg:grid lg:grid-cols-4 lg:overflow-visible lg:px-0 [&::-webkit-scrollbar]:hidden">
+    <div ref={ref} role="group" aria-label={label} className="-mx-4 flex gap-1.5 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:none] lg:mx-0 lg:grid lg:grid-cols-4 lg:overflow-visible lg:px-0 in-data-typing:hidden [&::-webkit-scrollbar]:hidden">
       {children}
+    </div>
+  );
+}
+
+/** Lo que se dice en los pasos en los que hace falta alguna estancia. */
+export function BlankPlan({ onStart }: { onStart: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <p className="text-sm text-muted-foreground">El plano está en blanco.</p>
+      <Button variant="outline" size="compact" onClick={onStart}>
+        Dibujar las estancias
+      </Button>
     </div>
   );
 }
@@ -153,6 +170,7 @@ export function MeasureInput({ label, hideLabel = false, value, onCommit, step =
           enterKeyHint="done"
           autoFocus={autoFocus}
           data-measure
+          data-untouched={text === null || undefined}
           value={text ?? formatNumber(value, 2)}
           aria-invalid={error !== null || undefined}
           aria-describedby={error ? `${id}-error` : undefined}

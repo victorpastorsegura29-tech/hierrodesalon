@@ -2,10 +2,10 @@
 // dice qué estancias tocan, para poder ir a ellas de un toque.
 
 import { READABLE_WIDTH_M, isReadable } from "./a-dxf";
-import { areaOf, centroidOf, dot, overlapDepth, sub, type Vec } from "./geometria";
+import { areaOf, centroidOf, overlapDepth, type Vec } from "./geometria";
 import { placeOf } from "./huecos";
-import { MIN_SHARED_WALL_M, OPENING_KINDS, type PlanDrawing } from "./modelo";
-import { edgesOf, outlineOf } from "./paredes";
+import { OPENING_KINDS, type PlanDrawing } from "./modelo";
+import { areTouching, outlineOf, OVERLAP_SLACK_M } from "./paredes";
 import { hasEntrance, unreachable } from "./puertas";
 import { spotOf } from "./puntos";
 import { findLibraryBlock } from "../bloques";
@@ -25,8 +25,6 @@ export interface DrawingIssue {
   at?: Vec;
 }
 
-/** Lo que pueden pisarse dos estancias sin que se avise: es redondeo. */
-const OVERLAP_M = 0.005;
 /** Hueco sin dibujar entre estancias que ya no parece un muro ni un pilar, en m². */
 const GAP_M2 = 1;
 
@@ -39,8 +37,8 @@ export function checkDrawing(drawing: PlanDrawing): DrawingIssue[] {
     for (let j = i + 1; j < rooms.length; j++) {
       const [a, b] = [rooms[i], rooms[j]];
       const depth = overlapDepth(a.vertices, b.vertices);
-      if (depth > OVERLAP_M) issues.push({ id: "overlap", tone: "bad", message: `«${a.name}» y «${b.name}» se pisan ${cm(depth)}. Separa una de las dos.`, rooms: [a.id, b.id] });
-      else if (touches(drawing, i, j)) issues.push({ id: "noWall", tone: "bad", message: `Entre «${a.name}» y «${b.name}» no queda sitio para el tabique. Sepáralas un poco.`, rooms: [a.id, b.id] });
+      if (depth > OVERLAP_SLACK_M) issues.push({ id: "overlap", tone: "bad", message: `«${a.name}» y «${b.name}» se pisan ${cm(depth)}. Separa una de las dos.`, rooms: [a.id, b.id] });
+      else if (areTouching(a, b)) issues.push({ id: "noWall", tone: "bad", message: `Entre «${a.name}» y «${b.name}» no queda sitio para el tabique. Sepáralas un poco.`, rooms: [a.id, b.id] });
     }
   }
   for (const room of rooms) {
@@ -62,18 +60,4 @@ export function checkDrawing(drawing: PlanDrawing): DrawingIssue[] {
     if (loop.hole && area > GAP_M2) issues.push({ id: "gap", tone: "warn", message: `Queda un hueco de ${area.toLocaleString("es-ES", { maximumFractionDigits: 1 })} m² sin dibujar entre las estancias. ¿Falta una o es un patio?`, rooms: [], at: centroidOf(loop.points) });
   }
   return issues;
-}
-
-/** Dos estancias con paredes pegadas, sin sitio para un tabique. */
-function touches(drawing: PlanDrawing, i: number, j: number): boolean {
-  for (const edge of edgesOf(drawing.rooms[i])) {
-    for (const other of edgesOf(drawing.rooms[j])) {
-      if (dot(edge.u, other.u) > -0.999) continue;
-      const gap = -dot(sub(other.a, edge.a), edge.n);
-      if (gap < -OVERLAP_M || gap >= MIN_SHARED_WALL_M) continue;
-      const ends = [dot(sub(other.a, edge.a), edge.u), dot(sub(other.b, edge.a), edge.u)].sort((a, b) => a - b);
-      if (Math.min(ends[1], edge.length) - Math.max(ends[0], 0) > 0.05) return true;
-    }
-  }
-  return false;
 }

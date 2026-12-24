@@ -4,6 +4,10 @@
    de components/layout/theme-script.tsx antes de pintar la página). */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* Móvil tumbado: sobra ancho y falta alto. El ancho mínimo deja fuera al móvil
+   de pie con el teclado abierto, que en algunos navegadores también es más ancho que alto. */
+@custom-variant sideways (@media (orientation: landscape) and (min-width: 35rem) and (max-width: 63.99rem) and (max-height: 30rem));
+
 /* ------------------------------------------------------------------ */
 /* Identidad visual: tinta, papel y flúor                              */
 /* ------------------------------------------------------------------ */
@@ -429,6 +433,31 @@ html[data-js] .reveal.is-visible {
 
 .demo-caret {
   animation: caret-blink 900ms steps(1) infinite;
+}
+
+/* Recuadro del papel en blanco al dibujar un plano: se traza dos veces de esquina a esquina, para enseñar el gesto */
+@keyframes draw-corner {
+  0% {
+    width: 8%;
+    height: 8%;
+    opacity: 0;
+  }
+  15% {
+    width: 8%;
+    height: 8%;
+    opacity: 1;
+  }
+  70%,
+  100% {
+    width: 100%;
+    height: 100%;
+  }
+}
+
+.draw-corner {
+  width: 100%;
+  height: 100%;
+  animation: draw-corner 2.2s cubic-bezier(0.45, 0, 0.2, 1) 400ms 2 both;
 }
 
 /* Barra de progreso breve del botón de descarga */

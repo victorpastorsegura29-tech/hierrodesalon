@@ -1,7 +1,7 @@
 "use client";
 
-// Paso 2: puertas y ventanas. Se elige una y se toca la pared; o se ponen solas
-// las que faltan y se retocan.
+// Paso 2: puertas y ventanas. Se elige una y se toca la pared, o se lleva hasta
+// ella; o se ponen solas las que faltan y se retocan.
 
 import { FlipHorizontal2, FlipVertical2, Trash2, WandSparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,8 @@ import { OPENING_KINDS, roomById, type DrawnOpening, type DrawnOpeningKind } fro
 import { edgeById, type Edge } from "@/lib/planos/dibujo/paredes";
 import { placeDoors, placeWindows } from "@/lib/planos/dibujo/puertas";
 import type { StepProps } from "./editor";
-import { ActionButton, Choice, IconButton, MeasureInput, OpeningGlyph, Palette, PaletteButton, PanelHeading, QuickPick } from "./piezas";
+import { useCarry } from "./llevar";
+import { ActionButton, BlankPlan, Choice, IconButton, MeasureInput, OpeningGlyph, Palette, PaletteButton, PanelHeading, QuickPick } from "./piezas";
 
 /** Lo que se ofrece, con el nombre corto de su botón. */
 const ORDER: ReadonlyArray<[DrawnOpeningKind, string]> = [
@@ -33,8 +34,11 @@ export function endNames(edge: Edge): { start: string; end: string } {
 }
 
 export function OpeningsStep(props: StepProps) {
-  const { drawing, state, dispatch, say } = props;
+  const { drawing, state, dispatch, say, canvas } = props;
+  const { root, gripOf, tag } = useCarry({ canvas });
   const opening = state.selection?.type === "opening" ? drawing.openings.find((item) => item.id === state.selection?.id) : undefined;
+  // Mientras se lleva la primera, el panel no cambia: si encogiera, el lienzo se movería debajo del dedo.
+  const started = state.history.present.openings.length > 0;
 
   const placeAll = () => {
     const present = state.history.present;
@@ -45,20 +49,21 @@ export function OpeningsStep(props: StepProps) {
     say(added === 1 ? "Puesta 1. Tócala para moverla." : `Puestas ${added}. Toca una para moverla.`);
   };
 
+  if (drawing.rooms.length === 0) return <BlankPlan onStart={() => dispatch({ type: "step", step: "rooms" })} />;
   return (
     <div className="flex flex-col gap-4">
-      <Palette label="Poner puertas y ventanas">
-        <PaletteButton mode label="Ponerlas solas" icon={<WandSparkles aria-hidden />} disabled={drawing.rooms.length === 0} onClick={placeAll} />
+      <Palette ref={root} label="Poner puertas y ventanas">
+        <PaletteButton mode label="Ponerlas solas" icon={<WandSparkles aria-hidden />} onClick={placeAll} />
         {ORDER.map(([kind, label]) => {
+          const load = { piece: { type: "opening", kind } as const, label, icon: <OpeningGlyph kind={kind} /> };
           const pressed = state.tool?.type === "opening" && state.tool.kind === kind;
-          return <PaletteButton key={kind} label={label} title={OPENING_KINDS[kind].name} icon={<OpeningGlyph kind={kind} />} pressed={pressed} onClick={() => dispatch({ type: "tool", tool: pressed ? null : { type: "opening", kind } })} />;
+          return <PaletteButton key={kind} label={label} title={OPENING_KINDS[kind].name} icon={load.icon} pressed={pressed} grip={gripOf(load)} onClick={() => dispatch({ type: "tool", tool: pressed ? null : load.piece })} />;
         })}
+        {tag}
       </Palette>
       {opening ? (
         <OpeningPanel key={opening.id} {...props} opening={opening} />
-      ) : drawing.rooms.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Dibuja antes las estancias.</p>
-      ) : drawing.openings.length === 0 ? (
+      ) : !started ? (
         <Offer onPlace={placeAll} />
       ) : (
         <p className="text-sm leading-relaxed text-muted-foreground max-lg:hidden">Toca una puerta o una ventana para cambiar su ancho, la mano o el lado al que abre. Arrastrándola se cambia de sitio.</p>
@@ -71,7 +76,7 @@ function Offer({ onPlace }: { onPlace: () => void }) {
   return (
     <div className="flex flex-col gap-3 rounded-card border border-border bg-card p-3.5">
       <p className="text-sm leading-relaxed text-muted-foreground">Una puerta para llegar a cada estancia, la de entrada y una ventana en las que dan a la calle. Luego mueves las que quieras.</p>
-      <Button onClick={onPlace} className="self-start">
+      <Button onClick={onPlace} className="self-start sideways:self-stretch sideways:px-3">
         <WandSparkles aria-hidden />
         Poner puertas y ventanas
       </Button>

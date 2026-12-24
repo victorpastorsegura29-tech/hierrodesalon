@@ -71,6 +71,23 @@ export const onEdge = (edge: Edge, along: number, inside = 0): Vec => place(edge
 /** Dos paredes van en la misma dirección o en la contraria (hasta 0,6°). */
 export const areParallel = (a: Pick<Edge, "u">, b: Pick<Edge, "u">): boolean => Math.abs(cross(a.u, b.u)) < 0.01;
 
+/** Lo que pueden pisarse dos estancias sin que cuente: es redondeo. */
+export const OVERLAP_SLACK_M = 0.005;
+
+/** Dos estancias con paredes pegadas, sin sitio para un tabique. */
+export function areTouching(first: DrawnRoom, second: DrawnRoom): boolean {
+  for (const edge of edgesOf(first)) {
+    for (const other of edgesOf(second)) {
+      if (dot(edge.u, other.u) > -0.999) continue;
+      const gap = -dot(sub(other.a, edge.a), edge.n);
+      if (gap < -OVERLAP_SLACK_M || gap >= MIN_SHARED_WALL_M) continue;
+      const ends = [dot(sub(other.a, edge.a), edge.u), dot(sub(other.b, edge.a), edge.u)].sort((a, b) => a - b);
+      if (Math.min(ends[1], edge.length) - Math.max(ends[0], 0) > 0.05) return true;
+    }
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // Contorno de fuera
 // ---------------------------------------------------------------------------

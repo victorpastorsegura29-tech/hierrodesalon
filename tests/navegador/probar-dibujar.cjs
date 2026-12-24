@@ -1,16 +1,19 @@
 // Prueba en un navegador de verdad (Playwright) de «Dibuja tu plano» (/planos/dibujar).
 //
-// Recorre lo que hace un instalador que no tiene plano: empieza en blanco, pone
-// las estancias con su medida, las arrastra, les quita una esquina, pone las
-// puertas y los mecanismos que pide la ITC-BT-25, retoca uno, descarga el plano
-// en PDF y en DXF y lo abre en 3D con sus metros de cable. También lo que no se
-// puede perder: deshacer, recargar, salir con el botón de atrás, duplicar y
-// borrar. Y calcar: una hoja escaneada con una escala, trazando encima. Con la
-// versión de producción, también sin cobertura.
+// Empieza por el principio, con el papel en blanco: dibujar la primera estancia
+// con el dedo, llevar las demás desde la fila de botones y arrastrarlas sin que
+// el plano se mueva solo, con el teclado del móvil fuera y con el móvil tumbado.
+// Luego recorre lo que hace un instalador que no tiene plano: pone las estancias
+// con su medida, las arrastra, les quita una esquina, pone las puertas y los
+// mecanismos que pide la ITC-BT-25, retoca uno, descarga el plano en PDF y en DXF
+// y lo abre en 3D con sus metros de cable. También lo que no se puede perder:
+// deshacer, recargar, salir con el botón de atrás, duplicar y borrar. Y calcar:
+// una hoja escaneada con una escala, trazando encima. Con la versión de
+// producción, también sin cobertura.
 //
 // No entra en `npx vitest run`. Se lanza a mano con la web en marcha:
 //
-//   node tests/navegador/probar-dibujar.cjs --url http://localhost:3000 [--capturas /carpeta] [--movil] [--oscuro] [--solo dibujar|resultado|calcar|cuenta|sin-red]
+//   node tests/navegador/probar-dibujar.cjs --url http://localhost:3000 [--capturas /carpeta] [--movil] [--oscuro] [--solo principio|dibujar|resultado|calcar|cuenta|sin-red]
 //
 // Escribe «bien» o «FALLO» en cada comprobación y termina con error si alguna falla.
 
@@ -50,9 +53,9 @@ const near = (a, b, margin = 0.006) => Math.abs(a - b) <= margin;
 // La página
 // ---------------------------------------------------------------------------
 
-async function newPage(browser, { plan } = {}) {
+async function newPage(browser, { plan, height = 780 } = {}) {
   const context = await browser.newContext({
-    ...(MOBILE ? { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true } : { viewport: { width: 1360, height: 820 } }),
+    ...(MOBILE ? { viewport: { width: 390, height }, hasTouch: true, isMobile: true } : { viewport: { width: 1360, height: 820 } }),
     deviceScaleFactor: SHOTS ? 2 : 1,
     locale: "es-ES",
     acceptDownloads: true,
@@ -161,6 +164,183 @@ async function review(page, where) {
   check(`${where}: todo tiene nombre`, found.unnamed.length === 0, found.unnamed.join(" "));
   if (MOBILE) check(`${where}: se acierta con el dedo`, found.small.length === 0, found.small.join(", "));
   check(`${where}: nada se sale de la pantalla`, found.wide <= 0, `${found.wide} px`);
+}
+
+// ---------------------------------------------------------------------------
+// El principio: el papel en blanco
+// ---------------------------------------------------------------------------
+
+/** Lo que queda a la vista en un iPhone corriente con las barras de Safari puestas. */
+const SAFARI_HEIGHT = 664;
+/** Lo que ocupa el teclado de números. */
+const KEYBOARD_HEIGHT = 291;
+/** Lo que va por encima del dedo lo que se lleva desde la fila. */
+const LIFT = MOBILE ? 40 : 0;
+
+/** El teclado del móvil, de mentira: encoge la parte visible de la página, como hace Safari. */
+const fakeKeyboard = (page) =>
+  page.addInitScript(() => {
+    const view = new EventTarget();
+    let hidden = 0;
+    Object.defineProperties(view, { height: { get: () => window.innerHeight - hidden }, width: { get: () => window.innerWidth }, offsetTop: { get: () => 0 }, offsetLeft: { get: () => 0 }, scale: { get: () => 1 } });
+    Object.defineProperty(window, "visualViewport", { value: view, configurable: true });
+    window.keyboard = (height) => {
+      hidden = height;
+      view.dispatchEvent(new Event("resize"));
+    };
+  });
+
+/** El lienzo en la pantalla y, en metros y en píxeles, dónde está cada estancia. */
+async function canvasOf(page) {
+  const box = await page.locator("[data-canvas]").boundingBox();
+  return { ...box, map: await screenOf(page) };
+}
+const middleOf = (map, room) => {
+  const box = boxOf(room);
+  return map.at(box.x + box.w / 2, box.y + box.h / 2);
+};
+const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+async function starting(browser) {
+  const { context, page, errors, cdp } = await newPage(browser, { height: SAFARI_HEIGHT });
+  if (MOBILE) await fakeKeyboard(page);
+  await toStart(page);
+  await page.getByRole("button", { name: /^En blanco/ }).first().click();
+  await page.waitForSelector("[data-canvas]");
+  await page.waitForTimeout(400);
+  await shot(page, "00-papel-en-blanco");
+  await review(page, "Papel en blanco");
+  const first = page.getByRole("button", { name: "Poner el salón" });
+  const settled = () => page.waitForTimeout(FLIGHT);
+  const step = (dx, dy) => (MOBILE ? { x: dx, y: dy } : { x: dx * 2, y: dy * 2 });
+
+  // De una esquina a la contraria, sin elegir nada antes. Se empieza encima del botón, que no estorba.
+  let canvas = await canvasOf(page);
+  const from = { x: canvas.x + canvas.width * 0.2, y: canvas.y + canvas.height * 0.25 };
+  const size = step(170, 140);
+  await drag(page, cdp, from, { x: from.x + size.x, y: from.y + size.y });
+  let plan = await saved(page);
+  const drawn = plan && plan.rooms.length === 1 ? boxOf(plan.rooms[0]) : null;
+  check("La primera estancia se dibuja arrastrando en el papel", drawn && near(drawn.w, size.x / canvas.map.k, 0.06) && near(drawn.h, size.y / canvas.map.k, 0.06), drawn ? `${drawn.w.toFixed(2)} × ${drawn.h.toFixed(2)} m` : "no hay ninguna");
+  check("... y es el salón", plan?.rooms[0]?.name === "Salón");
+  await undo(page).click();
+  await settled();
+  check("Al deshacerla vuelve el papel en blanco", await first.isVisible());
+
+  await drag(page, cdp, from, { x: from.x + size.x, y: from.y + 6 });
+  check("Un barrido de lado no deja una estancia", await first.isVisible());
+  check("... y se explica cómo se hace", await page.getByText(/Arrastra en diagonal/).isVisible());
+
+  // Con el botón, en el centro de lo que se ve.
+  await first.click();
+  await settled();
+  plan = await saved(page);
+  canvas = await canvasOf(page);
+  const centred = middleOf(canvas.map, plan.rooms[0]);
+  check("Con el botón, el salón sale en el centro", apart(centred, { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height / 2 }) < 45, `a ${apart(centred, { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height / 2 }).toFixed(0)} px`);
+  await shot(page, "00-primera-estancia");
+
+  // Arrastrada, se queda debajo del dedo; ni al soltarla, ni al elegirla, ni al dejarla se mueve el plano.
+  const by = step(-46, -24);
+  await drag(page, cdp, centred, { x: centred.x + by.x, y: centred.y + by.y });
+  await settled();
+  plan = await saved(page);
+  let now = middleOf(await screenOf(page), plan.rooms[0]);
+  check("La estancia se queda donde se suelta", apart(now, { x: centred.x + by.x, y: centred.y + by.y }) < 3, `a ${apart(now, { x: centred.x + by.x, y: centred.y + by.y }).toFixed(1)} px`);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await settled();
+  const left = middleOf(await screenOf(page), plan.rooms[0]);
+  await tap(page, left);
+  await settled();
+  const chosen = middleOf(await screenOf(page), plan.rooms[0]);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await settled();
+  check("Al elegirla y dejarla, el plano no se mueve", apart(now, left) < 1 && apart(left, chosen) < 1 && apart(chosen, middleOf(await screenOf(page), plan.rooms[0])) < 1);
+  now = middleOf(await screenOf(page), plan.rooms[0]);
+  await drag(page, cdp, now, { x: now.x + 40, y: now.y + 30 });
+  await settled();
+  plan = await saved(page);
+  check("Se arrastra directamente, sin elegirla antes", apart(middleOf(await screenOf(page), plan.rooms[0]), { x: now.x + 40, y: now.y + 30 }) < 3);
+
+  // La segunda, desde la fila de botones hasta su sitio.
+  const carry = async (button, to) => {
+    const box = await button.boundingBox();
+    await drag(page, cdp, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, { x: to.x, y: to.y + LIFT });
+    await settled();
+  };
+  const kitchen = inPalette(page, "Añadir una estancia", "Cocina");
+  const wallOf = () => plan.walls.inner;
+  let living = boxOf(plan.rooms[0]);
+  let map = await screenOf(page);
+  await carry(kitchen, map.at(living.x + living.w + 1.2, living.y + 1.9));
+  plan = await saved(page);
+  check("La segunda se lleva arrastrando su botón", plan.rooms.length === 2 && near(boxOf(plan.rooms[1]).x, living.x + living.w + wallOf()), plan.rooms.length === 2 ? `tabique de ${((boxOf(plan.rooms[1]).x - living.x - living.w) * 100).toFixed(0)} cm` : `${plan.rooms.length} estancias`);
+  await shot(page, "00-segunda-estancia");
+  await undo(page).click();
+  await settled();
+  map = await screenOf(page);
+  await carry(kitchen, map.at(living.x + living.w + 0.7, living.y + 1.9));
+  plan = await saved(page);
+  check("Soltada un poco encima del salón, se pone a su lado", plan.rooms.length === 2 && near(boxOf(plan.rooms[1]).x, living.x + living.w + wallOf()));
+  const palette = await inPalette(page, "Añadir una estancia", "Dormitorio").boundingBox();
+  await carry(inPalette(page, "Añadir una estancia", "Dormitorio"), { x: palette.x + (MOBILE ? -40 : 60), y: palette.y + palette.height + 20 - LIFT });
+  plan = await saved(page);
+  check("Soltada fuera del plano, no se pone", plan.rooms.length === 2);
+
+  // Puertas y mecanismos, igual.
+  await toStep(page, /Puertas/);
+  living = boxOf(plan.rooms[0]);
+  map = await screenOf(page);
+  await carry(inPalette(page, "Poner puertas y ventanas", "Puerta"), map.at(living.x + living.w - 0.2, living.y + living.h / 2));
+  plan = await saved(page);
+  check("Una puerta se lleva hasta su pared", plan.openings.length === 1 && plan.openings[0].kind === "door");
+  // Con la primera puesta el panel encoge y el plano se encuadra otra vez.
+  map = await screenOf(page);
+  await carry(inPalette(page, "Poner puertas y ventanas", "Ventana"), map.at(living.x + living.w / 2, living.y + living.h / 2));
+  plan = await saved(page);
+  check("... y donde no va, se dice y no se pone", plan.openings.length === 1 && (await page.getByText(/^Ahí no cabe/).isVisible()));
+  await toStep(page, /Instalación/);
+  map = await screenOf(page);
+  await carry(inPalette(page, "Enchufes", "Enchufe"), map.at(living.x + 0.25, living.y + living.h / 2));
+  await page.getByRole("tab", { name: "Luz" }).click();
+  await carry(inPalette(page, "Luz", "Luz de techo"), map.at(living.x + living.w / 2 + 0.05, living.y + living.h / 2 - 0.05));
+  plan = await saved(page);
+  const [socket, light] = plan.points;
+  check("Un enchufe se lleva a la pared", Boolean(socket?.edge));
+  check("... y una luz, al centro del techo", light && near(light.x, living.x + living.w / 2) && near(light.y, living.y + living.h / 2));
+
+  if (MOBILE) {
+    // Con el teclado fuera se sigue viendo la estancia que se mide.
+    await toStep(page, /Estancias/);
+    map = await screenOf(page);
+    await tap(page, middleOf(map, plan.rooms[0]));
+    await settled();
+    const chip = await page.locator("[data-chip]").first().boundingBox();
+    await tap(page, { x: chip.x + chip.width / 2, y: chip.y + chip.height / 2 });
+    await page.getByRole("group", { name: "Medida de la pared" }).getByRole("textbox").waitFor();
+    await page.evaluate((height) => window.keyboard(height), KEYBOARD_HEIGHT);
+    await page.waitForTimeout(FLIGHT + 200);
+    await shot(page, "00-con-teclado");
+    canvas = await canvasOf(page);
+    const [a, b] = [canvas.map.at(living.x, living.y), canvas.map.at(living.x + living.w, living.y + living.h)];
+    const bar = await page.getByRole("group", { name: "Medida de la pared" }).boundingBox();
+    check("Con el teclado fuera se ve la estancia entera, debajo de la medida", a.x > canvas.x && a.y >= bar.y + bar.height && b.x < canvas.x + canvas.width && b.y < canvas.y + canvas.height && b.y < SAFARI_HEIGHT - KEYBOARD_HEIGHT, `lienzo de ${canvas.width.toFixed(0)} × ${canvas.height.toFixed(0)}, a ${canvas.map.k.toFixed(0)} px/m`);
+    await page.evaluate(() => window.keyboard(0));
+    await page.keyboard.press("Escape");
+    await settled();
+
+    // Con el móvil tumbado, el panel va al lado y no debajo.
+    await page.setViewportSize({ width: 667, height: 331 });
+    await page.waitForTimeout(FLIGHT + 200);
+    canvas = await canvasOf(page);
+    await shot(page, "00-tumbado");
+    check("Con el móvil tumbado queda sitio para dibujar", canvas.width > 340 && canvas.height > 260, `${canvas.width.toFixed(0)} × ${canvas.height.toFixed(0)}`);
+    await review(page, "Móvil tumbado");
+  }
+  check("El principio: sin errores en la consola", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await context.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -599,7 +779,7 @@ async function offline(browser) {
 
 (async () => {
   const browser = await chromium.launch();
-  const parts = { dibujar: drawing, resultado: result, calcar: tracing, cuenta: account, "sin-red": offline };
+  const parts = { principio: starting, dibujar: drawing, resultado: result, calcar: tracing, cuenta: account, "sin-red": offline };
   for (const [name, run] of Object.entries(parts)) {
     if (ONLY && ONLY !== name) continue;
     try {
