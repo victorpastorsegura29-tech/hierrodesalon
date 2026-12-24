@@ -13,11 +13,23 @@ import { Calculator, FileText, LayoutGrid } from "lucide-react";
 import { SelectField } from "@/components/calculadora/select-field";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import type { PlanDrawing } from "@/lib/planos/dibujo/modelo";
 import type { BuildingAnalysis } from "@/lib/planos/edificio";
 import { exportableUnits, extractUnit, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY } from "@/lib/planos/extracto";
+import { PLAN_SKETCHES_STORAGE_KEY, writeUnitSketches } from "@/lib/planos/lamina/boceto";
 import { UNIT_TYPE_NAMES } from "@/lib/planos/unidades";
 
-export function PlanHandOff({ building }: { building: BuildingAnalysis }) {
+/** Deja el dibujo de la unidad para el croquis de la memoria. Si no se puede, el papeleo sale igual, sin dibujo. */
+async function keepSketches(building: BuildingAnalysis, unitKey: string, drawing: PlanDrawing | null, createdAt: string): Promise<void> {
+  try {
+    const { sketchesOfUnit } = await import("@/lib/planos/lamina/de-medicion");
+    window.localStorage.setItem(PLAN_SKETCHES_STORAGE_KEY, writeUnitSketches(createdAt, sketchesOfUnit(building, unitKey, drawing)));
+  } catch {
+    // Sin sitio o sin cobertura: /documentos no encuentra dibujo de este plano y deja el croquis como siempre.
+  }
+}
+
+export function PlanHandOff({ building, drawing }: { building: BuildingAnalysis; drawing: PlanDrawing | null }) {
   const router = useRouter();
   const units = exportableUnits(building);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -25,7 +37,7 @@ export function PlanHandOff({ building }: { building: BuildingAnalysis }) {
   if (units.length === 0) return null;
   const unitKey = chosen !== null && units.some((unit) => unit.key === chosen) ? chosen : units[0].key;
 
-  const go = (target: "/documentos?desde=plano" | "/presupuesto" | "/cuadro?desde=plano") => {
+  const go = async (target: "/documentos?desde=plano" | "/presupuesto" | "/cuadro?desde=plano") => {
     setError(null);
     const extract = extractUnit(building, unitKey);
     if (!extract) return;
@@ -37,6 +49,7 @@ export function PlanHandOff({ building }: { building: BuildingAnalysis }) {
       setError("El navegador no deja guardar datos (¿modo privado?), así que no se pueden pasar a la otra página.");
       return;
     }
+    await keepSketches(building, unitKey, drawing, extract.createdAt);
     router.push(target);
   };
 
@@ -44,8 +57,8 @@ export function PlanHandOff({ building }: { building: BuildingAnalysis }) {
     <Card className="scroll-mt-24 p-4 sm:p-6" id="llevar-a-documentos">
       <h2 className="label-instrument mb-2 text-muted-foreground">Memoria, boletín, presupuesto y cuadro</h2>
       <p className="text-[0.9375rem] leading-relaxed text-muted-foreground">
-        Con lo medido en este plano salen la memoria técnica de diseño (MTD), el boletín (certificado de instalación) y el presupuesto: circuitos, longitudes, secciones, superficie, grado, metros y
-        mecanismos, sin teclearlos. Solo te quedará poner el titular, la dirección y lo que midas en las pruebas. Con «Montar el cuadro» salen el IGA, los diferenciales y los
+        Con lo medido en este plano salen la memoria técnica de diseño (MTD) con su croquis del trazado, el boletín (certificado de instalación) y el presupuesto: circuitos, longitudes, secciones,
+        superficie, grado, metros y mecanismos, sin teclearlos. Solo te quedará poner el titular, la dirección y lo que midas en las pruebas. Con «Montar el cuadro» salen el IGA, los diferenciales y los
         magnetotérmicos de esos circuitos para cablearlos.
       </p>
       {units.length > 1 ? (

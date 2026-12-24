@@ -19,9 +19,10 @@ import type { DocumentationResult } from "../../requisitos";
 import { fitText, sanitizeText, wrapText } from "../../texto";
 import type { Circuit, Dossier } from "../../tipos";
 import { cableRatedKv, conductorsText, kw, kw2, linkLineKind, num, splitAddress } from "../comunes";
-import { descriptionSheet, descriptiveText } from "../descripcion";
+import { sketchInField } from "../croquis";
+import { descriptionSheet, descriptiveText, layoutText } from "../descripcion";
 import { KIND_NAMES } from "../hojas";
-import { P1, P2, P3, P4, P7, P8, type CalcRow } from "./casillas";
+import { P1, P2, P3, P4, P6, P7, P8, type CalcRow } from "./casillas";
 import { MTD_MURCIA_FILES, MTD_MURCIA_SOURCE } from "./origen";
 
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -82,6 +83,8 @@ export interface MtdMurciaResult {
   descriptionSheet: boolean;
   /** Se añadió la hoja 3, de alumbrado exterior. */
   outdoorPage: boolean;
+  /** El croquis del trazado va entero en su hoja del impreso: no hace falta otra. */
+  sketchWhole: boolean;
 }
 
 /** Rellena el modelo de memoria técnica de diseño de la Región de Murcia. */
@@ -307,6 +310,11 @@ export function buildMtdMurcia(dossier: Dossier, result: DossierResult, document
   cross(designer.signs ? P4.byTechnician : P4.byInstaller, true);
   put(P4.signedBy, "Firma", designer.signs ? designer.name : installer.installerName, centre);
 
+  // ===== Hoja 6 · Plano en planta (anexo II): el del plano, con su nota; sin plano, lo dibuja quien firma =====
+  const sketch = sketchInField(dossier, P6.plan, layoutText(dossier));
+  pages[5].push(...sketch.items);
+  put(sketch.note, "Plano en planta", layoutText(dossier), { size: sketch.noteSize });
+
   // ===== Hoja 7 · Esquema unifilar (anexo III): 12 circuitos, en el orden del cuadro =====
   const shown = circuits.slice(0, MURCIA_MAX_CIRCUITS);
   const annexCodes = circuits.slice(MURCIA_MAX_CIRCUITS).map((entry) => entry.circuit.code.trim() || entry.circuit.name.trim());
@@ -411,5 +419,6 @@ export function buildMtdMurcia(dossier: Dossier, result: DossierResult, document
     rcdsInAnnex,
     descriptionSheet: needsSheet,
     outdoorPage,
+    sketchWhole: sketch.whole,
   };
 }

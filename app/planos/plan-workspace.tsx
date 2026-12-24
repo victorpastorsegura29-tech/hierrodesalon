@@ -1166,7 +1166,7 @@ export function PlanWorkspace() {
           {fullPlans ? <PlanSheetsCard building={building} drawing={building.single ? drawing : null} id={drawing?.id ?? savedFiles.map((file) => file.name).join("|").slice(0, 200)} name={files.length === 1 ? files[0].name.replace(/\.(dxf|pdf)$/i, "") : "edificio"} /> : null}
 
           {/* ----- Memoria y presupuesto ----- */}
-          {fullPlans ? <PlanHandOff building={building} /> : null}
+          {fullPlans ? <PlanHandOff building={building} drawing={building.single ? drawing : null} /> : null}
 
           {/* ----- Ajustes ----- */}
           <Card className="p-4 sm:p-6">

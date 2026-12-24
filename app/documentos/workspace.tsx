@@ -19,7 +19,7 @@ import { DISCLAIMER } from "@/config/sitio";
 import type { ComplianceStatus } from "@/lib/calc/tipos";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { worstStatus, type Check, type FormSection as SectionId } from "@/lib/documentos/calculo";
-import { dossierFromPlan } from "@/lib/documentos/desde-plano";
+import { dossierFromPlan, type PlanImport } from "@/lib/documentos/desde-plano";
 import { missingData, type MissingItem } from "@/lib/documentos/pendientes";
 import { buildDocuments } from "@/lib/documentos/documentos";
 import { hasOwnBranding } from "@/lib/cuentas/cuenta";
@@ -46,6 +46,7 @@ import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import { currentBrand } from "@/lib/marca/almacen";
 import { fillInstaller } from "@/lib/marca/marca";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY, type PlanExtract } from "@/lib/planos/extracto";
+import { PLAN_SKETCHES_STORAGE_KEY, readUnitSketches } from "@/lib/planos/lamina/boceto";
 import { catalogStart } from "@/lib/presupuesto/catalogo";
 import { BUDGET_DETAILS_KEY, budgetForPlan, parseSavedBudgets, SAVED_BUDGETS_KEY } from "@/lib/presupuesto/guardados";
 import { buildBudget, DEFAULT_BUDGET_SETTINGS } from "@/lib/presupuesto/presupuesto";
@@ -111,6 +112,17 @@ function loadPlanExtract(): PlanExtract | null {
   } catch {
     return null;
   }
+}
+
+/** Pasa el plano al expediente, con la empresa de la cuenta y el croquis que dejó /planos con ese mismo resumen. */
+function fromPlan(extract: PlanExtract, base: Dossier): PlanImport {
+  let saved: string | null = null;
+  try {
+    saved = window.localStorage.getItem(PLAN_SKETCHES_STORAGE_KEY);
+  } catch {
+    // Sin acceso al almacén: el expediente sale sin dibujo
+  }
+  return dossierFromPlan(extract, base, { brand: currentBrand(), sketches: readUnitSketches(saved, extract.createdAt) });
 }
 
 /** Datos traídos del plano: lo que se ha rellenado y el expediente de antes, para deshacerlo. */
@@ -230,7 +242,7 @@ function sectionSummary(id: SectionId, dossier: Dossier): string {
         ]) || "Sin medir todavía"
       );
     case "firma":
-      return join([dossier.signature.place, dossier.signature.date.split("-").reverse().join("/")]);
+      return join([dossier.sketches.length > 0 ? "Croquis dibujado" : "", dossier.signature.place, dossier.signature.date.split("-").reverse().join("/")]);
   }
 }
 
@@ -379,7 +391,7 @@ function Editor({ assetBase }: { assetBase: string }) {
     if (belongsToJob(draft)) return { dossier: draft, planImport: null, pendingPlan: extract, obraOpened };
     // Sobre el ejemplo no: sus datos son inventados
     const base = isExampleDossier(draft) ? blankDossier(draft.region) : draft;
-    const imported = dossierFromPlan(extract, base, { brand: currentBrand() });
+    const imported = fromPlan(extract, base);
     return {
       dossier: imported.dossier,
       planImport: { title: `Datos traídos del plano: ${extract.unitName}`, filled: imported.filled, review: imported.review, previous: draft },
@@ -545,7 +557,7 @@ function Editor({ assetBase }: { assetBase: string }) {
   /** Trae al expediente abierto lo medido en un plano (el último, si no se dice cuál). */
   const importPlan = (extract: PlanExtract | null = planExtract) => {
     if (!extract) return;
-    const imported = dossierFromPlan(extract, dossier, { brand: currentBrand() });
+    const imported = fromPlan(extract, dossier);
     replaceDossier(imported.dossier, ["tipo", "circuitos"]);
     setPlanImport({ title: `Datos traídos del plano: ${extract.unitName}`, filled: imported.filled, review: imported.review, previous: dossier });
   };
@@ -553,7 +565,7 @@ function Editor({ assetBase }: { assetBase: string }) {
   /** El plano es de otra obra: expediente nuevo con él (el que estaba abierto queda como estaba). */
   const startFromPlan = (extract: PlanExtract) => {
     const blank = blankDossier(dossier.region);
-    const imported = dossierFromPlan(extract, blank, { brand: currentBrand() });
+    const imported = fromPlan(extract, blank);
     startOther(imported.dossier, ["tipo", "circuitos"]);
     setPlanImport({ title: `Expediente nuevo con el plano: ${extract.unitName}`, filled: imported.filled, review: imported.review, previous: blank });
   };
@@ -656,7 +668,12 @@ function Editor({ assetBase }: { assetBase: string }) {
     window.location.reload();
   };
 
-  const loadExample = (name: ExampleName) => startOther({ ...exampleDossier(name), region: dossier.region }, ["tipo", "circuitos"]);
+  const loadExample = async (name: ExampleName) => {
+    const example = { ...exampleDossier(name), region: dossier.region };
+    // El de vivienda viene de un plano, con su croquis; si no se puede descargar, sale sin él
+    const ready = name === "dwelling" ? await import("@/lib/documentos/ejemplo-plano").then(({ withExamplePlan }) => withExamplePlan(example), () => example) : example;
+    startOther(ready, ["tipo", "circuitos"]);
+  };
 
   const saveCopy = async () => {
     setFileError(null);
@@ -726,7 +743,7 @@ function Editor({ assetBase }: { assetBase: string }) {
       case "verificaciones":
         return <VerificationSection dossier={dossier} update={update} onMakeReport={openReport} />;
       case "firma":
-        return <SignatureSection dossier={dossier} update={update} />;
+        return <SignatureSection dossier={dossier} update={update} sketch={set.sketch} />;
     }
   };
 

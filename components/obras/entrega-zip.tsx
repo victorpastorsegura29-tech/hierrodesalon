@@ -19,7 +19,7 @@ import type { TestReport } from "@/lib/acta/acta";
 import { hasOwnBranding } from "@/lib/cuentas/cuenta";
 import { limitsActive, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
 import { costText, identityFields } from "@/lib/documentos/descargas";
-import { buildDocuments } from "@/lib/documentos/documentos";
+import { buildDocuments, memoryFiles } from "@/lib/documentos/documentos";
 import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
 import { claimDocument, downloadCost, type DownloadCost } from "@/lib/documentos/permiso";
@@ -138,7 +138,7 @@ function ZipPanel({ ficha, items, paid, onClose }: { ficha: ObraFicha; items: De
     return {
       ok: true as const,
       files: [
-        { name: "memoria-tecnica.pdf", bytes: await renderPdf([set.mtd, set.unifilar, set.calculations], load, meta) },
+        { name: "memoria-tecnica.pdf", bytes: await renderPdf(memoryFiles(set), load, meta) },
         { name: set.officialCertificate ? "certificado.pdf" : "certificado-borrador.pdf", bytes: await renderPdf([set.certificate], load, meta) },
       ],
     };

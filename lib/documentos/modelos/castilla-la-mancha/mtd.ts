@@ -31,7 +31,8 @@ import {
   SERVICE_ROW_PATTERNS,
   splitAddress,
 } from "../comunes";
-import { descriptionSheet, descriptiveText } from "../descripcion";
+import { sketchInField } from "../croquis";
+import { descriptionSheet, descriptiveText, layoutText } from "../descripcion";
 import { KIND_NAMES } from "../hojas";
 import { P1, P2, P3, P4, P5, P6, type CircuitRow, type LinkRow } from "./casillas";
 import { MTD_CLM_FILES, MTD_CLM_SOURCE } from "./origen";
@@ -62,6 +63,8 @@ export interface MtdClmResult {
   descriptionSheet: boolean;
   /** Se añadieron las hojas de alumbrado exterior. */
   outdoorPages: boolean;
+  /** El croquis del trazado va entero en su hoja del impreso: no hace falta otra. */
+  sketchWhole: boolean;
 }
 
 /** Forma de instalación de un circuito interior (columna «Tipo instalación (ITC-BT-26)»). */
@@ -190,7 +193,9 @@ export function buildMtdCastillaLaMancha(dossier: Dossier, result: DossierResult
   } else {
     pages[1].push(...drawnDescription.items);
   }
-  put(P2.layout, "Croquis de trazado", dossier.layoutNote.trim() ? `Trazado: ${dossier.layoutNote.trim()}` : "", { size: 9 });
+  const sketch = sketchInField(dossier, P2.layout, layoutText(dossier));
+  pages[1].push(...sketch.items);
+  put(sketch.note, "Croquis de trazado", layoutText(dossier), { size: sketch.noteSize });
 
   // ===== Hoja 3 · Instalaciones de enlace =====
   const linkRow = (row: LinkRow, line: LinkLine, calc: LineResult | null, values: { power: number | null; admissible: number | null; installed: number | null; breakerA?: number | null; rcdA?: number | null }) => {
@@ -343,5 +348,6 @@ export function buildMtdCastillaLaMancha(dossier: Dossier, result: DossierResult
     blockDiagram,
     descriptionSheet: needsSheet,
     outdoorPages,
+    sketchWhole: sketch.whole,
   };
 }

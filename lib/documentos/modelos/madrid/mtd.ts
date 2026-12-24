@@ -583,6 +583,7 @@ export function buildMtdMadrid(dossier: Dossier, result: DossierResult): MtdMadr
     pages[5].push(text(field.x + 3, field.y + field.h - 3, line, size, { color: INK }));
   });
   cross(P6.unifilar, true);
+  cross(P6.layout, dossier.sketches.length > 0);
   cross(P6.others, true);
   put(P6.othersText, "Cálculos justificativos");
 

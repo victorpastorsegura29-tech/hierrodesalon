@@ -8,6 +8,7 @@
 
 import type { Bt19Method } from "@/lib/normativa/itc-bt-19";
 import type { ConductorMaterial, DwellingCircuitCode, ElectrificationGrade, Insulation, LineType } from "@/lib/normativa/rebt";
+import type { PlanSketch } from "@/lib/planos/lamina/boceto";
 
 /** Comunidad autónoma del modelo de impreso. "general" = sin impreso oficial propio todavía. */
 export type RegionCode = "valencia" | "andalucia" | "madrid" | "cataluna" | "baleares" | "aragon" | "asturias" | "galicia" | "canarias" | "castilla-la-mancha" | "euskadi" | "navarra" | "cantabria" | "murcia" | "la-rioja" | "general";
@@ -350,6 +351,8 @@ export interface Dossier {
   signature: Signature;
   /** Plano del que sale, o `null` si se rellenó a mano. */
   plan: PlanLink | null;
+  /** Croquis del trazado: el dibujo de cada planta con su instalación, si el expediente sale de un plano. */
+  sketches: PlanSketch[];
   /** Cliente e instalación de la agenda de los que es esta memoria, o `null`. */
   agenda: AgendaLink | null;
 }

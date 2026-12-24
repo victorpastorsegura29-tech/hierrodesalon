@@ -14,6 +14,7 @@ import { fillInstaller, type Brand } from "@/lib/marca/marca";
 import { DWELLING_RCD, NOMINAL_VOLTAGE } from "@/lib/normativa/rebt";
 import { nextBreaker } from "@/lib/presupuesto/presupuesto";
 import type { PlanExtract } from "@/lib/planos/extracto";
+import { fitUnitSketches, type PlanSketch } from "@/lib/planos/lamina/boceto";
 import { assignDwellingRcds, dwellingCircuit, emptyDossier, newRcd } from "./expediente";
 import type { Circuit, Dossier, InstallationKind, Rcd } from "./tipos";
 
@@ -63,6 +64,8 @@ function roomText(name: string): string {
 export interface PlanImportOptions {
   /** Empresa guardada en la cuenta: rellena la empresa instaladora y el lugar de la firma si están vacíos. */
   brand?: Brand | null;
+  /** Dibujo de cada planta de la unidad, para el croquis del trazado. */
+  sketches?: ReadonlyArray<PlanSketch>;
 }
 
 /**
@@ -202,6 +205,13 @@ export function dossierFromPlan(extract: PlanExtract, base: Dossier = emptyDossi
   if (!dossier.layoutNote.trim() || dossier.layoutNote.startsWith("Trazado medido sobre el plano")) {
     dossier.layoutNote = note;
     filled.push("Nota del croquis con el plano de origen y los metros de tubo.");
+  }
+  // El dibujo de otro plano no vale para este; el del mismo se conserva aunque esta vez no venga
+  if (options.sketches && options.sketches.length > 0) {
+    dossier.sketches = fitUnitSketches(options.sketches);
+    filled.push("Croquis del trazado: la planta a escala con los mecanismos y el recorrido de cada circuito.");
+  } else if (base.plan?.createdAt !== extract.createdAt) {
+    dossier.sketches = [];
   }
   if (extract.copies > 1) review.push(`«${extract.unitName}» se repite ${extract.copies} veces: la memoria es de una; haz una por cada suministro.`);
 

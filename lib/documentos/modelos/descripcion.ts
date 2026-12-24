@@ -43,6 +43,12 @@ function joinList(items: string[]): string {
   return `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`;
 }
 
+/** Nota del trazado con su rótulo, sin repetirlo si ya empieza por él. */
+export function layoutText(dossier: Dossier): string {
+  const note = dossier.layoutNote.trim();
+  return note === "" || /^trazado/i.test(note) ? note : `Trazado: ${note}`;
+}
+
 /** Texto de la memoria descriptiva, en frases, a partir de los datos del expediente. */
 export function descriptiveText(dossier: Dossier, result: DossierResult): string[] {
   const { site, supply, link, board } = dossier;
@@ -99,7 +105,7 @@ export function descriptiveText(dossier: Dossier, result: DossierResult): string
     others.push(`Recarga de vehículos eléctricos (ITC-BT-52)${dossier.ev.powerKw !== null ? `, ${num(dossier.ev.powerKw, 3)} kW` : ""}${dossier.ev.schemes.length > 0 ? `, esquema ${dossier.ev.schemes.join(", ")}` : ""}`);
   }
   if (others.length > 0) sentences.push(`Otras instalaciones: ${others.join("; ")}.`);
-  if (dossier.layoutNote.trim()) sentences.push(`Trazado: ${dossier.layoutNote.trim()}`.replace(/([^.])$/, "$1."));
+  if (dossier.layoutNote.trim()) sentences.push(layoutText(dossier).replace(/([^.])$/, "$1."));
   sentences.push("Esquema unifilar y cálculos justificativos en las hojas adjuntas.");
   return sentences;
 }

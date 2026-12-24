@@ -8,7 +8,7 @@ import { formatNumber } from "@/lib/formato";
 import { blockSvg, findLibraryBlock, type LibraryBlock } from "../bloques";
 import { circuitColor } from "../colores-circuito";
 import { insidePolygon } from "../dibujo/geometria";
-import { spotsOf, type Path, type PlanSketch, type Spot } from "./boceto";
+import { spotsOf, type Path, type PlanSketch, type SketchRoom, type Spot } from "./boceto";
 import type { Dimension } from "./cotas";
 
 /** Puntos de imprenta que hay en un milímetro de papel. */
@@ -43,6 +43,8 @@ export interface PaintOptions {
   dimensions?: ReadonlyArray<Dimension>;
   /** Tamaño de los rótulos de las estancias. */
   textSize: number;
+  /** Lo que se escribe debajo del nombre de cada estancia: su superficie, si no se dice otra cosa. Con `null`, las estancias van sin rótulo. */
+  roomText?: ((room: SketchRoom) => string) | null;
 }
 
 export interface Rect {
@@ -345,7 +347,7 @@ function labelFormats(name: string, size: number): LabelFormat[] {
   ];
 }
 
-const areaText = (areaM2: number): string => `${formatNumber(areaM2, 2)} m²`;
+export const areaText = (areaM2: number): string => `${formatNumber(areaM2, 2)} m²`;
 
 // ---------------------------------------------------------------------------
 // Hoja
@@ -423,14 +425,15 @@ export function paintSketch(sketch: PlanSketch, frame: Frame, options: PaintOpti
   const routeLines = routes.flatMap((route) => route.pieces);
   sketch.rooms.forEach((room, index) => {
     const outline = outlines[index];
-    if (outline.length < 3) return;
+    if (outline.length < 3 || options.roomText === null) return;
     const name = sanitizeText(room.name);
+    const below = sanitizeText(options.roomText?.(room) ?? areaText(room.areaM2));
     const centre = centreOf(outline);
     const near = routeLines.filter(([a, b]) => crosses(boundsOf(outline), a, b));
     let chosen: { format: LabelFormat; at: Spot; hits: number } | null = null;
     for (const format of labelFormats(name, options.textSize)) {
       const small = format.size * 0.88;
-      const w = Math.max(...format.lines.map((line) => textWidth(line, format.size, "bold")), format.area ? textWidth(areaText(room.areaM2), small) : 0) + 2;
+      const w = Math.max(...format.lines.map((line) => textWidth(line, format.size, "bold")), format.area ? textWidth(below, small) : 0) + 2;
       const h = format.lines.length * format.size * 1.12 + (format.area ? small * 1.2 : 0) + 1;
       const spot = labelSpot(outline, centre, w, h, obstacles, near);
       if (!spot) continue;
@@ -442,7 +445,7 @@ export function paintSketch(sketch: PlanSketch, frame: Frame, options: PaintOpti
     const { format, at } = chosen;
     const small = format.size * 0.88;
     const h = format.lines.length * format.size * 1.12 + (format.area ? small * 1.2 : 0);
-    const w = Math.max(...format.lines.map((line) => textWidth(line, format.size, "bold")), format.area ? textWidth(areaText(room.areaM2), small) : 0);
+    const w = Math.max(...format.lines.map((line) => textWidth(line, format.size, "bold")), format.area ? textWidth(below, small) : 0);
     const box = rectAt(at.x, at.y, w + 2, h + 1);
     if (near.some(([a, b]) => crosses(box, a, b))) items.push({ kind: "rect", x: box.x0, y: box.y0, w: w + 2, h: h + 1, fill: WHITE });
     let y = at.y - h / 2 + format.size * 0.86;
@@ -450,7 +453,7 @@ export function paintSketch(sketch: PlanSketch, frame: Frame, options: PaintOpti
       items.push({ kind: "text", x: at.x, y, text: line, size: format.size, font: "bold", color: INK, align: "center" });
       y += format.size * 1.12;
     }
-    if (format.area) items.push({ kind: "text", x: at.x, y: y + (small - format.size) * 0.86 + small * 0.08, text: areaText(room.areaM2), size: small, color: QUIET, align: "center" });
+    if (format.area) items.push({ kind: "text", x: at.x, y: y + (small - format.size) * 0.86 + small * 0.08, text: below, size: small, color: QUIET, align: "center" });
     obstacles.push({ rect: box, weight: 2 });
   });
 
@@ -462,23 +465,37 @@ export function paintSketch(sketch: PlanSketch, frame: Frame, options: PaintOpti
     const label = sanitizeText(circuit.id);
     const [w, h] = [textWidth(label, TAG_SIZE, "bold") + 3, TAG_SIZE + 1.6];
     const placed: Spot[] = [];
-    for (let tag = 0; tag < wanted; tag++) {
+    /** Mejor sitio de una etiqueta: encima de su tubo o, con `aside`, pegada a él por un lado. */
+    const tagSpot = (aside: ReadonlyArray<-1 | 0 | 1>): { at: Spot; cost: number } | null => {
       let best: { at: Spot; cost: number } | null = null;
       for (const [a, b] of pieces) {
         const size = Math.hypot(b.x - a.x, b.y - a.y);
         if (size < 4) continue;
+        const [ux, uy] = [(b.x - a.x) / size, (b.y - a.y) / size];
+        const reach = (Math.abs(uy) * w + Math.abs(ux) * h) / 2;
         for (let along = Math.min(4, size / 2); along <= size - Math.min(4, size / 2) + 1e-6; along += 4) {
-          const at = { x: a.x + ((b.x - a.x) * along) / size, y: a.y + ((b.y - a.y) * along) / size };
-          const rect = rectAt(at.x, at.y, w, h);
-          let cost = obstacles.reduce((sum, { rect: other, weight }) => (weight >= 1 && overlap(rect, other) > 0 ? sum + 10 * weight : sum), 0);
-          // Lejos de las otras etiquetas del mismo circuito: que cada trozo diga cuál es.
-          for (const other of placed) cost += Math.max(0, 6 - Math.hypot(other.x - at.x, other.y - at.y) / 20);
-          if (best && cost >= best.cost) continue;
-          for (const [c, d] of others) if (crosses(rect, c, d)) cost += 1.5;
-          cost += Math.max(0, 1 - size / 40);
-          if (!best || cost < best.cost) best = { at, cost };
+          for (const side of aside) {
+            const at = { x: a.x + ux * along - uy * reach * side, y: a.y + uy * along + ux * reach * side };
+            const rect = rectAt(at.x, at.y, w, h);
+            let cost = obstacles.reduce((sum, { rect: other, weight }) => {
+              const shared = weight >= 1 ? overlap(rect, other) : 0;
+              return shared > 0 ? sum + weight * (10 + (5 * shared) / (w * h)) : sum;
+            }, 0);
+            // Lejos de las otras etiquetas del mismo circuito: que cada trozo diga cuál es.
+            for (const other of placed) cost += Math.max(0, 6 - Math.hypot(other.x - at.x, other.y - at.y) / 20);
+            if (best && cost >= best.cost) continue;
+            for (const [c, d] of others) if (crosses(rect, c, d)) cost += 1.5;
+            cost += Math.max(0, 1 - size / 40);
+            if (!best || cost < best.cost) best = { at, cost };
+          }
         }
       }
+      return best;
+    };
+    for (let tag = 0; tag < wanted; tag++) {
+      let best = tagSpot([0]);
+      // Encima del tubo taparía algo: se prueba a los lados.
+      if (tag === 0 && best && best.cost >= 8) best = tagSpot([0, -1, 1]);
       // La primera va siempre; las demás, solo donde no molestan.
       if (!best || (tag > 0 && best.cost >= 8)) break;
       placed.push(best.at);

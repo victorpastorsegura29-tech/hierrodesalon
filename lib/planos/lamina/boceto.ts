@@ -69,6 +69,9 @@ export interface PlanSketch {
 
 /** Tope de números de un boceto (unos 150 kB): un plano con más detalle se simplifica. */
 export const MAX_SKETCH_NUMBERS = 26_000;
+/** Plantas de una unidad que caben en un expediente y números que ocupan entre todas (unos 60 kB). */
+export const MAX_UNIT_SKETCHES = 6;
+const MAX_UNIT_NUMBERS = 12_000;
 
 const coordinate = z.number().int().min(-1_000_000).max(1_000_000);
 const path = z.array(coordinate).max(MAX_SKETCH_NUMBERS);
@@ -240,4 +243,37 @@ export function slim(sketch: PlanSketch, limit = MAX_SKETCH_NUMBERS): PlanSketch
   };
   const openings = drop(sketch.openings);
   return { ...sketch, openings, walls: drop(sketch.walls) };
+}
+
+/** Los bocetos de una unidad, con el peso justo para viajar en un expediente. */
+export function fitUnitSketches(sketches: ReadonlyArray<PlanSketch>): PlanSketch[] {
+  const kept = sketches.slice(0, MAX_UNIT_SKETCHES);
+  return kept.map((sketch) => slim(sketch, Math.floor(MAX_UNIT_NUMBERS / kept.length)));
+}
+
+// ---------------------------------------------------------------------------
+// De /planos a /documentos
+// ---------------------------------------------------------------------------
+
+/**
+ * Clave del croquis de la última unidad sacada de /planos. Va aparte del
+ * resumen (`PLAN_EXTRACT_STORAGE_KEY`), que no lleva dibujo y se guarda también
+ * dentro de los presupuestos.
+ */
+export const PLAN_SKETCHES_STORAGE_KEY = "instalacalc:planos:croquis:v1";
+
+const handOffSchema = z.object({ createdAt: z.string().max(40), sketches: z.array(planSketchSchema).max(MAX_UNIT_SKETCHES) });
+
+/** Texto que se guarda: los bocetos con la fecha del resumen al que pertenecen. */
+export const writeUnitSketches = (createdAt: string, sketches: ReadonlyArray<PlanSketch>): string => JSON.stringify({ createdAt, sketches: fitUnitSketches(sketches) } satisfies z.infer<typeof handOffSchema>);
+
+/** Bocetos guardados con ese mismo resumen; ninguno si son de otro o no se pueden leer. */
+export function readUnitSketches(raw: string | null, createdAt: string): PlanSketch[] {
+  if (!raw) return [];
+  try {
+    const parsed = handOffSchema.safeParse(JSON.parse(raw));
+    return parsed.success && parsed.data.createdAt === createdAt ? parsed.data.sketches : [];
+  } catch {
+    return [];
+  }
 }

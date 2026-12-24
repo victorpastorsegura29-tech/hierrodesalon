@@ -19,7 +19,8 @@ import type { Circuit, Dossier, InstallationKind, Line } from "../../tipos";
 import { compactUnifilarFits, drawBlockDiagram, drawUnifilar } from "../../unifilar";
 import { conduitColumn } from "../cataluna/mtd";
 import { cableRatedKv, circuitWithPoints, conductorsText, material, mostSignificant, num, splitAddress } from "../comunes";
-import { descriptiveText } from "../descripcion";
+import { sketchInField } from "../croquis";
+import { descriptiveText, layoutText } from "../descripcion";
 import { KIND_NAMES } from "../hojas";
 import { CALC, CALC_ROWS, FOOTERS, P1, P11, P2, P3, P4, P5, P7, P8, P9 } from "./casillas";
 import { MTD_CANARIAS_FILES, MTD_CANARIAS_SOURCE } from "./origen";
@@ -46,6 +47,8 @@ export interface MtdCanariasResult {
   annexCodes: string[];
   /** Circuitos que no caben en las tablas de receptores y van juntos en «Resto». */
   loadsGrouped: number;
+  /** El croquis del trazado va entero en su hoja del impreso: no hace falta otra. */
+  sketchWhole: boolean;
 }
 
 /** Tensión asignada en palabras cortas para el cuadro de cálculo. */
@@ -345,8 +348,12 @@ export function buildMtdCanarias(dossier: Dossier, result: DossierResult): MtdCa
   const annexCodes = leftOver.map((entry) => entry.circuit.code.trim() || entry.circuit.name.trim());
   cross(CALC.moreSheets, annexCodes.length > 0);
 
-  // ===== Hoja 7 · Croquis del trazado: lo dibuja quien firma; aquí va la nota del trazado =====
-  put(P7.layout, "Croquis del trazado", dossier.layoutNote.trim() ? `Trazado: ${dossier.layoutNote.trim()}` : "", { size: 9 });
+  // ===== Hoja 7 · Croquis del trazado: el del plano, con su nota; sin plano, lo dibuja quien firma =====
+  const sketch = sketchInField(dossier, P7.layout, layoutText(dossier));
+  pages[6].push(...sketch.items);
+  put(sketch.note, "Croquis del trazado", layoutText(dossier), { size: sketch.noteSize });
+  cross(P7.moreSheets, sketch.partial);
+  if (sketch.partial) put({ ...P7.attachedSheets, kind: "text" }, "Número de hojas adjuntas", dossier.sketches.length, centre);
 
   // ===== Hoja 8 · Esquema unifilar (o diagrama de bloques si no cabe; el completo va en la hoja adjunta) =====
   const area = P8.unifilar;
@@ -407,5 +414,6 @@ export function buildMtdCanarias(dossier: Dossier, result: DossierResult): MtdCa
     blockDiagram,
     annexCodes,
     loadsGrouped,
+    sketchWhole: sketch.whole,
   };
 }

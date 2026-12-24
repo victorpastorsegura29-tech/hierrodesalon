@@ -5,13 +5,13 @@
 // La hoja se arma con el mismo modelo de página que la memoria: la vista
 // previa y el PDF salen del mismo sitio.
 
-import { A4, text, type DocFile, type DocPage, type PageItem, type Rgb } from "@/lib/documentos/pagina";
+import { A4, text, type Box, type DocFile, type DocPage, type PageItem, type Rgb } from "@/lib/documentos/pagina";
 import { fitText, sanitizeText, textWidth, truncateText } from "@/lib/documentos/texto";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { fitLogo, type BrandLogo } from "@/lib/marca/marca";
 import { blockSvg, findLibraryBlock, LIBRARY_BLOCKS, type LibraryBlock } from "../bloques";
 import { circuitColor } from "../colores-circuito";
-import type { PlanSketch } from "./boceto";
+import type { PlanSketch, SketchRoom } from "./boceto";
 import type { Dimension } from "./cotas";
 import { OUTSIDE_GAP, paintSketch, POINTS_PER_MM, rgbOf, symbolItems } from "./pintar";
 
@@ -27,7 +27,7 @@ export const PAPERS = {
 export type Paper = keyof typeof PAPERS;
 
 /** Escalas que se ofrecen, las que hay en un escalímetro o se usan en obra. */
-export const SCALES = [20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000] as const;
+export const SCALES = [20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 1000] as const;
 
 export type SheetKind = "distribucion" | "instalacion";
 
@@ -53,12 +53,16 @@ export interface SheetSpec {
   scale: number | "auto";
   kinds: ReadonlyArray<SheetKind>;
   info: SheetInfo;
+  /** Si las láminas son anexo de otro documento: su título, un renglón al pie y una nota para la leyenda. */
+  annex?: { title: string; footnote: string; note: string };
+  /** Lo que se escribe debajo del nombre de cada estancia (su superficie, si no se dice). */
+  roomText?: (room: SketchRoom, sketch: PlanSketch) => string;
 }
 
 /** Una planta con sus cotas, si las tiene. */
 export interface SheetSource {
   sketch: PlanSketch;
-  /** Cotas a esa escala, en puntos de hoja por metro real. */
+  /** Cotas a esa escala, en puntos de hoja por metro real. Van en la distribución y en los anexos. */
   dimensions?: (ptPerMeter: number) => Dimension[];
 }
 
@@ -73,17 +77,10 @@ const NARROW_SHEET = 700;
 const titleBlockHeight = (width: number): number => (width < NARROW_SHEET ? 78 : 54);
 
 /** Aire entre el marco y lo que lleva dentro. */
-const PAD = 12;
+export const PAD = 12;
 /** Sitio debajo de la planta para la escala gráfica y encima para el título. */
 const SCALE_BAR = 24;
 const HEADER = 15;
-
-interface Box {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
 
 interface Layout {
   width: number;
@@ -118,10 +115,10 @@ const roomFor = (plan: Box, dimensioned: boolean): Box => {
 
 export const pointsPerMillimeter = (scale: number): number => POINTS_PER_MM / scale;
 
-const fits = (sketch: PlanSketch, room: Box, scale: number): boolean => sketch.width * pointsPerMillimeter(scale) <= room.w && sketch.height * pointsPerMillimeter(scale) <= room.h;
+const fits = (sketch: PlanSketch, room: Pick<Box, "w" | "h">, scale: number): boolean => sketch.width * pointsPerMillimeter(scale) <= room.w && sketch.height * pointsPerMillimeter(scale) <= room.h;
 
 /** La mayor escala normal en la que cabe, o una a medida si es más grande que todas. */
-function largestScale(sketch: PlanSketch, room: Box): number {
+export function largestScale(sketch: PlanSketch, room: Pick<Box, "w" | "h">): number {
   const known = SCALES.find((scale) => fits(sketch, room, scale));
   return known ?? Math.ceil(Math.max((sketch.width * POINTS_PER_MM) / room.w, (sketch.height * POINTS_PER_MM) / room.h) / 100) * 100;
 }
@@ -175,27 +172,27 @@ export function legendOf(sketch: PlanSketch): LegendRow[] {
 }
 
 /** Un renglón de la leyenda: lo que mide de alto y cómo se dibuja en su sitio. */
-interface Line {
+export interface LegendLine {
   height: number;
   /** Título de apartado: no se queda solo al final de una columna. */
   heading?: boolean;
   draw: (x: number, y: number, width: number, squeeze: number) => PageItem[];
 }
 
-const heading = (title: string): Line => ({
+export const heading = (title: string): LegendLine => ({
   height: 17,
   heading: true,
   draw: (x, y, width) => [text(x, y + 9, title.toUpperCase(), 6.4, { font: "bold", color: QUIET }), { kind: "line", x1: x, y1: y + 12.5, x2: x + width, y2: y + 12.5, width: 0.5, color: INK }],
 });
 
-const gap = (height: number): Line => ({ height, draw: () => [] });
+export const gap = (height: number): LegendLine => ({ height, draw: () => [] });
 
 const colorOfCode = (code: string): Rgb => rgbOf(circuitColor(code));
 
 /** Los que se escriben uno a uno; con más, se dice cuántos son. */
 const MAX_CODES = 4;
 
-function symbolLine({ block, codes, count }: LegendRow): Line {
+function symbolLine({ block, codes, count }: LegendRow): LegendLine {
   return {
     height: 15.5,
     draw: (x, y, width, squeeze) => {
@@ -214,14 +211,14 @@ function symbolLine({ block, codes, count }: LegendRow): Line {
         right -= textWidth(code, 6.6, "bold") + 4;
       }
       const room = right - 1 - (x + 26);
-      const fitted = fitText(sanitizeText(block.title), { width: room, height: 16 }, { size: 7.2, minSize: 5.8, multiline: true, lineHeight: 1.05 });
+      const fitted = fitText(sanitizeText(block.title), { width: room, height: 15.5 * squeeze + 0.4 }, { size: 7.2, minSize: 5.2, multiline: true, lineHeight: 1.05 });
       fitted.lines.slice(0, 2).forEach((line, index, all) => items.push(text(x + 26, base + (index - (all.length - 1) / 2) * fitted.size * 1.05, line, fitted.size)));
       return items;
     },
   };
 }
 
-function circuitLine(circuit: PlanSketch["circuits"][number]): Line {
+function circuitLine(circuit: PlanSketch["circuits"][number]): LegendLine {
   const color = rgbOf(circuitColor(circuit.code));
   return {
     height: 20.5,
@@ -230,11 +227,12 @@ function circuitLine(circuit: PlanSketch["circuits"][number]): Line {
       const id = sanitizeText(circuit.id);
       const idWidth = Math.max(15, textWidth(id, 7.2, "bold") + 5);
       const meters = circuit.conduitM > 0 ? `${formatNumber(circuit.conduitM, 0)} m` : "";
+      const name = fitText(circuit.name, { width: width - 22 - idWidth - (meters ? textWidth(meters, 7, "bold") + 5 : 0), height: 9 }, { size: 7.2, minSize: 5.7 });
       const detail = `${circuit.breakerA} A · ${formatCompact(circuit.sectionMm2)} mm² · tubo Ø ${circuit.conduitMm}${circuit.points > 0 ? ` · ${circuit.points} ${circuit.points === 1 ? "punto" : "puntos"}` : ""}`;
       return [
         { kind: "line", x1: x, y1: first - 2.4, x2: x + 17, y2: first - 2.4, width: 1.6, color },
         text(x + 22, first, id, 7.2, { font: "bold", color }),
-        text(x + 22 + idWidth, first, truncateText(sanitizeText(circuit.name), width - 22 - idWidth - (meters ? textWidth(meters, 7, "bold") + 5 : 0), 7.2), 7.2),
+        text(x + 22 + idWidth, first, name.lines[0], name.size),
         ...(meters ? [text(x + width, first, meters, 7, { font: "bold", align: "right" })] : []),
         text(x + 22, first + 8.2 * squeeze, truncateText(detail, width - 22, 6.2), 6.2, { color: QUIET }),
       ];
@@ -242,7 +240,7 @@ function circuitLine(circuit: PlanSketch["circuits"][number]): Line {
   };
 }
 
-function areaLine(name: string, areaM2: number, bold = false): Line {
+function areaLine(name: string, areaM2: number, bold = false): LegendLine {
   return {
     height: 13,
     draw: (x, y, width, squeeze) => {
@@ -258,16 +256,16 @@ function areaLine(name: string, areaM2: number, bold = false): Line {
   };
 }
 
-function noteLines(lines: ReadonlyArray<string>, width: number): Line[] {
+export function noteLines(lines: ReadonlyArray<string>, width: number): LegendLine[] {
   return lines.flatMap((line) =>
     fitText(line, { width, height: 200 }, { size: 6.2, minSize: 6.2, multiline: true }).lines.map((part) => ({ height: 7.8, draw: (x: number, y: number) => [text(x, y + 6, part, 6.2, { color: QUIET })] })),
   );
 }
 
 /** Superficies: lo de dentro suma en la útil y lo de fuera va aparte. */
-function areaLines(sketch: PlanSketch): Line[] {
+function areaLines(sketch: PlanSketch): LegendLine[] {
   const sum = (open: boolean): number => sketch.rooms.filter((room) => room.open === open).reduce((total, room) => total + room.areaM2, 0);
-  const listed = (open: boolean): Line[] => sketch.rooms.filter((room) => room.open === open).map((room) => areaLine(room.name, room.areaM2));
+  const listed = (open: boolean): LegendLine[] => sketch.rooms.filter((room) => room.open === open).map((room) => areaLine(room.name, room.areaM2));
   const outside = listed(true);
   return [
     heading("Superficies útiles"),
@@ -278,7 +276,8 @@ function areaLines(sketch: PlanSketch): Line[] {
   ];
 }
 
-function installLines(sketch: PlanSketch, width: number): Line[] {
+/** Leyenda de la instalación: los mecanismos que hay y, si se ha medido, sus circuitos. */
+export function installLines(sketch: PlanSketch, width: number): LegendLine[] {
   const rows = legendOf(sketch);
   const measured = sketch.circuits.length > 0;
   return [
@@ -300,9 +299,9 @@ function installLines(sketch: PlanSketch, width: number): Line[] {
 const MIN_SQUEEZE = 0.74;
 
 /** Reparte los renglones en columnas, apretándolos si hace falta. Devuelve los que no han cabido. */
-function setLines(lines: Line[], box: Box, columns: number): { items: PageItem[]; rest: Line[] } {
+export function setLines(lines: ReadonlyArray<LegendLine>, box: Box, columns: number): { items: PageItem[]; rest: LegendLine[] } {
   const width = (box.w - PAD * (columns + 1)) / columns;
-  const flow = (squeeze: number): { items: PageItem[]; rest: Line[] } => {
+  const flow = (squeeze: number): { items: PageItem[]; rest: LegendLine[] } => {
     const items: PageItem[] = [];
     let [column, y] = [0, box.y + PAD];
     for (let index = 0; index < lines.length; index++) {
@@ -341,7 +340,7 @@ export interface TitleBlock {
   title: string;
   scale: string;
   sheet: string;
-  /** Renglón pequeño debajo del título: «Anexo a la memoria…». */
+  /** De qué documento es anexo: va al pie, y quien encarga la obra es entonces el titular. */
   footnote?: string;
 }
 
@@ -356,7 +355,7 @@ interface TitleCell {
 export function titleBlockItems(width: number, height: number, { info, title, scale, sheet, footnote }: TitleBlock): PageItem[] {
   const block = titleBlockHeight(width);
   const top = height - MARGIN - block;
-  const holder: TitleCell = { label: "Promotor", value: info.holder, weight: 2 };
+  const holder: TitleCell = { label: footnote ? "Titular" : "Promotor", value: info.holder, weight: 2 };
   const site: TitleCell = { label: "Emplazamiento", value: info.site, weight: 2.9 };
   const author: TitleCell = { label: "Empresa instaladora", value: info.author, weight: 2.3, logo: info.logo };
   const plan: TitleCell = { label: "Plano", value: title, weight: 1.9 };
@@ -388,13 +387,21 @@ export function titleBlockItems(width: number, height: number, { info, title, sc
       x += cellWidth;
     });
   });
-  const mark = footnote ? `${footnote} · hecho con InstalaCalc` : "Hecho con InstalaCalc · instalacalc.es";
-  items.push(text(MARGIN + 5, height - MARGIN - 4.5, mark, 6, { color: QUIET, unbranded: footnote ?? "" }));
+  // Al pie de la última fila, de qué documento es anexo y la marca: juntas si caben en la primera casilla.
+  const last = rows[rows.length - 1];
+  const firstWidth = ((width - 2 * MARGIN) * last[0].weight) / last.reduce((sum, cell) => sum + cell.weight, 0);
+  const base = height - MARGIN - 4.5;
+  const whole = footnote ? `${footnote} · hecho con InstalaCalc` : "Hecho con InstalaCalc · instalacalc.es";
+  if (footnote && textWidth(whole, 6) > firstWidth - 8) {
+    items.push(text(MARGIN + 5, base, footnote, 6, { color: QUIET }), text(MARGIN + firstWidth + 5, base, "Hecho con InstalaCalc", 6, { color: QUIET, unbranded: "" }));
+  } else {
+    items.push(text(MARGIN + 5, base, whole, 6, { color: QUIET, unbranded: footnote ?? "" }));
+  }
   return items;
 }
 
 /** Regla dibujada: aunque se imprima ajustada a otra hoja, dice lo que mide un metro. */
-function scaleBar(x: number, y: number, k: number): PageItem[] {
+export function scaleBar(x: number, y: number, k: number): PageItem[] {
   const steps = [0.5, 1, 2, 5, 10, 20];
   const unit = steps.find((step) => step * 1000 * k >= 24) ?? 50;
   const width = unit * 1000 * k;
@@ -431,7 +438,7 @@ const sheetTitle = (kind: SheetKind, sketch: PlanSketch): string => {
 };
 
 /** Reparto con la leyenda de debajo más alta, si le hace falta y a la planta le sobra sitio. */
-function grownLegend(layout: Layout, lines: Line[], spare: number): Layout {
+function grownLegend(layout: Layout, lines: LegendLine[], spare: number): Layout {
   if (layout.legend.y === layout.plan.y || spare <= 0) return layout;
   for (let extra = 0; extra <= spare; extra += 12) {
     const legend = { ...layout.legend, y: layout.legend.y - extra, h: layout.legend.h + extra };
@@ -440,12 +447,19 @@ function grownLegend(layout: Layout, lines: Line[], spare: number): Layout {
   return layout;
 }
 
+/** `true` si esa hoja lleva las cotas de fuera, que necesitan su sitio. */
+const isDimensioned = (source: SheetSource, kind: SheetKind, spec: SheetSpec): boolean => source.dimensions !== undefined && (kind === "distribucion" || spec.annex !== undefined);
+
+/** Tamaño de los rótulos de las estancias a una escala. */
+export const labelSizeAt = (scale: number): number => (scale <= 60 ? 7.6 : scale <= 110 ? 6.8 : 5.8);
+
 /** Hoja con una planta. Devuelve también los renglones de la leyenda que no han cabido. */
-function planSheet(source: SheetSource, kind: SheetKind, base: Layout, scale: number, title: string): { items: PageItem[]; rest: Line[] } {
+function planSheet(source: SheetSource, kind: SheetKind, spec: SheetSpec, base: Layout, scale: number, title: string): { items: PageItem[]; rest: LegendLine[] } {
   const { sketch } = source;
   const k = pointsPerMillimeter(scale);
-  const dimensions = kind === "distribucion" ? source.dimensions?.(k * 1000) : undefined;
-  const lines = kind === "distribucion" ? areaLines(sketch) : installLines(sketch, legendWidth(base));
+  const dimensions = isDimensioned(source, kind, spec) ? source.dimensions?.(k * 1000) : undefined;
+  const note = spec.annex?.note.trim() ? [gap(6), heading("Observaciones"), ...noteLines([spec.annex.note], legendWidth(base))] : [];
+  const lines = [...(kind === "distribucion" ? areaLines(sketch) : installLines(sketch, legendWidth(base))), ...note];
   const layout = grownLegend(base, lines, roomFor(base.plan, dimensions !== undefined).h - sketch.height * k);
   const room = roomFor(layout.plan, dimensions !== undefined);
   const frame = { x: room.x + (room.w - sketch.width * k) / 2, y: room.y + (room.h - sketch.height * k) / 2, k };
@@ -454,7 +468,7 @@ function planSheet(source: SheetSource, kind: SheetKind, base: Layout, scale: nu
   return {
     items: [
       ...frameItems(layout),
-      ...paintSketch(sketch, frame, { look: kind, symbols: kind === "instalacion", symbolSize: symbolSizeAt(scale), dimensions, textSize: scale <= 60 ? 7.6 : scale <= 110 ? 6.8 : 5.8 }),
+      ...paintSketch(sketch, frame, { look: kind, symbols: kind === "instalacion", symbolSize: symbolSizeAt(scale), dimensions, textSize: labelSizeAt(scale), roomText: spec.roomText && ((item) => spec.roomText!(item, sketch)) }),
       ...legend.items,
       ...scaleBar(bar.x, bar.y, k),
       text(layout.plan.x + layout.plan.w - PAD, bar.y + 10.5, kind === "distribucion" ? "Medidas interiores en metros" : "Símbolos sin escala. Situación orientativa, a replantear en obra", 6, { align: "right", color: QUIET }),
@@ -469,10 +483,10 @@ export function buildPlanSheets(sources: ReadonlyArray<SheetSource>, spec: Sheet
   const drafts: Array<{ label: string; title: string; scale: string; width: number; height: number; items: PageItem[] }> = [];
   for (const kind of spec.kinds) {
     for (const source of sources) {
-      const { landscape, scale } = fitSheet(source.sketch, spec.paper, spec.scale, spec.kinds.includes("distribucion") && source.dimensions !== undefined);
+      const { landscape, scale } = fitSheet(source.sketch, spec.paper, spec.scale, spec.kinds.some((item) => isDimensioned(source, item, spec)));
       const layout = layoutOf(spec.paper, landscape);
-      const title = sheetTitle(kind, source.sketch);
-      const { items, rest } = planSheet(source, kind, layout, scale, title);
+      const title = spec.annex ? [spec.annex.title, source.sketch.floor].filter(Boolean).join(". ") : sheetTitle(kind, source.sketch);
+      const { items, rest } = planSheet(source, kind, spec, layout, scale, title);
       const size = { width: layout.width, height: layout.height };
       drafts.push({ label: title, title, scale: `1:${scale}`, ...size, items });
       // Lo que no cabe en la leyenda sigue en otra hoja, a todo lo ancho.
@@ -489,7 +503,7 @@ export function buildPlanSheets(sources: ReadonlyArray<SheetSource>, spec: Sheet
     label: `${label}, hoja ${index + 1} de ${drafts.length}`,
     width,
     height,
-    items: [...items, ...titleBlockItems(width, height, { info: spec.info, title, scale: scale === "—" ? scale : `${scale} (${spec.paper})`, sheet: `${index + 1} de ${drafts.length}` })],
+    items: [...items, ...titleBlockItems(width, height, { info: spec.info, title, scale: scale === "—" ? scale : `${scale} (${spec.paper})`, sheet: `${index + 1} de ${drafts.length}`, footnote: spec.annex?.footnote })],
   }));
-  return { title: "Plano de la instalación", fileName: "plano", pages };
+  return { title: spec.annex?.title ?? "Plano de la instalación", fileName: "plano", pages };
 }

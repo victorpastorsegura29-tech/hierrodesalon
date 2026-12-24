@@ -15,7 +15,8 @@ import type { Circuit, Dossier, InstallationKind, Line } from "../../tipos";
 import { compactUnifilarFits, drawBlockDiagram, drawUnifilar } from "../../unifilar";
 import { conduitColumn } from "../cataluna/mtd";
 import { cableRatedKv, num } from "../comunes";
-import { descriptiveText } from "../descripcion";
+import { sketchInField } from "../croquis";
+import { descriptiveText, layoutText } from "../descripcion";
 import { P1, P2, P3, P4, P5 } from "./casillas";
 import { MTD_GALICIA_FILES, MTD_GALICIA_SOURCE } from "./origen";
 
@@ -39,6 +40,8 @@ export interface MtdGaliciaResult {
   blockDiagram: boolean;
   /** Circuitos que no caben en la tabla de la hoja 1 (10 filas) y van solo en la hoja de cálculos. */
   annexCodes: string[];
+  /** El croquis del trazado va entero en su hoja del impreso: no hace falta otra. */
+  sketchWhole: boolean;
 }
 
 /** Sección como la pide la tabla: «2×2,5+T2,5» no cabe; basta la de fase, «2,5». */
@@ -174,8 +177,10 @@ export function buildMtdGalicia(dossier: Dossier, result: DossierResult): MtdGal
     }
   }
 
-  // ===== Hoja 5 · Croquis del trazado: lo dibuja quien firma; aquí va la nota del trazado =====
-  put(P5.notes, "Observaciones del croquis", dossier.layoutNote.trim() ? `Trazado: ${dossier.layoutNote.trim()}` : "", { size: 9 });
+  // ===== Hoja 5 · Croquis del trazado: el del plano; sin plano, lo dibuja quien firma. La nota va en sus observaciones =====
+  const sketch = sketchInField(dossier, P5.layout, "");
+  pages[4].push(...sketch.items);
+  put(P5.notes, "Observaciones del croquis", [layoutText(dossier), sketch.partial ? "El croquis completo va en la hoja adjunta." : ""].filter(Boolean).join(" "), { size: 9 });
 
   const { width, height } = MTD_GALICIA_SOURCE.pageSize;
   const docPages: DocPage[] = pages.map((items, index) => ({
@@ -191,5 +196,6 @@ export function buildMtdGalicia(dossier: Dossier, result: DossierResult): MtdGal
     overflow,
     blockDiagram,
     annexCodes,
+    sketchWhole: sketch.whole,
   };
 }

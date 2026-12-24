@@ -25,6 +25,8 @@ import { buildMtdMadrid } from "./modelos/madrid/mtd";
 import { buildMtdMurcia } from "./modelos/murcia/mtd";
 import { buildMtdNavarra } from "./modelos/navarra/mtd";
 import { buildMtdValencia } from "./modelos/valencia/mtd";
+import { keepsExampleSketch } from "./huella";
+import { buildSketchSheets, sketchDifferences } from "./modelos/croquis";
 import type { DocFile } from "./pagina";
 import { documentationFor, type DocumentationResult } from "./requisitos";
 import type { Dossier, RegionCode } from "./tipos";
@@ -143,6 +145,10 @@ export interface DocumentSet {
   /** `true` si la memoria va sobre el impreso oficial de la comunidad. */
   officialForm: boolean;
   unifilar: DocFile;
+  /** Croquis del trazado en hojas propias, o `null` si el expediente no sale de un plano. */
+  sketch: DocFile | null;
+  /** `true` si el croquis va ya entero dentro del impreso oficial: la hoja aparte no hace falta en la memoria. */
+  sketchInForm: boolean;
   calculations: DocFile;
   certificate: DocFile;
   /** `true` si el certificado va sobre el impreso oficial de la comunidad (si no, es un borrador). */
@@ -161,9 +167,12 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
   const result = calculateDossier(dossier);
   const documentation = documentationFor(dossier, result.installedPowerW);
   const notes: DocumentNote[] = [];
+  /** El expediente trae el dibujo de la planta: el croquis va hecho y no hay que avisar de que falta. */
+  const drawn = dossier.sketches.length > 0;
 
   let mtd: DocFile;
   let officialForm = false;
+  let sketchInForm = false;
   if (dossier.region === "valencia") {
     const built = buildMtdValencia(dossier, result);
     mtd = built.file;
@@ -235,7 +244,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     officialForm = true;
     notes.push({
       code: "baleares-attachments",
-      message: "El impreso 02.035 es una sola hoja: la memoria descriptiva va en el recuadro de observaciones y la guía de la UDIT pide adjuntar los planos y esquemas. El esquema unifilar y los cálculos van en las hojas adjuntas; los planos de planta los pones tú.",
+      message: `El impreso 02.035 es una sola hoja: la memoria descriptiva va en el recuadro de observaciones y la guía de la UDIT pide adjuntar los planos y esquemas. ${drawn ? "El esquema unifilar, el croquis del trazado en planta y los cálculos van en las hojas adjuntas." : "El esquema unifilar y los cálculos van en las hojas adjuntas; los planos de planta los pones tú."}`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
@@ -296,6 +305,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     const built = buildMtdGalicia(dossier, result);
     mtd = built.file;
     officialForm = true;
+    sketchInForm = built.sketchWhole;
     if (built.blockDiagram) {
       notes.push({
         code: "block-diagram",
@@ -310,7 +320,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     }
     notes.push({
       code: "galicia-blanks",
-      message: "El impreso está solo en gallego; los datos van en castellano, que también vale. Quedan en blanco, para que los completes: el n.º de expediente, la fila de la acometida (la da la distribuidora) y las de líneas secundarias (no hay subcuadros), y los dibujos del plano de emplazamiento (hoja 2) y del croquis del trazado (hoja 5), donde solo van tus notas.",
+      message: `El impreso está solo en gallego; los datos van en castellano, que también vale. Quedan en blanco, para que los completes: el n.º de expediente, la fila de la acometida (la da la distribuidora) y las de líneas secundarias (no hay subcuadros), y ${drawn ? "el dibujo del plano de emplazamiento (hoja 2), donde solo va tu nota" : "los dibujos del plano de emplazamiento (hoja 2) y del croquis del trazado (hoja 5), donde solo van tus notas"}.`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
@@ -319,6 +329,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     const built = buildMtdCanarias(dossier, result);
     mtd = built.file;
     officialForm = true;
+    sketchInForm = built.sketchWhole;
     if (built.blockDiagram) {
       notes.push({
         code: "block-diagram",
@@ -336,7 +347,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     }
     notes.push({
       code: "canarias-blanks",
-      message: "Quedan en blanco, para que los completes: el n.º de instalación y de expediente, la isla y el n.º de plantas, la acometida (la da la distribuidora), la clase de aislamiento y el «tipo» del modo de instalación (notas 1 y 2 del impreso), el suministro de emergencia, el presupuesto, el n.º de documentos de la memoria y los dibujos de los croquis (hojas 7 y 9), donde solo van tus notas. La hoja 10 (página complementaria) va en blanco por si la necesitas. La hoja 11 trae impreso «En Las Palmas a»: si firmas en otro sitio, corrígelo a mano. La intensidad de cortocircuito sale por el método simplificado de la Guía-BT, Anexo 3: en los circuitos, la del cuadro; en la derivación individual, solo si hay LGA (en la CGP la da la distribuidora).",
+      message: `Quedan en blanco, para que los completes: el n.º de instalación y de expediente, la isla y el n.º de plantas, la acometida (la da la distribuidora), la clase de aislamiento y el «tipo» del modo de instalación (notas 1 y 2 del impreso), el suministro de emergencia, el presupuesto, el n.º de documentos de la memoria y ${drawn ? "el dibujo del croquis de situación (hoja 9), donde solo va tu nota" : "los dibujos de los croquis (hojas 7 y 9), donde solo van tus notas"}. La hoja 10 (página complementaria) va en blanco por si la necesitas. La hoja 11 trae impreso «En Las Palmas a»: si firmas en otro sitio, corrígelo a mano. La intensidad de cortocircuito sale por el método simplificado de la Guía-BT, Anexo 3: en los circuitos, la del cuadro; en la derivación individual, solo si hay LGA (en la CGP la da la distribuidora).`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
@@ -345,6 +356,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     const built = buildMtdAsturias(dossier, result);
     mtd = built.file;
     officialForm = true;
+    sketchInForm = built.sketchWhole;
     if (built.blockDiagram) {
       notes.push({ code: "block-diagram", message: "El esquema unifilar no cabe en su hoja del impreso: se pone un diagrama de bloques y el unifilar completo va en la hoja adjunta." });
     }
@@ -368,6 +380,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     const built = buildMtdCastillaLaMancha(dossier, result);
     mtd = built.file;
     officialForm = true;
+    sketchInForm = built.sketchWhole;
     if (built.blockDiagram) {
       notes.push({
         code: "block-diagram",
@@ -405,7 +418,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     }
     notes.push({
       code: "euskadi-blanks",
-      message: `El impreso no tiene recuadro para el esquema unifilar: pide presentarlo completo aparte, y va en las hojas adjuntas. Quedan en blanco, para que los completes: los apellidos separados (el nombre va entero), la acometida (la da la distribuidora), el módulo de medida, el n.º de carné del instalador, el presupuesto y las filas de servicios comunes de un edificio.${built.useCode === null ? " El «Tipo de instalación (2)» va sin código: búscalo en la tabla de usos del Gobierno Vasco (depende, por ejemplo, de la clase de local de pública concurrencia o del riesgo de incendio)." : ""}`,
+      message: `El impreso no tiene recuadro para el esquema unifilar: pide presentarlo completo aparte, y va en las hojas adjuntas${drawn ? ", con el croquis del trazado" : ""}. Quedan en blanco, para que los completes: los apellidos separados (el nombre va entero), la acometida (la da la distribuidora), el módulo de medida, el n.º de carné del instalador, el presupuesto y las filas de servicios comunes de un edificio.${built.useCode === null ? " El «Tipo de instalación (2)» va sin código: búscalo en la tabla de usos del Gobierno Vasco (depende, por ejemplo, de la clase de local de pública concurrencia o del riesgo de incendio)." : ""}`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
@@ -422,7 +435,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     }
     notes.push({
       code: "cantabria-blanks",
-      message: "El esquema unifilar es el anexo 1 y va en las hojas adjuntas (va marcado); los anexos 2 (tierra) y 3 (croquis) márcalos si los añades. Quedan en blanco, para que los completes: el n.º «BT-», el fax, la potencia anterior (solo en ampliaciones), la acometida si la caja general no dice cómo llega, la titulación del técnico y el n.º de carné del instalador. El tipo de vía se separa del nombre de la calle si empieza por «Calle», «Avenida», «Plaza»...: revísalo.",
+      message: `${drawn ? "El esquema unifilar (anexo 1) y el croquis de la planta con los receptores (anexo 3) van en las hojas adjuntas, y van marcados; el anexo 2 (tierra) márcalo si lo añades." : "El esquema unifilar es el anexo 1 y va en las hojas adjuntas (va marcado); los anexos 2 (tierra) y 3 (croquis) márcalos si los añades."} Quedan en blanco, para que los completes: el n.º «BT-», el fax, la potencia anterior (solo en ampliaciones), la acometida si la caja general no dice cómo llega, la titulación del técnico y el n.º de carné del instalador. El tipo de vía se separa del nombre de la calle si empieza por «Calle», «Avenida», «Plaza»...: revísalo.`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
@@ -445,7 +458,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     }
     notes.push({
       code: "navarra-blanks",
-      message: "El croquis y el esquema unifilar son modelos A3 aparte en Navarra: el unifilar va en las hojas adjuntas. Quedan en blanco, para que los completes: el n.º de expediente, las coordenadas UTM, el polígono, la parcela, la subárea y la unidad urbana, el tipo IND, el grupo y la clase de instalación (tablas del Gobierno de Navarra), la placa del cuadro general, el ICP, la acometida (la da la distribuidora), la potencia ininterrumpible, la categoría de sobretensiones, el grado de protección de los contadores, las unidades funcionales de mando y de telecomunicaciones, las dimensiones de los electrodos, el conductor equipotencial y el presupuesto. Van puestos acometida en BT y esquema TT (suministro de la red de la distribuidora, ITC-BT-08): revísalos. El nombre del instalador se parte en nombre y apellidos (los dos últimos apellidos): corrígelo si no es así.",
+      message: `El croquis y el esquema unifilar son modelos A3 aparte en Navarra: ${drawn ? "los dos van en las hojas adjuntas, en A4" : "el unifilar va en las hojas adjuntas"}. Quedan en blanco, para que los completes: el n.º de expediente, las coordenadas UTM, el polígono, la parcela, la subárea y la unidad urbana, el tipo IND, el grupo y la clase de instalación (tablas del Gobierno de Navarra), la placa del cuadro general, el ICP, la acometida (la da la distribuidora), la potencia ininterrumpible, la categoría de sobretensiones, el grado de protección de los contadores, las unidades funcionales de mando y de telecomunicaciones, las dimensiones de los electrodos, el conductor equipotencial y el presupuesto. Van puestos acometida en BT y esquema TT (suministro de la red de la distribuidora, ITC-BT-08): revísalos. El nombre del instalador se parte en nombre y apellidos (los dos últimos apellidos): corrígelo si no es así.`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
@@ -454,6 +467,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     const built = buildMtdMurcia(dossier, result, documentation);
     mtd = built.file;
     officialForm = true;
+    sketchInForm = built.sketchWhole;
     if (built.annexCodes.length > 0) {
       notes.push({
         code: "circuits-in-annex",
@@ -468,7 +482,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     }
     notes.push({
       code: "murcia-blanks",
-      message: `Los planos de situación, de emplazamiento y en planta (anexos I y II) los pones tú: van marcados en «Anexos que se acompañan». Quedan en blanco, para que los completes: el «Tipo» y la comunidad autónoma de la inscripción de la empresa y del instalador, el código postal de la empresa, el n.º de registro o expediente BT anterior (solo en ampliaciones y modificaciones), la superficie ocupable de los locales de pública concurrencia, el presupuesto, el factor de simultaneidad de cada tramo y el interruptor de control de potencia (lo pone la distribuidora). El grupo de la ITC-BT-04 va con las letras del apartado 3.1 en las que entra la instalación, aunque no llegue a sus límites: revísalo.${built.outdoorPage ? " En la hoja 3, de alumbrado exterior, van las luminarias por circuitos: completa la eficiencia, el rendimiento y los datos de eficiencia energética." : ""}`,
+      message: `${drawn ? "Los planos de situación y de emplazamiento (anexo I) los pones tú; el plano en planta (anexo II) ya va en su hoja. Los dos anexos van marcados en «Anexos que se acompañan»." : "Los planos de situación, de emplazamiento y en planta (anexos I y II) los pones tú: van marcados en «Anexos que se acompañan»."} Quedan en blanco, para que los completes: el «Tipo» y la comunidad autónoma de la inscripción de la empresa y del instalador, el código postal de la empresa, el n.º de registro o expediente BT anterior (solo en ampliaciones y modificaciones), la superficie ocupable de los locales de pública concurrencia, el presupuesto, el factor de simultaneidad de cada tramo y el interruptor de control de potencia (lo pone la distribuidora). El grupo de la ITC-BT-04 va con las letras del apartado 3.1 en las que entra la instalación, aunque no llegue a sus límites: revísalo.${built.outdoorPage ? " En la hoja 3, de alumbrado exterior, van las luminarias por circuitos: completa la eficiencia, el rendimiento y los datos de eficiencia energética." : ""}`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
@@ -477,6 +491,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     const built = buildMtdLaRioja(dossier, result, documentation);
     mtd = built.file;
     officialForm = true;
+    sketchInForm = built.sketchWhole;
     if (built.blockDiagram) {
       notes.push({ code: "block-diagram", message: "El esquema unifilar no cabe en el recuadro de la hoja 4: se pone un diagrama de bloques y el unifilar completo va en la hoja adjunta, como dice la nota del impreso." });
     }
@@ -485,7 +500,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     }
     notes.push({
       code: "la-rioja-blanks",
-      message: `Quedan en blanco, para que los completes: las columnas de otra legislación de los receptores, la potencia ininterrumpible, si el garaje es comunitario o particular y su inspección periódica y el croquis del trazado (hoja 3), donde solo van tus notas. Los receptores son los circuitos del cuadro con su potencia. El uso va en la fila de la tabla de cada grupo de la ITC-BT-04 en el que entra la instalación (una vivienda en un edificio, en «Edificios destinados principalmente a viviendas»): revísalo. «Aparatos y materiales» dice que llevan marcado CE y cumplen las normas UNE (REBT, art. 6): compruébalo antes de firmar.${isDwelling(dossier.kind) ? " El Mod. BT-22 (previsión de cargas) es para un edificio de viviendas: si la memoria es de un edificio, añádelo tú." : ""}`,
+      message: `Quedan en blanco, para que los completes: las columnas de otra legislación de los receptores, la potencia ininterrumpible${drawn ? " y si el garaje es comunitario o particular y su inspección periódica" : ", si el garaje es comunitario o particular y su inspección periódica y el croquis del trazado (hoja 3), donde solo van tus notas"}. Los receptores son los circuitos del cuadro con su potencia. El uso va en la fila de la tabla de cada grupo de la ITC-BT-04 en el que entra la instalación (una vivienda en un edificio, en «Edificios destinados principalmente a viviendas»): revísalo. «Aparatos y materiales» dice que llevan marcado CE y cumplen las normas UNE (REBT, art. 6): compruébalo antes de firmar.${isDwelling(dossier.kind) ? " El Mod. BT-22 (previsión de cargas) es para un edificio de viviendas: si la memoria es de un edificio, añádelo tú." : ""}`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
@@ -571,6 +586,20 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     certificate = buildCertificateDraft(dossier, result, documentation, options);
   }
 
+  if (drawn && officialForm && !sketchInForm) {
+    notes.push({ code: "sketch-sheet", message: `El croquis del trazado va en ${dossier.sketches.length === 1 ? "una hoja adjunta" : "hojas adjuntas"}, a escala, detrás del esquema unifilar.` });
+  }
+  if (keepsExampleSketch(dossier)) {
+    notes.push({ code: "sketch-example", message: "El croquis del trazado es el del piso de ejemplo, no el de tu obra: quítalo en «Croquis, fecha y firma» o trae tu plano." });
+  }
+  const { missing, extra } = sketchDifferences(dossier);
+  if (missing.length > 0) {
+    notes.push({ code: "sketch-missing", message: `En el croquis del trazado no ${missing.length === 1 ? "está" : "están"} ${missing.join(", ")}: dibuja sus puntos en el plano o añádelos a mano.` });
+  }
+  if (extra.length > 0) {
+    notes.push({ code: "sketch-extra", message: `El croquis del trazado lleva ${extra.join(", ")}, que no ${extra.length === 1 ? "está" : "están"} en los circuitos de la memoria: comprueba que el plano y la memoria son de la misma instalación.` });
+  }
+
   if (documentation.document === "project") {
     notes.push({ code: "project-needed", message: "Esta instalación precisa proyecto: la memoria técnica de diseño no basta para legalizarla." });
   }
@@ -581,12 +610,19 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     mtd,
     officialForm,
     unifilar: buildUnifilarSheets(dossier, result, options),
+    sketch: buildSketchSheets(dossier, options),
+    sketchInForm,
     calculations: buildCalculationSheet(dossier, result, documentation, options),
     certificate,
     officialCertificate,
     notes,
     certificateNotes,
   };
+}
+
+/** La memoria completa, en el orden en que se entrega: impreso, esquema unifilar, croquis (si no va ya en el impreso) y cálculos. */
+export function memoryFiles(set: DocumentSet): DocFile[] {
+  return [set.mtd, set.unifilar, ...(set.sketch && !set.sketchInForm ? [set.sketch] : []), set.calculations];
 }
 
 /**

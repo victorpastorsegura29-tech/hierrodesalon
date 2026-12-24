@@ -129,6 +129,9 @@ export const P3 = {
   layout: box(3, [33, 108, 524, 40], 9, true),
 } as const;
 
+/** El recuadro de la hoja 3 entero, para cuando lleva el dibujo: su nota va dentro, con él. */
+export const SKETCH_BOX = box(3, [31, 106, 528, 682], 9, true);
+
 /** Hoja 4: recuadro del esquema unifilar (debajo de su nota). */
 export const P4 = {
   unifilar: { x: 31.1, y: 140, w: 534.7, h: 624.3 },
