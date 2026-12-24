@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Reveal } from "@/components/ui/reveal";
 import { GUIDES_PATH, guidePath, guides } from "@/content/guias/guias";
 import { calculators } from "@/lib/calculadoras";
+import { CardImage } from "./card-image";
 import { homeImages } from "./home-images";
 
 const calculatorCount = calculators.filter((entry) => entry.available).length;
@@ -26,18 +27,7 @@ function BigCard({ href, title, text, action, image, alt, imageBackground }: Big
       href={href}
       className="group flex h-full flex-col overflow-hidden rounded-card border border-border bg-card transition-[transform,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-foreground active:translate-y-0 active:scale-[0.995]"
     >
-      <div className="flex aspect-[16/9] items-center justify-center overflow-hidden border-b border-border" style={{ background: imageBackground }}>
-        {/* eslint-disable-next-line @next/next/no-img-element -- web estática: las imágenes ya van optimizadas en /public */}
-        <img
-          src={image.src}
-          width={image.width}
-          height={image.height}
-          alt={alt}
-          loading="lazy"
-          decoding="async"
-          className="h-full w-full object-cover object-center"
-        />
-      </div>
+      <CardImage image={image} alt={alt} background={imageBackground} />
       <div className="flex flex-1 flex-col p-3.5 sm:p-6">
         <h3 className="text-[1.0625rem] leading-[1.15] font-extrabold tracking-[-0.02em] text-balance text-foreground sm:text-[1.5rem] sm:leading-[1.1]">{title}</h3>
         <p className="mt-1.5 text-[0.8125rem] leading-snug text-pretty text-muted-foreground sm:mt-2 sm:text-base sm:leading-relaxed">{text}</p>
