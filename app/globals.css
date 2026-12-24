@@ -939,6 +939,11 @@ html[data-theme-switching] .site-header {
    línea. Va fuera de las capas para mandar sobre las clases del campo. El modo
    obra conserva la caja, que se ve mejor al sol y con guantes. */
 @media (width < 40rem) {
+  /* El teclado del modo obra ocupa media pantalla: el campo sube hasta la cabecera. */
+  html[data-obra] .line-form :is(input, select, button) {
+    scroll-margin-top: 0.5rem;
+  }
+
   html:not([data-obra]) .line-form input[data-number-input] {
     height: 3.5rem;
     border-width: 0 0 2px;

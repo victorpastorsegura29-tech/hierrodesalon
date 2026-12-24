@@ -55,8 +55,8 @@ export function CalculatorWorkspace({ figure, form, result, notice, detail, deta
         <div className="grid min-w-0 gap-6">
           {notice}
           {figure ? (
-            // En pantallas bajas no se queda pegado: dejaría muy poco sitio a los datos
-            <div className="z-20 max-sm:-mx-4 max-sm:border-b max-sm:border-border max-sm:bg-background max-sm:px-4 max-sm:py-3 max-sm:[@media(min-height:43rem)]:sticky max-sm:top-14">{figure}</div>
+            // En pantallas bajas y en modo obra (que trae su teclado) no se queda pegado: dejaría muy poco sitio a los datos
+            <div className="z-20 max-sm:-mx-4 max-sm:border-b max-sm:border-border max-sm:bg-background max-sm:px-4 max-sm:py-3 max-sm:[@media(min-height:43rem)]:[html:not([data-obra])_&]:sticky max-sm:top-14">{figure}</div>
           ) : null}
           <Card className="p-4 max-sm:border-0 max-sm:bg-transparent max-sm:p-0 sm:p-6">
             <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-x-2">
@@ -69,7 +69,7 @@ export function CalculatorWorkspace({ figure, form, result, notice, detail, deta
             </div>
             {/* Los márgenes de desplazamiento dejan el campo enfocado entre el dibujo (o la cabecera) y la barra del resultado */}
             <div ref={fields} {...{ [FORM_ATTRIBUTE]: "" }}
-              className={cn("line-form grid gap-5 max-sm:**:[input,select,button]:scroll-mb-28", figure ? "max-sm:**:[input,select,button]:scroll-mt-72" : "max-sm:**:[input,select,button]:scroll-mt-28")}>
+              className={cn("line-form grid gap-5 max-sm:**:[input,select,button]:scroll-mb-28", figure ? "max-sm:**:[input,select,button]:scroll-mt-60" : "max-sm:**:[input,select,button]:scroll-mt-12")}>
               {form}
             </div>
           </Card>

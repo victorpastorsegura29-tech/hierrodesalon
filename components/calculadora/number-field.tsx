@@ -101,7 +101,7 @@ export function NumberField({
                 replaceNext.current = true;
                 setKeypadOpen(true);
                 // Que el campo quede a la vista por encima del teclado
-                event.target.scrollIntoView({ block: "center", behavior: "smooth" });
+                event.target.scrollIntoView({ block: "start", behavior: "smooth" });
               }
             }}
             onBlur={() => setKeypadOpen(false)}

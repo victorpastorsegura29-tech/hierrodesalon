@@ -295,8 +295,8 @@ export function ResultPanel({
               )}
             >
               <div className="min-w-0 flex-1">
-                {/* Un título largo («Potencia instalada del circuito C13») se lee entero, en hasta dos líneas. */}
-                <p className="label-instrument line-clamp-2 leading-snug break-words text-on-display-muted max-lg:leading-[1.15]">
+                {/* Un título largo («Potencia instalada del circuito C13») ocupa hasta dos líneas; desplegado, las que haga falta. */}
+                <p className={cn("label-instrument leading-snug break-words text-on-display-muted max-lg:leading-[1.15] lg:line-clamp-2", !expanded && "max-lg:line-clamp-2")}>
                   {result ? result.label : "Resultado"}
                 </p>
                 <p className="mt-0.5 flex min-w-0 items-baseline gap-1.5 font-display font-extrabold text-on-display tabular-nums max-lg:leading-none lg:mt-3" aria-live="off">
