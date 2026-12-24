@@ -4,6 +4,8 @@ Las fuentes se sirven desde la propia web (sin peticiones a Google Fonts):
 
 - `sofia-condensed-latin.woff2`: Sofia Sans Condensed (variable), para los
   titulares, las cifras grandes y el nombre de la web.
+- `archivo-latin.woff2`: Archivo (variable), solo para los titulares de la
+  portada en el móvil. El PC no la descarga.
 - `atkinson-next-latin.woff2`: Atkinson Hyperlegible Next (variable), para los
   textos y los datos. Está dibujada para que 0/O, 1/l/I y 6/8 no se confundan.
 - `jetbrains-mono-latin.woff2`: JetBrains Mono (variable), para las fórmulas de
@@ -16,6 +18,13 @@ Todas tienen licencia SIL Open Font License 1.1, que permite el uso comercial
 y modificarlas. Ninguna declara un nombre reservado.
 
 ## De dónde sale cada archivo
+
+- Archivo: `archivo-latin-standard-normal.woff2` del paquete
+  `@fontsource-variable/archivo`, recortado a los anchos y pesos que usa la web:
+
+  ```
+  fonttools varLib.instancer archivo-latin-standard-normal.woff2 wdth=85:100 wght=500:900 --output app/fonts/archivo-latin.woff2
+  ```
 
 - Atkinson y JetBrains Mono (latinos): paquetes
   `@fontsource-variable/atkinson-hyperlegible-next` 5.3.1 y

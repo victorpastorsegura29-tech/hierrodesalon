@@ -28,7 +28,7 @@ async function check(browser, width) {
     await page.goto("/");
     await ready();
     await capture("portada");
-    const heading = page.getByText("Electricidad y telecomunicaciones", { exact: true }).first();
+    const heading = page.getByText("Electricidad y telecomunicaciones", { exact: true }).filter({ visible: true }).first();
     assert.ok(await heading.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 16 && el.scrollWidth <= el.clientWidth));
     const box = await page.locator("figure").first().boundingBox();
     for (const name of ["Acercar", "Alejar", "Restablecer vista"]) {

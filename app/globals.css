@@ -152,6 +152,18 @@
   line-gap-override: 0%;
 }
 
+/* Lo mismo para Archivo: Arial negrita al 92 %, que ocupa casi lo mismo que
+   Archivo 800 al 88 % de ancho. */
+@font-face {
+  font-family: "Archivo reserva";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold");
+  font-weight: 500 900;
+  size-adjust: 92%;
+  ascent-override: 95.4%;
+  descent-override: 22.8%;
+  line-gap-override: 0%;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -237,6 +249,21 @@
   :where(h1, h2, h3):not([data-print-root] *) {
     font-family: var(--font-display);
     letter-spacing: -0.005em;
+  }
+
+  /* La portada del móvil lleva los titulares de siempre, en Archivo algo
+     estrecha. Así de apretada deja el espacio entre palabras muy corto
+     («Pagaspor ahorrar»): se abre un poco. */
+  @media (width < 40rem) {
+    .titulares-archivo {
+      --font-display: var(--font-archivo), "Archivo reserva", "Arial Narrow", Arial, sans-serif;
+    }
+
+    .titulares-archivo :is(h1, h2, h3) {
+      font-stretch: 88%;
+      letter-spacing: -0.03em;
+      word-spacing: 0.12em;
+    }
   }
 
   /* Las cifras siempre alineadas en columnas */

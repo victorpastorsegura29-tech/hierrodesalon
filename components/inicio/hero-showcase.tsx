@@ -30,6 +30,8 @@ export function HeroShowcase({ selected, onSelect, href, takeoff, className }: {
 }) {
   const preview = previews[selected];
   const [separated, setSeparated] = useState(false);
+  // En el móvil se ve el total y las filas se abren aparte
+  const [open, setOpen] = useState(false);
   const byCircuit = takeoff.rows.some((row) => row.conduitM !== undefined);
   return (
     <figure className={cn("min-w-0", className)}>
@@ -73,7 +75,7 @@ export function HeroShowcase({ selected, onSelect, href, takeoff, className }: {
               {byCircuit ? <th scope="col" className="pb-1.5 text-right align-bottom font-normal">Tubo</th> : null}
             </tr>
           </thead>
-          <tbody>
+          <tbody id="medicion-circuitos" className={cn(!open && "max-sm:hidden")}>
             {takeoff.rows.map((row) => (
               <tr key={row.label} className="border-b border-border">
                 <th scope="row" className="py-1.5 pr-2 text-left leading-snug font-normal">
@@ -88,7 +90,7 @@ export function HeroShowcase({ selected, onSelect, href, takeoff, className }: {
             ))}
           </tbody>
           <tfoot>
-            <tr className="font-bold">
+            <tr className="font-bold max-sm:border-t max-sm:border-border max-sm:text-2xl max-sm:leading-none max-sm:font-extrabold">
               <th scope="row" className="py-2 text-left">{byCircuit ? "Total" : "Total de cable"}</th>
               <td className="py-2 text-right whitespace-nowrap">{metres(takeoff.cableM)}</td>
               {byCircuit ? <td className="py-2 text-right whitespace-nowrap">{metres(takeoff.conduitM)}</td> : null}
@@ -101,6 +103,10 @@ export function HeroShowcase({ selected, onSelect, href, takeoff, className }: {
             )}
           </tfoot>
         </table>
+        <button type="button" aria-expanded={open} aria-controls="medicion-circuitos" onClick={() => setOpen((value) => !value)}
+          className="mr-6 inline-flex min-h-11 items-center font-semibold text-primary-text underline underline-offset-4 sm:hidden">
+          {open ? "Ver solo el total" : `Ver los ${takeoff.rows.length} ${byCircuit ? "circuitos" : "apartados"}`}
+        </button>
         <Link href={href} className="mt-1 inline-flex min-h-11 items-center font-semibold text-primary-text underline underline-offset-4">
           Abrir este plano y cambiarlo
         </Link>

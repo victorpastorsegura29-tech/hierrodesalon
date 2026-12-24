@@ -14,7 +14,7 @@ async function check(browser, width) {
     await page.goto("/");
     // Todas las herramientas están en el unifilar de la portada, también en el móvil.
     const tools = page.getByRole("navigation", { name: "Índice de herramientas", exact: true });
-    await page.getByText("Tu primer plano propio en 3D con cuenta gratuita.").waitFor();
+    await page.getByText("Tu primer plano propio en 3D con cuenta gratuita.").filter({ visible: true }).waitFor();
     for (const href of ["/planos", "/presupuesto", "/documentos", "/en-la-obra"]) {
       await tools.locator(`a[href="${href}"]:visible`).waitFor();
     }

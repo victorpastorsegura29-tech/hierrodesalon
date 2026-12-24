@@ -21,6 +21,19 @@ const sofia = localFont({
   adjustFontFallback: false,
 });
 
+// Archivo solo compone los titulares de la portada en el móvil
+// (.titulares-archivo, en app/globals.css); en el PC no se descarga.
+const archivo = localFont({
+  src: "./fonts/archivo-latin.woff2",
+  variable: "--font-archivo",
+  weight: "500 900",
+  display: "swap",
+  preload: false,
+  adjustFontFallback: false, // «Archivo reserva», en app/globals.css
+  // El archivo lleva también el eje de ancho: los titulares van al 88 %.
+  declarations: [{ prop: "font-stretch", value: "85% 100%" }],
+});
+
 const atkinson = localFont({
   src: "./fonts/atkinson-next-latin.woff2",
   variable: "--font-atkinson",
@@ -72,7 +85,7 @@ const jetbrainsMonoTechnical = localFont({
   ],
 });
 
-const fontVariables = [sofia, atkinson, jetbrainsMono, interTechnical, jetbrainsMonoTechnical]
+const fontVariables = [sofia, archivo, atkinson, jetbrainsMono, interTechnical, jetbrainsMonoTechnical]
   .map((font) => font.variable)
   .join(" ");
 
