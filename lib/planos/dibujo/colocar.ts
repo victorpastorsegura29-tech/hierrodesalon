@@ -35,7 +35,7 @@ const SWITCH_FROM_FRAME_M = 0.15;
 /** Lo que se separan dos mecanismos de la misma pared. */
 const APART_M = 0.2;
 /** Lo que se separan, en un rincón, los de dos paredes distintas. */
-const CORNER_APART_M = 0.18;
+const CORNER_APART_M = 0.28;
 /** Sitio que pide el cuadro a cada lado de su centro. */
 const PANEL_HALF_M = 0.28;
 /** Una hoja abierta a menos de esto de una pared la tapa. */
@@ -91,9 +91,14 @@ interface SearchOptions {
   half?: number;
   /** Separación a los demás mecanismos de la pared. */
   apart?: number;
+  /** Separación, en un rincón, a los de la pared de al lado. */
+  corner?: number;
   /** Solo en estas paredes o en estos trozos. */
   within?: ReadonlyArray<{ edge: Edge; from: number; to: number }>;
 }
+
+/** Donde no hay más pared, se aprietan. */
+const TIGHT = { margin: 0.05, apart: 0.12, corner: 0.1 } as const;
 
 export function placeMissing(drawing: PlanDrawing, options: PlaceOptions = {}): PlanDrawing {
   const placer = new Placer(drawing, options.extras ?? new Set());
@@ -157,16 +162,16 @@ class Placer {
       if (across < -EPS || across > LEAF_COVERS_M) return false;
       const ends = [dot(sub(leaf.hinge, edge.a), edge.u), dot(sub(leaf.tip, edge.a), edge.u)].sort((a, b) => a - b);
       const at = dot(sub(p, edge.a), edge.u);
-      return at > ends[0] - 0.05 && at < ends[1] + 0.05;
+      return at > ends[0] - 0.12 && at < ends[1] + 0.12;
     });
   }
 
   /** Sitios libres de las paredes de una estancia. */
-  private spots(room: DrawnRoom, { high, margin = 0.1, half = 0, apart = APART_M, within }: SearchOptions): Spot[] {
+  private spots(room: DrawnRoom, { high, margin = 0.1, half = 0, apart = APART_M, corner = CORNER_APART_M, within }: SearchOptions): Spot[] {
     const points = this.pointsIn(room).filter((point) => !point.outside);
     const placed = points.flatMap((point) => (point.edge !== undefined ? [{ edge: point.edge, p: spotOf(this.drawing, point)!.position }] : []));
     // En un rincón, tampoco encima de los de la pared de al lado.
-    const cornered = (edge: Edge, p: Vec): boolean => placed.some((other) => other.edge !== edge.id && distance(other.p, p) < CORNER_APART_M);
+    const cornered = (edge: Edge, p: Vec): boolean => placed.some((other) => other.edge !== edge.id && distance(other.p, p) < corner);
     const found: Spot[] = [];
     for (const edge of edgesOf(room)) {
       const limits = within?.filter((item) => item.edge.id === edge.id);
@@ -282,7 +287,9 @@ class Placer {
 
   /** Sitio para el interruptor de un paso: al lado de la manilla, en la misma pared si cabe. */
   private switchSpot(room: DrawnRoom, access: Access): Spot | null {
-    return this.best(this.spots(room, { high: true, margin: SWITCH_FROM_FRAME_M }), (spot) => {
+    const all = this.spots(room, { high: true, margin: SWITCH_FROM_FRAME_M });
+    const near = all.filter((spot) => accessDistance(access, spot.p) <= ACCESS_REACH_M);
+    return this.best(near.length > 0 ? near : all, (spot) => {
       const latch = Math.min(...access.latches.map((latch) => distance(latch, spot.p)));
       return -latch - (spot.edge.id === access.edge.id ? 0 : 0.12) - (this.behindLeaf(spot.edge, spot.p) ? 0.8 : 0);
     });
@@ -453,7 +460,7 @@ class Placer {
     const access = this.mainAccess(room);
     // A igual distancia de la puerta, del lado de la manilla.
     const value = (spot: Spot): number =>
-      (access ? -Math.abs(accessDistance(access, spot.p) - 0.9) - 0.2 * Math.min(...access.latches.map((latch) => distance(latch, spot.p))) : 0) - (this.behindLeaf(spot.edge, spot.p) ? 1 : 0);
+      (access ? -Math.abs(accessDistance(access, spot.p) - 0.9) - 0.5 * Math.min(...access.latches.map((latch) => distance(latch, spot.p))) : 0) - (this.behindLeaf(spot.edge, spot.p) ? 1 : 0);
     this.put(room, BLOCK.wetSocket, this.best(this.spots(room, { high: true, half: 0.35 }), value) ?? this.best(this.spots(room, { high: true }), value) ?? this.best(this.spots(room, { high: false }), value));
   }
 
@@ -471,7 +478,7 @@ class Placer {
     const machines = this.pointsIn(room).filter((point) => ["washer", "dryer"].includes(pointKindOf(point.block) ?? "")).flatMap((point) => spotOf(this.drawing, point)?.position ?? []);
     const value = (spot: Spot): number =>
       (access ? Math.min(accessDistance(access, spot.p), 2) : 0) - (this.behindLeaf(spot.edge, spot.p) ? 2 : 0) - (machines.length > 0 ? Math.abs(Math.min(...machines.map((p) => distance(p, spot.p))) - MODULE_M) : 0);
-    return this.best(this.spots(room, { high: false, half: 0.3, apart: 0.3 }), value) ?? this.best(this.spots(room, { high: false }), value);
+    return this.best(this.spots(room, { high: false, half: 0.3, apart: 0.3 }), value) ?? this.best(this.spots(room, { high: false }), value) ?? this.best(this.spots(room, { high: false, ...TIGHT }), value);
   }
 
   /** Sitio para el frigorífico fuera de la fila: pared entera, sin ventana, sin tapar una puerta y cerca de la encimera. */
@@ -611,7 +618,7 @@ class Placer {
       const others = this.pointsIn(room).filter((point) => pointKindOf(point.block) === "wetSocket").flatMap((point) => spotOf(this.drawing, point)?.position ?? []);
       const value = (spot: Spot): number => (others.length > 0 ? Math.min(...others.map((p) => distance(p, spot.p)), 1.5) : 0) + (spot.edge.id === main?.edge.id ? 0.4 : 0);
       const all = main ? this.spots(room, { high: true, margin: 0.1, apart: 0.15, within }) : [];
-      const spot = this.best(all.filter((item) => clears(item, true)), value) ?? this.best(all.filter((item) => clears(item, false)), value) ?? this.best(this.spots(room, { high: true }).filter((item) => clears(item, false)), value) ?? this.best(this.spots(room, { high: true }), value);
+      const spot = this.best(all.filter((item) => clears(item, true)), value) ?? this.best(all.filter((item) => clears(item, false)), value) ?? this.best(this.spots(room, { high: true }).filter((item) => clears(item, false)), value) ?? this.best(this.spots(room, { high: true, ...TIGHT }), value);
       if (!this.put(room, BLOCK.wetSocket, spot)) break;
     }
   }

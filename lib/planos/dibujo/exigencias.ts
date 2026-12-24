@@ -140,36 +140,41 @@ function switchTally(drawing: PlanDrawing): ReadonlyMap<string, number> {
   const claimed = new Set<string>();
   const lent = new Map<string, number>();
   const gangs = (list: ReadonlyArray<{ point: DrawnPoint }>): number => list.reduce((sum, { point }) => sum + gangsOf(point), 0);
-  const placed = new Map<string, number>();
-  for (const { room, accesses, switches, needed } of rooms.values()) {
-    if (room.kind === "corridor") continue;
-    let count = gangs(switches);
-    for (const { other, placed: opening } of accesses) {
-      if (count >= needed) break;
-      const next = other && rooms.get(other.id);
-      if (!next) continue;
-      const near = next.switches.filter(
-        ({ point, position }) => !claimed.has(point.id) && Math.min(nearestOn(position, opening.inner.a, opening.inner.b).distance, nearestOn(position, opening.outer.a, opening.outer.b).distance) <= ACCESS_REACH_M,
-      );
-      if (next.room.kind === "corridor") {
-        // En un pasillo sobra el que se puede quitar sin dejar ningún paso a oscuras.
-        const spots = (without: ReadonlySet<string>): Vec[] => next.switches.filter(({ point }) => !without.has(point.id)).map(({ position }) => position);
-        for (const { point } of near) {
-          if (count >= needed) break;
-          const without = new Set([...claimed, point.id]);
-          if (darkOf(next.accesses, spots(without)).length > darkOf(next.accesses, spots(claimed)).length) continue;
-          claimed.add(point.id);
-          count += gangsOf(point);
-        }
-      } else {
-        const spare = gangs(next.switches) - next.needed - (lent.get(next.room.id) ?? 0);
-        const taken = Math.min(spare, gangs(near), needed - count);
-        if (taken <= 0) continue;
-        lent.set(next.room.id, (lent.get(next.room.id) ?? 0) + taken);
-        count += taken;
-      }
+  const placed = new Map([...rooms.values()].map(({ room, switches }) => [room.id, gangs(switches)]));
+  // Los que hay al otro lado de cada puerta, del más cercano al más lejano: así cada uno va a la puerta a la que pertenece.
+  const offers = [...rooms.values()]
+    .filter(({ room, needed }) => room.kind !== "corridor" && placed.get(room.id)! < needed)
+    .flatMap(({ room, needed, accesses }) =>
+      accesses.flatMap(({ other, placed: opening }) => {
+        const next = other && rooms.get(other.id);
+        if (!next) return [];
+        return next.switches.map(({ point, position }) => ({
+          room,
+          needed,
+          next,
+          point,
+          far: Math.min(nearestOn(position, opening.inner.a, opening.inner.b).distance, nearestOn(position, opening.outer.a, opening.outer.b).distance),
+        }));
+      }),
+    )
+    .filter(({ far }) => far <= ACCESS_REACH_M)
+    .sort((a, b) => a.far - b.far);
+  for (const { room, needed, next, point } of offers) {
+    const lacking = needed - placed.get(room.id)!;
+    if (lacking <= 0 || claimed.has(point.id)) continue;
+    let taken: number;
+    if (next.room.kind === "corridor") {
+      // En un pasillo sobra el que se puede quitar sin dejar ningún paso a oscuras.
+      const left = (without: string | null): number => darkOf(next.accesses, next.switches.filter((item) => !claimed.has(item.point.id) && item.point.id !== without).map(({ position }) => position)).length;
+      if (left(point.id) > left(null)) continue;
+      taken = gangsOf(point);
+    } else {
+      taken = Math.min(gangs(next.switches) - next.needed - (lent.get(next.room.id) ?? 0), gangsOf(point), lacking);
+      if (taken <= 0) continue;
+      lent.set(next.room.id, (lent.get(next.room.id) ?? 0) + taken);
     }
-    placed.set(room.id, count);
+    claimed.add(point.id);
+    placed.set(room.id, placed.get(room.id)! + taken);
   }
   for (const { room, accesses, switches } of rooms.values()) {
     if (room.kind !== "corridor") continue;

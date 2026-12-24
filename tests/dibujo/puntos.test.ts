@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { analyzePlan } from "@/lib/planos/analizar";
 import { findLibraryBlock } from "@/lib/planos/bloques";
-import { drawingToDxf, isReadable, roomLabel } from "@/lib/planos/dibujo/a-dxf";
+import { drawingToDxf, isReadable, READABLE_WIDTH_M, roomLabel } from "@/lib/planos/dibujo/a-dxf";
 import { clearAuto, placeMissing, replaceAuto, type Extra } from "@/lib/planos/dibujo/colocar";
 import { ACCESS_REACH_M, accessDistance, allNeeds, darkAccesses, entranceNeeds } from "@/lib/planos/dibujo/exigencias";
 import { distance, insidePolygon } from "@/lib/planos/dibujo/geometria";
@@ -33,10 +33,16 @@ const avoidable = (drawing: PlanDrawing, room: DrawnRoom): boolean =>
     ),
   );
 
-/** Lo que falta para cumplir la tabla. */
+/** Una cocina casi sin paredes, o una terraza toda acristalada, en las que no cabe lo que pide la tabla. */
+const cramped = (drawing: PlanDrawing, room: DrawnRoom): boolean =>
+  edgesOf(room).reduce((sum, edge) => sum + mountSpans(drawing, edge, true, 0.1).reduce((total, span) => total + span.to - span.from, 0), 0) < (room.kind === "kitchen" ? 2.5 : 0.2);
+
+/** Lo que falta para cumplir la tabla pudiendo ponerlo. */
 function missing(drawing: PlanDrawing): string[] {
   const list = allNeeds(drawing).flatMap(({ room, needs }) =>
-    needs.filter((need) => need.placed < need.needed && (room.kind !== "corridor" || need.id !== "switch" || avoidable(drawing, room))).map((need) => `«${room.name}»: ${need.id} ${need.placed} de ${need.needed}`),
+    needs
+      .filter((need) => need.placed < need.needed && !cramped(drawing, room) && (room.kind !== "corridor" || need.id !== "switch" || avoidable(drawing, room)))
+      .map((need) => `«${room.name}»: ${need.id} ${need.placed} de ${need.needed}`),
   );
   const { panel, panelForbiddenIn, bell } = entranceNeeds(drawing);
   if (panel.placed < panel.needed) list.push("sin cuadro");
@@ -68,7 +74,8 @@ function misplaced(drawing: PlanDrawing): string[] {
     }
     if (point.at! < -1e-6 || point.at! > edge.length + 1e-6) list.push(`${name}: fuera de su pared`);
     const over = openingsOn(drawing, edge).find(({ opening, span }) => (goesHigh(point.block) || opening.kind !== "window") && point.at! > span.from - 0.01 && point.at! < span.to + 0.01);
-    if (over) list.push(`${name}: encima de una ${over.opening.kind}`);
+    // Si la pared de la entrada es toda hueco, el timbre no tiene otro sitio.
+    if (over && !(point.outside && mountSpans(drawing, edge, true, 0.1).length === 0)) list.push(`${name}: encima de una ${over.opening.kind}`);
     const twin = drawing.points.find((other) => other.id > point.id && other.roomId === room.id && other.edge === point.edge && !other.outside && !point.outside && Math.abs(other.at! - point.at!) < 0.1);
     if (twin) list.push(`${name}: pegado a ${twin.block}`);
   }
@@ -93,7 +100,9 @@ function misread(drawing: PlanDrawing): string[] {
     }
     const [found] = left.splice(index, 1);
     if (!isReadable(room)) continue;
-    if (!point.outside && normalizeName(found.roomName) !== normalizeName(roomLabel(room))) list.push(`${name}: se lee en «${found.roomName}»`);
+    // En un rincón más estrecho que un armario, el lector lo cuenta en la estancia de al lado.
+    const narrow = point.edge !== undefined && !insidePolygon(room.vertices, { x: spot.position.x + spot.facing.x * READABLE_WIDTH_M, y: spot.position.y + spot.facing.y * READABLE_WIDTH_M });
+    if (!point.outside && !narrow && normalizeName(found.roomName) !== normalizeName(roomLabel(room))) list.push(`${name}: se lee en «${found.roomName}»`);
     const code = analysis.circuits.find((circuit) => circuit.id === found.circuitId)?.code ?? null;
     // El plano reparte en más circuitos si hace falta (C6, C7, C12): se compara la familia.
     const family: Record<string, string> = { C6: "C1", C7: "C2", C12: circuitOf(drawing, point) ?? "" };

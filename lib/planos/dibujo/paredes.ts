@@ -78,9 +78,11 @@ export const areParallel = (a: Pick<Edge, "u">, b: Pick<Edge, "u">): boolean => 
 interface Shape {
   points: Vec[];
   box: Box;
+  /** Lados que pueden dar a la calle. Los demás quedan siempre dentro del macizo y no se miran. */
+  rims: Line[];
 }
 
-const shapeOf = (points: Vec[]): Shape => ({ points, box: boxOf(points) });
+const shapeOf = (points: Vec[], rims: Line[] = []): Shape => ({ points, box: boxOf(points), rims });
 
 /** Pico máximo de una esquina en punta, en veces el grosor del muro. */
 const MITER_LIMIT = 3;
@@ -89,17 +91,22 @@ const MITER_LIMIT = 3;
 function solidShapes(room: DrawnRoom, thickness: number): Shape[] {
   const edges = edgesOf(room);
   const shapes = [shapeOf(room.vertices.map(({ x, y }) => ({ x, y })))];
+  /** La esquina entre una pared y la siguiente sale hacia fuera. */
+  const convex = edges.map((edge, index) => cross(edge.u, edges[(index + 1) % edges.length].u) > 1e-6);
   edges.forEach((edge, index) => {
     const outA = onEdge(edge, 0, -thickness);
     const outB = onEdge(edge, edge.length, -thickness);
-    shapes.push(shapeOf([edge.a, edge.b, outB, outA]));
-    // Rincón entre esta pared y la siguiente, solo en las esquinas que salen hacia fuera.
+    // Las cabezas de la banda solo asoman en los rincones hacia dentro; en los demás las tapa la esquina.
+    const rims: Line[] = [{ a: outB, b: outA }];
+    if (!convex[index]) rims.push({ a: edge.b, b: outB });
+    if (!convex[(index + edges.length - 1) % edges.length]) rims.push({ a: outA, b: edge.a });
+    shapes.push(shapeOf([edge.a, edge.b, outB, outA], rims));
+    if (!convex[index]) return;
     const next = edges[(index + 1) % edges.length];
-    if (cross(edge.u, next.u) <= 1e-6) return;
     const outNext = onEdge(next, 0, -thickness);
     const tip = crossingOf(outB, edge.u, outNext, next.u);
-    if (tip && distance(tip, edge.b) <= MITER_LIMIT * thickness) shapes.push(shapeOf([edge.b, outNext, tip, outB]));
-    else shapes.push(shapeOf([edge.b, outNext, outB]));
+    if (tip && distance(tip, edge.b) <= MITER_LIMIT * thickness) shapes.push(shapeOf([edge.b, outNext, tip, outB], [{ a: outNext, b: tip }, { a: tip, b: outB }]));
+    else shapes.push(shapeOf([edge.b, outNext, outB], [{ a: outNext, b: outB }]));
   });
   return shapes;
 }
@@ -121,14 +128,10 @@ const SIDE_M = 0.0004;
  * coincidan, se toquen o se pisen.
  */
 function traceOutline(shapes: Shape[]): OutlineLoop[] {
-  const lines: Array<{ a: Vec; b: Vec; box: Box }> = [];
-  for (const shape of shapes) {
-    for (let i = 0; i < shape.points.length; i++) {
-      const a = shape.points[i];
-      const b = shape.points[(i + 1) % shape.points.length];
-      if (distance(a, b) > EPS) lines.push({ a, b, box: growBox(boxOf([a, b]), EPS) });
-    }
-  }
+  const lines: Array<Line & { box: Box }> = [];
+  for (const { rims } of shapes) for (const { a, b } of rims) if (distance(a, b) > EPS) lines.push({ a, b, box: growBox(boxOf([a, b]), EPS) });
+  // Por orden de izquierda a derecha: al llegar a una que empieza más allá, las demás tampoco tocan.
+  lines.sort((a, b) => a.box.minX - b.box.minX);
   const solidAt = (p: Vec): boolean => shapes.some((shape) => p.x >= shape.box.minX && p.x <= shape.box.maxX && p.y >= shape.box.minY && p.y <= shape.box.maxY && insidePolygon(shape.points, p));
 
   const pieces = new Map<string, Line>();
@@ -138,6 +141,7 @@ function traceOutline(shapes: Shape[]): OutlineLoop[] {
     const u = scale(sub(line.b, line.a), 1 / size);
     const cuts = [0, size];
     for (const other of lines) {
+      if (other.box.minX > line.box.maxX) break;
       if (other === line || !boxesMeet(line.box, other.box)) continue;
       const v = sub(other.b, other.a);
       const denominator = cross(u, v);
