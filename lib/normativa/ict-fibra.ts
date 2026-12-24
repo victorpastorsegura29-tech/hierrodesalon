@@ -30,6 +30,8 @@ export const FIBER_DEMAND = {
   dropsPerDwelling: 1,
   /** Locales y oficinas en un edificio de viviendas. Sin distribución en planta, una acometida cada 33 m² o fracción. */
   premises: { drops: 1, undefinedAreaM2: 33, undefinedDrops: 1 },
+  /** Los mismos, en un edificio destinado sobre todo a locales u oficinas. Anexo II, apdo. 3.1.4.a.iii. */
+  officeBuilding: { drops: 2, undefinedAreaM2: 100, undefinedDrops: 2 },
   /** Acometidas para las estancias o instalaciones comunes, en todo el edificio. */
   commonDrops: 2,
   /** Reserva: la demanda se multiplica por 1,2. */

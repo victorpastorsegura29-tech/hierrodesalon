@@ -61,6 +61,7 @@ const start = {
   dwellings: "24",
   premises: "1",
   open: "0",
+  openFloors: "1",
   common: "yes",
 };
 type Fields = typeof start;
@@ -77,7 +78,7 @@ function fromSaved(saved: Record<string, string | undefined>): Fields {
   };
 }
 
-const COUNT_KEYS = ["dwellings", "premises", "open", "common"] as const;
+const COUNT_KEYS = ["dwellings", "premises", "open", "openFloors", "common"] as const;
 const LOSS_KEYS = ["wave", "fiber", "connections", "connection", "splices", "splice"] as const;
 const LINK_KEYS = ["km", "first", "firstLoss", "second", "secondLoss", "power", "sensitivity", "overload", "margin"] as const;
 
@@ -128,6 +129,7 @@ function FiberForm({ initial }: { initial?: Fields }) {
           dwellings: number("dwellings"),
           premises: number("premises"),
           undefinedPremisesM2: number("open"),
+          undefinedFloors: (number("open") ?? 0) > 0 ? number("openFloors") : 1,
           commonAreas: fields.common === "yes",
         })
       : null;
@@ -162,8 +164,17 @@ function FiberForm({ initial }: { initial?: Fields }) {
                 unit="m²"
                 value={fields.open}
                 onChange={set("open")}
-                help={`Superficie de los locales que aún no tienen la distribución definida. Se prevé una acometida cada ${FIBER_DEMAND.premises.undefinedAreaM2} m². Si no hay, pon 0.`}
+                help={`Superficie de los locales que aún no tienen la distribución definida. Se prevé una acometida cada ${FIBER_DEMAND.premises.undefinedAreaM2} m², o ${FIBER_DEMAND.officeBuilding.undefinedDrops} cada ${FIBER_DEMAND.officeBuilding.undefinedAreaM2} m² si no hay viviendas. Si no hay, pon 0.`}
               />
+              {(number("open") ?? 0) > 0 ? (
+                <NumberField
+                  label="Plantas de esos locales"
+                  unit="uds"
+                  value={fields.openFloors}
+                  onChange={set("openFloors")}
+                  help="Entre cuántas plantas se reparte esa superficie. Los metros que sobran cuentan en cada planta, así que con más plantas salen más acometidas."
+                />
+              ) : null}
               <ToggleField
                 label="Hay instalaciones o estancias comunes"
                 detail={`Suma ${FIBER_DEMAND.commonDrops} acometidas para el edificio`}
@@ -312,12 +323,14 @@ function linkValues({ loss, slackDb }: FiberLinkResult): SecondaryValue[] {
   ];
 }
 
-function countText({ fibers, directDrops }: FiberCountResult): string {
+function countText({ fibers, directDrops, offices }: FiberCountResult): string {
   const { preferredMaxFibers, directDropsMaxPau } = FIBER_DEMAND;
+  const kind = offices ? `Sin viviendas se cuenta como edificio de locales u oficinas: ${FIBER_DEMAND.officeBuilding.drops} acometidas por local. ` : "";
   const cable =
-    fibers > preferredMaxFibers
+    kind +
+    (    fibers > preferredMaxFibers
       ? `Reparte las fibras en varios cables: el reglamento prefiere que no pasen de ${preferredMaxFibers} cada uno.`
-      : `Pon el cable multifibra normalizado de ${fibers} fibras o el siguiente.`;
+      : `Pon el cable multifibra normalizado de ${fibers} fibras o el siguiente.`);
   return directDrops ? `${cable} Con ${directDropsMaxPau.flats} usuarios o menos también puedes ir con cables de 2 fibras directos desde el recinto.` : cable;
 }
 

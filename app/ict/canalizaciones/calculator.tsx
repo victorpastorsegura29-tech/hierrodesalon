@@ -29,6 +29,7 @@ const start = {
   floors: "5",
   perFloor: "3",
   verticals: "1",
+  largest: "",
   perRegister: "2",
   common: "yes",
   external: "10",
@@ -41,7 +42,7 @@ type Fields = typeof start;
 function fromSaved(saved: Record<string, string | undefined>): Fields {
   return {
     ...start,
-    ...Object.fromEntries((["pau", "floors", "perFloor", "verticals", "perRegister", "external", "link", "secondary"] as const).map((key) => [key, saved[key] ?? start[key]])),
+    ...Object.fromEntries((["pau", "floors", "perFloor", "verticals", "largest", "perRegister", "external", "link", "secondary"] as const).map((key) => [key, saved[key] ?? start[key]])),
     building: savedOption(saved.building, ["flats", "houses"], "flats"),
     common: savedOption(saved.common, ["yes", "no"], "yes"),
     mounting: savedOption(saved.mounting, ["embedded", "surface", "buried"], "embedded"),
@@ -70,7 +71,7 @@ export function IctConduitsCalculator() {
 function IctConduitsForm({ initial }: { initial?: Fields }) {
   const [fields, setFields] = useState<Fields>(initial ?? start);
   const set = (key: keyof Fields) => (value: string) => setFields((current) => ({ ...current, [key]: value }));
-  const { building, pau, floors, perFloor, verticals, perRegister, common, external, link, mounting, secondary } = fields;
+  const { building, pau, floors, perFloor, verticals, largest, perRegister, common, external, link, mounting, secondary } = fields;
   const isFlats = building === "flats";
   const small = SINGLE_ROOM.smallWithoutCommonAreas.upToPau;
 
@@ -82,7 +83,7 @@ function IctConduitsForm({ initial }: { initial?: Fields }) {
     linkMounting: mounting,
     secondaryM: parseDecimal(secondary),
     ...(isFlats
-      ? { floors: parseDecimal(floors), pauPerFloor: parseDecimal(perFloor), verticals: parseDecimal(verticals) }
+      ? { floors: parseDecimal(floors), pauPerFloor: parseDecimal(perFloor), verticals: parseDecimal(verticals), pauLargestVertical: largest.trim() === "" ? undefined : parseDecimal(largest) }
       : { pauPerRegister: parseDecimal(perRegister), commonAreas: common === "yes" }),
   });
   const result = parsed.success ? calculateIctConduits(parsed.data) : null;
@@ -91,7 +92,7 @@ function IctConduitsForm({ initial }: { initial?: Fields }) {
     <CalculatorWorkspace
       inputs={parsed.data}
       origin={initial ? "Guardado" : "Ejemplo"}
-      clearExample={() => setFields((current) => ({ ...current, pau: "", floors: "", perFloor: "", perRegister: "", external: "", link: "", secondary: "" }))}
+      clearExample={() => setFields((current) => ({ ...current, pau: "", floors: "", perFloor: "", largest: "", perRegister: "", external: "", link: "", secondary: "" }))}
       form={
         <>
           <SegmentedField label="Tipo de edificación" options={buildingOptions} value={building as "flats" | "houses"} onChange={set("building")} />
@@ -121,11 +122,21 @@ function IctConduitsForm({ initial }: { initial?: Fields }) {
                 unit="uds"
                 value={verticals}
                 onChange={set("verticals")}
-                help="Cada una lleva su canalización principal. Los usuarios se reparten por igual entre ellas."
+                help="Cada una lleva su canalización principal. Si no dices otra cosa, los usuarios se reparten por igual."
                 suggestions={["1", "2", "3"]}
                 suggestionsLabel="Número de verticales habitual"
                 warning={wholeWarning(verticals)}
               />
+              {(parseDecimal(verticals) ?? 1) > 1 ? (
+                <NumberField
+                  label="Usuarios de la escalera mayor"
+                  unit="uds"
+                  value={largest}
+                  onChange={set("largest")}
+                  help="Solo si las escaleras son desiguales: los de la que más tiene. Déjalo vacío para repartirlos por igual."
+                  warning={wholeWarning(largest)}
+                />
+              ) : null}
             </>
           ) : (
             <>
@@ -201,7 +212,7 @@ function IctConduitsForm({ initial }: { initial?: Fields }) {
             link,
             mounting,
             secondary,
-            ...(isFlats ? { floors, perFloor, verticals } : { perRegister, common }),
+            ...(isFlats ? { floors, perFloor, verticals, largest } : { perRegister, common }),
           })}
           recommendation={result ? { text: "Son los mínimos del reglamento. El proyecto de la ICT puede pedir más, y manda sobre esta tabla." } : undefined}
           secondary={result ? secondaryValues(result) : []}

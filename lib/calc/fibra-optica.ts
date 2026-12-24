@@ -52,6 +52,8 @@ export const fiberCountInputSchema = z
     premises: countNumber.max(2000),
     /** Superficie de los locales sin distribución, en m². */
     undefinedPremisesM2: nonNegativeNumber.max(100_000),
+    /** Plantas entre las que se reparte esa superficie: la fracción se cuenta en cada una. */
+    undefinedFloors: countNumber.min(1).max(100).default(1),
     commonAreas: z.boolean(),
   })
   .refine((input) => input.dwellings + input.premises + input.undefinedPremisesM2 > 0, "Falta algún usuario");
@@ -88,6 +90,8 @@ export interface FiberCountResult extends CalcResult {
   drops: number;
   /** Fibras que se van a usar, sin reserva. */
   demand: number;
+  /** Sin viviendas: se aplica la previsión de los edificios de locales u oficinas. */
+  offices: boolean;
   /** Con la reserva del reglamento. */
   fibers: number;
   /** Se puede hacer con cables de acometida de dos fibras directos desde el recinto. */
@@ -226,15 +230,23 @@ export function calculateFiberLink(input: FiberLinkInput): FiberLinkResult {
   };
 }
 
-/** Fibras que necesita la red de un edificio de viviendas, con la reserva del reglamento. */
+/**
+ * Fibras que necesita la red de un edificio, con la reserva del reglamento. Sin
+ * viviendas se cuenta como edificio de locales u oficinas, que pide el doble de
+ * acometidas por local.
+ */
 export function calculateFiberCount(input: FiberCountInput): FiberCountResult {
-  const { fibersPerDrop, dropsPerDwelling, premises, commonDrops, spareFactor, directDropsMaxPau } = FIBER_DEMAND;
-  const undefinedDrops = Math.ceil((input.undefinedPremisesM2 / premises.undefinedAreaM2) * (1 - LIMIT_TOLERANCE)) * premises.undefinedDrops;
+  const offices = input.dwellings === 0;
+  const premises = offices ? FIBER_DEMAND.officeBuilding : FIBER_DEMAND.premises;
+  const { fibersPerDrop, dropsPerDwelling, commonDrops, spareFactor, directDropsMaxPau } = FIBER_DEMAND;
+  const areaPerFloorM2 = input.undefinedPremisesM2 / input.undefinedFloors;
+  const undefinedUnits = Math.ceil((areaPerFloorM2 / premises.undefinedAreaM2) * (1 - LIMIT_TOLERANCE)) * input.undefinedFloors;
+  const undefinedDrops = undefinedUnits * premises.undefinedDrops;
   const common = input.commonAreas ? commonDrops : 0;
   const drops = input.dwellings * dropsPerDwelling + input.premises * premises.drops + undefinedDrops + common;
   const demand = drops * fibersPerDrop;
   const fibers = Math.ceil(demand * spareFactor * (1 - LIMIT_TOLERANCE));
-  const pau = input.dwellings + input.premises + undefinedDrops + (input.commonAreas ? 1 : 0);
+  const pau = input.dwellings + input.premises + undefinedUnits + (input.commonAreas ? 1 : 0);
 
   return {
     label: "Fibras con reserva",
@@ -245,8 +257,10 @@ export function calculateFiberCount(input: FiberCountInput): FiberCountResult {
     steps: [
       {
         title: "Acometidas (RD 346/2011, Anexo II, apdo. 3.1.4)",
-        formula: `1 por vivienda y por local, 1 cada ${premises.undefinedAreaM2} m² sin distribución y ${commonDrops} para zonas comunes`,
-        substitution: `${input.dwellings} + ${input.premises} + ${undefinedDrops} + ${common}`,
+        formula: offices
+          ? `En un edificio de locales u oficinas: ${premises.drops} por local, ${premises.undefinedDrops} cada ${premises.undefinedAreaM2} m² sin distribución y ${commonDrops} para zonas comunes`
+          : `1 por vivienda y por local, 1 cada ${premises.undefinedAreaM2} m² sin distribución y ${commonDrops} para zonas comunes`,
+        substitution: `${offices ? "" : `${input.dwellings} + `}${input.premises * premises.drops} + ${undefinedDrops} + ${common}`,
         result: `${drops} acometidas`,
       },
       { title: "Fibras previstas", formula: `Acometidas · ${fibersPerDrop}`, substitution: `${drops} · ${fibersPerDrop}`, result: `${demand} fibras` },
@@ -261,6 +275,7 @@ export function calculateFiberCount(input: FiberCountInput): FiberCountResult {
     normativeVersion: NORMATIVE_VERSION,
     drops,
     demand,
+    offices,
     fibers,
     directDrops: pau <= directDropsMaxPau.flats,
   };

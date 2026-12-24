@@ -25,7 +25,7 @@ const link = calculateFiberLink({
   overloadDbm: receiverDbm.overload,
   marginDb,
 });
-const count = calculateFiberCount({ dwellings: 24, premises: 1, undefinedPremisesM2: 0, commonAreas: true });
+const count = calculateFiberCount({ dwellings: 24, premises: 1, undefinedPremisesM2: 0, undefinedFloors: 1, commonAreas: true });
 
 export const fiberFaqs: Faq[] = [
   {
@@ -47,7 +47,7 @@ export const fiberFaqs: Faq[] = [
   },
   {
     question: "¿Cuántas fibras lleva el cable de un edificio?",
-    answer: `Dos por vivienda, dos por local y cuatro para las zonas comunes, más un 20 % de reserva. Con ${FIBER_DEMAND.directDropsMaxPau.flats} usuarios o menos se puede ir sin cable multifibra, con un cable de dos fibras del recinto a cada vivienda.`,
+    answer: `Dos por vivienda, dos por local y cuatro para las zonas comunes, más un 20 % de reserva. En un edificio de oficinas o locales son cuatro por local. Con ${FIBER_DEMAND.directDropsMaxPau.flats} usuarios o menos se puede ir sin cable multifibra, con un cable de dos fibras del recinto a cada vivienda.`,
   },
 ];
 

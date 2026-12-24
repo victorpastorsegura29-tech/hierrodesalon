@@ -19,8 +19,8 @@ export const LGA_MIN_SECTION_MM2 = { copper: 10, aluminium: 16 } as const;
 
 /**
  * Sección del neutro y diámetro exterior del tubo de la LGA según la sección de
- * fase. ITC-BT-14, apdo. 3, tabla 1 (conductores de cobre salvo la fila de 16 mm²
- * de aluminio, que aquí no se usa).
+ * fase. ITC-BT-14, apdo. 3, tabla 1. La fila de 16 mm² es la del cobre: la del
+ * aluminio, con otro neutro, está en `generalLineRow`.
  */
 export const LGA_TABLE: ReadonlyArray<{ phaseMm2: number; neutralMm2: number; conduitMm: number }> = [
   { phaseMm2: 10, neutralMm2: 10, conduitMm: 75 },
@@ -35,6 +35,15 @@ export const LGA_TABLE: ReadonlyArray<{ phaseMm2: number; neutralMm2: number; co
   { phaseMm2: 185, neutralMm2: 95, conduitMm: 180 },
   { phaseMm2: 240, neutralMm2: 120, conduitMm: 200 },
 ];
+
+/** Fila «16 (Al)» de la misma tabla. */
+const LGA_ALUMINIUM_16 = { phaseMm2: 16, neutralMm2: 16, conduitMm: 75 } as const;
+
+/** Neutro y tubo de la LGA para una sección de fase. `undefined` si se sale de la tabla. */
+export function generalLineRow(phaseMm2: number, material: "copper" | "aluminium") {
+  if (material === "aluminium" && phaseMm2 <= LGA_ALUMINIUM_16.phaseMm2) return LGA_ALUMINIUM_16;
+  return LGA_TABLE.find((row) => row.phaseMm2 >= phaseMm2);
+}
 
 /** Tipo de cable de la LGA. ITC-BT-14, apdo. 3. */
 export const LGA_CABLE = "Unipolares, de tensión asignada 0,6/1 kV, no propagadores del incendio y con emisión de humos y opacidad reducida";

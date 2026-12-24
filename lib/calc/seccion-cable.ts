@@ -21,7 +21,7 @@
 
 import { z } from "zod";
 import { formatCompact, formatNumber } from "@/lib/formato";
-import { INDIVIDUAL_LINE, LGA_TABLE } from "@/lib/normativa/edificios";
+import { generalLineRow, INDIVIDUAL_LINE, LGA_TABLE } from "@/lib/normativa/edificios";
 import {
   conditionsFor,
   type AmpacityData,
@@ -30,6 +30,7 @@ import {
   type InstallationMethod,
   type LoadedConductors,
 } from "@/lib/normativa/intensidades";
+import { BT07_MIN_SECTION_MM2 } from "@/lib/normativa/itc-bt-07";
 import { DISCHARGE_LAMP_VA_PER_W, MOTOR_CABLE_CURRENT_FACTOR } from "@/lib/normativa/receptores";
 import {
   NOMINAL_VOLTAGE,
@@ -45,7 +46,7 @@ import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import { calculateVoltageDrop, type VoltageDropInput } from "./caida-tension";
 import { LIMIT_TOLERANCE, positiveNumber, powerFactorNumber, SQRT3 } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning } from "./tipos";
-import { isGeneralLine, isIndividualLine, stretchMinimum } from "./tramos";
+import { isGeneralLine, isIndividualLine, stretchAllowsMaterial, stretchAllowsMethod, stretchMinimum } from "./tramos";
 
 // ---------------------------------------------------------------------------
 // Datos de entrada
@@ -159,6 +160,7 @@ export interface CableSectionResult extends CalcResult {
 
 export type CableSectionFailure =
   | "missing-table"
+  | "not-allowed"
   | "missing-temperature-factor"
   | "missing-grouping-factor"
   | "missing-ground-factor"
@@ -239,6 +241,19 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   const loadedConductors: LoadedConductors = isSinglePhase ? 2 : 3;
   const voltageV = NOMINAL_VOLTAGE[input.lineType];
   const limit = VOLTAGE_DROP_LIMITS[input.stretch];
+
+  // ----- Lo que el reglamento admite en el tramo -----
+  if (!stretchAllowsMaterial(input.stretch, input.material)) {
+    return { ok: false, code: "not-allowed", message: "En una vivienda los conductores son de cobre (ITC-BT-25 e ITC-BT-26)." };
+  }
+  if (!stretchAllowsMethod(input.stretch, input.method)) {
+    const [subject, reference] = isGeneralLine(input.stretch) ? ["La línea general de alimentación", "ITC-BT-14"] : ["La derivación individual", "ITC-BT-15"];
+    return {
+      ok: false,
+      code: "not-allowed",
+      message: `${subject} no puede ir con el método ${input.method}: el reglamento la pide en tubo, en canal o en conducto de obra, y en tubo si va enterrada (${reference}).`,
+    };
+  }
 
   // ----- Tabla y factores de corrección -----
   const table = findTable(data, input, loadedConductors);
@@ -354,7 +369,8 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   }
 
   // ----- 4 y 5. Mínimo del tramo y la mayor de las tres -----
-  const minimum = stretchMinimum(input.stretch, input.material);
+  const buried = conditions?.medium === "ground";
+  const minimum = stretchMinimum(input.stretch, input.material, buried);
   const minimumIndex = minimum ? rows.findIndex((row) => row.sectionMm2 >= minimum.sectionMm2) : 0;
   let chosenIndex = Math.max(ampacityIndex, dropIndex, minimumIndex);
   let governing: GoverningCriterion =
@@ -391,7 +407,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   const protectiveConductorMm2 = protectiveConductorSection(sectionMm2);
   const byAmpacity = rows[ampacityIndex];
   const byDrop = rows[dropIndex];
-  const lgaRow = withFuses ? LGA_TABLE.find((row) => row.phaseMm2 >= sectionMm2) : undefined;
+  const lgaRow = withFuses ? generalLineRow(sectionMm2, input.material) : undefined;
   const generalLine: GeneralLineExtras | null = lgaRow ? { neutralMm2: lgaRow.neutralMm2, conduitMm: lgaRow.conduitMm } : null;
 
   // ----- Paso a paso -----
@@ -510,6 +526,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   }
 
   // ----- Avisos (no bloquean el cálculo) -----
+  const isLighting = input.stretch === "otherLighting" || input.stretch === "ownTransformerLighting";
   const warnings: CalcWarning[] = [];
   if (withFuses && isSinglePhase) {
     warnings.push({
@@ -528,6 +545,17 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
       code: "individual-line-extras",
       message: `La derivación individual lleva además el hilo de mando de ${formatCompact(INDIVIDUAL_LINE.controlWireMm2)} mm² de color ${INDIVIDUAL_LINE.controlWireColor}, y el tubo mide ${INDIVIDUAL_LINE.minConduitMm} mm de diámetro exterior como mínimo (ITC-BT-15).`,
     });
+  }
+  const buriedMinimumMm2 = BT07_MIN_SECTION_MM2[input.material];
+  if (buried && !minimum && sectionMm2 < buriedMinimumMm2) {
+    warnings.push({
+      code: "buried-minimum",
+      message:
+        `Para las líneas enterradas, la ITC-BT-07 pide ${formatCompact(buriedMinimumMm2)} mm² como mínimo en ${materialNames[input.material]}, y la ITC-BT-20 remite a ella en las instalaciones interiores: pon al menos esa sección.` +
+        (isLighting ? " En alumbrado exterior es obligatorio: 6 mm² y conductores de cobre (ITC-BT-09)." : ""),
+    });
+  } else if (buried && isLighting && input.material === "aluminium") {
+    warnings.push({ code: "outdoor-lighting-copper", message: "Si es alumbrado exterior, los conductores son de cobre (ITC-BT-09)." });
   }
   if (isMotor && ratedA !== null) {
     warnings.push({

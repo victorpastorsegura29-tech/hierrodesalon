@@ -18,6 +18,9 @@ export const BT07_REFERENCE = {
   depthM: 0.7,
 } as const;
 
+/** Sección mínima de los conductores de una línea subterránea, en mm². ITC-BT-07, apdo. 1. */
+export const BT07_MIN_SECTION_MM2 = { copper: 6, aluminium: 16 } as const;
+
 /** Orden de las columnas de `BT07_AMPACITY_A`. */
 export const BT07_COLUMNS: Record<BuriedCable, Record<Bt07Insulation, number>> = {
   singleCore: { XLPE: 0, PVC: 1 },
@@ -29,7 +32,7 @@ export const BT07_COLUMNS: Record<BuriedCable, Record<Bt07Insulation, number>> =
  * enterrados, en servicio permanente, con tres conductores cargados: terna de
  * unipolares (XLPE, PVC) y cable tripolar o tetrapolar (XLPE, PVC).
  * ITC-BT-07, tablas 4 (aluminio) y 5 (cobre). La tabla da también el EPR, entre
- * un 1 y un 4 % por debajo del XLPE.
+ * un 1 y un 7 % por debajo del XLPE.
  */
 export const BT07_AMPACITY_A: Record<"copper" | "aluminium", ReadonlyArray<{ sectionMm2: number; columns: readonly [number, number, number | null, number | null] }>> = {
   copper: [

@@ -180,12 +180,13 @@ describe("de la calculadora a la memoria", () => {
     expect(conduit.applied.dossier.board.mainBreakerA).toBe(conduit.result.breakerA);
     expect(conduit.memoria.di.ampacityA).toBeCloseTo(conduit.result.correctedAmpacityA, 6);
 
-    const direct = carry({ ...input, method: "D2", buriedCable: "singleCore", ambientC: 30, soilResistivityKmW: 1.2 });
-    expect(direct.applied.dossier.link.di.method).toBe("D2");
-    expect(direct.memoria.di.ampacityA).toBeCloseTo(direct.result.correctedAmpacityA, 0);
-    const multi = carry({ ...input, method: "D2", buriedCable: "multiCore", ambientC: 30 });
-    expect(multi.applied.dossier.link.di.manualAmpacityA).toBeNull();
-    expect(multi.memoria.di.ampacityA).toBeCloseTo(multi.result.correctedAmpacityA, 1);
+    // Sin tubo no puede ir la derivación individual (ITC-BT-15): se prueba con un circuito interior
+    const direct = carry({ ...input, stretch: "otherPower", method: "D2", buriedCable: "singleCore", ambientC: 30, soilResistivityKmW: 1.2 });
+    expect(direct.applied.dossier.circuits.at(-1)!.method).toBe("D2");
+    expect(direct.memoria.circuits.at(-1)!.line.ampacityA).toBeCloseTo(direct.result.correctedAmpacityA, 0);
+    const multi = carry({ ...input, stretch: "otherPower", method: "D2", buriedCable: "multiCore", ambientC: 30 });
+    expect(multi.applied.dossier.circuits.at(-1)!.manualAmpacityA).toBeNull();
+    expect(multi.memoria.circuits.at(-1)!.line.ampacityA).toBeCloseTo(multi.result.correctedAmpacityA, 1);
   });
 
   it("E2 con lámparas de descarga: lleva los 1,8 VA por vatio y no baja el cos φ otra vez", () => {

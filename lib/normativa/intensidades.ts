@@ -212,7 +212,7 @@ function tablesFromItcBt07(): AmpacityTable[] {
               const ampacityA = row.columns[column];
               return ampacityA === null ? [] : [{ sectionMm2: row.sectionMm2, ampacityA: ampacityA * factor }];
             }),
-            notes: insulation === "XLPE" ? ["Las intensidades son las del XLPE. Con aislamiento EPR la tabla da hasta un 4 % menos: si vas justo, compruébalo."] : undefined,
+            notes: insulation === "XLPE" ? ["Las intensidades son las del XLPE. Con aislamiento EPR la tabla da hasta un 7 % menos: si vas justo, compruébalo."] : undefined,
           });
         }
       }
