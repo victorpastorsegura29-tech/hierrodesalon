@@ -209,6 +209,12 @@ async function openExample(page, name, cardId) {
   return viewer;
 }
 
+/** En el móvil la barra puede ir plegada tras «Herramientas» («Más» si no cabe): la despliega. */
+async function unfoldTools(page) {
+  const folded = page.getByRole("button", { name: /^(Herramientas|Más)$/, expanded: false }).locator("visible=true").first();
+  if ((await folded.count()) > 0) await folded.tap();
+}
+
 /** Toques con varios dedos por el protocolo de Chrome (Playwright solo trae toques de un dedo). */
 async function touch(cdp, type, points) {
   await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id, radiusX: 4, radiusY: 4, force: 1 })) });
@@ -690,8 +696,7 @@ async function buildingFacade(page) {
       await card.getByRole("button", { name, exact: true }).click();
       return;
     }
-    const folded = page.getByRole("button", { name: /^(Herramientas|Más)$/, expanded: false }).locator("visible=true").first();
-    if ((await folded.count()) > 0) await folded.tap();
+    await unfoldTools(page);
     await page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first().tap();
     await page.getByRole("menuitemcheckbox", { name }).tap();
   };
@@ -708,7 +713,8 @@ async function buildingFacade(page) {
   check("«Fachada» cierra el edificio", await viewer.until("facade", "closed", 15000), await viewer.data("facade"));
   await viewer.settle();
   const closed = { labels: await names(), draws: await draws() };
-  check("Cerrado se quedan los rótulos de las plantas y nada de dentro", closed.labels.length > 0 && closed.labels.every((name) => /^(Planta|Ático)/.test(name)), closed.labels.join(", "));
+  // En el móvil, los nombres de las plantas solo salen si queda sitio al lado del edificio
+  check("Cerrado se quedan los rótulos de las plantas y nada de dentro", (MOBILE || closed.labels.length > 0) && closed.labels.every((name) => /^(Planta|Ático)/.test(name)), closed.labels.join(", "));
   check("Cerrado cuesta menos de dibujar que abierto", closed.draws > 0 && closed.draws < open && open < 40, `${closed.draws} y ${open} llamadas`);
   // Lo de dentro no se elige a través de la fachada: al tocarla se abre el edificio por esa vivienda.
   const at = async (u, v) => {
@@ -1059,6 +1065,7 @@ async function dwellingTools(page) {
 
   // Recorrido: el plano dice dónde se está y desde él se llega a cualquier estancia.
   if (MOBILE) {
+    await unfoldTools(page);
     await press(page.getByRole("button", { name: "Más opciones del modelo" }).locator("visible=true").first());
     const walk = page.getByRole("menuitem", { name: "Recorrer por dentro" });
     if (await walk.count()) await press(walk);
