@@ -119,13 +119,6 @@ const sectionSuggestions = ["1,5", "2,5", "4", "6", "10", "16", "25"];
 /** Potencia de ejemplo para explicar el 1,8 de las lámparas de descarga (ITC-BT-44). */
 const EXAMPLE_LAMPS_W = 1000;
 
-/**
- * En el móvil, los tres datos que cambian en cada circuito van sin caja y con la
- * cifra grande; el resto se queda plegado detrás de su resumen.
- */
-const bigNumber =
-  "max-sm:[&_input]:h-14 max-sm:[&_input]:rounded-none max-sm:[&_input]:border-x-0 max-sm:[&_input]:border-t-0 max-sm:[&_input]:border-b-2 max-sm:[&_input]:bg-transparent max-sm:[&_input]:pl-0 max-sm:[&_input]:font-display max-sm:[&_input]:text-[2.5rem] max-sm:[&_input]:font-extrabold max-sm:[&_input]:focus:ring-0 max-sm:[&_input]:focus:bg-card";
-
 const MUST_BE_POSITIVE = "Tiene que ser mayor que cero.";
 
 /**
@@ -361,7 +354,6 @@ export function VoltageDropCalculator({
           <PrefillNotice prefill={prefill} missingLength={question !== "length" && length.trim() === ""} />
         ) : undefined
       }
-      mobileLayout="line"
       figure={<VoltageLine data={line} />}
       form={
         <>
@@ -398,7 +390,6 @@ export function VoltageDropCalculator({
                 onChange={power.setText}
                 help={`Potencia activa que alimenta la línea. Puedes escribirla en vatios o en kilovatios. Si son lámparas de descarga (fluorescentes, vapor de sodio...), la ITC-BT-44 pide calcular con ${formatCompact(DISCHARGE_LAMP_VA_PER_W)} veces su potencia.`}
                 warning={notPositive(power.value)}
-                className={bigNumber}
               />
               {askPowerFactor ? (
                 <PowerFactorField
@@ -416,7 +407,6 @@ export function VoltageDropCalculator({
                 onChange={setCurrent}
                 help="Corriente que circula por la línea, en amperios."
                 warning={notPositive(currentA)}
-                className={bigNumber}
               />
               <PowerFactorField
                 field={powerFactor}
@@ -434,7 +424,6 @@ export function VoltageDropCalculator({
               onChange={setLength}
               help="Longitud de la línea de un extremo a otro (solo ida). La fórmula ya cuenta el conductor de vuelta."
               warning={notPositive(lengthM)}
-              className={bigNumber}
             />
           )}
 
@@ -447,7 +436,6 @@ export function VoltageDropCalculator({
             warning={notPositive(sectionMm2)}
             suggestions={sectionSuggestions}
             suggestionsLabel="Secciones habituales en mm²"
-            className={cn(bigNumber, "max-sm:[&_[role=group]]:grid max-sm:[&_[role=group]]:grid-cols-4 min-[22.5rem]:max-sm:[&_[role=group]]:grid-cols-7 max-sm:[&_[role=group]]:gap-[3px] max-sm:[&_[role=group]>button]:min-w-0 max-sm:[&_[role=group]>button]:px-0")}
           />
 
           {/* Resumen de lo que casi nunca cambia, solo en el móvil */}

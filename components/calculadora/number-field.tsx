@@ -61,6 +61,8 @@ export function NumberField({
   const inputRef = useRef<HTMLInputElement>(null);
   // Justo al entrar en el campo, la primera cifra sustituye lo que había
   const replaceNext = useRef(false);
+  // Las siete secciones habituales caben en una fila de 44 px desde 360 px de ancho
+  const inOneRow = suggestions?.length === 7;
   const invalid = value.trim() !== "" && !(signed && value.trim() === "-") && parseDecimal(value) === null;
   const describedBy =
     [helpOpen ? `${id}-help` : null, invalid ? `${id}-error` : null, warning ? `${id}-warning` : null]
@@ -81,6 +83,8 @@ export function NumberField({
             ref={inputRef}
             id={id}
             type="text"
+            // Sin caja y en grande en los formularios del móvil (.line-form, en app/globals.css)
+            data-number-input={signed ? undefined : ""}
             inputMode={ownKeypad ? "none" : "decimal"}
             autoComplete="off"
             autoCorrect="off"
@@ -186,7 +190,7 @@ export function NumberField({
       ) : null}
 
       {suggestions && suggestions.length > 0 ? (
-        <div role="group" aria-label={suggestionsLabel ?? "Valores habituales"} className="mt-2 flex flex-wrap gap-1.5">
+        <div role="group" aria-label={suggestionsLabel ?? "Valores habituales"} className={cn("mt-2 flex flex-wrap gap-1.5", inOneRow && "max-sm:grid max-sm:grid-cols-4 max-sm:gap-[3px] min-[22.5rem]:max-sm:grid-cols-7")}>
           {suggestions.map((suggestion) => {
             const selected = suggestion === value.trim();
             return (
@@ -197,6 +201,7 @@ export function NumberField({
                 onClick={() => onChange(suggestion)}
                 className={cn(
                   "min-h-11 min-w-12 rounded-control border-[1.5px] px-2.5 font-mono text-sm font-semibold transition-colors duration-150 active:scale-95",
+                  inOneRow && "max-sm:min-w-0 max-sm:px-0",
                   selected
                     ? "border-primary bg-primary-soft text-primary-text"
                     : "border-border bg-card text-foreground hover:border-input",

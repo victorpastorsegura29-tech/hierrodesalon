@@ -13,13 +13,8 @@ interface CalculatorWorkspaceProps {
   inputs: unknown;
   origin?: "Ejemplo" | "Guardado" | "Datos recibidos";
   clearExample?: () => void;
-  /** Dibujo de la instalación con los datos de ahora, encima de los campos. */
+  /** Dibujo de la instalación con los datos de ahora, encima de los campos. En el móvil se queda a la vista al bajar. */
   figure?: ReactNode;
-  /**
-   * «line»: en el móvil los datos van sin tarjeta, con cifras grandes, y el
-   * dibujo se queda a la vista bajo la cabecera mientras se escriben.
-   */
-  mobileLayout?: "card" | "line";
   /** Campos de datos de la calculadora. */
   form: ReactNode;
   /** Normalmente un <ResultPanel />. */
@@ -35,10 +30,9 @@ interface CalculatorWorkspaceProps {
 /**
  * Bloque de cálculo común a todas las calculadoras.
  * Escritorio: datos a la izquierda y resultado fijo a la derecha.
- * Móvil: datos arriba y barra de resultado pegada abajo.
+ * Móvil: datos sin tarjeta, con las cifras grandes, y barra de resultado pegada abajo.
  */
-export function CalculatorWorkspace({ figure, form, result, notice, detail, detailTitle = "Detalle", inputs, origin = "Ejemplo", clearExample, mobileLayout = "card" }: CalculatorWorkspaceProps) {
-  const line = mobileLayout === "line";
+export function CalculatorWorkspace({ figure, form, result, notice, detail, detailTitle = "Detalle", inputs, origin = "Ejemplo", clearExample }: CalculatorWorkspaceProps) {
   const fields = useRef<HTMLDivElement>(null);
   const key = JSON.stringify(inputs);
   const [initial] = useState(key);
@@ -60,11 +54,11 @@ export function CalculatorWorkspace({ figure, form, result, notice, detail, deta
       <div {...{ [WORKSPACE_ATTRIBUTE]: "" }} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] lg:gap-8">
         <div className="grid min-w-0 gap-6">
           {notice}
-          {line && figure ? (
+          {figure ? (
             // En pantallas bajas no se queda pegado: dejaría muy poco sitio a los datos
             <div className="z-20 max-sm:-mx-4 max-sm:border-b max-sm:border-border max-sm:bg-background max-sm:px-4 max-sm:py-3 max-sm:[@media(min-height:43rem)]:sticky max-sm:top-14">{figure}</div>
-          ) : figure}
-          <Card className={cn("p-4 sm:p-6", line && "max-sm:border-0 max-sm:bg-transparent max-sm:p-0")}>
+          ) : null}
+          <Card className="p-4 max-sm:border-0 max-sm:bg-transparent max-sm:p-0 sm:p-6">
             <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-x-2">
               <h2 className="panel-title">{source === "Ejemplo" ? "Datos de ejemplo" : "Datos"}</h2>
               {source === "Ejemplo" && (
@@ -73,9 +67,9 @@ export function CalculatorWorkspace({ figure, form, result, notice, detail, deta
                 </button>
               )}
             </div>
-            {/* Los márgenes de desplazamiento dejan el campo enfocado entre el dibujo y la barra del resultado */}
+            {/* Los márgenes de desplazamiento dejan el campo enfocado entre el dibujo (o la cabecera) y la barra del resultado */}
             <div ref={fields} {...{ [FORM_ATTRIBUTE]: "" }}
-              className={cn("grid gap-5", line && "max-sm:**:[input,select,button]:scroll-mt-72 max-sm:**:[input,select,button]:scroll-mb-28")}>
+              className={cn("line-form grid gap-5 max-sm:**:[input,select,button]:scroll-mb-28", figure ? "max-sm:**:[input,select,button]:scroll-mt-72" : "max-sm:**:[input,select,button]:scroll-mt-28")}>
               {form}
             </div>
           </Card>

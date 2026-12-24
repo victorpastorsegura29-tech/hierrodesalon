@@ -20,11 +20,11 @@ export function Hero({ takeoffs }: { takeoffs: Record<"piso" | "edificio", Takeo
   return (
     <section className="mx-auto grid max-w-6xl gap-x-12 gap-y-8 px-4 pt-8 pb-10 sm:gap-y-6 sm:pb-12 sm:px-6 sm:pt-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:grid-rows-[auto_1fr] lg:pt-14 lg:pb-20">
       <div>
-        <p className="flex items-center gap-2 text-[clamp(1rem,4.7vw,1.375rem)] leading-tight font-bold tracking-tight sm:hidden">
+        <p className="flex items-center gap-2 text-[clamp(1rem,4.7vw,1.375rem)] leading-tight font-bold tracking-tight">
           <Zap aria-hidden className="size-[1.15em] shrink-0 fill-current text-[#45600a] dark:text-accent" />
           Electricidad y telecomunicaciones
         </p>
-        <h1 className="leading-[0.88] font-extrabold text-balance max-sm:mt-4 max-sm:text-[clamp(2.2rem,10.6vw,4rem)] max-sm:leading-[0.99] max-sm:tracking-[-0.045em] sm:text-[5.5rem] lg:text-[6.75rem]">
+        <h1 className="leading-[0.88] font-extrabold text-balance mt-4 max-sm:text-[clamp(2.2rem,10.6vw,4rem)] max-sm:leading-[0.99] max-sm:tracking-[-0.045em] sm:text-[5.5rem] lg:text-[6.75rem]">
           Del plano a la <br className="sm:hidden" />
           <span className="max-sm:text-[#45600a] max-sm:dark:text-accent">memoria técnica<span className="sm:hidden">.</span></span>
         </h1>
@@ -54,7 +54,6 @@ export function Hero({ takeoffs }: { takeoffs: Record<"piso" | "edificio", Takeo
       </div>
       <HeroShowcase selected={selected} onSelect={setSelected} href={exampleHref} takeoff={takeoffs[id]} className="lg:row-span-2" />
       <div className="h-fit max-w-[27rem] border-l-[3px] max-sm:hidden border-primary pl-3.5 text-sm leading-relaxed text-muted-foreground">
-        <p className="text-base font-semibold text-foreground">Electricidad y telecomunicaciones</p>
         <p>Ejemplos y cálculos gratis sin cuenta, sin publicidad ni venta de datos.</p>
         {features.payments ? (
           <>

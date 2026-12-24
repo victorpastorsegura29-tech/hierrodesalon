@@ -350,23 +350,23 @@
   transition: transform var(--dur-3) var(--ease-snap);
 }
 
-/* Línea del móvil: un cable que baja por toda la portada. En pantallas táctiles
+/* Línea del móvil: un cable que baja por la portada y por los índices. En pantallas táctiles
    no hay ratón que cierre los contactos, así que se cierran al llegar a la
-   vista (components/esquemas/live.tsx) mientras la tensión, en flúor, avanza por
-   dentro del cable. Al pulsar un circuito, su contacto vuelve a abrirse. */
+   vista (components/esquemas/live.tsx) mientras el blanco avanza por dentro del
+   cable. Al pulsar un circuito, su contacto vuelve a abrirse. */
 .feeder {
   position: absolute;
   inset-block: 0;
   width: 9px;
   border-inline: 2px solid var(--foreground);
-  background: var(--card);
+  background: var(--border);
 }
 
 .feeder::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: var(--accent);
+  background: #ffffff;
   transform: scaleY(0);
   transform-origin: top;
   transition: transform 220ms linear calc(var(--i, 0) * 110ms);
@@ -376,14 +376,17 @@
   transform: none;
 }
 
-[data-live] .contact-blade {
-  transform: none;
-  transition-delay: calc(var(--i, 0) * 110ms + 90ms);
-}
+/* Con ratón el contacto se cierra al pasar por encima, así que aquí no hace falta. */
+@media (width < 40rem), (hover: none) {
+  [data-live] .circuit-link .contact-blade {
+    transform: none;
+    transition-delay: calc(var(--i, 0) * 110ms + 90ms);
+  }
 
-[data-live] .circuit-link:active .contact-blade {
-  transform: rotate(-32deg);
-  transition: transform 80ms linear;
+  [data-live] .circuit-link:active .contact-blade {
+    transform: rotate(-32deg);
+    transition: transform 80ms linear;
+  }
 }
 
 .circuit-link:is(:hover, :focus-visible, :active) .contact-blade {
@@ -951,6 +954,26 @@ html[data-theme-switching] .site-header {
   font-size: 0.875rem;
   line-height: 1.7;
   color: var(--foreground);
+}
+
+/* Datos de las calculadoras en el móvil: sin caja, con la cifra grande sobre una
+   línea. Va fuera de las capas para mandar sobre las clases del campo. */
+@media (width < 40rem) {
+  .line-form input[data-number-input] {
+    height: 3.5rem;
+    border-width: 0 0 2px;
+    border-radius: 0;
+    background: transparent;
+    padding-left: 0;
+    font-family: var(--font-display);
+    font-size: 2.25rem;
+    font-weight: 800;
+  }
+
+  .line-form input[data-number-input]:focus {
+    background: var(--card);
+    box-shadow: 0 2px 0 var(--primary);
+  }
 }
 
 /* En el móvil, la barra del resultado de las calculadoras va fija abajo:

@@ -139,9 +139,12 @@ export default function Visor3D(props: Visor3DProps) {
           <div ref={scaleBarRef} className="h-1.5 border-x-2 border-b-2 border-foreground" style={{ width: 0 }} />
           <span ref={scaleTextRef} className="font-mono text-xs leading-none font-medium text-foreground" />
         </div>
-        <p ref={furnitureNoteRef} className="rounded-control bg-card/85 px-2 py-1 text-xs leading-none text-muted-foreground shadow-card" style={{ display: "none" }}>
-          Muebles de ejemplo: no salen del plano
-        </p>
+        {/* En la portada el piso entero es de ejemplo: el aviso sobra */}
+        {preview ? null : (
+          <p ref={furnitureNoteRef} className="rounded-control bg-card/85 px-2 py-1 text-xs leading-none text-muted-foreground shadow-card" style={{ display: "none" }}>
+            Muebles de ejemplo: no salen del plano
+          </p>
+        )}
       </div>
       {preview ? null : <StageTools files={building.files} />}
       {preview ? null : <SituationMap building={building} floorKeys={floorKeys} />}

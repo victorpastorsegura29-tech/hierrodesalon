@@ -3,8 +3,8 @@
 // y en WebP. Si se cambian, hay que poner aquí su ancho y alto nuevos.
 
 export const homeImages = {
-  /** Modelo 3D del «Piso de 3 dormitorios» de /planos. */
-  dwelling3d: { src: "/inicio/plano-vivienda-3d.webp", width: 1120, height: 863 },
+  /** Modelo 3D del «Piso de 3 dormitorios», tal como sale en la portada. */
+  dwelling3d: { src: "/inicio/plano-vivienda-3d.webp", width: 1120, height: 789 },
   /** Modelo 3D del «Edificio de cuatro plantas» de /planos. */
   building3d: { src: "/inicio/plano-edificio-3d.webp", width: 1040, height: 929 },
   /** Primera hoja de la memoria técnica (modelo general de la ITC-BT-04). */

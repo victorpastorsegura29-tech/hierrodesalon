@@ -1243,9 +1243,9 @@ export class Engine {
     this.invalidate();
   }
 
-  /** Planta cuyos muebles se ven: la única que hay a la vista o, por dentro, la de la cámara. */
+  /** Planta cuyos muebles se ven, también en la portada: la única que hay a la vista o, por dentro, la de la cámara. */
   private furnishedFloor(): number {
-    if (!this.viewState.furniture || this.viewState.display !== "normal" || this.props?.preview) return -1;
+    if (!this.viewState.furniture || this.viewState.display !== "normal") return -1;
     if (this.visibleFloors.size === 1) return Math.min(...this.visibleFloors);
     return this.interior || this.viewMode === "walk" ? this.cameraFloor : -1;
   }
