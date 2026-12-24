@@ -315,7 +315,8 @@ export function labelSpot(outline: Spot[], centre: Spot, w: number, h: number, o
       if (best && hits >= best.hits) break;
     }
     if (best && hits >= best.hits) continue;
-    for (const [a, b] of lines) if (crosses(rect, a, b)) hits += LINE_WEIGHT;
+    const airy = grow(rect, LINE_AIR);
+    for (const [a, b] of lines) if (crosses(airy, a, b)) hits += LINE_WEIGHT;
     if (best && hits >= best.hits) continue;
     best = { at: { x, y }, hits };
     if (hits === 0) break;
@@ -325,6 +326,8 @@ export function labelSpot(outline: Spot[], centre: Spot, w: number, h: number, o
 
 /** Lo que estorba un tubo por debajo de un rótulo, frente a un símbolo (1). */
 const LINE_WEIGHT = 0.12;
+/** Aire entre un rótulo y el tubo que le pasa al lado, en puntos. */
+const LINE_AIR = 1.4;
 
 interface LabelFormat {
   lines: string[];

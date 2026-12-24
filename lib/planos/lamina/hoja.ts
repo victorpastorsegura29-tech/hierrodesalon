@@ -218,23 +218,31 @@ function symbolLine({ block, codes, count }: LegendRow): LegendLine {
   };
 }
 
-function circuitLine(circuit: PlanSketch["circuits"][number]): LegendLine {
+/** Lo que baja el segundo renglón del nombre de un circuito. */
+const NAME_LEADING = 7.4;
+
+function circuitLine(circuit: PlanSketch["circuits"][number], columnWidth: number): LegendLine {
   const color = rgbOf(circuitColor(circuit.code));
+  const id = sanitizeText(circuit.id);
+  const idWidth = Math.max(15, textWidth(id, 7.2, "bold") + 5);
+  const meters = circuit.conduitM > 0 ? `${formatNumber(circuit.conduitM, 0)} m` : "";
+  const room = columnWidth - 22 - idWidth - (meters ? textWidth(meters, 7, "bold") + 5 : 0);
+  // En un renglón si se lee; si no, en dos, antes que recortarlo.
+  const single = fitText(circuit.name, { width: room, height: 9 }, { size: 7.2, minSize: 5.7 });
+  const name = single.truncated ? fitText(sanitizeText(circuit.name), { width: room, height: 2 * NAME_LEADING }, { size: 6.7, minSize: 5.7, multiline: true, lineHeight: 1.1 }) : single;
   return {
-    height: 20.5,
+    height: 20.5 + (name.lines.length - 1) * NAME_LEADING,
     draw: (x, y, width, squeeze) => {
       const first = y + 8 * squeeze + 0.6;
-      const id = sanitizeText(circuit.id);
-      const idWidth = Math.max(15, textWidth(id, 7.2, "bold") + 5);
-      const meters = circuit.conduitM > 0 ? `${formatNumber(circuit.conduitM, 0)} m` : "";
-      const name = fitText(circuit.name, { width: width - 22 - idWidth - (meters ? textWidth(meters, 7, "bold") + 5 : 0), height: 9 }, { size: 7.2, minSize: 5.7 });
+      const leading = Math.max(6.4, NAME_LEADING * squeeze);
+      const last = first + (name.lines.length - 1) * leading;
       const detail = `${circuit.breakerA} A · ${formatCompact(circuit.sectionMm2)} mm² · tubo Ø ${circuit.conduitMm}${circuit.points > 0 ? ` · ${circuit.points} ${circuit.points === 1 ? "punto" : "puntos"}` : ""}`;
       return [
         { kind: "line", x1: x, y1: first - 2.4, x2: x + 17, y2: first - 2.4, width: 1.6, color },
         text(x + 22, first, id, 7.2, { font: "bold", color }),
-        text(x + 22 + idWidth, first, name.lines[0], name.size),
+        ...name.lines.map((line, index) => text(x + 22 + idWidth, first + index * leading, line, name.size)),
         ...(meters ? [text(x + width, first, meters, 7, { font: "bold", align: "right" })] : []),
-        text(x + 22, first + 8.2 * squeeze, truncateText(detail, width - 22, 6.2), 6.2, { color: QUIET }),
+        text(x + 22, last + 8.2 * squeeze, truncateText(detail, width - 22, 6.2), 6.2, { color: QUIET }),
       ];
     },
   };
@@ -285,7 +293,7 @@ export function installLines(sketch: PlanSketch, width: number): LegendLine[] {
     ...(measured
       ? [
           heading("Circuitos y trazado"),
-          ...sketch.circuits.map(circuitLine),
+          ...sketch.circuits.map((circuit) => circuitLine(circuit, width)),
           gap(4),
           ...noteLines([`Metros de tubo con su margen, por el ${sketch.routeLevel === "floor" ? "suelo" : "techo"} y con las bajadas. Los que van juntos se dibujan en paralelo.`], width),
         ]
