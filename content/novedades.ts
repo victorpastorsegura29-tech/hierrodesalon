@@ -13,6 +13,18 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
+    date: "2026-12-25",
+    title: "Diseño nuevo, en el móvil y en el ordenador",
+    href: "/",
+    items: [
+      "Las herramientas salen ahora como un esquema unifilar: cada una cuelga de la línea con su contacto, que se cierra al tocarla.",
+      "En el móvil, los datos de las calculadoras van sin cajas y con las cifras en grande. El modo obra conserva las casillas marcadas.",
+      "Caída de tensión dibuja la línea con tus datos: cuánta tensión sale del cuadro, cuánta llega y dónde está el límite.",
+      "El piso de ejemplo de la portada sale en 3D con muebles, como en Planos.",
+      "En el iPhone, la barra del resultado ya no enseña cortada la línea de debajo.",
+    ],
+  },
+  {
     date: "2026-12-24",
     title: "Tu plan, más claro y sin sorpresas",
     href: "/precios",
