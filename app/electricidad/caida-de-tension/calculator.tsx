@@ -341,11 +341,10 @@ export function VoltageDropCalculator({
   const limit = VOLTAGE_DROP_LIMITS[stretch];
   const lineSummary = [
     lineType === "singlePhase" ? "Monofásica" : "Trifásica",
-    question !== "power" && loadKind === "current" ? "por intensidad" : "",
     material === "copper" ? "cobre" : "aluminio",
     insulation,
     `${limit.name.charAt(0).toLowerCase()}${limit.name.slice(1)}, límite ${formatCompact(limit.percent)} %`,
-  ].filter(Boolean).join(", ");
+  ].join(", ");
 
   return (
     <CalculatorWorkspace
@@ -385,7 +384,7 @@ export function VoltageDropCalculator({
               <LoadRuleNotice rule={dischargeRule} extra={dischargeMaxPowerTip} />
             </>
           ) : (
-            <SegmentedField label="Dato de la carga" options={loadOptions} value={loadKind} onChange={setLoadKind} className={lineField} />
+            <SegmentedField label="Dato de la carga" options={loadOptions} value={loadKind} onChange={setLoadKind} />
           )}
 
           {question === "power" ? null : loadKind === "power" ? (

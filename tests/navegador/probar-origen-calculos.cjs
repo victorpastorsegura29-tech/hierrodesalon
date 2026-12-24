@@ -28,6 +28,9 @@ async function check(browser, width) {
       await field("Intensidad").fill("13,5");
       await field("Factor de potencia (cos φ)").fill("0,8");
       await field("Longitud").fill("27,5");
+      // En el móvil, Caída de tensión pliega el tipo de línea y el cable tras su resumen
+      const summary = page.getByRole("button", { name: /^Monofásica, cobre/ });
+      if (await summary.isVisible()) await summary.click();
       await page.getByText("XLPE / EPR", { exact: false }).first().click();
       if (route === "seccion-de-cable") await field("Método de instalación").selectOption("A2");
     }
