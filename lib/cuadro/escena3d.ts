@@ -11,10 +11,9 @@
 // las de la caja, las habituales de una de superficie, sin copiar ningún modelo.
 
 import { DEVICES, type Role } from "./aparatos";
+import type { Point3, RouteTerminal } from "./encaminado";
 import { recommendEnclosure } from "./material";
 import type { Device, FieldItem, Panel, PanelCircuit } from "./modelo";
-
-export type Point3 = readonly [x: number, y: number, z: number];
 
 export const MM = {
   /** Módulo de carril. */
@@ -116,24 +115,12 @@ export interface Outlet3D {
   from: "left" | "right" | "above";
 }
 
-export type TerminalKind = "device" | "arrival" | "outlet" | "bar";
-
-export interface Terminal3D {
+export interface Terminal3D extends RouteTerminal {
   id: string;
-  role: Role;
-  kind: TerminalKind;
-  /** Por dónde entra el cable. */
-  mouth: Point3;
-  /** Hacia dónde sale el cable: 1 arriba, -1 abajo. */
-  dir: 1 | -1;
   /** Dónde se toca y se marca: el tornillo o la punta del conductor. */
   face: Point3;
-  /** Banda de cables a la que da: 0 encima de la primera fila, 1 debajo de ella... */
-  band: number;
   /** Ancho que tiene el cable en la borna, para no dibujarlo más grueso de lo que cabe. */
   room: number;
-  /** En los tubos de los circuitos de las filas de arriba, el lado por el que bajan sus cables. */
-  via: "left" | "right" | null;
 }
 
 export interface Bar3D {

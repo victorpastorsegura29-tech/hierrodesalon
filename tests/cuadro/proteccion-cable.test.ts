@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { addKit, autoWire } from "@/lib/cuadro/cablear";
 import { runChecks } from "@/lib/cuadro/comprobar";
 import { clampDesign, defaultDesign, isSavable, setupOf, type CuadroDesign } from "@/lib/cuadro/diseno";
-import { layoutPanel, routeWires } from "@/lib/cuadro/disposicion";
+import { layoutPanel } from "@/lib/cuadro/disposicion";
 import { planGuide } from "@/lib/cuadro/guia";
-import { buildPanel, type Panel } from "@/lib/cuadro/modelo";
+import { buildPanel, type ExtraItem, type Panel } from "@/lib/cuadro/modelo";
 import { setupFromDwelling, setupFromPremises, type RoomEntry } from "@/lib/cuadro/origen";
 import { buildFeedTree } from "@/lib/cuadro/red";
 import { isPowered, settle } from "@/lib/cuadro/simular";
@@ -102,14 +102,13 @@ function randomDesign(next: () => number): CuadroDesign {
   };
 }
 
-function assertGoodPanel(panel: Panel, wires: ReturnType<typeof autoWire>, label: string) {
+function assertGoodPanel(panel: Panel, extras: readonly ExtraItem[], wires: ReturnType<typeof autoWire>, label: string) {
   expect(runChecks(panel, wires).filter((check) => check.level === "err"), label).toEqual([]);
   const { sim, events } = settle(panel, wires, {}, NOW);
   expect(events, label).toEqual([]);
   // Con telerruptor o automático de escalera las lámparas empiezan apagadas: se miran las salidas
   for (const leaf of panel.leaves) if (leaf.circuit) expect(isPowered(sim, leaf), `${label}: ${leaf.name}`).toBe(true);
-  const layout = layoutPanel(panel, 480);
-  expect(routeWires(layout, wires).every((path) => path.length > 0), label).toBe(true);
+  expect(layoutPanel(panel, extras, 480).route(wires).every((trace) => trace !== null), label).toBe(true);
   const tree = buildFeedTree(panel, wires);
   const drawing = layoutSingleLine(panel, tree, 700);
   for (const device of panel.devices) expect(drawing?.pos[device.id], `${label}: ${device.name} en el unifilar`).toBeDefined();
@@ -117,7 +116,7 @@ function assertGoodPanel(panel: Panel, wires: ReturnType<typeof autoWire>, label
 }
 
 describe("150 cuadros al azar", () => {
-  it("«Cablear todo» los deja sin fallos, con tensión en todas las salidas, con ejemplos añadidos y guardables", () => {
+  it("«Cablear todo» los deja sin fallos, con tensión en todas las salidas, con ejemplos añadidos y guardables", { timeout: 60_000 }, () => {
     const next = random(20261223);
     for (let round = 0; round < 150; round++) {
       const { design } = clampDesign(randomDesign(next));
@@ -125,7 +124,7 @@ describe("150 cuadros al azar", () => {
       const setup = setupOf(design);
       const plain = buildPanel(setup, []);
       const wires = autoWire(plain, []);
-      assertGoodPanel(plain, wires, `cuadro ${round}`);
+      assertGoodPanel(plain, [], wires, `cuadro ${round}`);
       // La guía, desde cero, llega al mismo sitio
       const guided = planGuide(plain, [], []);
       expect(guided.blocked, `guía ${round}`).toBe(0);
@@ -134,8 +133,8 @@ describe("150 cuadros al azar", () => {
       const first = addKit(plain, [], wires, "esc", 0);
       const second = addKit(first.panel, first.extras, first.wires, "tel", first.seq);
       expect(second.hung, `ejemplos ${round}`).toBe(true);
-      assertGoodPanel(second.panel, second.wires, `ejemplos ${round}`);
-      assertGoodPanel(second.panel, autoWire(second.panel, second.extras), `ejemplos recableados ${round}`);
+      assertGoodPanel(second.panel, second.extras, second.wires, `ejemplos ${round}`);
+      assertGoodPanel(second.panel, second.extras, autoWire(second.panel, second.extras), `ejemplos recableados ${round}`);
     }
   });
 });

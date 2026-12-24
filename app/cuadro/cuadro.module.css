@@ -9,17 +9,12 @@
 
 .board {
   display: block;
-  width: 100%;
-  height: auto;
+  max-width: none;
+  margin-inline: auto;
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   font-family: var(--font-sans);
-}
-
-.zoomed {
-  width: auto;
-  max-width: none;
 }
 
 /* Caja del cuadro: marco de tinta sobre papel cuadriculado */
@@ -38,60 +33,66 @@
 
 .group {
   fill: var(--foreground);
-  opacity: 0.055;
+  opacity: 0.05;
 }
 
-.groupAlt {
-  opacity: 0.025;
+/* Rótulos. Ninguno baja de 11 px con el dibujo a su tamaño */
+
+.devName {
+  font: 700 12.5px var(--font-display);
+  font-stretch: 88%;
+  fill: #ffffff;
+  text-anchor: middle;
 }
 
-/* Rótulos */
-
-.devText {
-  font: 700 11.5px var(--font-display);
+.devRating {
+  font: 700 15px var(--font-display);
   font-stretch: 88%;
   fill: #0e1110;
   text-anchor: middle;
 }
 
-.devSmall {
-  font: 500 9.5px var(--font-mono);
-  fill: #4f5650;
+.devLine {
+  font: 700 12.5px var(--font-display);
+  font-stretch: 88%;
+  fill: #0e1110;
+  text-anchor: middle;
+}
+
+.devKind {
+  font: 600 11px var(--font-display);
+  font-stretch: 85%;
+  fill: #3d443f;
   text-anchor: middle;
 }
 
 .devAlert {
   fill: #b4211a;
-  font-weight: 700;
-}
-
-.pinLabel {
-  font: 600 9px var(--font-mono);
-  fill: #4f5650;
-  text-anchor: middle;
-  pointer-events: none;
 }
 
 .label {
-  font: 700 12.5px var(--font-display);
+  font: 700 13px var(--font-display);
   font-stretch: 88%;
   fill: var(--foreground);
-}
-
-.labelSmall {
-  font: 500 10px var(--font-sans);
-  fill: var(--muted-foreground);
-}
-
-.labelMono {
-  font: 500 9.5px var(--font-mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  fill: var(--muted-foreground);
-}
-
-.center {
   text-anchor: middle;
+}
+
+.caption {
+  font: 500 11px var(--font-display);
+  font-stretch: 85%;
+  fill: var(--muted-foreground);
+  text-anchor: middle;
+}
+
+.barText {
+  font: 700 11px var(--font-display);
+  font-stretch: 85%;
+  fill: #3a2d08;
+  text-anchor: middle;
+}
+
+.start {
+  text-anchor: start;
 }
 
 /* Lo que se puede tocar */
@@ -122,17 +123,63 @@
   transition: transform var(--dur-2) var(--ease-snap);
 }
 
+.leverSlot {
+  fill: #2a302c;
+  stroke: #0e1110;
+  stroke-width: 1;
+}
+
+.leverMark {
+  font: 700 11px var(--font-display);
+  fill: #ffffff;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
 .testText {
-  font: 700 9.5px var(--font-mono);
+  font: 700 12px var(--font-display);
   fill: #0e1110;
   text-anchor: middle;
   pointer-events: none;
 }
 
-/* Bornas */
+/* Bornas: metal con su letra; con tensión, el punto flúor del logotipo */
 
-.terminal:hover .hit {
-  fill: color-mix(in srgb, var(--accent) 40%, transparent);
+.terminalFace {
+  stroke: #0e1110;
+  stroke-width: 1.2;
+}
+
+.terminalLive {
+  fill: var(--accent);
+  stroke: #0e1110;
+  stroke-width: 1.7;
+}
+
+.pinLabel {
+  font: 700 11px var(--font-display);
+  font-stretch: 85%;
+  fill: #0e1110;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.pinNeutral {
+  fill: #1c4bb0;
+}
+
+.earthMark {
+  fill: none;
+  stroke: #0e1110;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .terminal:hover .hit {
+    fill: color-mix(in srgb, var(--accent) 55%, transparent);
+  }
 }
 
 .terminalSelected .hit {
@@ -141,11 +188,7 @@
   stroke-width: 2.5;
 }
 
-.liveDot {
-  fill: var(--accent);
-}
-
-/* Cables */
+/* Cables: cada uno con el grueso de su sección (--wire) */
 
 .wire {
   cursor: pointer;
@@ -166,12 +209,12 @@
 /* Canto de tinta: solo se ve en el cable elegido o resaltado */
 .edge {
   stroke: transparent;
-  stroke-width: 14;
+  stroke-width: calc(var(--wire) + 8px);
 }
 
 .casing {
   stroke: var(--card);
-  stroke-width: 8.5;
+  stroke-width: calc(var(--wire) + 2.8px);
 }
 
 /* En el tema oscuro el borde es gris: el cable negro no se pierde en el fondo */
@@ -180,20 +223,20 @@
 }
 
 .color {
-  stroke-width: 4.8;
+  stroke-width: var(--wire);
 }
 
 .earth {
   stroke: #f2cf00;
-  stroke-width: 4.8;
+  stroke-width: var(--wire);
   stroke-dasharray: 7 7;
   stroke-linecap: butt !important;
 }
 
 .shine {
   stroke: #fff;
-  stroke-width: 1.3;
-  opacity: 0.3;
+  stroke-width: calc(var(--wire) * 0.27);
+  opacity: 0.32;
 }
 
 /* Sin tensión: el cable se apaga, pero su color se sigue distinguiendo */
@@ -214,7 +257,22 @@
 .wireSelected .casing,
 .focusing .wireLit .casing {
   stroke: var(--accent);
-  stroke-width: 10.5;
+  stroke-width: calc(var(--wire) + 5px);
+}
+
+/* En un recorrido van varios juntos: con menos canto, no se tapan */
+.focusing .wireLit:not(.wireSelected) .edge {
+  stroke-width: calc(var(--wire) + 7px);
+}
+
+.focusing .wireLit:not(.wireSelected) .casing {
+  stroke-width: calc(var(--wire) + 4.4px);
+}
+
+/* El color del cable que se mira se ve entero aunque no tenga tensión */
+.wireSelected .color,
+.wireSelected .earth {
+  opacity: 1;
 }
 
 .focusing .wire:not(.wireLit) {
@@ -275,7 +333,11 @@
   }
 }
 
-/* Cable que propone la guía: aún no está puesto */
+/* Cable que propone la guía: aún no está puesto. Al traerlo a la vista quedan libres la cabecera y la barra de abajo */
+.ghost {
+  scroll-margin: 9rem 1rem 8.5rem;
+}
+
 .ghost path {
   fill: none;
   stroke-linecap: round;
@@ -285,13 +347,17 @@
 
 .ghostEdge {
   stroke: var(--foreground);
-  stroke-width: 8;
+  stroke-width: 11.5;
+}
+
+.ghostCasing {
+  stroke: var(--accent);
+  stroke-width: 8.5;
 }
 
 .ghostCore {
-  stroke: var(--accent);
-  stroke-width: 4.5;
-  stroke-dasharray: 9 8;
+  stroke-width: 4;
+  stroke-dasharray: 8 9;
   animation: ghost-march 0.9s linear infinite;
 }
 
@@ -334,9 +400,14 @@
   fill: var(--foreground);
 }
 
+.tag {
+  pointer-events: none;
+}
+
 .tag text {
   fill: var(--background);
-  font: 600 11px var(--font-mono);
+  font: 700 12px var(--font-display);
+  font-stretch: 85%;
   text-anchor: middle;
 }
 

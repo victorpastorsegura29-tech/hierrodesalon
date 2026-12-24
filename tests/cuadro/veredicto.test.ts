@@ -1,14 +1,12 @@
 // El sello del cuadro y lo que lo acompaña: la comprobación distingue «falta un
-// cable» de «fallo», el veredicto sale de contar, los cables se dibujan con
-// los codos redondeados, el cuadro se recoloca para una pantalla estrecha y el
-// presupuesto que se lleva a /presupuesto entra entero en su lista.
+// cable» de «fallo», el veredicto sale de contar y el presupuesto que se lleva a
+// /presupuesto entra entero en su lista.
 
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { addKit, autoWire } from "@/lib/cuadro/cablear";
 import { runChecks, sortChecks } from "@/lib/cuadro/comprobar";
 import { defaultDesign, isStarterWiring, setupOf, starterWires } from "@/lib/cuadro/diseno";
-import { GEOMETRY, layoutPanel, MIN_RAIL_WIDTH, roundedPath, routeWires } from "@/lib/cuadro/disposicion";
 import { budgetFromPanel } from "@/lib/cuadro/entrega";
 import { buildPanel } from "@/lib/cuadro/modelo";
 import { setupFromDwelling } from "@/lib/cuadro/origen";
@@ -87,65 +85,6 @@ describe("veredicto del cuadro", () => {
   it("el sello bueno dice «sin fallos», no «cumple»: la herramienta no comprueba toda la instalación", () => {
     expect(VERDICT_LABELS["sin-fallos"]).toBe("Sin fallos");
     expect(Object.values(VERDICT_LABELS).join(" ").toLowerCase()).not.toContain("cumple");
-  });
-});
-
-describe("cables con los codos redondeados", () => {
-  it("redondea cada codo y deja las puntas en las bornas", () => {
-    expect(roundedPath("M10 20V50H80V90")).toBe("M10 20L10 45Q10 50 15 50L75 50Q80 50 80 55L80 90");
-  });
-
-  it("un tramo corto se redondea con menos radio, sin pasarse del tramo", () => {
-    expect(roundedPath("M0 0V4H40V60")).toBe("M0 0L0 2Q0 4 2 4L35 4Q40 4 40 9L40 60");
-  });
-
-  it("un tramo sin largo no añade un codo de más y un cable recto se queda como está", () => {
-    expect(roundedPath("M10 20V50H10V90")).toBe("M10 20L10 45Q10 50 10 55L10 90");
-    expect(roundedPath("M10 20V90")).toBe("M10 20V90");
-    expect(roundedPath("")).toBe("");
-  });
-
-  it("todos los cables de un cuadro entero empiezan y acaban donde el trazado recto", () => {
-    const layout = layoutPanel(high);
-    const wires = autoWire(high, []);
-    const straight = routeWires(layout, wires);
-    expect(straight.length).toBe(wires.length);
-    for (const d of straight) {
-      const rounded = roundedPath(d);
-      const ends = (path: string) => {
-        const numbers = path.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
-        return [numbers[0], numbers[1], numbers[numbers.length - 1]];
-      };
-      // Mismo punto de salida y misma altura de llegada
-      expect(ends(rounded)[0]).toBe(ends(d)[0]);
-      expect(ends(rounded)[1]).toBe(ends(d)[1]);
-      expect(ends(rounded)[2]).toBe(ends(d)[2]);
-      expect(rounded).not.toContain("NaN");
-    }
-  });
-});
-
-describe("el cuadro en una pantalla estrecha", () => {
-  it("con el carril estrecho hay más filas, menos ancho y las mismas bornas", () => {
-    const wide = layoutPanel(high);
-    const narrow = layoutPanel(high, 460);
-    expect(narrow.width).toBeLessThan(wide.width);
-    expect(narrow.rows.length).toBeGreaterThan(wide.rows.length);
-    expect(Object.keys(narrow.points).sort()).toEqual(Object.keys(wide.points).sort());
-    // Ningún aparato se sale del carril
-    for (const row of narrow.rows) for (const item of row.items) expect(item.x + item.w).toBeLessThanOrEqual(narrow.width);
-  });
-
-  it("el ancho del carril tiene suelo y techo", () => {
-    expect(layoutPanel(basic, 10).width).toBe(layoutPanel(basic, MIN_RAIL_WIDTH).width);
-    expect(layoutPanel(basic, 5000).width).toBe(layoutPanel(basic, GEOMETRY.maxWidth).width);
-    expect(layoutPanel(basic).width).toBe(layoutPanel(basic, GEOMETRY.maxWidth).width);
-  });
-
-  it("en el carril estrecho se cablea y se traza todo igual", () => {
-    const layout = layoutPanel(high, 460);
-    const wires = autoWire(high, []);
-    expect(routeWires(layout, wires).every((d) => d.startsWith("M"))).toBe(true);
   });
 });
 

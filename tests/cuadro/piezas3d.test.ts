@@ -4,7 +4,8 @@ import { buildWires, strandOf, waitingStrand, type Strand } from "@/app/cuadro/e
 import { WIRE_ORDER } from "@/app/cuadro/en-3d/materiales";
 import { buildBody, buildCover, buildDoor, controlsOf, dialGeometry, leverGeometry, loadGeometry, pilotGeometry, pushGeometry, screwGeometry, testGeometry, UNIT } from "@/app/cuadro/en-3d/piezas";
 import { packShelves } from "@/app/cuadro/en-3d/rotulos";
-import { actionLabel, captionUnder, helpLine, hoverText, type HelpInput } from "@/app/cuadro/en-3d/textos";
+import { actionLabel, captionUnder, hoverText } from "@/app/cuadro/en-3d/textos";
+import { helpLine, type HelpInput } from "@/lib/cuadro/ayuda";
 import { addKit, autoWire } from "@/lib/cuadro/cablear";
 import { setupOf } from "@/lib/cuadro/diseno";
 import { buildPanel } from "@/lib/cuadro/modelo";
@@ -150,7 +151,7 @@ describe("nombres de lo que se toca en 3D", () => {
 
 describe("línea de ayuda de debajo del dibujo", () => {
   const { sim } = settle(panel, wires, {}, 0);
-  const calm: HelpInput = { panel, wires, sim, selected: null, selectedWire: -1, focused: false, guide: null, left: 0, missing: 0, message: null, view: "abierto" };
+  const calm: HelpInput = { panel, wires, sim, selected: null, selectedWire: -1, focused: false, guide: null, left: 0, missing: 0, message: null };
 
   it("ofrece el botón que toca en cada momento", () => {
     expect(helpLine(calm)).toMatchObject({ tone: "plain", action: null });
@@ -159,7 +160,7 @@ describe("línea de ayuda de debajo del dibujo", () => {
     expect(helpLine({ ...calm, missing: 1, guide: { a: "S.N", b: "IGA.Nt", color: "N" }, left: 1 }).text).toMatch(/Es el último\.$/);
     expect(helpLine({ ...calm, selected: "S.L", missing: 3 })).toMatchObject({ text: "Has cogido «Llegada, fase». Toca ahora la otra borna del cable.", action: null });
     expect(helpLine({ ...calm, selectedWire: 0 })).toMatchObject({ action: "remove" });
-    expect(helpLine({ ...calm, view: "puerta", missing: 3 })).toMatchObject({ text: "Toca la puerta para abrirla.", action: null });
+    expect(helpLine({ ...calm, closed: true, missing: 3 })).toMatchObject({ text: "Toca la puerta para abrirla.", action: null });
   });
 
   it("un fallo se dice antes que lo demás, y sin botón que despiste", () => {

@@ -139,8 +139,11 @@ export function defaultDesign(): CuadroDesign {
   };
 }
 
+/** Lo que decide los circuitos de un cuadro. Cablear no lo cambia. */
+export type SetupSource = Pick<CuadroDesign, "source" | "dwelling" | "premises" | "plan" | "planMainBreakerA" | "planRcdRatingA" | "overrides">;
+
 /** Circuitos y cabecera según de dónde salen. */
-export function setupOf(design: CuadroDesign): PanelSetup {
+export function setupOf(design: SetupSource): PanelSetup {
   if (design.source === "plan" && design.plan) return setupFromPlan(design.plan, design.overrides.plan, design.planMainBreakerA, design.planRcdRatingA);
   if (design.source === "premises") return setupFromPremises(design.premises, design.overrides.premises);
   return setupFromDwelling(design.dwelling, design.overrides.dwelling);

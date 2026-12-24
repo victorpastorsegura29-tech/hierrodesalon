@@ -3,8 +3,9 @@
 // punta pelada, van en la misma malla y se esconden al conectarlos.
 
 import * as THREE from "three";
-import { MM, type Point3, type Scene3D, type Terminal3D } from "@/lib/cuadro/escena3d";
-import { tracePath, type Route3D } from "@/lib/cuadro/recorrido3d";
+import type { Point3, Route3D } from "@/lib/cuadro/encaminado";
+import { MM, type Scene3D, type Terminal3D } from "@/lib/cuadro/escena3d";
+import { tracePath } from "@/lib/cuadro/recorrido3d";
 import { WIRE_ORDER } from "./materiales";
 import { TUBE_Z, UNIT } from "./piezas";
 import type { WireColor } from "@/lib/cuadro/aparatos";

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addKit, autoWire, rcdLoads } from "@/lib/cuadro/cablear";
 import { runChecks } from "@/lib/cuadro/comprobar";
 import { CUADRO_STORAGE_KEY, defaultDesign, parseDesign, setupOf } from "@/lib/cuadro/diseno";
-import { focusWires, layoutPanel, routeWires } from "@/lib/cuadro/disposicion";
+import { focusWires, layoutPanel } from "@/lib/cuadro/disposicion";
 import { materialLines, moduleCount } from "@/lib/cuadro/material";
 import { buildPanel, type ExtraItem, type Panel } from "@/lib/cuadro/modelo";
 import { dwellingMinimums, setupFromDwelling, setupFromPlan, setupFromPremises, snapshotFromExtract, type DwellingInput } from "@/lib/cuadro/origen";
@@ -222,11 +222,9 @@ describe("dibujo, unifilar y material", () => {
   const wires = autoWire(panel, first.extras);
 
   it("todas las bornas tienen sitio y todos los cables trazado", () => {
-    const layout = layoutPanel(panel);
+    const layout = layoutPanel(panel, first.extras, 900);
     for (const id of Object.keys(panel.terminals)) expect(layout.points[id], id).toBeDefined();
-    const paths = routeWires(layout, wires);
-    expect(paths.every((path) => path.startsWith("M"))).toBe(true);
-    expect(layout.width).toBeGreaterThan(900);
+    expect(layout.route(wires).every((trace) => trace?.d.startsWith("M"))).toBe(true);
   });
 
   it("el recorrido de un circuito es una parte de los cables", () => {

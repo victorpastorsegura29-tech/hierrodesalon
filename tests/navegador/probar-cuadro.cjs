@@ -122,6 +122,14 @@ async function reachable(locator) {
 
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 const board = (page) => page.locator('svg[aria-label^="Cuadro: toca una borna"]');
+/** Lo que sobra a lo ancho dentro del recuadro del dibujo y el cuerpo de su letra más pequeña, en px de pantalla. */
+const drawing = (page) =>
+  page.evaluate(() => {
+    const box = document.getElementById("cuadro-tablero");
+    const svg = box.querySelector("svg");
+    const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+    return { extra: box.scrollWidth - box.clientWidth, font: Math.min(...[...svg.querySelectorAll("text")].map((text) => parseFloat(getComputedStyle(text).fontSize) * scale)) };
+  });
 const stored = (page, key) => page.evaluate((name) => JSON.parse(localStorage.getItem(name) ?? "null"), key);
 const openDesign = (store) => store?.items?.find((item) => item.id === store.current)?.design ?? null;
 
@@ -151,6 +159,8 @@ const openDesign = (store) => store?.items?.find((item) => item.id === store.cur
   check("La pista dice por dónde empezar", /Empieza por «Siguiente cable»/.test(await hint(page)));
   check("Con un solo cuadro no se cuenta cuántos hay", (await savedCount(page)) === 1);
   check("No hay desplazamiento a lo ancho", (await overflow(page)) <= 1, `${await overflow(page)} px`);
+  let size = await drawing(page);
+  check("El dibujo se ve entero a lo ancho y se lee", size.extra <= 1 && size.font >= 11, `${size.extra} px de más · letra de ${size.font.toFixed(1)} px`);
   const wireAll = page.getByRole("button", { name: "Cablear todo" });
   if (STEPPED) {
     // En el móvil el cuadro va arriba: antes había que bajar 3.800 px y el panel de configuración tapaba el botón
@@ -197,12 +207,21 @@ const openDesign = (store) => store?.items?.find((item) => item.id === store.cur
   await page.getByRole("button", { name: "IGA, borna L de arriba", exact: true }).click();
   await page.waitForTimeout(250);
   check("Tocando dos bornas se pone un cable", (await status(page)).wires === 1);
-  await page.getByRole("button", { name: "Siguiente cable", exact: true }).click();
-  await page.waitForTimeout(300);
+  const tools = page.getByRole("toolbar", { name: "Cablear" });
+  const help = page.getByRole("group", { name: "Ayuda para cablear" });
+  await tools.getByRole("button", { name: "Siguiente cable" }).click();
+  await page.waitForTimeout(600);
   check("«Siguiente cable» dice de qué borna a qué borna va", /Siguiente cable: de «.+» a «.+»/.test(await hint(page)), (await hint(page)).slice(0, 110));
   check("El cable propuesto se dibuja en el cuadro", (await page.locator("[data-guide-end]").count()) === 1);
+  const place = help.getByRole("button", { name: "Poner este cable" });
+  const sight = await page.evaluate(() => {
+    const wire = document.querySelector("[data-guide-wire]").getBoundingClientRect();
+    const bar = document.querySelector('[aria-label="Ayuda para cablear"]').getBoundingClientRect();
+    return { top: wire.top, bottom: wire.bottom, bar: bar.top, end: bar.bottom, screen: window.innerHeight };
+  });
+  check("El cable propuesto y su botón se ven a la vez", sight.top > 0 && sight.bottom <= sight.bar && sight.end <= sight.screen, Object.values(sight).map(Math.round).join(" · "));
   await shot(page, "3-guia");
-  await page.getByRole("button", { name: "Poner este cable", exact: true }).click();
+  await place.click();
   await page.waitForTimeout(300);
   now = await status(page);
   check("«Poner este cable» lo pone y propone el siguiente", now.wires === 2 && /Siguiente cable: de/.test(await hint(page)), now.text);
@@ -219,6 +238,19 @@ const openDesign = (store) => store?.items?.find((item) => item.id === store.cur
   await page.waitForTimeout(250);
   now = await status(page);
   check("«Rehacer» lo vuelve a completar", now.powered === now.total && now.wires === full, now.text);
+  // Al tocar un cable se elige, con lo que hace falta para quitarlo al lado
+  const middle = await page.evaluate(() => {
+    const title = [...document.querySelectorAll("#cuadro-tablero svg title")].find((item) => /^IGA L → ID1 L /.test(item.textContent));
+    const path = title.parentElement.querySelector("path");
+    path.scrollIntoView({ block: "center", behavior: "instant" });
+    const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+    return [point.x, point.y];
+  });
+  if (MOBILE) await page.touchscreen.tap(...middle);
+  else await page.mouse.click(...middle);
+  await page.waitForTimeout(250);
+  check("Al tocar un cable se dice cuál es y se ofrece quitarlo", /^Cable marrón: de «IGA, borna L de abajo» a «ID1, borna L de arriba»/.test((await help.innerText()).trim()) && (await help.getByRole("button", { name: "Quitar cable" }).isVisible()), (await help.innerText()).replace(/\s+/g, " "));
+  await page.keyboard.press("Escape");
   if (!MOBILE) {
     const zoom = page.getByRole("group", { name: "Tamaño del dibujo" });
     const before = await zoom.innerText();
@@ -239,6 +271,9 @@ const openDesign = (store) => store?.items?.find((item) => item.id === store.cur
   const localWires = now.wires;
   check("El local se cablea entero", now.powered === now.total, now.text);
   check("El local sale sin fallos", (await failures(page)) === 0);
+  await toStep(page, "Cuadro");
+  size = await drawing(page);
+  check("El local también se ve entero a lo ancho y se lee", size.extra <= 1 && size.font >= 11, `${size.extra} px de más · letra de ${size.font.toFixed(1)} px`);
   await shot(page, "4-local");
   await chooseSource(page, "Vivienda");
   now = await status(page);
@@ -318,6 +353,9 @@ const openDesign = (store) => store?.items?.find((item) => item.id === store.cur
   const bigWires = now.wires;
   check("Los 40 circuitos se cablean enteros", now.powered === 40, now.text);
   check("Con 40 circuitos sigue sin desplazamiento a lo ancho", (await overflow(page)) <= 1, `${await overflow(page)} px`);
+  await toStep(page, "Cuadro");
+  size = await drawing(page);
+  check("Y el dibujo se ve entero a lo ancho y se lee", size.extra <= 1 && size.font >= 11, `${size.extra} px de más · letra de ${size.font.toFixed(1)} px`);
   await shot(page, "7-local-40");
   await page.waitForTimeout(SAVE_WAIT);
   await page.reload({ waitUntil: "networkidle" });

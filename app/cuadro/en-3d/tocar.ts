@@ -2,7 +2,8 @@
 // medidas de las piezas proyectadas en la pantalla, sin leer nada de la tarjeta
 // gráfica: así se prueba sin navegador (tests/cuadro/tocar3d.test.ts).
 
-import { MM, type Point3, type Scene3D } from "@/lib/cuadro/escena3d";
+import type { Point3 } from "@/lib/cuadro/encaminado";
+import { MM, type Scene3D } from "@/lib/cuadro/escena3d";
 
 /** Lo que se ve: con la puerta cerrada, con la tapa puesta o sin tapa. */
 export type PanelView = "puerta" | "tapa" | "abierto";

@@ -26,9 +26,10 @@ import {
   type StoreProblem,
 } from "@/lib/cuadro/almacen";
 import { WIRE_COLORS, type WireColor } from "@/lib/cuadro/aparatos";
+import { helpLine } from "@/lib/cuadro/ayuda";
 import { runChecks, sortChecks } from "@/lib/cuadro/comprobar";
 import { CUADRO_STORAGE_KEY, defaultDesign, isStarterWiring, setupOf, switchSource, withPlan, type CuadroDesign } from "@/lib/cuadro/diseno";
-import { focusWires, GEOMETRY, layoutPanel, roundedPath, routeWires, type Focus } from "@/lib/cuadro/disposicion";
+import { focusWires, layoutPanel, type Focus } from "@/lib/cuadro/disposicion";
 import { editorReducer, hintText, initialEditor, timersRunning, type EditorAction, type EditorMessage } from "@/lib/cuadro/editor";
 import { planGuide } from "@/lib/cuadro/guia";
 import { buildPanel } from "@/lib/cuadro/modelo";
@@ -42,6 +43,7 @@ import { browserStorage } from "@/lib/obras/agenda-obras";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY, type PlanExtract } from "@/lib/planos/extracto";
 import { cn } from "@/lib/utils";
 import { AddTray } from "./anadir";
+import { HelpBar } from "./ayuda";
 import { CuadroBar } from "./barra-cuadros";
 import { Configuration } from "./configuracion";
 import { Delivery } from "./entrega";
@@ -153,9 +155,6 @@ const VERDICT_DOT: Record<Verdict, string> = {
 
 /** Escalas que recorren los botones de más y menos. */
 const ZOOM_STEPS = [0.5, 0.65, 0.8, 1, 1.25, 1.5, 2] as const;
-/** Ancho de carril en una pantalla estrecha: cada diferencial con sus cinco PIA cabe en una fila. */
-const NARROW_RAIL = 460;
-const NARROW_BOARD = 640;
 
 const decimal = (value: number) => String(value).replace(".", ",");
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
@@ -181,15 +180,19 @@ function CuadroEditor() {
   const sheetWidth = useElementWidth(sheetRef, firstWidth);
   const { design, now } = state;
 
-  const narrow = boardWidth < NARROW_BOARD;
-  const setup = useMemo(() => setupOf(design), [design]);
+  // Al cablear no cambian los circuitos: el dibujo solo se vuelve a colocar si cambian
+  const { source, dwelling, premises, plan, planMainBreakerA, planRcdRatingA, overrides } = design;
+  const setup = useMemo(
+    () => setupOf({ source, dwelling, premises, plan, planMainBreakerA, planRcdRatingA, overrides }),
+    [source, dwelling, premises, plan, planMainBreakerA, planRcdRatingA, overrides],
+  );
   const panel = useMemo(() => buildPanel(setup, design.extras), [setup, design.extras]);
-  const layout = useMemo(() => layoutPanel(panel, narrow ? NARROW_RAIL : GEOMETRY.maxWidth), [panel, narrow]);
+  const layout = useMemo(() => layoutPanel(panel, design.extras, boardWidth), [panel, design.extras, boardWidth]);
   const guideWire = state.guide?.wire ?? null;
   // El cable que propone la guía se traza como si ya estuviera puesto, detrás de los demás
-  const routed = useMemo(() => routeWires(layout, guideWire ? [...design.wires, guideWire] : design.wires).map((d) => roundedPath(d)), [layout, design.wires, guideWire]);
-  const paths = guideWire ? routed.slice(0, -1) : routed;
-  const guide = guideWire ? { wire: guideWire, d: routed[routed.length - 1] ?? "" } : null;
+  const routed = useMemo(() => layout.route(guideWire ? [...design.wires, guideWire] : design.wires), [layout, design.wires, guideWire]);
+  const traces = guideWire ? routed.slice(0, -1) : routed;
+  const guide = guideWire ? { wire: guideWire, d: routed[routed.length - 1]?.d ?? "" } : null;
   const tree = useMemo(() => buildFeedTree(panel, design.wires), [panel, design.wires]);
   const result = useMemo(() => settle(panel, design.wires, design.states, now), [panel, design.wires, design.states, now]);
   const checks = useMemo(() => sortChecks(runChecks(panel, design.wires)), [panel, design.wires]);
@@ -279,10 +282,10 @@ function CuadroEditor() {
     return () => window.removeEventListener("keydown", onKey);
   }, [state.selectedWire]);
 
-  // El cable que propone la guía se trae a la vista si el cuadro está movido a un lado
+  // El cable que propone la guía se trae a la vista, sin que lo tapen la cabecera ni la barra de abajo
   useEffect(() => {
     if (!guideWire) return;
-    document.querySelector("[data-guide-end]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: scrollBehavior() });
+    document.querySelector("[data-guide-wire]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: scrollBehavior() });
   }, [guideWire]);
 
   const act: (action: EditorAction) => void = dispatch;
@@ -333,9 +336,8 @@ function CuadroEditor() {
   };
 
   // ----- Tamaño del dibujo -----
-  const zoom = zoomChoice === "auto" ? (narrow ? 1 : null) : zoomChoice;
-  const fitScale = boardWidth / layout.width;
-  const scale = zoom ?? fitScale;
+  const fitted = typeof zoomChoice !== "number";
+  const scale = fitted ? layout.scale : zoomChoice;
   const zoomIn = ZOOM_STEPS.find((value) => value > scale + 0.01);
   const zoomOut = [...ZOOM_STEPS].reverse().find((value) => value < scale - 0.01);
 
@@ -356,13 +358,13 @@ function CuadroEditor() {
       </button>
       <button
         type="button"
-        aria-pressed={zoom === null}
+        aria-pressed={fitted}
         aria-label={compact ? "Ajustar" : undefined}
         title="Ajustar el dibujo al ancho"
         className={cn(
           "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] text-sm font-medium whitespace-nowrap pointer-fine:min-h-[2.375rem]",
           compact ? "w-11 pointer-fine:w-[2.375rem]" : "px-2.5",
-          zoom === null ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
+          fitted ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
         )}
         onClick={() => setZoomChoice(null)}
       >
@@ -566,7 +568,7 @@ function CuadroEditor() {
                   <Board
                     panel={panel}
                     layout={layout}
-                    paths={paths}
+                    traces={traces}
                     wires={design.wires}
                     sim={sim}
                     states={result.states}
@@ -575,7 +577,7 @@ function CuadroEditor() {
                     selectedWire={state.selectedWire}
                     lit={lit}
                     flash={flash}
-                    zoom={zoom}
+                    zoom={scale}
                     burst={state.burst}
                     guide={guide}
                     onTerminal={(id) => act({ type: "terminal", id, now: Date.now() })}
@@ -588,6 +590,14 @@ function CuadroEditor() {
                   />
                   )}
                   </div>
+                  {in3D ? null : (
+                    <HelpBar
+                      help={helpLine({ panel, wires: design.wires, sim, selected: state.selected, selectedWire: state.selectedWire, focused: lit !== null, guide: guideWire, left: state.guide?.left ?? 0, missing, message: state.message })}
+                      onNext={() => act({ type: "nextWire", now: Date.now() })}
+                      onRemoveWire={() => act({ type: "removeWire", now: Date.now() })}
+                      className="sticky bottom-2 z-20 mt-2 rounded-[8px] border-[1.5px] border-foreground bg-card shadow-raised"
+                    />
+                  )}
                 </div>
               </Card>
               <ChecksCard checks={checks} tally={tally} />

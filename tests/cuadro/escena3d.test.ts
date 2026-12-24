@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { addKit, autoWire } from "@/lib/cuadro/cablear";
 import { setupOf } from "@/lib/cuadro/diseno";
+import { wireKey, type Route3D, type Run3D } from "@/lib/cuadro/encaminado";
 import { MM, modulesOf, type Scene3D } from "@/lib/cuadro/escena3d";
 import { moduleCount, recommendEnclosure } from "@/lib/cuadro/material";
 import { buildPanel, type ExtraItem, type Panel } from "@/lib/cuadro/modelo";
 import { setupFromPremises } from "@/lib/cuadro/origen";
 import { TEMPLATES } from "@/lib/cuadro/plantillas";
-import { buildPanel3D, circuitSection, tracePath, wireKey, type Route3D, type Run3D } from "@/lib/cuadro/recorrido3d";
+import { buildPanel3D, tracePath } from "@/lib/cuadro/recorrido3d";
 import type { Wire } from "@/lib/cuadro/red";
+import { circuitSection } from "@/lib/cuadro/secciones";
 
 interface Case {
   name: string;

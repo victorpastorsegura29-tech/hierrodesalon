@@ -5,7 +5,8 @@ import { MOUSE_REACH, pickTarget, TOUCH_REACH, type PanelView, type PickInput, t
 import { CameraRig } from "@/app/planos/visor/camara";
 import { addKit, autoWire } from "@/lib/cuadro/cablear";
 import { setupOf } from "@/lib/cuadro/diseno";
-import { MM, type Point3 } from "@/lib/cuadro/escena3d";
+import type { Point3 } from "@/lib/cuadro/encaminado";
+import { MM } from "@/lib/cuadro/escena3d";
 import { buildPanel, type ExtraItem, type Panel } from "@/lib/cuadro/modelo";
 import { setupFromPremises } from "@/lib/cuadro/origen";
 import { TEMPLATES } from "@/lib/cuadro/plantillas";

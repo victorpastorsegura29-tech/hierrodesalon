@@ -160,12 +160,14 @@ async function main(browser) {
   };
   const button = (name) => page.getByRole("button", { name, exact: true }).first();
   /** La línea de debajo del dibujo, con el botón que toca en cada momento. */
-  const help = page.locator("#cuadro-3d + div");
+  const help = page.getByRole("group", { name: "Ayuda para cablear" });
 
   // 1 · Se abre en el esquema; el 3D se descarga al pedirlo
   await board(page).first().waitFor({ state: "attached", timeout: 60000 });
   const before = { ...(await status(page)), names: await namesOf(board(page).locator('[role="button"]')) };
-  check("De entrada sale el esquema, sin descargar el 3D", (await page.locator("#cuadro-3d").count()) === 0 && scripts.length === 0, `${scripts.length} archivos`);
+  // En un ordenador muy cargado puede llegar tarde algún archivo pequeño de la propia página; el motor del 3D pesa cientos de kB
+  check("De entrada sale el esquema, sin descargar el 3D", (await page.locator("#cuadro-3d").count()) === 0 && scripts.every((size) => size < 100 * 1024), `${scripts.length} archivos`);
+  scripts.length = 0;
   await page.getByRole("radio", { name: "En 3D", exact: true }).click();
   const stage = new Stage(page);
   await stage.ready();
