@@ -12,6 +12,7 @@
 
 import type { PlanAnalysis, PlanCircuit, PlanPoint } from "./analizar";
 import type { Segment } from "./aplanar";
+import { isDeclaredOutside } from "./huecos-declarados";
 import { closestOnSegment, findOpenings, LEAF_NEAR_M, lintelHeight, lookBeyond, NARROW_OPENING_M, openAirRooms, segmentGap, type Opening, type StreetLevel } from "./carpinteria";
 import type { PointKind } from "./clasificar";
 import type { Point2 } from "./dxf";
@@ -635,9 +636,10 @@ export function buildPlanScene(analysis: PlanAnalysis, street?: StreetLevel): Pl
     const left = lookBeyond(floor, middle, -dy / length, dx / length);
     const right = lookBeyond(floor, middle, dy / length, -dx / length);
     if (left.kind !== "room" && right.kind !== "room") continue;
-    const facade = left.kind !== "room" || right.kind !== "room" || outdoors.has(left.room) !== outdoors.has(right.room);
-    const hasLeaf = !drawing.windows.has(closure) && doorLeaves.some((leaf) => segmentGap(leaf, closure) <= LEAF_NEAR_M);
-    if (facade || hasLeaf || length <= NARROW_OPENING_M) lintels.push(...classifyFaces(floor, [closure], lintelM, ceilingM));
+    const declared = closure.declared?.kind;
+    const facade = left.kind !== "room" || right.kind !== "room" || outdoors.has(left.room) !== outdoors.has(right.room) || isDeclaredOutside(declared);
+    const hasLeaf = declared ? declared === "door" : !drawing.windows.has(closure) && doorLeaves.some((leaf) => segmentGap(leaf, closure) <= LEAF_NEAR_M);
+    if (facade || hasLeaf || (declared ? declared !== "open" : length <= NARROW_OPENING_M)) lintels.push(...classifyFaces(floor, [closure], lintelM, ceilingM));
     // El vidrio va en un hueco de fachada que no sea una puerta, y solo en la
     // cara más cercana a la estancia: si entre este cierre y la estancia hay
     // otro cierre del mismo hueco, el vidrio va en aquel.

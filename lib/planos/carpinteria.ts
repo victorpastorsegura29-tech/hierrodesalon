@@ -10,6 +10,7 @@ import type { Segment } from "./aplanar";
 import { isWetRoom, normalizeName, type RoomType } from "./clasificar";
 import type { Point2 } from "./dxf";
 import type { FloorMap } from "./estancias";
+import { isDeclaredOutside, type Closure } from "./huecos-declarados";
 import type { WallDrawing } from "./ventanas";
 
 // ---------------------------------------------------------------------------
@@ -26,6 +27,9 @@ export const NARROW_OPENING_M = 1.3;
 export const OPENING_REACH_M = 0.7;
 /** Una hoja de puerta a menos de esto de un cierre de hueco es la de ese hueco. */
 export const LEAF_NEAR_M = 0.14;
+
+/** Lo que se puede desviar la hoja de una puerta declarada de su sitio exacto (el redondeo del archivo). */
+const DECLARED_LEAF_M = 0.01;
 
 /** Altura del antepecho de una ventana según la estancia, en metros. */
 const SILL_M: Partial<Record<RoomType, number>> = { bathroom: 1.2, kitchen: 1.05 };
@@ -163,11 +167,11 @@ interface Group {
   u: Point2;
   n: Point2;
   origin: Point2;
-  members: Array<{ segment: Segment; start: number; end: number; across: number }>;
+  members: Array<{ segment: Closure; start: number; end: number; across: number }>;
 }
 
 /** Junta los cierres que son del mismo hueco: las dos caras del muro y las líneas repetidas. */
-function groupClosures(closures: Segment[]): Group[] {
+function groupClosures(closures: Closure[]): Group[] {
   const groups: Group[] = [];
   for (const segment of closures) {
     const length = distance(segment.a, segment.b);
@@ -188,9 +192,15 @@ function groupClosures(closures: Segment[]): Group[] {
     let home: Group | null = null;
     let spot = { start: 0, end: 0, across: 0 };
     for (const group of groups) {
+      const first = group.members[0];
+      if (segment.declared || first.segment.declared) {
+        if (segment.declared?.opening !== first.segment.declared?.opening) continue;
+        home = group;
+        spot = place(group);
+        break;
+      }
       if (Math.abs(ux * group.u.y - uy * group.u.x) > 0.05) continue;
       const at = place(group);
-      const first = group.members[0];
       const low = Math.min(...group.members.map((item) => item.across));
       const high = Math.max(...group.members.map((item) => item.across));
       if (Math.max(high, at.across) - Math.min(low, at.across) > MAX_WALL_M) continue;
@@ -216,11 +226,14 @@ const median = (values: number[]): number => {
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
 
+/** Antepecho de una ventana en una estancia de ese tipo. */
+const windowSill = (type: RoomType | undefined, topM: number): number => Math.max(0.4, Math.min((type && SILL_M[type]) ?? SILL_DEFAULT_M, topM - 0.7));
+
 /** Antepecho de un hueco de fachada sin hoja: 0 si es una balconera. */
 function sillOf(type: RoomType | undefined, widthM: number, topM: number): number {
   const wet = type === "bathroom" || type === "kitchen";
   if (!wet && widthM >= (type === "living" ? BALCONY_LIVING_M : BALCONY_ANY_M)) return 0;
-  return Math.max(0.4, Math.min((type && SILL_M[type]) ?? SILL_DEFAULT_M, topM - 0.7));
+  return windowSill(type, topM);
 }
 
 /** Huecos de la planta con su forma, a partir de sus cierres y de las hojas que ha encontrado el análisis. */
@@ -265,9 +278,15 @@ export function findOpenings(analysis: Pick<PlanAnalysis, "floor" | "geometry" |
 
     const leaves: Opening["leaves"] = [];
     let opensLeft = 0;
-    const glazed = group.members.some((item) => windows.has(item.segment));
+    // Lo que declara el archivo manda sobre lo que se deduce del ancho, de la estancia o de una hoja que quede cerca.
+    const declared = group.members[0].segment.declared?.kind;
+    const leafless = declared ? declared !== "door" : group.members.some((item) => windows.has(item.segment));
+    /** La hoja de una puerta declarada sale justo de una de sus puntas y mide lo que ella (o la mitad, si son dos). */
+    const isOwn = (leaf: Segment): boolean =>
+      group.members.some(({ segment }) => [segment.a, segment.b].some((end) => Math.min(distance(end, leaf.a), distance(end, leaf.b)) < DECLARED_LEAF_M)) &&
+      [end - start, (end - start) / 2].some((width) => Math.abs(distance(leaf.a, leaf.b) - width) < DECLARED_LEAF_M);
     doorLeaves.forEach((leaf, index) => {
-      if (glazed || !group.members.some((item) => segmentGap(leaf, item.segment) <= LEAF_NEAR_M)) return;
+      if (leafless || !(declared ? isOwn(leaf) : group.members.some((item) => segmentGap(leaf, item.segment) <= LEAF_NEAR_M))) return;
       const toA = Math.min(distance(leaf.a, at(start, centre)), distance(leaf.b, at(start, centre)));
       const toB = Math.min(distance(leaf.a, at(end, centre)), distance(leaf.b, at(end, centre)));
       // La hoja tiene que salir de este hueco, no solo pasar cerca.
@@ -280,7 +299,7 @@ export function findOpenings(analysis: Pick<PlanAnalysis, "floor" | "geometry" |
     const widthM = end - start;
     // Da a la calle o, sin hoja, a una terraza o un patio.
     const terrace = leaves.length === 0 && left.kind === "room" && right.kind === "room" && outdoors.has(left.room) !== outdoors.has(right.room);
-    const facade = left.kind !== "room" || right.kind !== "room" || terrace;
+    const facade = left.kind !== "room" || right.kind !== "room" || terrace || isDeclaredOutside(declared);
     // La normal va hacia la estancia; en una puerta interior, hacia donde abre.
     const toLeft = terrace ? outdoors.has(right.room) : facade ? left.kind === "room" : opensLeft >= 0;
     const rooms: [number, number] = toLeft ? [left.room, right.room] : [right.room, left.room];
@@ -289,7 +308,14 @@ export function findOpenings(analysis: Pick<PlanAnalysis, "floor" | "geometry" |
     let sillM = 0;
     let topM = lintelM;
     if (leaves.length > 0) kind = "door";
-    else if (facade && garages.has(rooms[0]) && widthM >= GARAGE_DOOR_M) kind = "garage";
+    else if (declared === "garage") kind = "garage";
+    else if (declared && facade) {
+      sillM = declared === "window" ? windowSill(type, lintelM) : 0;
+      kind = sillM > 0 ? "window" : "balcony";
+    } else if (declared) {
+      kind = declared === "open" ? "open" : "passage";
+      if (kind === "open") topM = ceilingM;
+    } else if (facade && garages.has(rooms[0]) && widthM >= GARAGE_DOOR_M) kind = "garage";
     else if (facade) {
       const centreAt = at(middle, centre);
       const shopDoor = street?.shopDoors.some((door) => distance(centreAt, { x: (door.a.x + door.b.x) / 2, y: (door.a.y + door.b.y) / 2 }) < SHOP_DOOR_NEAR_M);
