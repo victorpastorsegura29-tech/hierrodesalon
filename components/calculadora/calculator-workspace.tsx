@@ -76,7 +76,9 @@ export function CalculatorWorkspace({ figure, form, result, notice, detail, deta
                 </button>
               )}
             </div>
-            <div ref={fields} {...{ [FORM_ATTRIBUTE]: "" }} className={cn("grid gap-5", dockTop && "max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:gap-y-4 max-sm:*:col-span-2")}>
+            <div ref={fields} {...{ [FORM_ATTRIBUTE]: "" }} className={cn("grid gap-5", dockTop && "max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:gap-y-4 max-sm:*:col-span-2",
+              // Que al enfocar un campo no quede debajo de la pantalla del resultado
+              dockTop && "max-lg:**:[input,select,button]:scroll-mt-56")}>
               {form}
             </div>
           </Card>
