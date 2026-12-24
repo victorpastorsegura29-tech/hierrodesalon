@@ -8,6 +8,7 @@ import { isOn, type DeviceStates, type Wire } from "@/lib/cuadro/red";
 import { captionWidth } from "@/lib/cuadro/renglones";
 import { deviceKindName, deviceLines } from "@/lib/cuadro/rotulo";
 import { isLive, isPowered, timerLeft, type Simulation } from "@/lib/cuadro/simular";
+import { doubtfulTerminals } from "@/lib/cuadro/toque";
 import { cn } from "@/lib/utils";
 import styles from "./cuadro.module.css";
 import { Block, Bulb, ClassA, Contact, Defs, DeviceBody, Dial, Led, Lever, NameTag, PLASTIC_LINE, Rail, Socket, TerminalFace, TestButton } from "./piezas";
@@ -34,6 +35,8 @@ export interface BoardProps {
   /** Cable que propone la guía, con su trazado. */
   guide: { wire: Wire; d: string } | null;
   onTerminal: (id: string) => void;
+  /** El dedo ha caído entre dos bornas: hay que preguntar cuál. */
+  onDoubt: (ids: [string, string]) => void;
   onWire: (index: number) => void;
   onFocus: (focus: Focus) => void;
   onLever: (id: string) => void;
@@ -43,7 +46,7 @@ export interface BoardProps {
 }
 
 /** Atributos para que un trozo del dibujo se pueda tocar, y también usar con el teclado. */
-function pressable(label: string, action: () => void, className?: string) {
+function pressable(label: string, action: (event?: MouseEvent) => void, className?: string) {
   return {
     role: "button",
     tabIndex: 0,
@@ -51,7 +54,7 @@ function pressable(label: string, action: () => void, className?: string) {
     className: cn(styles.pressable, className),
     onClick: (event: MouseEvent) => {
       event.stopPropagation();
-      action();
+      action(event);
     },
     onKeyDown: (event: KeyboardEvent) => {
       if (event.key === "Enter" || event.key === " ") {
@@ -197,6 +200,31 @@ export function Board(props: BoardProps) {
     : [];
   const tagSpots = placeTags(layout, labels);
 
+  /** Toca una borna; con el dedo, si queda entre dos, pregunta antes. */
+  const touch = (id: string, event?: MouseEvent) => {
+    // El teclado (detail 0) y el ratón apuntan sin duda.
+    const pointer = (event?.nativeEvent as PointerEvent | undefined)?.pointerType;
+    const finger = event !== undefined && event.detail > 0 && (pointer ? pointer === "touch" : window.matchMedia("(pointer: coarse)").matches);
+    const matrix = finger ? (event.currentTarget as SVGGElement).ownerSVGElement?.getScreenCTM() : null;
+    if (event && matrix) {
+      const points = Object.entries(layout.points)
+        .filter(([key]) => panel.terminals[key])
+        .map(([key, point]) => ({ id: key, x: point.x * matrix.a + matrix.e, y: point.y * matrix.d + matrix.f }));
+      // Dónde se posó el dedo: el navegador lleva el «click» al centro de lo que
+      // cree que se quería tocar, y con él no se ve la duda.
+      const data = (event.currentTarget as SVGGElement).dataset;
+      const { x, y } = data;
+      // Cada posición vale para un solo toque: una vieja preguntaría por otras bornas.
+      delete data.x;
+      delete data.y;
+      const tap = x && y ? { x: Number(x), y: Number(y) } : { x: event.clientX, y: event.clientY };
+      // Ampliando la página con dos dedos, las bornas se ven (y se aciertan) más separadas.
+      const doubt = doubtfulTerminals(tap, points, window.visualViewport?.scale ?? 1);
+      if (doubt) return props.onDoubt(doubt);
+    }
+    props.onTerminal(id);
+  };
+
   const guideEnds = guide ? [layout.points[guide.wire.a], layout.points[guide.wire.b]].filter((point) => point !== undefined) : [];
   const firstBar = layout.bars[0];
   const lastBar = layout.bars[layout.bars.length - 1];
@@ -289,7 +317,7 @@ export function Board(props: BoardProps) {
         const terminal = panel.terminals[id];
         if (!terminal) return null;
         return (
-          <g key={id} transform={`translate(${point.x} ${point.y})`} {...pressable(terminal.long, () => props.onTerminal(id), cn(styles.terminal, selected === id && styles.terminalSelected))}>
+          <g key={id} transform={`translate(${point.x} ${point.y})`} onPointerDown={(event) => Object.assign(event.currentTarget.dataset, { x: event.clientX, y: event.clientY })} {...pressable(terminal.long, (event) => touch(id, event), cn(styles.terminal, selected === id && styles.terminalSelected))}>
             <title>{terminal.long}</title>
             <circle className={styles.hit} r={12.3} />
             <TerminalFace label={terminal.role === "PE" ? null : (terminal.label ?? terminal.role)} neutral={terminal.role === "N"} live={isLive(sim, id)} hole={point.kind === "bar"} />
