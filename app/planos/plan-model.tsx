@@ -29,6 +29,8 @@ const Visor3D = dynamic(() => import("./visor/visor-3d"), {
   ssr: false,
   loading: () => <p className="grid h-full place-items-center text-sm text-muted-foreground">Cargando el visor 3D…</p>,
 });
+// Este archivo se pide en cuanto hay un plano: el visor se va cargando mientras se analiza (el del edificio es el mismo).
+if (typeof window !== "undefined") import("./visor/visor-3d").catch(() => undefined);
 
 interface PlanModelProps {
   /** Medición de una vivienda suelta (un edificio de una planta). */
