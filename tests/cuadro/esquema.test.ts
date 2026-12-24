@@ -308,13 +308,15 @@ describe("etiquetas del cable elegido", () => {
   it.each(CASES)("$name: dicen adónde va cada punta sin tapar bornas ni pisarse", ({ panel, extras }) => {
     for (const width of [332, 738]) {
       const layout = layoutPanel(panel, extras, width);
+      const terminals = Object.entries(layout.points);
       for (const wire of autoWire(panel, extras)) {
         const ends = [[wire.a, wire.b], [wire.b, wire.a]].map(([id, other]) => ({ id, earth: panel.terminals[id].role === "PE", width: captionWidth(`a ${panel.terminals[other].short}`) * 1.12 + 12 }));
         const boxes = placeTags(layout, ends).map(({ x, y }, index): Box => [x - ends[index].width / 2, y - TAG_HEIGHT / 2, x + ends[index].width / 2, y + TAG_HEIGHT / 2]);
         const label = `${wire.a}→${wire.b} a ${width}`;
         for (const [x0, y0, x1, y1] of boxes) {
           expect(x0 >= 2 && y0 >= 2 && x1 <= layout.width - 2 && y1 <= layout.height - 2, `${label}: dentro del marco`).toBe(true);
-          for (const [id, { x, y }] of Object.entries(layout.points)) expect(Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1)), `${label}: tapa ${id}`).toBeGreaterThan(SCHEME.terminal - 3);
+          const covered = terminals.filter(([, { x, y }]) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1)) <= SCHEME.terminal - 3).map(([id]) => id);
+          expect(covered, `${label}: tapa bornas`).toEqual([]);
         }
         const [a, b] = boxes;
         expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3], `${label}: se pisan`).toBe(false);

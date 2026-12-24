@@ -13,6 +13,29 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
+    date: "2026-12-24",
+    title: "Tus planos en 3D, mucho más parecidos a la obra",
+    href: "/planos",
+    items: [
+      "Luz de día y de noche, muros con su grosor, puertas, ventanas, suelos y los mecanismos con su placa y su tecla.",
+      "Al elegir un circuito, la corriente sale del cuadro y llega a cada punto.",
+      "«Medir»: marca dos puntos del modelo y te da la distancia, la horizontal y la vertical.",
+      "Al recorrerlo por dentro, un plano pequeño te dice dónde estás. Toca una estancia y vas a ella.",
+      "En los edificios, «Fachada» lo cierra con sus ventanas, terrazas y cubierta. Toca una vivienda y se abre por ella.",
+      "«Guardar imagen», para enseñársela al cliente. Los muebles son de ejemplo, se quitan con un botón y no cambian ninguna medida.",
+    ],
+  },
+  {
+    date: "2026-12-24",
+    title: "El cuadro en 3D, y un esquema más claro",
+    href: "/cuadro",
+    items: [
+      "«En 3D»: el cuadro con su caja, su carril y sus aparatos a medida real. Lo cableas igual que en el esquema y lo ves con puerta, con tapa o sin tapa.",
+      "El esquema dibuja cada salida debajo de su automático, los cables ordenados sin que uno tape a otro y cada uno con el grosor de su sección.",
+      "Una línea debajo del dibujo dice qué está pasando y qué toca hacer.",
+    ],
+  },
+  {
     date: "2026-12-23",
     title: "Cuatro calculadoras nuevas, y la de sección de cable mucho más completa",
     href: "/calculadoras",

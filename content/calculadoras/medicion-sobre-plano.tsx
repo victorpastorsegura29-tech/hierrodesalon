@@ -126,6 +126,16 @@ export function PlanMeasureContent() {
         edificio, se miden la canalización principal entre los recintos de telecomunicaciones y la secundaria hasta cada PAU.
       </p>
 
+      <h2>El modelo en 3D</h2>
+      <p>
+        Las estancias, los muros, los huecos, los mecanismos, los tubos y los cables salen del plano y de la medición, a su medida. Lo giras, lo recorres por dentro, mides entre dos puntos
+        y guardas una imagen para el cliente. Al elegir un circuito ves por dónde va, desde el cuadro hasta cada punto.
+      </p>
+      <p>
+        Una planta no dice la altura de las puertas ni la de las ventanas: ahí se dibujan las habituales. Los muebles y los aparatos son de ejemplo, para situarse; se quitan con un botón y
+        no cambian ninguna medida.
+      </p>
+
       <h2>Lo que no hace</h2>
       <ul>
         <li>
