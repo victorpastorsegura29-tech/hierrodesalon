@@ -240,8 +240,9 @@ export function calculateSelfConsumption(input: SelfConsumptionInput): SelfConsu
   const recommendedBatteryKWh = recommendedUsable / dod;
 
   // Retorno de la inversión (sin subvenciones, sin subida de precios ni pérdida de rendimiento).
-  const totalCost =
-    input.pvCostEur === null ? null : input.pvCostEur + (hasBattery ? (input.batteryCostEur ?? 0) : 0);
+  // Con batería hace falta también su coste: sin él, el retorno saldría mejor de lo que es.
+  const batteryCost = hasBattery ? input.batteryCostEur : 0;
+  const totalCost = input.pvCostEur === null || batteryCost === null ? null : input.pvCostEur + batteryCost;
   const saving = battery.scenario.totalSavingEur;
   const paybackYears = totalCost !== null && saving !== null && saving > 0 ? totalCost / saving : null;
   let batteryPaybackYears: number | null = null;
@@ -385,6 +386,18 @@ export function calculateSelfConsumption(input: SelfConsumptionInput): SelfConsu
       code: "compensation-capped",
       message:
         "La compensación no puede pasar del valor de la energía comprada en el mes (RD 244/2019, art. 14.3): parte de los excedentes no se paga. La instalación está sobredimensionada para compensar.",
+    });
+  }
+  if (saving !== null && input.pvCostEur !== null && batteryCost === null) {
+    warnings.push({
+      code: "battery-cost-missing",
+      message: "Falta el coste de la batería. Sin él no se calcula el retorno de la inversión, porque saldría mejor de lo que es.",
+    });
+  }
+  if (saving !== null && input.mode !== "noSurplus" && input.surplusPriceEurKWh === null && s.surplusKWh > 0) {
+    warnings.push({
+      code: "surplus-price-missing",
+      message: "El ahorro no cuenta los excedentes: escribe a qué precio te los pagan para sumarlos.",
     });
   }
   if (input.mode === "compensation" && input.pvPeakKWp > COMPENSATION_MAX_KW) {

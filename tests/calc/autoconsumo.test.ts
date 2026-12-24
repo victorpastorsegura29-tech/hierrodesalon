@@ -102,6 +102,28 @@ describe("calculateSelfConsumption · ejemplos resueltos a mano", () => {
     expect(r.paybackYears).toBeNull();
   });
 
+  it("Con batería y sin su coste no se da el retorno: saldría como si fuera gratis", () => {
+    const withBattery = { ...house, batteryCapacityKWh: 10 };
+    const missing = calculateSelfConsumption({ ...withBattery, batteryCostEur: null });
+    expect(missing.withBattery.totalSavingEur).toBeCloseTo(600, 6);
+    expect(missing.paybackYears).toBeNull();
+    expect(missing.steps.some((step) => step.title.includes("recuperar la inversión"))).toBe(false);
+    expect(missing.warnings.map((w) => w.code)).toContain("battery-cost-missing");
+    // Un coste de 0 € sí es un dato, y sin batería su coste no hace falta
+    expect(calculateSelfConsumption({ ...withBattery, batteryCostEur: 0 }).paybackYears).toBeCloseTo(4500 / 600, 6);
+    const none = calculateSelfConsumption({ ...house, batteryCostEur: null });
+    expect(none.paybackYears).toBeCloseTo(10.87, 2);
+    expect(none.warnings.map((w) => w.code)).not.toContain("battery-cost-missing");
+  });
+
+  it("Sin el precio de los excedentes avisa de que el ahorro no los cuenta", () => {
+    const codes = (input: SelfConsumptionInput) => calculateSelfConsumption(input).warnings.map((w) => w.code);
+    expect(codes({ ...house, surplusPriceEurKWh: null })).toContain("surplus-price-missing");
+    expect(codes(house)).not.toContain("surplus-price-missing");
+    expect(codes({ ...house, surplusPriceEurKWh: null, mode: "noSurplus" })).not.toContain("surplus-price-missing");
+    expect(codes({ ...house, surplusPriceEurKWh: null, energyPriceEurKWh: null })).not.toContain("surplus-price-missing");
+  });
+
   it("Producción menor que el consumo de día: todo se autoconsume", () => {
     // 1 kWp · 1.500 = 1.500 kWh; consumo de día 1.600 → directo 1.500, excedente 0
     const r = calculateSelfConsumption({ ...house, pvPeakKWp: 1, batteryCapacityKWh: 5 });
