@@ -164,6 +164,8 @@ export interface DrawnPoint {
   /** Los de pared: en qué pared y a cuántos metros de su principio. */
   edge?: string;
   at?: number;
+  /** En la cara de fuera de esa pared (el pulsador del timbre). */
+  outside?: boolean;
   /** Los de techo: su sitio en el plano. */
   x?: number;
   y?: number;

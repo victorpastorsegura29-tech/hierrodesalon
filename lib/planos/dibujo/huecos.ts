@@ -62,22 +62,40 @@ export function placeOf(drawing: PlanDrawing, opening: DrawnOpening): PlacedOpen
 
 export const placedOpenings = (drawing: PlanDrawing): PlacedOpening[] => drawing.openings.map((opening) => placeOf(drawing, opening)).filter((placed) => placed !== null);
 
-/** Trozos de una pared que ya ocupa algún hueco, también los que se pusieron desde la estancia de al lado. */
-export function takenSpans(drawing: PlanDrawing, edge: Edge, except?: string): Span[] {
-  const taken: Span[] = [];
+/** Un hueco visto desde una de sus dos paredes. */
+export interface EdgeOpening {
+  opening: DrawnOpening;
+  /** Trozo de esta pared que ocupa. */
+  span: Span;
+  /** `null` si se ha quedado sin muro. */
+  placed: PlacedOpening | null;
+  /** Estancia del otro lado, o `null` si da fuera. */
+  other: DrawnRoom | null;
+}
+
+/** Huecos de una pared, también los que se pusieron desde la estancia de al lado. */
+export function openingsOn(drawing: PlanDrawing, edge: Edge): EdgeOpening[] {
+  const found: EdgeOpening[] = [];
   for (const opening of drawing.openings) {
-    if (opening.id === except) continue;
     if (opening.roomId === edge.room.id) {
-      if (opening.edge === edge.id) taken.push(spanOf(opening));
+      if (opening.edge !== edge.id) continue;
+      const placed = placeOf(drawing, opening);
+      found.push({ opening, span: spanOf(opening), placed, other: placed?.other ?? null });
       continue;
     }
     const placed = placeOf(drawing, opening);
     if (placed?.other?.id !== edge.room.id) continue;
     const back = backingAt(drawing, placed.edge, placed.span)?.other;
-    if (back?.id === edge.id) taken.push(projectSpan(placed.edge, placed.span, back));
+    if (back?.id === edge.id) found.push({ opening, span: projectSpan(placed.edge, placed.span, back), placed, other: placed.room });
   }
-  return taken;
+  return found;
 }
+
+/** Trozos de una pared que ya ocupa algún hueco. */
+const takenSpans = (drawing: PlanDrawing, edge: Edge, except?: string): Span[] =>
+  openingsOn(drawing, edge)
+    .filter(({ opening }) => opening.id !== except)
+    .map(({ span }) => span);
 
 /** Un trozo de pared en el que cabe un hueco, con lo que tiene detrás. */
 export interface FreeSpan extends Span {

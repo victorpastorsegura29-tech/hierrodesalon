@@ -77,9 +77,8 @@ export function addRoom(drawing: PlanDrawing, kind: DrawnRoomKind, outline: Read
  */
 export function placeForRoom(drawing: PlanDrawing, kind: DrawnRoomKind, width: number, height: number, nextTo?: string): Vec {
   if (drawing.rooms.length === 0) return { x: 0, y: 0 };
-  const order = [...drawing.rooms].reverse();
   const chosen = nextTo ? roomById(drawing, nextTo) : undefined;
-  if (chosen) order.splice(order.indexOf(chosen), 1), order.unshift(chosen);
+  const order = [...(chosen ? [chosen] : []), ...[...drawing.rooms].reverse().filter((room) => room !== chosen)];
   const free = (x: number, y: number): boolean => {
     const outline = rectangleOutline(x, y, width, height);
     return drawing.rooms.every((room) => {
