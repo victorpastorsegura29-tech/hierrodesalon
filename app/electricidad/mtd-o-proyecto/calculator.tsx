@@ -75,7 +75,7 @@ export function DocRequirementCalculator() {
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] lg:gap-8">
-      <Card className="grid gap-5 p-4 sm:p-6">
+      <Card className="line-form grid gap-5 p-4 max-sm:border-0 max-sm:bg-transparent max-sm:p-0 sm:p-6">
         <h2 className="panel-title">Datos</h2>
         <SelectField label="Tipo de instalación" groups={kindGroups} value={kind} onChange={setKind} />
         <SegmentedField label="Actuación" options={workOptions} value={work} onChange={setWork} />

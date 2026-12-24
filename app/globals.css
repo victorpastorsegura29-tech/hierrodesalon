@@ -957,9 +957,10 @@ html[data-theme-switching] .site-header {
 }
 
 /* Datos de las calculadoras en el móvil: sin caja, con la cifra grande sobre una
-   línea. Va fuera de las capas para mandar sobre las clases del campo. */
+   línea. Va fuera de las capas para mandar sobre las clases del campo. El modo
+   obra conserva la caja, que se ve mejor al sol y con guantes. */
 @media (width < 40rem) {
-  .line-form input[data-number-input] {
+  html:not([data-obra]) .line-form input[data-number-input] {
     height: 3.5rem;
     border-width: 0 0 2px;
     border-radius: 0;
@@ -970,7 +971,7 @@ html[data-theme-switching] .site-header {
     font-weight: 800;
   }
 
-  .line-form input[data-number-input]:focus {
+  html:not([data-obra]) .line-form input[data-number-input]:focus {
     background: var(--card);
     box-shadow: 0 2px 0 var(--primary);
   }
