@@ -42,7 +42,7 @@ export function OpeningsStep(props: StepProps) {
     const added = next.openings.length - present.openings.length;
     if (added === 0) return say("No falta ninguna: a todas las estancias se puede entrar.");
     dispatch({ type: "commit", drawing: next, select: null, tool: null });
-    say(added === 1 ? "Puesta 1. Arrástrala si va en otro sitio." : `Puestas ${added}. Arrastra las que vayan en otro sitio.`);
+    say(added === 1 ? "Puesta 1. Tócala para moverla." : `Puestas ${added}. Toca una para moverla.`);
   };
 
   return (

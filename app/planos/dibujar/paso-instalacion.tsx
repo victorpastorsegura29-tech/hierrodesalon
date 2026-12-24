@@ -187,7 +187,7 @@ function Requirements({ drawing, state, dispatch, say, show, extras, onExtras }:
     const added = next.points.length - present.points.length;
     if (added === 0) return say(missing === 0 ? "Ya están los mínimos de la ITC-BT-25." : "Lo que falta no cabe en las paredes libres: ponlo a mano.", missing === 0 ? "ok" : "bad");
     dispatch({ type: "commit", drawing: next, select: null, tool: null });
-    say(added === 1 ? "Puesto 1 mecanismo." : `Puestos ${added} mecanismos. Arrastra los que vayan en otro sitio.`);
+    say(added === 1 ? "Puesto 1 mecanismo. Tócalo para moverlo." : `Puestos ${added} mecanismos. Toca uno para moverlo.`);
   };
   const toggleExtra = (id: Extra) => {
     const next = new Set(extras);

@@ -77,7 +77,7 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
   const { step, selection, tool } = state;
   const drawing = draft?.drawing ?? state.history.present;
   const shownSelection = draft?.selection ?? selection;
-  const scale = symbolScale(view.k);
+  const scale = symbolScale(view.k, step === "result" ? "look" : "touch");
   const symbolM = SYMBOL_M * scale;
 
   // --- Vista ---------------------------------------------------------------

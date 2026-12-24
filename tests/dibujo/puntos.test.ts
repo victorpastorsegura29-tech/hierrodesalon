@@ -3,6 +3,7 @@
 // planos los lea en su estancia y en su circuito.
 
 import { describe, expect, it } from "vitest";
+import { PANEL_FORBIDDEN_ROOMS } from "@/lib/normativa/itc-bt-25";
 import { analyzePlan } from "@/lib/planos/analizar";
 import { findLibraryBlock } from "@/lib/planos/bloques";
 import { drawingToDxf, isReadable, READABLE_WIDTH_M, roomLabel } from "@/lib/planos/dibujo/a-dxf";
@@ -10,8 +11,8 @@ import { clearAuto, placeMissing, replaceAuto, type Extra } from "@/lib/planos/d
 import { ACCESS_REACH_M, accessDistance, allNeeds, darkAccesses, entranceNeeds } from "@/lib/planos/dibujo/exigencias";
 import { distance, insidePolygon } from "@/lib/planos/dibujo/geometria";
 import { DRAWING_TEMPLATES, drawingFromTemplate } from "@/lib/planos/dibujo/plantillas";
-import { openingsOn } from "@/lib/planos/dibujo/huecos";
-import type { DrawnRoom, PlanDrawing } from "@/lib/planos/dibujo/modelo";
+import { isOpenAir, openingsOn } from "@/lib/planos/dibujo/huecos";
+import { ROOM_KINDS, type DrawnRoom, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
 import { edgeById, edgesOf, onEdge } from "@/lib/planos/dibujo/paredes";
 import { circuitOf, goesHigh, isWallBlock, mountSpans, pointKindOf, spotOf } from "@/lib/planos/dibujo/puntos";
 import { normalizeName } from "@/lib/planos/clasificar";
@@ -33,9 +34,12 @@ const avoidable = (drawing: PlanDrawing, room: DrawnRoom): boolean =>
     ),
   );
 
-/** Una cocina casi sin paredes, o una terraza toda acristalada, en las que no cabe lo que pide la tabla. */
+/** Una cocina casi sin paredes, un cuarto que es todo puertas o una terraza toda acristalada, en los que no cabe lo que pide la tabla. */
 const cramped = (drawing: PlanDrawing, room: DrawnRoom): boolean =>
-  edgesOf(room).reduce((sum, edge) => sum + mountSpans(drawing, edge, true, 0.1).reduce((total, span) => total + span.to - span.from, 0), 0) < (room.kind === "kitchen" ? 2.5 : 0.2);
+  edgesOf(room).reduce((sum, edge) => sum + mountSpans(drawing, edge, true, 0.1).reduce((total, span) => total + span.to - span.from, 0), 0) < (room.kind === "kitchen" ? 2.5 : isOpenAir(room) ? 0.2 : 0.7);
+
+/** Hay alguna estancia en la que se pueda poner el cuadro (una casa de solo dormitorios y baños no la tiene). */
+const allowsPanel = (drawing: PlanDrawing): boolean => drawing.rooms.some((room) => !isOpenAir(room) && !PANEL_FORBIDDEN_ROOMS.includes(ROOM_KINDS[room.kind].table));
 
 /** Lo que falta para cumplir la tabla pudiendo ponerlo. */
 function missing(drawing: PlanDrawing): string[] {
@@ -45,7 +49,7 @@ function missing(drawing: PlanDrawing): string[] {
       .map((need) => `«${room.name}»: ${need.id} ${need.placed} de ${need.needed}`),
   );
   const { panel, panelForbiddenIn, bell } = entranceNeeds(drawing);
-  if (panel.placed < panel.needed) list.push("sin cuadro");
+  if (panel.placed < panel.needed && allowsPanel(drawing)) list.push("sin cuadro");
   if (panelForbiddenIn) list.push(`cuadro en «${panelForbiddenIn.name}»`);
   if (bell && bell.placed < bell.needed) list.push("sin timbre");
   return list;
@@ -87,6 +91,8 @@ function misread(drawing: PlanDrawing): string[] {
   const list: string[] = [];
   const analysis = analyzePlan(drawingToDxf(drawing));
   const left = [...analysis.points];
+  // Sin cuadro no hay circuitos que comparar.
+  const wired = drawing.points.some((point) => pointKindOf(point.block) === "panel");
   for (const point of drawing.points) {
     const block = findLibraryBlock(point.block)!;
     const spot = spotOf(drawing, point)!;
@@ -106,7 +112,7 @@ function misread(drawing: PlanDrawing): string[] {
     const code = analysis.circuits.find((circuit) => circuit.id === found.circuitId)?.code ?? null;
     // El plano reparte en más circuitos si hace falta (C6, C7, C12): se compara la familia.
     const family: Record<string, string> = { C6: "C1", C7: "C2", C12: circuitOf(drawing, point) ?? "" };
-    if (meaning !== "panel" && (code === null ? null : (family[code] ?? code)) !== circuitOf(drawing, point)) list.push(`${name}: va al ${code} y es del ${circuitOf(drawing, point)}`);
+    if (wired && meaning !== "panel" && (code === null ? null : (family[code] ?? code)) !== circuitOf(drawing, point)) list.push(`${name}: va al ${code} y es del ${circuitOf(drawing, point)}`);
   }
   if (left.length > 0) list.push(`sobran ${left.map((item) => item.kind).join(", ")}`);
   if (analysis.unknownBlocks.length > 0) list.push(`bloques sin reconocer: ${analysis.unknownBlocks.map((item) => item.name).join(", ")}`);

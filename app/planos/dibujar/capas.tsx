@@ -19,12 +19,12 @@ import { circuitColor } from "../colores";
 
 /** Lo que mide un símbolo de los corrientes, en metros. */
 export const SYMBOL_M = 0.24;
-/** Lo menos que mide en pantalla: con el plano lejos, los símbolos no encogen más. */
-const SYMBOL_PX = 17;
+/** Lo menos que mide en pantalla: con el plano lejos, los símbolos no encogen más. Donde solo se miran, algo menos: se pisan menos entre ellos. */
+const SYMBOL_PX = { touch: 17, look: 13 };
 
 /** Cuánto hay que agrandar los símbolos con esa escala, a saltos para no redibujarlos en cada imagen. */
-export function symbolScale(k: number): number {
-  const wanted = SYMBOL_PX / (SYMBOL_M * k);
+export function symbolScale(k: number, use: keyof typeof SYMBOL_PX = "touch"): number {
+  const wanted = SYMBOL_PX[use] / (SYMBOL_M * k);
   return wanted <= 1 ? 1 : Math.pow(1.08, Math.round(Math.log(wanted) / Math.log(1.08)));
 }
 
@@ -243,19 +243,30 @@ function labelSpotOf(room: DrawnRoom): LabelSpot {
 /** Ancho aproximado de un texto en Inter seminegrita, en píxeles. */
 const textWidth = (text: string, size: number): number => text.length * size * 0.57;
 
+/** «Dormitorio 2» en corto: «Dorm. 2». El número es lo que distingue a una de otra, así que se queda. */
+export function shortName(text: string): string {
+  const [first, ...rest] = text.split(/\s+/);
+  if (rest.length === 0 || first.length <= 5) return text;
+  return [`${first.slice(0, /[aeiouáéíóú]/i.test(first[3]) ? 3 : 4)}.`, ...rest].join(" ");
+}
+
 function fitText(text: string, room: number): { text: string; size: number } | null {
   for (const size of [12.5, 11, 10]) if (textWidth(text, size) <= room) return { text, size };
+  const short = shortName(text);
+  if (short !== text && textWidth(short, 10) <= room) return { text: short, size: textWidth(short, 11) <= room ? 11 : 10 };
   const letters = Math.floor(room / (10 * 0.57)) - 1;
   return letters >= 4 ? { text: `${text.slice(0, letters).trimEnd()}…`, size: 10 } : null;
 }
 
 /** Desplazamientos que se prueban para un rótulo, en píxeles: primero en su sitio y luego cada vez más lejos. */
-const SHIFTS: ReadonlyArray<Vec> = [0, 17, 30, 44, 60, 78].flatMap((dy) => [0, 22, 44].flatMap((dx) => [-1, 1].flatMap((sx) => [1, -1].map((sy) => ({ x: dx * sx, y: dy * sy }))))).sort((a, b) => Math.hypot(a.x * 1.4, a.y) - Math.hypot(b.x * 1.4, b.y));
+const SHIFTS: ReadonlyArray<Vec> = [0, 7, 11, 15, 20, 26, 33, 41, 50, 60, 78].flatMap((dy) => [0, 7, 14, 24, 36, 48].flatMap((dx) => [-1, 1].flatMap((sx) => [1, -1].map((sy) => ({ x: dx * sx, y: dy * sy }))))).sort((a, b) => Math.hypot(a.x * 1.4, a.y) - Math.hypot(b.x * 1.4, b.y));
 
 /** Sitio del rótulo dentro de la estancia sin taparse con lo que hay dibujado; si no hay ninguno libre, el que menos tapa. */
 function clearShift(room: DrawnRoom, p: Vec, k: number, half: Vec, avoid: ReadonlyArray<Vec>, radius: number): { shift: Vec; hits: number } {
   const near = avoid.filter((spot) => insidePolygon(room.vertices, spot)).map((spot) => ({ x: (spot.x - p.x) * k, y: (spot.y - p.y) * k }));
-  const hits = (shift: Vec): number => near.filter((spot) => Math.abs(spot.x - shift.x) < half.x + radius && Math.abs(spot.y - shift.y) < half.y + radius).length;
+  // Lo que se tapa de cada símbolo, de 0 a 1, con un par de píxeles de aire: rozar uno por el borde es mejor que ponerse encima de otro.
+  const covered = (gap: number, reach: number): number => Math.min(1, Math.max(0, reach + radius + 2 - Math.abs(gap)) / (2 * radius));
+  const hits = (shift: Vec): number => near.reduce((total, spot) => total + covered(spot.x - shift.x, half.x) * covered(spot.y - shift.y, half.y), 0);
   let best = { shift: SHIFTS[0], hits: hits(SHIFTS[0]) };
   for (const shift of SHIFTS) {
     if (best.hits === 0) break;
@@ -266,6 +277,9 @@ function clearShift(room: DrawnRoom, p: Vec, k: number, half: Vec, avoid: Readon
   }
   return best;
 }
+
+/** Un nombre que tapa más de medio símbolo ni se lee ni deja leer: sale al acercarse. */
+const MAX_COVERED = 0.5;
 
 interface LabelsProps {
   rooms: ReadonlyArray<DrawnRoom>;
@@ -296,7 +310,7 @@ export const LabelsLayer = memo(function LabelsLayer({ rooms, k, areas, avoid, r
         const showArea = areas && long - 8 >= textWidth(area, 10.5) && short > (name ? 34 : 18);
         if (!name && !showArea) return null;
         const halfOf = (size: number) => {
-          const half = { x: Math.max(name ? textWidth(name.text, size) : 0, showArea ? textWidth(area, 10.5) : 0) / 2, y: name && showArea ? 14 : 7 };
+          const half = { x: Math.max(name ? textWidth(name.text, size) : 0, showArea ? textWidth(area, 10.5) : 0) / 2, y: name && showArea ? 14 : size * 0.45 };
           return turned ? { x: half.y, y: half.x } : half;
         };
         let spot = avoid ? clearShift(room, p, k, halfOf(name?.size ?? 10), avoid, radius) : null;
@@ -305,6 +319,7 @@ export const LabelsLayer = memo(function LabelsLayer({ rooms, k, areas, avoid, r
           name = { ...name, size: 10 };
           spot = clearShift(room, p, k, halfOf(10), avoid, radius);
         }
+        if (spot && spot.hits > MAX_COVERED) return null;
         const shift = spot?.shift ?? { x: 0, y: 0 };
         return (
           <g key={room.id} transform={`translate(${f(p.x * k + shift.x)} ${f(p.y * k + shift.y)})${turned ? " rotate(-90)" : ""}`} textAnchor="middle" className="stroke-card" strokeWidth={3} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>

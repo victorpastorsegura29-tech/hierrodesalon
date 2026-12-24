@@ -116,6 +116,7 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
 
   const goTo = (step: Step, selection: Selection = null) => {
     setMeasuring(null);
+    setNotice(null);
     dispatch({ type: "step", step, selection });
     if (selection) show(selection);
   };

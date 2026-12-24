@@ -828,10 +828,7 @@ export function PlanWorkspace() {
                 text="Con tu plan puedes abrir un plano de una sola planta. Los edificios por plantas, locales y oficinas van en Pro con planos."
               />
             ) : planBlocked ? (
-              <>
-                <LimitNotice reason={planBlocked} kind="plan" />
-                {fromDrawing ? <p className="mt-2 text-sm text-muted-foreground">Tu dibujo sigue guardado en este dispositivo: ábrelo desde aquí cuando quieras.</p> : null}
-              </>
+              <LimitNotice reason={planBlocked} kind="plan" text={fromDrawing && planBlocked === "guest" ? "Con una cuenta gratis puedes ver un plano tuyo en 3D. Tu dibujo sigue guardado en este dispositivo: al volver, ábrelo desde aquí." : undefined} />
             ) : readError || analysisError ? (
               <Notice tone="warn" title="No se ha podido leer el plano">
                 {readError ?? analysisError}

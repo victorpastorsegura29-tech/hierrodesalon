@@ -113,8 +113,8 @@ function check(name, ok, detail = "") {
 
   // ----- Un circuito: cambiar los puntos recalcula la potencia -----
   await openSection("circuitos");
-  await page.locator("#circuitos").getByRole("button", { name: /C2 · Tomas de uso general/ }).click();
-  const c2 = page.locator("#circuito-c2");
+  const c2 = page.locator("#circuitos li[id^=circuito-]").filter({ has: page.getByRole("button", { name: /C2 · Tomas de uso general/ }) });
+  await c2.getByRole("button", { name: /C2 · Tomas de uso general/ }).click();
   await c2.getByLabel("Puntos o tomas").fill("20");
   await settle();
   check("C2 con 20 tomas: 3.450 W", (await c2.getByLabel("Potencia").inputValue()) === "3450", await c2.getByLabel("Potencia").inputValue());

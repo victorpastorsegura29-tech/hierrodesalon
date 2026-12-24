@@ -152,8 +152,9 @@ async function seed(page, extra = {}) {
     await page.getByRole("button", { name: "Cargar la copia" }).click();
     await page.getByText("Copia cargada.").waitFor();
     const restored = await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), Object.keys(SEED));
-    // Mismo contenido (el expediente se guarda con las claves en otro orden al leerlo)
-    check("copia: al cargarla vuelve todo igual", Object.values(SEED).every((value, index) => canonical(JSON.parse(value)) === canonical(JSON.parse(restored[index] ?? "null"))));
+    // Mismo contenido (el expediente se guarda con las claves en otro orden al leerlo, y a uno antiguo se le añade el croquis vacío)
+    const expected = Object.entries(SEED).map(([key, value]) => canonical({ ...(key === "instalacalc:documentos:borrador:v1" ? { sketches: [] } : {}), ...JSON.parse(value) }));
+    check("copia: al cargarla vuelve todo igual", expected.every((value, index) => value === canonical({ ...JSON.parse(restored[index] ?? "null") })));
     check("copia: al cargarla no trae la sesión", (await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY)) === null);
     await page.locator('input[type="file"]').setInputFiles(file);
     await page.getByRole("button", { name: "Cargar la copia" }).click();
