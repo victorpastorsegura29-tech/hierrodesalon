@@ -70,20 +70,27 @@ export function addRoom(drawing: PlanDrawing, kind: DrawnRoomKind, outline: Read
   return { drawing: { ...drawing, rooms: [...drawing.rooms, room], seq: drawing.seq + 1 + points.length }, room };
 }
 
+/** Lo que vale un metro de tabique compartido frente a un metro más de plano. */
+const SHARED_WEIGHT = 0.5;
+/** Lo que tiene que tocar a la de al lado para que quepa una puerta, en metros. */
+const TOUCH_M = 0.8;
+
 /**
- * Sitio para una estancia nueva de ese tamaño: pegada a la elegida (o a la
- * última), con el muro en medio, por el lado libre que deje el plano más
- * recogido. Si no cabe en ninguno, a la derecha de todo.
+ * El mejor sitio para una estancia de ese tamaño: pegada a la elegida (o a la
+ * última) con el muro en medio, donde el plano quede más recogido y toque a más
+ * estancias, para no dejar huecos entre ellas. Si no cabe en ninguno, a la
+ * derecha de todo. `score`: cuanto menos, mejor.
  */
-export function placeForRoom(drawing: PlanDrawing, kind: DrawnRoomKind, width: number, height: number, nextTo?: string): Vec {
-  if (drawing.rooms.length === 0) return { x: 0, y: 0 };
-  const chosen = nextTo ? roomById(drawing, nextTo) : undefined;
-  const order = [...(chosen ? [chosen] : []), ...[...drawing.rooms].reverse().filter((room) => room !== chosen)];
-  const free = (x: number, y: number): boolean => {
+function bestSpot(drawing: PlanDrawing, kind: DrawnRoomKind, width: number, height: number, nextTo?: string): Vec & { score: number } {
+  if (drawing.rooms.length === 0) return { x: 0, y: 0, score: 0 };
+  const items = drawing.rooms.map((room) => ({ room, box: boxOf(room.vertices), wall: wallBetween(drawing, kind, room.kind) }));
+  const chosen = items.find((item) => item.room.id === nextTo);
+  const order = [...(chosen ? [chosen] : []), ...[...items].reverse().filter((item) => item !== chosen)];
+  const free = ({ x, y }: Vec): boolean => {
     const outline = rectangleOutline(x, y, width, height);
-    return drawing.rooms.every((room) => {
-      const wall = wallBetween(drawing, kind, room.kind) - 0.002;
-      const grown = rectangleOutline(x - wall, y - wall, width + 2 * wall, height + 2 * wall);
+    return items.every(({ room, wall }) => {
+      const gap = wall - 0.002;
+      const grown = rectangleOutline(x - gap, y - gap, width + 2 * gap, height + 2 * gap);
       return overlapDepth(grown, room.vertices) < EPS && overlapDepth(outline, room.vertices) < EPS;
     });
   };
@@ -92,24 +99,53 @@ export function placeForRoom(drawing: PlanDrawing, kind: DrawnRoomKind, width: n
     const sides = [Math.max(all.maxX, x + width) - Math.min(all.minX, x), Math.max(all.maxY, y + height) - Math.min(all.minY, y)];
     return Math.max(...sides) + Math.min(...sides) * 0.35;
   };
-  for (const room of order) {
-    const box = boxOf(room.vertices);
-    const wall = wallBetween(drawing, kind, room.kind);
-    // A la derecha, abajo, a la izquierda y arriba; alineada por arriba o por la izquierda y, si no, por el otro lado.
+  const near = (p: number, q: number): boolean => Math.abs(p - q) < 0.005;
+  const overlap = (p: number, q: number, from: number, long: number): number => Math.max(0, Math.min(Math.max(p, q), from + long) - Math.max(Math.min(p, q), from));
+  /** Metros de tabique a medias con las que ya hay. */
+  const shared = ({ x, y }: Vec): number => {
+    let total = 0;
+    for (const { room, wall } of items) {
+      room.vertices.forEach((a, index) => {
+        const b = room.vertices[(index + 1) % room.vertices.length];
+        if (near(a.x, b.x) && (near(a.x, x + width + wall) || near(a.x, x - wall))) total += overlap(a.y, b.y, y, height);
+        else if (near(a.y, b.y) && (near(a.y, y + height + wall) || near(a.y, y - wall))) total += overlap(a.x, b.x, x, width);
+      });
+    }
+    return total;
+  };
+  for (const { box, wall } of order) {
+    // A la derecha, abajo, a la izquierda y arriba; a ras de la elegida o pegada también a otra que haya por ese lado.
+    const along = (axis: "x" | "y", long: number): number[] => {
+      const [min, max] = axis === "x" ? [box.minX, box.maxX] : [box.minY, box.maxY];
+      const least = Math.min(TOUCH_M, long, max - min);
+      const beside = items.flatMap((item) => (item.box === box ? [] : axis === "x" ? [item.box.maxX + item.wall, item.box.minX - item.wall - long] : [item.box.maxY + item.wall, item.box.minY - item.wall - long]));
+      return [min, max - long, ...beside].filter((at) => Math.min(at + long, max) - Math.max(at, min) >= least - EPS);
+    };
     const spots: Vec[] = [
-      { x: box.maxX + wall, y: box.minY },
-      { x: box.maxX + wall, y: box.maxY - height },
-      { x: box.minX, y: box.maxY + wall },
-      { x: box.maxX - width, y: box.maxY + wall },
-      { x: box.minX - wall - width, y: box.minY },
-      { x: box.minX - wall - width, y: box.maxY - height },
-      { x: box.minX, y: box.minY - wall - height },
-      { x: box.maxX - width, y: box.minY - wall - height },
+      ...along("y", height).map((y) => ({ x: box.maxX + wall, y })),
+      ...along("x", width).map((x) => ({ x, y: box.maxY + wall })),
+      ...along("y", height).map((y) => ({ x: box.minX - wall - width, y })),
+      ...along("x", width).map((x) => ({ x, y: box.minY - wall - height })),
     ];
-    const spot = spots.filter(({ x, y }) => free(x, y)).sort((a, b) => spread(a) - spread(b))[0];
-    if (spot) return { x: toMm(spot.x), y: toMm(spot.y) };
+    const ranked = spots.map((spot) => ({ ...spot, score: spread(spot) - SHARED_WEIGHT * shared(spot) })).sort((a, b) => a.score - b.score);
+    const best = ranked.find(free);
+    if (best) return { x: toMm(best.x), y: toMm(best.y), score: best.score };
   }
-  return { x: toMm(all.maxX + drawing.walls.inner), y: toMm(all.minY) };
+  return { x: toMm(all.maxX + drawing.walls.inner), y: toMm(all.minY), score: Infinity };
+}
+
+/** Sitio para una estancia de ese tamaño, pegada a la elegida (o a la última). */
+export function placeForRoom(drawing: PlanDrawing, kind: DrawnRoomKind, width: number, height: number, nextTo?: string): Vec {
+  const { x, y } = bestSpot(drawing, kind, width, height, nextTo);
+  return { x, y };
+}
+
+/** Contorno de una estancia nueva con su medida corriente, en su mejor sitio. Un pasillo se pone a lo largo o a lo ancho, como toque a más estancias. */
+export function outlineForNew(drawing: PlanDrawing, kind: DrawnRoomKind, nextTo?: string): Vec[] {
+  const [width, height] = ROOM_KINDS[kind].size;
+  const upright = bestSpot(drawing, kind, width, height, nextTo);
+  const lying = kind === "corridor" ? bestSpot(drawing, kind, height, width, nextTo) : null;
+  return lying && lying.score < upright.score ? rectangleOutline(lying.x, lying.y, height, width) : rectangleOutline(upright.x, upright.y, width, height);
 }
 
 // ---------------------------------------------------------------------------

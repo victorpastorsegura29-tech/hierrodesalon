@@ -14,6 +14,29 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-24",
+    title: "Dibuja tu plano, aunque no tengas ninguno",
+    href: "/planos/dibujar",
+    items: [
+      "Dibuja la vivienda desde el móvil con las medidas que tomas en la obra. Los muros salen solos entre las estancias.",
+      "Calca una foto, un escaneo o un PDF: la hoja se endereza sola y lo que trazas se pega a las paredes.",
+      "«Poner lo que pide la norma»: cuadro, luces, interruptores y enchufes con los mínimos de la ITC-BT-25, cada uno en su circuito.",
+      "Plano en PDF a escala, con cotas, leyenda y cajetín, y en DXF por capas. Gratis y sin cuenta.",
+      "Ábrelo en 3D y, con Pro con planos, saca los metros de tubo y de cable, el material, el presupuesto y la memoria.",
+    ],
+  },
+  {
+    date: "2026-12-24",
+    title: "El croquis del trazado, dibujado en la memoria",
+    href: "/documentos",
+    items: [
+      "La ITC-BT-04 lo pide y hasta ahora se hacía a mano. Al llevar un plano a la memoria, sale a escala, con sus medidas, los mecanismos y el recorrido de cada circuito.",
+      "Va dentro del impreso oficial en Canarias, Galicia, Castilla-La Mancha, Asturias, La Rioja y Murcia. En las demás, en una hoja adjunta con su cajetín.",
+      "Si cambias una sección o un automático en la memoria, la leyenda del croquis cambia también. Con Pro con planos.",
+      "Desde cualquier plano que abras en 3D puedes sacar la hoja con la instalación en PDF y un DXF con los circuitos por capas.",
+    ],
+  },
+  {
+    date: "2026-12-24",
     title: "Tus planos en 3D, mucho más parecidos a la obra",
     href: "/planos",
     items: [

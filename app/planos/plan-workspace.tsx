@@ -765,7 +765,7 @@ export function PlanWorkspace() {
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               {drawing
                 ? "Dibujado aquí. Lo que cambies en el dibujo se vuelve a medir al abrirlo."
-                : "El plano se lee en tu dispositivo: no se envía a ningún servidor. Vale el DXF o el PDF que sale del programa de CAD (no uno escaneado). Si es un edificio y cada planta va en su archivo, súbelos todos juntos."}
+                : "El plano se lee en tu dispositivo: no se envía a ningún servidor. Vale el DXF o el PDF que sale del programa de CAD; una foto o un escaneo se calcan. Si es un edificio y cada planta va en su archivo, súbelos todos juntos."}
             </p>
             {limitsActive() && !fullPlans && files.length === 0 && (
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">

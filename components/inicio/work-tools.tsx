@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Boxes, CalendarClock, ClipboardCheck, ClipboardList, FolderKanban, LayoutGrid, Tags, WifiOff } from "lucide-react";
+import { ArrowRight, Boxes, CalendarClock, ClipboardCheck, ClipboardList, FolderKanban, LayoutGrid, PencilRuler, Tags, WifiOff } from "lucide-react";
 import { Reveal } from "@/components/ui/reveal";
 
 /** Herramientas para el día a día de la obra, con el texto de su propia página. */
@@ -27,6 +27,12 @@ export const workTools = [
     title: "Agenda",
     text: "Clientes, citas y el aviso de la inspección periódica de cada instalación (ITC-BT-05).",
     href: "/agenda",
+  },
+  {
+    icon: PencilRuler,
+    title: "Dibujar un plano",
+    text: "La planta con tus medidas o calcada de una foto, con los mínimos de la ITC-BT-25, en PDF a escala y en DXF.",
+    href: "/planos/dibujar",
   },
   {
     icon: LayoutGrid,

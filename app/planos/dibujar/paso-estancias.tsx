@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { ChevronDown, Copy, FlipHorizontal2, ImageUp, MoveHorizontal, MoveVertical, RotateCw, Spline, Square, SquareDashedMousePointer, Trash2, X } from "lucide-react";
 import { formatNumber } from "@/lib/formato";
-import { addRoom, duplicateRoom, isRectangle, mirrorRoom, placeForRoom, rectangleOutline, removeRoom, renameRoom, roomArea, roomSize, rotateRoom, setEdgeLength, setRoomKind, squareRoom } from "@/lib/planos/dibujo/estancias";
+import { addRoom, duplicateRoom, isRectangle, mirrorRoom, outlineForNew, removeRoom, renameRoom, roomArea, roomSize, rotateRoom, setEdgeLength, setRoomKind, squareRoom } from "@/lib/planos/dibujo/estancias";
 import { perimeterOf } from "@/lib/planos/dibujo/geometria";
 import { INNER_WALL_OPTIONS, MAX_ROOMS, MAX_SIDE_M, OUTER_WALL_OPTIONS, ROOM_KIND_ORDER, ROOM_KINDS, roomById, type DrawnRoom, type DrawnRoomKind, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
 import { edgesOf } from "@/lib/planos/dibujo/paredes";
@@ -21,6 +21,12 @@ export function putEdgeLength(drawing: PlanDrawing, roomId: string, edgeId: stri
   if (wanted > MAX_SIDE_M) return { problem: `Como mucho, ${MAX_SIDE_M} m.` };
   const next = setEdgeLength(drawing, roomId, edgeId, wanted);
   return next ? { drawing: next } : { problem: "Con esa medida la estancia no cierra bien." };
+}
+
+/** Pone una estancia con su medida corriente, pegada a la elegida si la hay. */
+export function putRoom(drawing: PlanDrawing, kind: DrawnRoomKind, beside?: string) {
+  const added = addRoom(drawing, kind, outlineForNew(drawing, kind, beside));
+  return { drawing: added.drawing, selection: { type: "room" as const, id: added.room.id } };
 }
 
 export function RoomsStep(props: StepProps & { tracing: boolean; onTracing: (tracing: boolean) => void; underlay: UnderlayControls }) {
@@ -48,13 +54,10 @@ function RoomPalette({ state, dispatch, say, show, tracing, onTracing, onAdded }
   const add = (kind: DrawnRoomKind) => {
     if (drawing.rooms.length >= MAX_ROOMS) return say(`Hasta ${MAX_ROOMS} estancias por plano.`, "bad");
     if (tracing) return dispatch({ type: "tool", tool: state.tool?.type === "room" && state.tool.kind === kind ? null : { type: "room", kind } });
-    const [width, height] = ROOM_KINDS[kind].size;
-    const corner = placeForRoom(drawing, kind, width, height, state.selection?.type === "room" ? state.selection.id : undefined);
-    const added = addRoom(drawing, kind, rectangleOutline(corner.x, corner.y, width, height));
-    const selection = { type: "room" as const, id: added.room.id };
-    dispatch({ type: "commit", drawing: added.drawing, select: selection, tool: null });
-    show(selection, added.drawing);
-    onAdded(added.room.id);
+    const added = putRoom(drawing, kind, state.selection?.type === "room" ? state.selection.id : undefined);
+    dispatch({ type: "commit", drawing: added.drawing, select: added.selection, tool: null });
+    show(added.selection, added.drawing);
+    onAdded(added.selection.id);
   };
   return (
     <Palette label="Añadir una estancia">

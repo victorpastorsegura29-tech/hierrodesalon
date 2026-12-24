@@ -6,7 +6,7 @@ import { calculatorPath, calculators } from "@/lib/calculadoras";
 
 // Si falla: npx next build && node scripts/og/generar-og.cjs (ver el script).
 const ROOT = path.resolve(__dirname, "../..");
-const TOOLS = ["/planos", "/planos/bloques", "/documentos", "/presupuesto", "/cuadro", "/acta-pruebas", "/partes"];
+const TOOLS = ["/planos", "/planos/dibujar", "/planos/bloques", "/documentos", "/presupuesto", "/cuadro", "/acta-pruebas", "/partes"];
 
 describe("imagen al compartir de cada página", () => {
   it("cada calculadora publicada y cada herramienta tiene su opengraph-image.png con su texto alternativo", () => {

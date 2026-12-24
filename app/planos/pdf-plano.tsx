@@ -4,6 +4,7 @@
 // cómo se han leído, el selector de escala, la descarga del DXF convertido y
 // la guía para pasar un DWG a DXF o pedir un PDF que se lea bien.
 
+import Link from "next/link";
 import { Download } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { NumberField } from "@/components/calculadora/number-field";
@@ -181,7 +182,7 @@ export function PlanFormatsGuide() {
         <div>
           <p className="font-medium text-foreground">Si te lo mandan en PDF</p>
           <ul className="mt-1 list-disc space-y-1 pl-5">
-            <li>Sirve el PDF que sale del programa de CAD («Exportar a PDF» o «Imprimir» a PDF). Un plano escaneado o una foto es una imagen y no tiene líneas que medir.</li>
+            <li>Sirve el PDF que sale del programa de CAD («Exportar a PDF» o «Imprimir» a PDF). Un plano escaneado o una foto es una imagen sin líneas que medir: ese se calca en <Link href="/planos/dibujar" className="font-medium text-foreground underline underline-offset-4">Dibuja tu plano</Link>.</li>
             <li>
               Pide que lo exporten <strong>a escala</strong> (1:50 o 1:100) y con la casilla <strong>«Incluir información de capas»</strong> marcada (en AutoCAD está en las opciones de PDF, apartado «Datos»). Con capas, el lector distingue muros, muebles y mecanismos como en un DXF.
             </li>

@@ -1,5 +1,5 @@
 // Los planos dibujados se guardan en este dispositivo (localStorage). La foto
-// que se calca va aparte, porque no cabe aquí (ver `fotos.ts`).
+// que se calca va aparte, porque no cabe aquí (app/planos/dibujar/calcar/fondos.ts).
 //
 // Al leer se comprueba pieza a pieza: una puerta o un mecanismo que no se
 // entiende se quita, y el resto del dibujo se salva.
@@ -11,7 +11,7 @@ import { findLibraryBlock } from "../bloques";
 import { signedArea } from "./geometria";
 import { DRAWING_VERSION, MAX_POINTS, MAX_ROOMS, OPENING_KINDS, ROOM_KINDS, type DrawnOpening, type DrawnOpeningKind, type DrawnPoint, type DrawnRoom, type DrawnRoomKind, type PlanDrawing } from "./modelo";
 
-export const DRAWINGS_STORAGE_KEY = "instalacalc:planos:dibujos:v1";
+export { DRAWINGS_STORAGE_KEY } from "./copia";
 
 const metres = z.number().finite().min(-10_000).max(10_000);
 const id = z.string().min(1).max(40);
@@ -111,5 +111,8 @@ export function parseDrawing(value: unknown): PlanDrawing | null {
 
 /** La lista con un dibujo puesto al día (o añadido), el más reciente primero. */
 export const withDrawing = (list: ReadonlyArray<PlanDrawing>, drawing: PlanDrawing): PlanDrawing[] => [drawing, ...list.filter((item) => item.id !== drawing.id)];
+
+/** Sin una sola estancia ni imagen que calcar: nada que perder. */
+export const isBlank = (drawing: PlanDrawing): boolean => drawing.rooms.length === 0 && !drawing.underlay;
 
 export const withoutDrawing = (list: ReadonlyArray<PlanDrawing>, drawingId: string): PlanDrawing[] => list.filter((item) => item.id !== drawingId);

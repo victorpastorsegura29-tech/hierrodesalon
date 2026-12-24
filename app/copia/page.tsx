@@ -3,7 +3,7 @@ import { BackupApp } from "@/components/dispositivo/copia-app";
 
 export const metadata: Metadata = {
   title: "Copia de lo guardado",
-  description: "Descarga una copia de tus presupuestos, partes, actas, agenda y cuadros guardados en este dispositivo, y cárgala en otro sin perder nada.",
+  description: "Descarga una copia de tus presupuestos, partes, actas, agenda, cuadros y planos dibujados en este dispositivo, y cárgala en otro sin perder nada.",
   alternates: { canonical: "/copia" },
   robots: { index: false, follow: false },
 };
@@ -17,7 +17,7 @@ export default function BackupPage() {
           Que no se pierda tu trabajo
         </h1>
         <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">
-          Presupuestos, partes, actas, agenda, cuadros y cálculos se guardan en este dispositivo. Descarga una copia de vez en cuando y
+          Presupuestos, partes, actas, agenda, cuadros, planos dibujados y cálculos se guardan en este dispositivo. Descarga una copia de vez en cuando y
           guárdala fuera: si el navegador borra lo guardado o cambias de móvil, la cargas aquí y vuelve todo.
         </p>
       </header>

@@ -7,7 +7,8 @@
 //
 // Reglas:
 // - En la copia va solo el trabajo: presupuestos, partes, actas, agenda,
-//   cuadros, cálculos guardados, tarifa propia y el expediente de Memorias.
+//   cuadros, planos dibujados, cálculos guardados, tarifa propia y el
+//   expediente de Memorias.
 //   Nunca la sesión, la cuenta ni el estado de la sincronización (son
 //   credenciales o se rehacen solos). Las fotos de partes y actas van si se
 //   piden, detrás de lo demás (lib/fotos/copia.ts). El historial de versiones
@@ -34,6 +35,7 @@ import { HISTORY_STORAGE_KEY, mergeHistory, parseHistory } from "@/lib/historial
 import { isoAt } from "@/lib/nube/fusion";
 import type { ListAdapter } from "@/lib/nube/listas";
 import { workOrdersAdapter } from "@/lib/partes/nube";
+import { drawingsBackup } from "@/lib/planos/dibujo/copia";
 import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
 import { OBRA_DOSSIERS_KEY, parseObraDossiers, serializeObraDossiers } from "@/lib/obras/memorias";
 import { restoreTariffText, TARIFF_STORAGE_KEY } from "@/lib/presupuesto/tarifa";
@@ -42,10 +44,10 @@ export const BACKUP_KIND = "instalacalc-copia";
 export const BACKUP_VERSION = 1;
 
 /** Cada parte del trabajo que va en la copia. */
-export type BackupPart = "presupuestos" | "partes" | "actas" | "agenda" | "cuadros" | "calculos" | "tarifa" | "memoria" | "obras";
+export type BackupPart = "presupuestos" | "partes" | "actas" | "agenda" | "cuadros" | "planos" | "calculos" | "tarifa" | "memoria" | "obras";
 
 /** Orden en que se enseñan y se cargan. */
-export const BACKUP_PARTS: ReadonlyArray<BackupPart> = ["presupuestos", "partes", "actas", "agenda", "cuadros", "calculos", "tarifa", "memoria", "obras"];
+export const BACKUP_PARTS: ReadonlyArray<BackupPart> = ["presupuestos", "partes", "actas", "agenda", "cuadros", "planos", "calculos", "tarifa", "memoria", "obras"];
 
 /** Clave de cada parte en el almacenamiento del navegador. */
 export const BACKUP_KEYS: Readonly<Record<BackupPart, string>> = {
@@ -54,6 +56,7 @@ export const BACKUP_KEYS: Readonly<Record<BackupPart, string>> = {
   actas: reportsAdapter.storageKey,
   agenda: AGENDA_STORAGE_KEY,
   cuadros: CUADROS_STORAGE_KEY,
+  planos: drawingsBackup.storageKey,
   calculos: HISTORY_STORAGE_KEY,
   tarifa: TARIFF_STORAGE_KEY,
   memoria: DOSSIER_DRAFT_KEY,
@@ -117,6 +120,7 @@ export function summarize(read: (part: BackupPart) => string | null): BackupSumm
     actas: reportsAdapter.parseList(read("actas")).length,
     agenda: parsedAgenda?.ok ? parsedAgenda.data.clients.length + parsedAgenda.data.appointments.length : 0,
     cuadros: cuadrosIn(read("cuadros"))?.items.length ?? 0,
+    planos: drawingsBackup.parseList(read("planos")).length,
     calculos: parseHistory(read("calculos")).length,
     tarifa: tariffCount,
     memoria: parsedDossier && isRealDossier(parsedDossier) ? 1 : 0,
@@ -206,12 +210,15 @@ function write(storage: WriteStorage, key: string, value: string): boolean {
   }
 }
 
+/** Lo que hace falta saber de una lista para juntarla con la de la copia. */
+type MergeAdapter<T> = Pick<ListAdapter<T>, "storageKey" | "parseList" | "id" | "at">;
+
 /**
  * Junta dos listas por id: vale la versión más reciente. Nada de lo que hay
  * aquí se quita ni se queda nada de la copia fuera. Más recientes primero, como
  * las guardan las herramientas.
  */
-export function mergeList<T>(adapter: ListAdapter<T>, local: ReadonlyArray<T>, incoming: ReadonlyArray<T>): { list: T[]; result: PartResult } {
+export function mergeList<T>(adapter: MergeAdapter<T>, local: ReadonlyArray<T>, incoming: ReadonlyArray<T>): { list: T[]; result: PartResult } {
   const result = none();
   const byId = new Map(local.map((item) => [adapter.id(item), item]));
   for (const item of incoming) {
@@ -229,7 +236,7 @@ export function mergeList<T>(adapter: ListAdapter<T>, local: ReadonlyArray<T>, i
   return { list: [...byId.values()].sort(newestFirst), result };
 }
 
-function restoreList<T>(storage: WriteStorage, adapter: ListAdapter<T>, raw: string): PartResult {
+function restoreList<T>(storage: WriteStorage, adapter: MergeAdapter<T>, raw: string): PartResult {
   const incoming = adapter.parseList(raw);
   const { list, result } = mergeList(adapter, adapter.parseList(get(storage, adapter.storageKey)), incoming);
   if (result.added + result.updated === 0) return result;
@@ -365,6 +372,9 @@ export function restoreBackup(storage: WriteStorage, backup: BackupFile, now: Da
         break;
       case "cuadros":
         parts[part] = restoreCuadros(storage, raw, now);
+        break;
+      case "planos":
+        parts[part] = restoreList(storage, drawingsBackup, raw);
         break;
       case "calculos":
         parts[part] = restoreHistory(storage, raw);

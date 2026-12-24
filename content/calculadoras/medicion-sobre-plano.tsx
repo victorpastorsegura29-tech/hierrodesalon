@@ -11,7 +11,12 @@ export const planMeasureFaqs: Faq[] = [
   {
     question: "Mi plano está en DWG o en PDF. ¿Puedo usarlo?",
     answer:
-      "Sí, las dos. El DWG necesita un paso previo: ábrelo en tu programa de CAD y usa «Guardar como» DXF, o pásalo con ODA File Converter, que es gratuito. El PDF se sube tal cual si sale del programa de CAD («Exportar a PDF» o «Imprimir» a PDF): se leen sus líneas y textos, la escala se busca en el rótulo del plano o se deduce por las puertas, y los símbolos que se repiten se reconocen por la leyenda o los asignas tú. Sale mejor si el PDF trae las capas. Un plano escaneado o una foto no sirven, porque son una imagen sin líneas que medir.",
+      "Sí, las dos. El DWG necesita un paso previo: ábrelo en tu programa de CAD y usa «Guardar como» DXF, o pásalo con ODA File Converter, que es gratuito. El PDF se sube tal cual si sale del programa de CAD («Exportar a PDF» o «Imprimir» a PDF): se leen sus líneas y textos, la escala se busca en el rótulo del plano o se deduce por las puertas, y los símbolos que se repiten se reconocen por la leyenda o los asignas tú. Sale mejor si el PDF trae las capas.",
+  },
+  {
+    question: "¿Y si solo tengo una foto, un escaneo o ningún plano?",
+    answer:
+      "Una foto o un plano escaneado son una imagen, sin líneas que medir. En «Dibuja tu plano» la calcas: se endereza, la pones a escala y trazas las estancias encima. Y si no hay plano, dibujas la vivienda con las medidas que tomes en la obra. Dibujar es gratis y sin cuenta.",
   },
   {
     question: "¿Puedo medir un edificio entero?",

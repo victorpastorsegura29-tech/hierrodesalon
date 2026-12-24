@@ -47,6 +47,7 @@ const EXTRA_OFFLINE_PAGES = [
   "/en-la-obra",
   "/preguntas-frecuentes",
   "/planos",
+  "/planos/dibujar",
   "/planos/bloques",
   "/documentos",
   "/proyectos",

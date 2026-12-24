@@ -204,7 +204,7 @@ function Requirements({ drawing, state, dispatch, say, show, extras, onExtras }:
         <div className="flex items-start gap-2.5">
           {missing === 0 ? <Check aria-hidden className="mt-0.5 size-5 shrink-0 text-ok" /> : <TriangleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-warn" />}
           <p className="text-sm leading-snug text-foreground">
-            <strong className="font-semibold">{missing === 0 ? "Están los mínimos de la ITC-BT-25" : missing === 1 ? "Falta 1 mecanismo" : `Faltan ${missing} mecanismos`}</strong>
+            <strong className="font-semibold">{missing === 0 ? "Están los mínimos de la ITC-BT-25" : missing === 1 ? "Falta 1 punto" : `Faltan ${missing} puntos`}</strong>
             <span className="text-muted-foreground"> {missing === 0 ? `con ${drawing.points.length} puestos.` : "para llegar a los mínimos de la ITC-BT-25 (tabla 2)."}</span>
           </p>
         </div>

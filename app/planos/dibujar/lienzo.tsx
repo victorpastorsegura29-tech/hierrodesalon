@@ -3,7 +3,7 @@
 // El lienzo: enseña el dibujo, lo mueve y lo acerca, y convierte los toques en
 // cambios. El dibujo y lo elegido los tiene el editor; aquí solo está la vista.
 
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type Dispatch } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type Dispatch, type ReactNode } from "react";
 import { Eye, EyeOff, Maximize, Minus, Plus } from "lucide-react";
 import { formatNumber } from "@/lib/formato";
 import { addOpening } from "@/lib/planos/dibujo/huecos";
@@ -27,6 +27,8 @@ const BLANK: Box = { minX: -1, minY: -1, maxX: 8, maxY: 7 };
 /** Esquina que se quita y pilar que se saca de primeras, en metros: luego se ponen a su medida. */
 const NOTCH_M = 0.8;
 const PILLAR_M = 0.3;
+/** Lo que acercan los botones y las teclas + y −. */
+const KEY_ZOOM = ZOOM_STEP * ZOOM_STEP;
 
 /** Lo que se deja libre alrededor del plano al encuadrarlo: en el móvil, lo justo. */
 function insetsOf(size: Size, bar: boolean): Insets {
@@ -57,9 +59,11 @@ export interface CanvasProps {
   onUnderlayShown: (shown: boolean) => void;
   /** Que lo que se traza se pegue a las paredes de la imagen. */
   magnetic: boolean;
+  /** Aviso que se enseña un momento, en la franja de abajo para no tapar el plano. */
+  note: ReactNode;
 }
 
-export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, say, focus, underlay, underlayShown, onUnderlayShown, magnetic }: CanvasProps) {
+export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, say, focus, underlay, underlayShown, onUnderlayShown, magnetic, note }: CanvasProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size | null>(null);
   const [view, setView] = useState<View>({ k: 40, x: 0, y: 0 });
@@ -224,7 +228,7 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
       const next = vertex && notchCorner(present, room.id, vertex, NOTCH_M, NOTCH_M);
       if (next) {
         dispatch({ type: "commit", drawing: next, tool: null });
-        say("Esquina quitada. Ajusta sus medidas arrastrando o tocándolas.");
+        say("Esquina quitada. Toca sus medidas para ajustarla.");
       } else say(vertex ? "La estancia es muy pequeña para quitarle esa esquina." : "Toca cerca de una esquina de la estancia.", "bad");
       return;
     }
@@ -232,7 +236,7 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
       const next = target.type === "wall" ? pillarAt(present, room, target.edgeId, p) : null;
       if (next) {
         dispatch({ type: "commit", drawing: next, tool: null });
-        say("Pilar puesto. Ajusta sus medidas arrastrando o tocándolas.");
+        say("Pilar puesto. Toca sus medidas para ajustarlo.");
       } else say(target.type === "wall" ? "Ahí no cabe un pilar." : "Toca la pared en la que va el pilar.", "bad");
       return;
     }
@@ -309,6 +313,19 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
     framing.current = "plan";
     fly(wholePlan(size));
   };
+
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || target?.matches("input, select, textarea") || document.querySelector("[aria-modal='true']")) return;
+    if (event.key === "+") zoomBy(KEY_ZOOM);
+    else if (event.key === "-") zoomBy(1 / KEY_ZOOM);
+    else if (event.key === "0") zoomOut();
+  });
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => onKey(event);
+    document.addEventListener("keydown", listen);
+    return () => document.removeEventListener("keydown", listen);
+  }, []);
 
   // --- Lo que se enseña ------------------------------------------------------
 
@@ -387,28 +404,28 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
 
       {draft ? <Readout drawing={drawing} draft={draft} /> : null}
 
-      <div className="pointer-events-none absolute bottom-2.5 left-3 flex items-end gap-3">
-        <div aria-hidden className="font-mono text-[0.6875rem] leading-none text-muted-foreground">
+      <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex items-end gap-2.5">
+        <div aria-hidden className={cn("ml-0.5 shrink-0 font-mono text-[0.6875rem] leading-none text-muted-foreground", note && "max-lg:hidden")}>
           {ruler.metres < 1 ? `${Math.round(ruler.metres * 100)} cm` : `${ruler.metres} m`}
           <div className="mt-1 h-1.5 border-x-[1.5px] border-b-[1.5px] border-foreground/70" style={{ width: ruler.pixels }} />
         </div>
-      </div>
-
-      <div className="absolute right-2.5 bottom-2.5 flex overflow-hidden rounded-control border-[1.5px] border-foreground bg-card lg:flex-col-reverse">
-        {underlay && drawing.underlay && step !== "result" ? (
-          <CanvasButton label={underlayShown ? "Ocultar el plano calcado" : "Ver el plano calcado"} onClick={() => onUnderlayShown(!underlayShown)}>
-            {underlayShown ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
+        <div className="flex min-w-0 flex-1 lg:justify-center">{note}</div>
+        <div className="pointer-events-auto flex shrink-0 overflow-hidden rounded-control border-[1.5px] border-foreground bg-card lg:flex-col-reverse">
+          {underlay && drawing.underlay && step !== "result" ? (
+            <CanvasButton label={underlayShown ? "Ocultar el plano calcado" : "Ver el plano calcado"} onClick={() => onUnderlayShown(!underlayShown)}>
+              {underlayShown ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
+            </CanvasButton>
+          ) : null}
+          <CanvasButton label="Ver el plano entero" onClick={zoomOut}>
+            <Maximize aria-hidden />
           </CanvasButton>
-        ) : null}
-        <CanvasButton label="Ver el plano entero" onClick={zoomOut}>
-          <Maximize aria-hidden />
-        </CanvasButton>
-        <CanvasButton label="Alejar" onClick={() => zoomBy(1 / (ZOOM_STEP * ZOOM_STEP))}>
-          <Minus aria-hidden />
-        </CanvasButton>
-        <CanvasButton label="Acercar" onClick={() => zoomBy(ZOOM_STEP * ZOOM_STEP)}>
-          <Plus aria-hidden />
-        </CanvasButton>
+          <CanvasButton label="Alejar" onClick={() => zoomBy(1 / KEY_ZOOM)}>
+            <Minus aria-hidden />
+          </CanvasButton>
+          <CanvasButton label="Acercar" onClick={() => zoomBy(KEY_ZOOM)}>
+            <Plus aria-hidden />
+          </CanvasButton>
+        </div>
       </div>
     </div>
   );
@@ -435,7 +452,7 @@ function pillarAt(drawing: PlanDrawing, room: DrawnRoom, edgeId: string, p: Vec)
 // Piezas del lienzo
 // ---------------------------------------------------------------------------
 
-function CanvasButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function CanvasButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
     <button type="button" aria-label={label} title={label} onClick={onClick} className="inline-flex size-11 items-center justify-center border-border text-foreground transition-colors not-first:border-l hover:bg-muted active:bg-border lg:not-first:border-l-0 lg:not-last:border-t [&_svg]:size-5">
       {children}

@@ -7,12 +7,14 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState, type Dispatch } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { ArrowLeft, Check, DoorOpen, LayoutDashboard, LayoutGrid, Minus, Plus, Plug, Redo2, Undo2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import type { LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { findLibraryBlock } from "@/lib/planos/bloques";
 import { checkDrawing } from "@/lib/planos/dibujo/comprobar";
 import type { Extra } from "@/lib/planos/dibujo/colocar";
 import { moveRoom, removeRoom, removeVertex } from "@/lib/planos/dibujo/estancias";
+import { isBlank } from "@/lib/planos/dibujo/guardar";
 import { fitOpening, changeOpening, removeOpening } from "@/lib/planos/dibujo/huecos";
 import { OPENING_KINDS, ROOM_KINDS, roomById, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
 import { edgeById } from "@/lib/planos/dibujo/paredes";
@@ -25,7 +27,7 @@ import { editorReducer, startEditor, type EditorAction, type EditorState, type S
 import { Canvas } from "./lienzo";
 import { OpeningsStep } from "./paso-huecos";
 import { PointsStep } from "./paso-instalacion";
-import { putEdgeLength, RoomsStep } from "./paso-estancias";
+import { putEdgeLength, putRoom, RoomsStep } from "./paso-estancias";
 import { ResultStep } from "./paso-resultado";
 import { IconButton, MeasureInput } from "./piezas";
 import { selectionBox, type DragResult } from "./tocar";
@@ -191,6 +193,21 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
     };
   }, []);
 
+  // La página de detrás no se toca ni se lee mientras se dibuja; al salir se vuelve a donde se estaba.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const behind = [...document.body.children].filter((element): element is HTMLElement => element instanceof HTMLElement && element !== root && !element.inert && !element.matches("script, style, next-route-announcer"));
+    for (const element of behind) element.inert = true;
+    root.focus({ preventScroll: true });
+    return () => {
+      for (const element of behind) element.inert = false;
+      previous?.focus({ preventScroll: true });
+    };
+  }, []);
+
   // Al cambiar de paso o de pieza, el panel empieza por arriba.
   const panelRef = useRef<HTMLElement>(null);
   const shown = state.selection?.id ?? state.step;
@@ -201,7 +218,7 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
   const stepProps: StepProps = { drawing, state, dispatch, say, show };
 
   return createPortal(
-    <div role="dialog" aria-label={`Editor del plano ${present.name}`} className="fixed inset-x-0 z-50 flex flex-col bg-background text-foreground" style={{ top: area.top, height: area.height || "100dvh" }}>
+    <div ref={rootRef} role="dialog" aria-label={`Editor del plano ${present.name}`} tabIndex={-1} className="fixed inset-x-0 z-50 flex flex-col bg-background text-foreground outline-none" style={{ top: area.top, height: area.height || "100dvh" }}>
       <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border bg-background px-1.5 lg:gap-3 lg:px-3">
         <IconButton
           label="Salir a mis planos"
@@ -268,8 +285,24 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
             underlayShown={underlayShown && !underlayMissing}
             onUnderlayShown={setUnderlayShown}
             magnetic={magnetic}
+            note={
+              notice && !draft ? (
+                <p key={notice.nonce} role={notice.tone === "bad" ? "alert" : "status"} className={cn("max-w-md rounded-control px-3 py-2 text-sm leading-snug font-medium", notice.tone === "bad" ? "bg-warn-soft text-warn-text ring-1 ring-warn/40" : "bg-foreground text-background")}>
+                  {notice.message}
+                </p>
+              ) : null
+            }
           />
-          <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center gap-2 p-2.5">
+          {state.step === "rooms" && isBlank(present) && !tracing ? (
+            <FirstRoom
+              onAdd={() => {
+                const added = putRoom(present, "living");
+                dispatch({ type: "commit", drawing: added.drawing, select: added.selection, tool: null });
+                show(added.selection, added.drawing);
+              }}
+            />
+          ) : null}
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center p-2.5">
             {draft ? null : measured && measuredEdge ? (
               <MeasureBar
                 key={`${measured.id}-${measuredEdge.id}`}
@@ -284,11 +317,6 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
               />
             ) : state.tool ? (
               <ToolBar tool={state.tool} state={state} dispatch={dispatch} say={say} />
-            ) : null}
-            {notice && !draft ? (
-              <p key={notice.nonce} role={notice.tone === "bad" ? "alert" : "status"} className={cn("max-w-md rounded-control px-3 py-2 text-center text-sm leading-snug font-medium", notice.tone === "bad" ? "bg-warn-soft text-warn-text ring-1 ring-warn/40" : "bg-foreground text-background")}>
-                {notice.message}
-              </p>
             ) : null}
           </div>
         </div>
@@ -318,6 +346,24 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
       {underlayWindow ? <TraceWindow current={underlayWindow.mode === "measure" ? (present.underlay ?? null) : null} file={underlayWindow.file} onDone={placeUnderlay} onClose={() => setUnderlayWindow(null)} /> : null}
     </div>,
     document.body,
+  );
+}
+
+/** Con el papel en blanco, por dónde se empieza. */
+function FirstRoom({ onAdd }: { onAdd: () => void }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4 max-lg:pb-14">
+      <div className="flex w-64 flex-col items-center gap-3 rounded-thumb border-[1.5px] border-dashed border-foreground/50 px-4 py-7 text-center">
+        <Button variant="accent" onClick={onAdd} className="pointer-events-auto">
+          <Plus aria-hidden />
+          Poner el salón
+        </Button>
+        <p className="text-sm leading-snug text-muted-foreground">
+          Sale con una medida corriente y le pones la suya. O elige otra estancia <span className="lg:hidden">aquí abajo</span>
+          <span className="hidden lg:inline">en el panel</span>.
+        </p>
+      </div>
+    </div>
   );
 }
 

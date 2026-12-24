@@ -215,6 +215,10 @@ export const featureGroups: FeatureGroup[] = [
     title: "Planos",
     rows: [
       {
+        label: "Dibujar o calcar un plano, y sacarlo en PDF y en DXF",
+        values: { free: true, packs: true, pro: true, proPlanos: true },
+      },
+      {
         label: "Abrir un plano DXF o PDF y verlo en 3D",
         values: { free: "1 plano", packs: "1 plano", pro: "1 plano", proPlanos: "Sin límite" },
       },

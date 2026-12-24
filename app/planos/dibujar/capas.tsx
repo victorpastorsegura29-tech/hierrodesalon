@@ -284,11 +284,21 @@ export const LabelsLayer = memo(function LabelsLayer({ rooms, k, areas, avoid, r
     <>
       {rooms.map((room) => {
         const { p, halfWidth, above, below } = labelSpotOf(room);
-        let name = fitText(room.name.trim() || ROOM_KINDS[room.kind].name, halfWidth * 2 * k - 10);
+        const title = room.name.trim() || ROOM_KINDS[room.kind].name;
+        const across = halfWidth * 2 * k;
+        let name = fitText(title, across - 10);
+        // En un pasillo estrecho, de pie.
+        const standing = name?.text !== title && across >= 16 ? fitText(title, Math.min(above, below) * 2 * k - 10) : null;
+        const turned = standing?.text === title;
+        if (turned) name = standing;
+        const [long, short] = turned ? [Math.min(above, below) * 2 * k, across] : [across, (above + below) * k];
         const area = `${formatNumber(roomArea(room), 1)} m²`;
-        const showArea = areas && halfWidth * 2 * k - 8 >= textWidth(area, 10.5) && (above + below) * k > (name ? 34 : 18);
+        const showArea = areas && long - 8 >= textWidth(area, 10.5) && short > (name ? 34 : 18);
         if (!name && !showArea) return null;
-        const halfOf = (size: number) => ({ x: Math.max(name ? textWidth(name.text, size) : 0, showArea ? textWidth(area, 10.5) : 0) / 2, y: name && showArea ? 14 : 7 });
+        const halfOf = (size: number) => {
+          const half = { x: Math.max(name ? textWidth(name.text, size) : 0, showArea ? textWidth(area, 10.5) : 0) / 2, y: name && showArea ? 14 : 7 };
+          return turned ? { x: half.y, y: half.x } : half;
+        };
         let spot = avoid ? clearShift(room, p, k, halfOf(name?.size ?? 10), avoid, radius) : null;
         // Entre muchos símbolos, en pequeño.
         if (name && name.size > 10 && spot && spot.hits > 0 && avoid) {
@@ -297,7 +307,7 @@ export const LabelsLayer = memo(function LabelsLayer({ rooms, k, areas, avoid, r
         }
         const shift = spot?.shift ?? { x: 0, y: 0 };
         return (
-          <g key={room.id} transform={`translate(${f(p.x * k + shift.x)} ${f(p.y * k + shift.y)})`} textAnchor="middle" className="stroke-card" strokeWidth={3} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>
+          <g key={room.id} transform={`translate(${f(p.x * k + shift.x)} ${f(p.y * k + shift.y)})${turned ? " rotate(-90)" : ""}`} textAnchor="middle" className="stroke-card" strokeWidth={3} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>
             {name ? (
               <text y={showArea ? -1 : 4} fontSize={name.size} className="fill-foreground font-sans font-semibold">
                 {name.text}

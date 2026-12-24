@@ -136,7 +136,7 @@ function Review({ issues, missing, onGo }: { issues: ReadonlyArray<DrawingIssue>
           const target = targetOf(issue);
           return <ReviewRow key={index} tone={issue.tone} message={issue.message} onGo={() => onGo(target.step, target.selection)} />;
         })}
-        {missing > 0 ? <ReviewRow tone="warn" message={`${missing === 1 ? "Falta 1 mecanismo" : `Faltan ${missing} mecanismos`} para los mínimos de la ITC-BT-25.`} onGo={() => onGo("points")} /> : null}
+        {missing > 0 ? <ReviewRow tone="warn" message={`${missing === 1 ? "Falta 1 punto" : `Faltan ${missing} puntos`} para los mínimos de la ITC-BT-25.`} onGo={() => onGo("points")} /> : null}
       </ul>
     </section>
   );

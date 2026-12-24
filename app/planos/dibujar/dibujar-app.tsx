@@ -12,7 +12,7 @@ import { drawingFromTemplate, type DrawingTemplate } from "@/lib/planos/dibujo/p
 import { takePending } from "./calcar/pendiente";
 import { Editor } from "./editor";
 import { StartScreen } from "./inicio";
-import { freeDrawingName, loadDrawing, newDrawingId, storeDrawing } from "./usar-dibujos";
+import { forgetBlanks, freeDrawingName, loadDrawing, newDrawingId, storeDrawing } from "./usar-dibujos";
 
 const PATH = "/planos/dibujar";
 const never = () => () => {};
@@ -43,6 +43,9 @@ function Draw() {
   const [traced, setTraced] = useState<{ id: string; file: File | null } | null>(null);
   // Se lee una vez al abrir: a partir de ahí manda el editor.
   const opened = useMemo(() => (openId ? loadDrawing(openId) : null), [openId]);
+
+  // También al salir con el botón de atrás.
+  useEffect(() => forgetBlanks(openId), [openId]);
 
   const open = useCallback((drawing: PlanDrawing) => {
     // Sin el estado que ya hubiera: con él, Next no se entera del cambio de dirección.

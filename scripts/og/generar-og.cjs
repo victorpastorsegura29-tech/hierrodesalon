@@ -7,6 +7,8 @@
 //   node scripts/og/generar-og.cjs
 //   npx next build   (otra vez, para que la web publique las imágenes nuevas)
 //
+// Para una sola página: node scripts/og/generar-og.cjs /planos/dibujar
+//
 // Lee el titular (h1) y la etiqueta de norma de cada página ya compilada en
 // out/, así que nunca hay un texto escrito dos veces. Escribe:
 //  - calculadoras y herramientas: app/<ruta>/opengraph-image.png y su .alt.txt
@@ -31,7 +33,7 @@ const PAPER = "#F4F5F0";
 const FLUOR = "#D7F53B";
 
 /** Herramientas que no están en /electricidad ni en /ict. */
-const TOOLS = ["/planos", "/planos/bloques", "/documentos", "/presupuesto", "/cuadro", "/acta-pruebas", "/partes"];
+const TOOLS = ["/planos", "/planos/dibujar", "/planos/bloques", "/documentos", "/presupuesto", "/cuadro", "/acta-pruebas", "/partes"];
 
 /** Páginas con su archivo compilado y dónde va su imagen. */
 function pages() {
@@ -125,7 +127,8 @@ h1 { margin-top: auto; font-weight: 800; font-stretch: 88%; line-height: 1.02; l
   if (!fs.existsSync(OUT)) throw new Error("Falta out/: lanza antes «npx next build».");
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
-  for (const entry of pages()) {
+  const wanted = process.argv.slice(2);
+  for (const entry of pages().filter(({ route }) => wanted.length === 0 || wanted.includes(route))) {
     const data = readPage(entry.html);
     await page.setContent(pageHtml(data), { waitUntil: "load" });
     await page.evaluate(() => document.fonts.ready);
