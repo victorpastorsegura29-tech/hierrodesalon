@@ -261,12 +261,19 @@ function fitText(text: string, room: number): { text: string; size: number } | n
 /** Desplazamientos que se prueban para un rótulo, en píxeles: primero en su sitio y luego cada vez más lejos. */
 const SHIFTS: ReadonlyArray<Vec> = [0, 7, 11, 15, 20, 26, 33, 41, 50, 60, 78].flatMap((dy) => [0, 7, 14, 24, 36, 48].flatMap((dx) => [-1, 1].flatMap((sx) => [1, -1].map((sy) => ({ x: dx * sx, y: dy * sy }))))).sort((a, b) => Math.hypot(a.x * 1.4, a.y) - Math.hypot(b.x * 1.4, b.y));
 
+/** Algo que un rótulo no debe pisar, en píxeles del plano. */
+export interface LabelObstacle {
+  at: Vec;
+  half: Vec;
+  /** Lo que molesta pisarlo entero: 1, un símbolo. */
+  weight: number;
+}
+
 /** Sitio del rótulo dentro de la estancia sin taparse con lo que hay dibujado; si no hay ninguno libre, el que menos tapa. */
-function clearShift(room: DrawnRoom, p: Vec, k: number, half: Vec, avoid: ReadonlyArray<Vec>, radius: number): { shift: Vec; hits: number } {
-  const near = avoid.filter((spot) => insidePolygon(room.vertices, spot)).map((spot) => ({ x: (spot.x - p.x) * k, y: (spot.y - p.y) * k }));
-  // Lo que se tapa de cada símbolo, de 0 a 1, con un par de píxeles de aire: rozar uno por el borde es mejor que ponerse encima de otro.
-  const covered = (gap: number, reach: number): number => Math.min(1, Math.max(0, reach + radius + 2 - Math.abs(gap)) / (2 * radius));
-  const hits = (shift: Vec): number => near.reduce((total, spot) => total + covered(spot.x - shift.x, half.x) * covered(spot.y - shift.y, half.y), 0);
+function clearShift(room: DrawnRoom, p: Vec, k: number, half: Vec, obstacles: ReadonlyArray<LabelObstacle>): { shift: Vec; hits: number } {
+  // Lo que se tapa de cada cosa, de 0 a 1, con un par de píxeles de aire: rozar una por el borde es mejor que ponerse encima de otra.
+  const covered = (gap: number, reach: number, radius: number): number => Math.min(1, Math.max(0, reach + radius + 2 - Math.abs(gap)) / (2 * radius));
+  const hits = (shift: Vec): number => obstacles.reduce((total, item) => total + item.weight * covered(item.at.x - p.x * k - shift.x, half.x, item.half.x) * covered(item.at.y - p.y * k - shift.y, half.y, item.half.y), 0);
   let best = { shift: SHIFTS[0], hits: hits(SHIFTS[0]) };
   for (const shift of SHIFTS) {
     if (best.hits === 0) break;
@@ -278,7 +285,7 @@ function clearShift(room: DrawnRoom, p: Vec, k: number, half: Vec, avoid: Readon
   return best;
 }
 
-/** Un nombre que tapa más de medio símbolo ni se lee ni deja leer: sale al acercarse. */
+/** Un nombre que tapa más de medio símbolo, o que asoma por debajo de una medida, ni se lee ni deja leer: sale al acercarse. */
 const MAX_COVERED = 0.5;
 
 interface LabelsProps {
@@ -290,10 +297,12 @@ interface LabelsProps {
   /** Símbolos que no hay que tapar y lo que ocupan alrededor de su centro, en píxeles. */
   avoid?: ReadonlyArray<Vec>;
   radius?: number;
+  /** Lo que va por encima del plano y taparía los nombres. */
+  over?: ReadonlyArray<LabelObstacle>;
 }
 
 /** Nombre y superficie de cada estancia, en píxeles. */
-export const LabelsLayer = memo(function LabelsLayer({ rooms, k, areas, avoid, radius = 9 }: LabelsProps) {
+export const LabelsLayer = memo(function LabelsLayer({ rooms, k, areas, avoid = [], radius = 9, over = [] }: LabelsProps) {
   return (
     <>
       {rooms.map((room) => {
@@ -313,14 +322,15 @@ export const LabelsLayer = memo(function LabelsLayer({ rooms, k, areas, avoid, r
           const half = { x: Math.max(name ? textWidth(name.text, size) : 0, showArea ? textWidth(area, 10.5) : 0) / 2, y: name && showArea ? 14 : size * 0.45 };
           return turned ? { x: half.y, y: half.x } : half;
         };
-        let spot = avoid ? clearShift(room, p, k, halfOf(name?.size ?? 10), avoid, radius) : null;
+        const obstacles = [...avoid.filter((spot) => insidePolygon(room.vertices, spot)).map((spot): LabelObstacle => ({ at: { x: spot.x * k, y: spot.y * k }, half: { x: radius, y: radius }, weight: 1 })), ...over];
+        let spot = clearShift(room, p, k, halfOf(name?.size ?? 10), obstacles);
         // Entre muchos símbolos, en pequeño.
-        if (name && name.size > 10 && spot && spot.hits > 0 && avoid) {
+        if (name && name.size > 10 && spot.hits > 0) {
           name = { ...name, size: 10 };
-          spot = clearShift(room, p, k, halfOf(10), avoid, radius);
+          spot = clearShift(room, p, k, halfOf(10), obstacles);
         }
-        if (spot && spot.hits > MAX_COVERED) return null;
-        const shift = spot?.shift ?? { x: 0, y: 0 };
+        if (spot.hits > MAX_COVERED) return null;
+        const { shift } = spot;
         return (
           <g key={room.id} transform={`translate(${f(p.x * k + shift.x)} ${f(p.y * k + shift.y)})${turned ? " rotate(-90)" : ""}`} textAnchor="middle" className="stroke-card" strokeWidth={3} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>
             {name ? (

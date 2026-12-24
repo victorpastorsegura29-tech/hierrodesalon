@@ -16,7 +16,7 @@ import { addPoint, dropPoint, spotOf } from "@/lib/planos/dibujo/puntos";
 import { cn } from "@/lib/utils";
 import { ZOOM_STEP } from "../gesto-rueda";
 import type { LoadedUnderlay } from "./calcar/usar-fondo";
-import { FloorsLayer, LabelsLayer, OpeningsLayer, PointsLayer, SYMBOL_M, symbolScale, WallsLayer } from "./capas";
+import { FloorsLayer, type LabelObstacle, LabelsLayer, OpeningsLayer, PointsLayer, SYMBOL_M, symbolScale, WallsLayer } from "./capas";
 import type { EditorAction, EditorState } from "./estado";
 import { watchGestures } from "./gestos";
 import { dragTarget, grabs, openingSpot, pickTarget, reachOf, selectionBox, vertexUnder, type DragResult, type Scene, type Target } from "./tocar";
@@ -347,6 +347,10 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
     [drawing, symbolM, wiring],
   );
   const [ox, oy] = [-view.x * view.k, -view.y * view.k];
+  const peek = underlay !== null && drawing.underlay !== undefined && step !== "result";
+  const chips = size && editing && !pickingShape && tool?.type !== "pillar" ? chipsOf(drawing, chosenRoom, view, size, peek ? 4 : 3) : NO_CHIPS;
+  // El nombre de la de al lado se aparta de la medida que le cae encima. Con este peso, si le tapa una sola cifra, no sale.
+  const over = chips.map(({ x, y }): LabelObstacle => ({ at: { x: x - ox, y: y - oy }, half: { x: CHIP.width / 2, y: CHIP.height / 2 }, weight: 6 }));
   const grid = view.k >= 13 ? view.k : view.k * 5;
   const ruler = scaleBar(view.k);
 
@@ -388,7 +392,7 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
                 {ghost?.opening ? <OpeningsLayer drawing={ghost.drawing} only={ghost.opening} ghost /> : null}
               </g>
               <g transform={`translate(${ox} ${oy})`}>
-                <LabelsLayer rooms={drawing.rooms} k={view.k} areas={!wiring} avoid={symbols} radius={(symbolM * view.k) / 2} />
+                <LabelsLayer rooms={drawing.rooms} k={view.k} areas={!wiring} avoid={symbols} radius={(symbolM * view.k) / 2} over={over.length > 0 ? over : undefined} />
               </g>
               <g transform={`translate(${ox} ${oy}) scale(${view.k})`}>
                 <PointsLayer drawing={drawing} scale={scale} selected={shownSelection?.type === "point" ? shownSelection.id : null} faint={step === "rooms" || step === "openings"} />
@@ -397,7 +401,7 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
               </g>
               {editing && !draft ? <Handles room={chosenRoom} view={view} measuring={measuring} corners={pickingShape} vertex={tool?.type === "corners" ? tool.vertex : null} /> : null}
             </svg>
-            {editing && !pickingShape && tool?.type !== "pillar" ? chipsOf(drawing, chosenRoom, view, size).map((chip) => <Chip key={chip.edgeId} {...chip} active={measuring === chip.edgeId} live={draft !== null} onOpen={() => onMeasure({ roomId: chosenRoom.id, edgeId: chip.edgeId })} />) : null}
+            {chosenRoom ? chips.map((chip) => <Chip key={chip.edgeId} {...chip} active={measuring === chip.edgeId} live={draft !== null} onOpen={() => onMeasure({ roomId: chosenRoom.id, edgeId: chip.edgeId })} />) : null}
           </>
         ) : null}
       </div>
@@ -411,7 +415,7 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
         </div>
         <div className="flex min-w-0 flex-1 lg:justify-center">{note}</div>
         <div className="pointer-events-auto flex shrink-0 overflow-hidden rounded-control border-[1.5px] border-foreground bg-card lg:flex-col-reverse">
-          {underlay && drawing.underlay && step !== "result" ? (
+          {peek ? (
             <CanvasButton label={underlayShown ? "Ocultar el plano calcado" : "Ver el plano calcado"} onClick={() => onUnderlayShown(!underlayShown)}>
               {underlayShown ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
             </CanvasButton>
@@ -505,10 +509,18 @@ interface ChipSpot {
 }
 
 const CHIP = { width: 62, height: 28 };
+const NO_CHIPS: ChipSpot[] = [];
+
+/** Con los botones de acercar abajo a la derecha, en fila o (en pantallas anchas) en columna: lo que caiga debajo no se puede tocar. */
+function underControls(p: Vec, size: Size, buttons: number): boolean {
+  const [long, short] = [buttons * 44 + 16, 60];
+  const inside = (width: number, height: number): boolean => p.x + CHIP.width / 2 > size.width - width && p.y + CHIP.height / 2 > size.height - height;
+  return inside(long, short) || (size.width >= 650 && inside(short, long));
+}
 
 /** Dónde va la medida de cada pared: por dentro si la estancia es amplia y, si no, por fuera. En un rectángulo basta con dos. */
-function chipsOf(drawing: PlanDrawing, room: DrawnRoom, view: View, size: Size): ChipSpot[] {
-  const inView = (p: Vec): boolean => p.x > CHIP.width / 2 + 2 && p.x < size.width - CHIP.width / 2 - 2 && p.y > CHIP.height / 2 + 2 && p.y < size.height - CHIP.height / 2 - 2;
+function chipsOf(drawing: PlanDrawing, room: DrawnRoom, view: View, size: Size, buttons: number): ChipSpot[] {
+  const inView = (p: Vec): boolean => p.x > CHIP.width / 2 + 2 && p.x < size.width - CHIP.width / 2 - 2 && p.y > CHIP.height / 2 + 2 && p.y < size.height - CHIP.height / 2 - 2 && !underControls(p, size, buttons);
   const spots = edgesOf(room).flatMap((edge) => {
     if (edge.length * view.k < 22) return [];
     const half = Math.abs(edge.n.x) * (CHIP.width / 2) + Math.abs(edge.n.y) * (CHIP.height / 2);
