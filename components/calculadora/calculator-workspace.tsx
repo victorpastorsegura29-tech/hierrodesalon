@@ -73,7 +73,8 @@ export function CalculatorWorkspace({ figure, form, result, notice, detail, deta
                 </button>
               )}
             </div>
-            <div ref={fields} {...{ [FORM_ATTRIBUTE]: "" }} className="grid gap-5">
+            <div ref={fields} {...{ [FORM_ATTRIBUTE]: "" }} // Que al enfocar un campo no quede debajo del dibujo ni de la barra del resultado
+              className={cn("grid gap-5", line && "max-sm:**:[input,select,button]:scroll-mt-64 max-sm:**:[input,select,button]:scroll-mb-28")}>
               {form}
             </div>
           </Card>
