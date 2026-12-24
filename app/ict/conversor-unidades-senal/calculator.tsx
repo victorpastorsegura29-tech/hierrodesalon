@@ -49,7 +49,8 @@ export function SignalUnitsCalculator() {
     secondary.push({ label: `Tensión sobre ${RTV_IMPEDANCE_OHM} Ω`, value: formatVoltage(result.microvolts) });
   }
 
-  const mustBePositive = from === "mW" && numeric !== null && numeric <= 0;
+  // Un número escrito que no se puede convertir (0 mW, o un nivel imposible): el porqué, junto al campo
+  const problem = numeric !== null && !parsed.success ? parsed.error.issues[0]?.message : undefined;
 
   return (
     <CalculatorWorkspace
@@ -63,7 +64,7 @@ export function SignalUnitsCalculator() {
             onChange={setValue}
             signed={from !== "mW"}
             help="Nivel que quieres convertir. En decibelios puede ser negativo; en mW tiene que ser mayor que cero."
-            warning={mustBePositive ? "La potencia en mW tiene que ser mayor que cero." : undefined}
+            warning={problem}
           />
 
           <SegmentedField label="Unidad de partida" options={unitOptions} value={from} onChange={setFrom} />
@@ -72,7 +73,7 @@ export function SignalUnitsCalculator() {
 
           <p className="text-sm leading-snug text-muted-foreground">
             Las conversiones a dBm y a mW dependen de la impedancia. Aquí se usa la de la red de RTV:{" "}
-            <strong className="font-mono font-semibold text-foreground">{RTV_IMPEDANCE_OHM} Ω</strong>.
+            <strong className="font-mono font-semibold whitespace-nowrap text-foreground">{RTV_IMPEDANCE_OHM} Ω</strong>.
           </p>
         </>
       }
