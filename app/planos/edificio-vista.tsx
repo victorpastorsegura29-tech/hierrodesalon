@@ -986,13 +986,14 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
   return (
     <div className={cn("flex flex-col gap-6 transition-opacity", busy && "opacity-60")} aria-busy={busy}>
       {/* ----- Qué se ve ----- */}
-      <Card className="p-4 sm:p-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+      {/* En el móvil, el selector en poco alto y el modelo justo debajo: las cifras van después. */}
+      <Card className="p-2 max-sm:-order-2 sm:p-6">
+        <div className="flex flex-col gap-2 sm:gap-5 lg:flex-row lg:items-end lg:justify-between">
           {building.floors.length > 1 ? (
             <div className="min-w-0">
-              <h2 className="label-instrument text-muted-foreground">Plantas</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Toca una planta para verla sola y añade otras para verlas juntas.</p>
-              <div role="group" aria-label="Plantas que se ven" className="mt-3 flex flex-wrap gap-2">
+              <h2 className="label-instrument text-muted-foreground max-sm:sr-only">Plantas</h2>
+              <p className="mt-1 text-sm text-muted-foreground max-sm:sr-only">Toca una planta para verla sola y añade otras para verlas juntas.</p>
+              <div role="group" aria-label="Plantas que se ven" className="flex gap-2 max-sm:overflow-x-auto max-sm:p-1 max-sm:[&>button]:shrink-0 sm:mt-3 sm:flex-wrap">
                 <button
                   type="button"
                   aria-pressed={isAll}
@@ -1028,7 +1029,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
               </div>
             </div>
           ) : (
-            <h2 className="label-instrument text-muted-foreground">{building.floors[0]?.name ?? "Planta"}</h2>
+            <h2 className="label-instrument text-muted-foreground max-sm:sr-only">{building.floors[0]?.name ?? "Planta"}</h2>
           )}
           <SegmentedField
             label="Modelo"
@@ -1038,7 +1039,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
             ]}
             value={model}
             onChange={setModel}
-            className="w-full shrink-0 lg:w-96"
+            className="w-full shrink-0 max-sm:[&>legend]:sr-only max-[359px]:[&_label]:px-0.5 max-[359px]:[&_label]:text-[0.8125rem] lg:w-96"
           />
         </div>
       </Card>

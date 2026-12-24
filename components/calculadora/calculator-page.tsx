@@ -54,7 +54,7 @@ export function CalculatorPage({
   related = [],
   path,
   nextSteps = [],
-  compactOnMobile = false,
+  compactOnMobile = true,
 }: CalculatorPageProps) {
   // La calculadora de esta página en el catálogo: su icono y su título vienen
   // viajando desde la tarjeta en la que se pulsó.
@@ -98,7 +98,7 @@ export function CalculatorPage({
       <header className={cn("mt-2 mb-6 max-w-3xl lg:mb-8", compactOnMobile && "max-sm:mt-0 max-sm:mb-4")}>
         {entry ? (
           <ViewTransition name={calculatorTransitionName(entry, "icon")} share="calc-morph" default="none">
-            <span className="mb-4 flex size-12 items-center justify-center rounded-control bg-muted text-foreground">
+            <span className={cn("mb-4 flex size-12 items-center justify-center rounded-control bg-muted text-foreground", compactOnMobile && "max-sm:hidden")}>
               <CalculatorIcon name={entry.icon} className="size-6" />
             </span>
           </ViewTransition>
