@@ -48,7 +48,7 @@ export function HeroShowcase({ selected, onSelect, href, takeoff, className }: {
       </div>
       <div className="group/preview peer/preview relative aspect-[1.42] min-h-64 w-full overflow-hidden bg-[var(--stage)]">
         <Preview3D id={preview.id} title={preview.title} separated={preview.id === "edificio" && separated} />
-        <div className="pointer-events-none absolute inset-0 z-10 bg-[#e8eced] group-has-[[data-ready=true]]/preview:hidden">
+        <div className="pointer-events-none absolute inset-0 z-10 bg-[#f4f5f0] group-has-[[data-ready=true]]/preview:hidden">
           {/* eslint-disable-next-line @next/next/no-img-element -- Capturas WebP optimizadas para la exportación estática. */}
           <img {...preview.image} alt={"Instalación eléctrica en 3D. " + preview.title} fetchPriority="high"
             className="size-full object-contain" />

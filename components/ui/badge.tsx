@@ -10,7 +10,7 @@ export const badgeVariants = cva(
         neutral: "border-border bg-muted text-muted-foreground",
         // Informativa: neutra, con borde. El color se guarda para el estado.
         primary: "border-input bg-card text-foreground",
-        // Azul: siempre con su borde de tinta.
+        // Flúor: siempre con su borde de tinta.
         accent: "border-accent-foreground bg-accent text-accent-foreground",
         ok: "border-transparent bg-ok-soft text-ok-text",
         warn: "border-transparent bg-warn-soft text-warn-text",

@@ -45,7 +45,7 @@ const finalState: DemoState = {
  * Demostración en bucle de la portada, como en la lámina: formulario claro
  * arriba y pantalla oscura abajo. Los campos se rellenan solos, la pastilla
  * del selector se desliza hasta la sección y el resultado sale con el gesto de
- * la casa: la línea azul recorre la pantalla, la cifra cuenta, la barra se
+ * la casa: la línea flúor recorre la pantalla, la cifra cuenta, la barra se
  * llena y el sello CUMPLE cae.
  *
  * Es decorativa (los lectores de pantalla reciben una descripción breve) y se

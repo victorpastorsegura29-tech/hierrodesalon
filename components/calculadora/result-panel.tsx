@@ -114,7 +114,7 @@ function valueSizeClass(text: string): string {
  *  - Móvil: la franja de arriba de la pantalla es una barra pegada abajo con
  *    la cifra y el sello; al tocarla se despliega hacia arriba.
  *
- * Gesto de la casa cada vez que sale un resultado: una línea azul recorre la
+ * Gesto de la casa cada vez que sale un resultado: una línea flúor recorre la
  * pantalla, la cifra cuenta hasta el valor nuevo, la barra se llena, el sello
  * cae si cambia el estado y, si cumple, el contacto del logo se cierra. El
  * resultado se escribe al instante y la animación va detrás.

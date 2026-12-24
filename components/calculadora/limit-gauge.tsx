@@ -23,7 +23,7 @@ function niceCeil(value: number): number {
 
 /**
  * Barra del resultado que lo compara con el límite de la norma, para la
- * pantalla oscura: el límite va marcado en azul y la escala lleva marcas
+ * pantalla oscura: el límite va marcado en flúor y la escala lleva marcas
  * como la de un medidor. La barra crece con `transform: scaleX` en 420 ms,
  * 120 ms después de que cambie la cifra.
  */

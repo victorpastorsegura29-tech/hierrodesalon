@@ -5,36 +5,34 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* ------------------------------------------------------------------ */
-/* Identidad visual: chapa, fase y neutro                              */
+/* Identidad visual: tinta, papel y flúor                              */
 /* ------------------------------------------------------------------ */
-/* Los colores salen de lo que el instalador tiene en las manos: la chapa gris
-   del cuadro, el marrón de la fase y el azul claro del neutro. El verde-amarillo
-   de tierra no se usa de adorno, porque en una instalación está reservado.
-   Verde, ámbar y rojo solo dicen cumple, al límite y no cumple. */
+/* Tinta y papel mandan. El flúor es un toque (el amarillo del chaleco) y
+   verde, ámbar y rojo solo dicen cumple, al límite y no cumple. */
 :root {
   color-scheme: light;
 
-  --background: #e8eced; /* chapa del cuadro */
-  --foreground: #20140d; /* tinta, casi negra y tirando a marrón */
+  --background: #f4f5f0; /* papel */
+  --foreground: #0e1110; /* tinta */
   --card: #ffffff; /* la hoja sobre la que se escribe */
-  --muted: #dce3e6; /* superficies secundarias */
-  --muted-foreground: #57483f; /* texto secundario */
-  --border: #c3cdd2; /* líneas divisorias */
-  --input: #7a6a60; /* borde de campos: marcado, para verse con sol */
+  --muted: #eceee7; /* superficies secundarias */
+  --muted-foreground: #4f5650; /* texto secundario */
+  --border: #daddd4; /* líneas divisorias */
+  --input: #6b736c; /* borde de campos: marcado, para verse con sol */
 
-  /* Fase: la acción principal, lo elegido y las líneas de los esquemas. */
-  --primary: #4a2a17;
-  --primary-hover: #623a22;
-  --primary-foreground: #ffffff;
-  --primary-text: #0f5b8c; /* enlaces y textos destacados */
-  --primary-soft: #dbeaf4;
+  /* Tinta: la acción principal, lo elegido y las líneas de los esquemas. */
+  --primary: #0e1110;
+  --primary-hover: #262b28;
+  --primary-foreground: #f4f5f0;
+  --primary-text: #0e1110; /* enlaces y textos destacados */
+  --primary-soft: #eceee7;
 
-  /* Neutro: la acción de valor. Siempre lleva tinta encima, nunca es texto
-     sobre fondo claro. Uno por pantalla. */
-  --accent: #8ccbf2;
-  --accent-hover: #72bcea;
-  --accent-foreground: #20140d;
-  --accent-base: #20140d; /* canto del botón, que baja al pulsarlo */
+  /* Flúor. Sobre papel solo contrasta 1,1:1: nunca es texto ni borde único,
+     siempre lleva tinta encima o un borde de tinta. Uno por pantalla. */
+  --accent: #d7f53b;
+  --accent-hover: #c6e61f;
+  --accent-foreground: #0e1110;
+  --accent-base: #0e1110; /* canto del botón, que baja al pulsarlo */
 
   /* Estados. El color base es para puntos, barras e iconos; la variante
      "text" es más oscura para que el texto pase el contraste AA. */
@@ -48,27 +46,27 @@
   --bad-text: #b4211a;
   --bad-soft: #fdecea;
 
-  --ring: #0f5b8c;
+  --ring: #0e1110;
 
   /* Fondo oscuro de los resultados y del pie: es oscuro en los dos temas.
      Quien lo use lleva además data-theme="dark" para que dentro valgan los
      colores del modo oscuro. */
-  --display: #2a1a10;
-  --display-line: #4a3426;
-  --on-display: #f3f6f7;
-  --on-display-muted: #c6b9b0;
-  /* Fondo del lienzo de /planos: chapa en claro y pantalla en oscuro. */
+  --display: #0e1110;
+  --display-line: #2a2f2c;
+  --on-display: #f4f5f0;
+  --on-display-muted: #a7aea8;
+  /* Fondo del lienzo de /planos: papel en claro y pantalla en oscuro. */
   --stage: var(--background);
 
-  /* Símbolo del logo: caja de tinta, línea blanca y punto de contacto azul */
-  --logo-box: #20140d;
-  --logo-line: #f3f6f7;
-  --logo-dot: #8ccbf2;
+  /* Símbolo del logo: caja de tinta, línea de papel y punto flúor */
+  --logo-box: #0e1110;
+  --logo-line: #f4f5f0;
+  --logo-dot: #d7f53b;
 
-  --grid-line: rgb(32 20 13 / 0.06);
+  --grid-line: rgb(14 17 16 / 0.06);
   /* Nada lleva sombra en reposo; solo lo que flota (menús y avisos). */
   --shadow-card: 0 0 #0000;
-  --shadow-raised: 0 12px 28px -8px rgb(32 20 13 / 0.22), 0 4px 10px -4px rgb(32 20 13 / 0.1);
+  --shadow-raised: 0 12px 28px -8px rgb(14 17 16 / 0.18), 0 4px 10px -4px rgb(14 17 16 / 0.08);
 
   /* Movimiento: todo sale de estos siete valores */
   --dur-1: 120ms; /* color y borde al pasar el ratón */
@@ -93,24 +91,24 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --background: #17100c;
-  --foreground: #f0f3f4;
-  --card: #221913;
-  --muted: #2e231c;
-  --muted-foreground: #bdb0a7;
-  --border: #42342a;
-  --input: #938276;
+  --background: #0b0d0c;
+  --foreground: #f1f3ee;
+  --card: #141816;
+  --muted: #1c211e;
+  --muted-foreground: #a3aba5;
+  --border: #29302c;
+  --input: #7d867f;
 
-  --primary: #f0f3f4;
+  --primary: #f1f3ee;
   --primary-hover: #ffffff;
-  --primary-foreground: #20140d;
-  --primary-text: #9bd3f5;
-  --primary-soft: #26333c;
+  --primary-foreground: #0e1110;
+  --primary-text: #f1f3ee;
+  --primary-soft: #1c211e;
 
-  --accent: #8ccbf2;
-  --accent-hover: #a9daf7;
-  --accent-foreground: #20140d;
-  --accent-base: #2f5c79;
+  --accent: #d7f53b;
+  --accent-hover: #e2fa63;
+  --accent-foreground: #0e1110;
+  --accent-base: #5d6a1a;
 
   --ok: #34d17f;
   --ok-text: #5be49b;
@@ -122,22 +120,22 @@
   --bad-text: #ff8a80;
   --bad-soft: #331311;
 
-  --ring: #8ccbf2;
+  --ring: #d7f53b;
 
-  /* Sobre oscuro el símbolo se invierte: caja azul y trazo de tinta */
-  --logo-box: #8ccbf2;
-  --logo-line: #20140d;
-  --logo-dot: #20140d;
+  /* Sobre oscuro el símbolo se invierte: caja flúor y trazo de tinta */
+  --logo-box: #d7f53b;
+  --logo-line: #0e1110;
+  --logo-dot: #0e1110;
 
-  --grid-line: rgb(240 243 244 / 0.07);
+  --grid-line: rgb(241 243 238 / 0.07);
   --shadow-raised: 0 16px 32px -10px rgb(0 0 0 / 0.6), 0 4px 10px -4px rgb(0 0 0 / 0.4);
 }
 
 /* Solo con la página entera en oscuro la pantalla baja un punto más, para
    separarse del fondo. Dentro de una página clara conserva su color. */
 :root[data-theme="dark"] {
-  --display: #0f0906;
-  --display-line: #42342a;
+  --display: #060807;
+  --display-line: #29302c;
   --stage: var(--display);
 }
 
@@ -229,7 +227,7 @@
     outline-offset: 2px;
   }
 
-  /* La selección de texto va en azul con el texto en tinta */
+  /* La selección de texto va en flúor con el texto en tinta */
   ::selection {
     background: var(--accent);
     color: var(--accent-foreground);
@@ -326,7 +324,7 @@
   transition: transform 150ms cubic-bezier(0.55, 0, 0.9, 0.45);
 }
 
-/* Pantalla del resultado. Cada vez que sale un resultado, una línea azul
+/* Pantalla del resultado. Cada vez que sale un resultado, una línea flúor
    recorre su borde de arriba de izquierda a derecha y se apaga: es el gesto
    de la casa, cerrar el circuito. */
 .display-trace {
@@ -670,8 +668,8 @@ html[data-theme-switching] .site-header {
   color: var(--foreground);
 }
 
-/* Frase marcada en azul dentro de un titular. El texto va siempre en
-   tinta, también en oscuro, porque el azul no cambia de un tema a otro. */
+/* Frase marcada en flúor dentro de un titular. El texto va siempre en
+   tinta, también en oscuro, porque el flúor no cambia de un tema a otro. */
 @utility mark-fluor {
   background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 62% / 100% 78%;
   color: var(--accent-foreground);

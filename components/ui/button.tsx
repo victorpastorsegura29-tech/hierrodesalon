@@ -13,7 +13,7 @@ const buttonStyles = cva(
         /** Tinta: acción principal. */
         primary: "bg-primary text-primary-foreground hover:bg-primary-hover",
         /**
-         * Azul: el pulsador de la acción de valor (descargar el informe,
+         * Flúor: el pulsador de la acción de valor (descargar el informe,
          * pagar). Tiene canto y baja al apretarlo. Uno por pantalla.
          */
         accent:
