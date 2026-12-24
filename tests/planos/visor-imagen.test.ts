@@ -3,7 +3,8 @@
 // (`tests/navegador/probar-visor.cjs`).
 
 import { describe, expect, it } from "vitest";
-import { clipText, planTitle, wrapLegend, wrapText } from "@/app/planos/visor/imagen";
+import { planTitle, wrapLegend } from "@/app/planos/visor/imagen";
+import { clipText, wrapText } from "@/app/planos/visor/texto-lienzo";
 
 /** Letra de ancho fijo: 7 píxeles por letra. */
 const measure = (text: string) => text.length * 7;

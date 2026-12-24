@@ -50,6 +50,7 @@ import { toolButton, toolButtonPrimary } from "./estilos";
 import { Board } from "./tablero";
 import { SingleLine } from "./unifilar";
 import { useElementWidth } from "./use-ancho";
+import { LazyPanel3D, readBoardView, rememberBoardView, ViewSwitch, type BoardView } from "./vista";
 
 const subscribeNothing = () => () => {};
 
@@ -165,6 +166,9 @@ function CuadroEditor() {
   const [state, dispatch] = useReducer(editorReducer, start, (loaded) => ({ ...initialEditor(currentCuadro(loaded.store).design, Date.now()), message: loaded.message }));
   const [step, setStep] = useState<Step>("cuadro");
   const [adding, setAdding] = useState(false);
+  /** Esquema o 3D: se recuerda en el dispositivo. */
+  const [boardView, setBoardView] = useState(readBoardView);
+  const [no3D, setNo3D] = useState(false);
   /** Escala elegida a mano; «auto» es tamaño real en el móvil y ajustado al ancho en el ordenador. */
   const [zoomChoice, setZoomChoice] = useState<number | null | "auto">("auto");
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
@@ -286,6 +290,17 @@ function CuadroEditor() {
     dispatch({ type: "press", id, pressed: true, now: Date.now() });
     window.setTimeout(() => dispatch({ type: "press", id, pressed: false, now: Date.now() }), 420);
   };
+  const chooseBoardView = (view: BoardView) => {
+    setBoardView(view);
+    setNo3D(false);
+    rememberBoardView(view);
+  };
+  /** Sin 3D en este navegador, o sin poder descargarlo: se sigue en el esquema. */
+  const leave3D = useCallback(() => {
+    setBoardView("esquema");
+    setNo3D(true);
+  }, []);
+  const in3D = boardView === "3d";
   const powered = setup.circuits.filter((circuit) => isPowered(sim, { L: `O-${circuit.id}.L`, N: `O-${circuit.id}.N` })).length;
 
   /** Cambia de paso en el móvil y deja el principio del paso a la vista. */
@@ -297,7 +312,7 @@ function CuadroEditor() {
   const showOnBoard = (focus: Focus) => {
     act({ type: "focus", focus });
     setStep("cuadro");
-    window.requestAnimationFrame(() => document.getElementById("cuadro-tablero")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" }));
+    window.requestAnimationFrame(() => document.getElementById(in3D ? "cuadro-3d" : "cuadro-tablero")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" }));
   };
 
   // ----- Los cuadros guardados -----
@@ -499,12 +514,50 @@ function CuadroEditor() {
                     <AddTray design={design} panel={panel} dispatch={act} />
                   </div>
                 ) : null}
-                <div className="relative mt-3">
-                  <div className="absolute top-2 right-2 z-10 flex items-center gap-2 max-lg:hidden">
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                  <ViewSwitch value={boardView} onChange={chooseBoardView} />
+                  <div className="ml-auto flex items-center gap-2 max-lg:hidden">
                     {addButton}
-                    {zoomControl(false)}
+                    {in3D ? null : zoomControl(false)}
                   </div>
-                  <div id="cuadro-tablero" ref={boardRef} className="scroll-mt-32 overflow-auto">
+                </div>
+                {no3D ? (
+                  <div className="mt-3">
+                    <Notice tone="warn" title="No se ha podido abrir el cuadro en 3D">
+                      Puede ser la conexión o que este navegador no dibuje en 3D. Mientras tanto, el esquema hace lo mismo.
+                    </Notice>
+                  </div>
+                ) : null}
+                <div className="mt-3">
+                  {in3D ? (
+                    <LazyPanel3D
+                      panel={panel}
+                      extras={design.extras}
+                      breakerModules={design.breakerModules}
+                      name={name}
+                      caption={setup.title}
+                      wires={design.wires}
+                      sim={sim}
+                      states={result.states}
+                      now={now}
+                      selected={state.selected}
+                      selectedWire={state.selectedWire}
+                      lit={lit}
+                      flash={flash}
+                      burst={state.burst}
+                      guide={guideWire}
+                      onTerminal={(id) => act({ type: "terminal", id, now: Date.now() })}
+                      onWire={(index) => act({ type: "wire", index, now: Date.now() })}
+                      onFocus={(focus) => act({ type: "focus", focus })}
+                      onLever={(id) => act({ type: "lever", id, now: Date.now() })}
+                      onTest={(id) => act({ type: "test", id, now: Date.now() })}
+                      onPush={press}
+                      onBackground={() => act({ type: "background" })}
+                      onUnavailable={leave3D}
+                    />
+                  ) : null}
+                  <div id="cuadro-tablero" ref={boardRef} className={cn("scroll-mt-32 overflow-auto", in3D && "hidden")}>
+                  {in3D ? null : (
                   <Board
                     panel={panel}
                     layout={layout}
@@ -528,6 +581,7 @@ function CuadroEditor() {
                     onPush={press}
                     onBackground={() => act({ type: "background" })}
                   />
+                  )}
                   </div>
                 </div>
               </Card>

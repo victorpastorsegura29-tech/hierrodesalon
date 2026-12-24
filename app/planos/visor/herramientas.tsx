@@ -5,7 +5,6 @@
 
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ImageDown, LoaderCircle, Ruler, Undo2, X } from "lucide-react";
-import { saveFile } from "@/app/documentos/descargar";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { siteConfig } from "@/config/sitio";
 import { formatNumber } from "@/lib/formato";
@@ -14,35 +13,13 @@ import { fileSlug } from "@/lib/obras/entrega";
 import { cn } from "@/lib/utils";
 import { StageButton } from "../fichas";
 import { viewStore } from "./estado";
+import { saveImage } from "./guardar-imagen";
 import { getEngine } from "./motor";
 
 const useViewState = () => useSyncExternalStore(viewStore.subscribe, viewStore.get, viewStore.get);
 
 /** Lado largo de la imagen que se guarda, en píxeles. */
 const IMAGE_LONG_SIDE = 2400;
-
-/** En iPhone y iPad las imágenes se guardan en Fotos desde el menú de compartir; en los demás se descargan. */
-function sharesToSave(): boolean {
-  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-}
-
-/** Guarda la imagen. Devuelve `false` si quien la pide se ha echado atrás. */
-async function saveImage(fileName: string, blob: Blob): Promise<boolean> {
-  if (sharesToSave() && typeof navigator.canShare === "function") {
-    const file = new File([blob], fileName, { type: "image/png" });
-    if (navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file] });
-        return true;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return false;
-        // Si el menú falla por otra cosa, se descarga.
-      }
-    }
-  }
-  await saveFile(fileName, blob);
-  return true;
-}
 
 /** Botones de medir y guardar imagen, debajo de los de pantalla completa y recolocar. */
 export function StageTools({ files }: { files: ReadonlyArray<{ name: string }> }) {

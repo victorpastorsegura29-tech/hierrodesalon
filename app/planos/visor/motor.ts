@@ -24,7 +24,8 @@ import { buildingFrame, POINT_OUT_M, SEGMENT_STRIDE, type BuildingFrame, type Ch
 import { DISPLAY_NAMES, NO_MEASURE, VIEW_NAMES, VIEW_ORDER, viewStore, type DisplayMode, type PlanLink, type ViewName, type ViewState } from "./estado";
 import { requestFloorData } from "./fuente";
 import { drawSymbolAtlas, SYMBOL_KEYS } from "../simbolos-mecanismos";
-import { TOUCH_ORBIT_RAD_PER_PX, twistTurn, wrapAngle } from "./gestos";
+import { chooseRenderQuality, type RenderQuality } from "./calidad";
+import { eventTime, releaseSpeed, SAMPLE_WINDOW_MS, TOUCH_ORBIT_RAD_PER_PX, twistTurn, wrapAngle, type GestureSample } from "./gestos";
 import { bevelBox, bevelCylinder, GLOW, lampDome, socketFace } from "./geometrias";
 import { BuildingShell, createShellMaterials } from "./fachada-vista";
 import type { ViewerSnapshot } from "./imagen";
@@ -118,44 +119,6 @@ const SLOW_FRAME_MS = 40;
 /** Tantas imágenes lentas seguidas que el equipo no da más: se dibuja con aún menos píxeles y se anima menos. */
 const SLOW_FRAMES_MANY = 4;
 
-/** Calidad de dibujo del visor, decidida una vez según el equipo. */
-interface RenderQuality {
-  /** Resolución máxima (píxeles del lienzo por píxel CSS). */
-  maxPixelRatio: number;
-  /** Suavizado de bordes (MSAA): solo cuando la resolución es baja y hace falta. */
-  antialias: boolean;
-  /** Nombre para las pruebas (`data-quality` en el visor). */
-  name: "normal" | "movil" | "ligera";
-}
-
-/**
- * Elige la calidad según el equipo:
- * - Ordenador (ratón o panel táctil): resolución hasta 2 y MSAA.
- * - Móvil o tableta: sin MSAA a partir de resolución 1,5 (los dientes casi no se
- *   ven y es lo que más le cuesta a su tarjeta gráfica).
- * - Móvil o tableta con pocos núcleos o poca memoria: además, resolución como
- *   mucho 1,5.
- */
-function chooseRenderQuality(): RenderQuality {
-  // Para probar en un equipo concreto: localStorage «instalacalc-visor-calidad» = normal, movil o ligera.
-  let forced: string | null = null;
-  try {
-    forced = window.localStorage.getItem("instalacalc-visor-calidad");
-  } catch {
-    forced = null;
-  }
-  if (forced === "ligera") return { maxPixelRatio: 1.5, antialias: window.devicePixelRatio < 1.5, name: "ligera" };
-  if (forced === "movil") return { maxPixelRatio: 2, antialias: window.devicePixelRatio < 1.5, name: "movil" };
-  if (forced === "normal") return { maxPixelRatio: 2, antialias: true, name: "normal" };
-  const touchOnly = window.matchMedia("(pointer: coarse)").matches && !window.matchMedia("(any-pointer: fine)").matches;
-  if (!touchOnly) return { maxPixelRatio: 2, antialias: true, name: "normal" };
-  const cores = navigator.hardwareConcurrency || 8;
-  const memoryGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
-  const weak = cores <= 4 || memoryGb <= 4;
-  const maxPixelRatio = weak ? 1.5 : 2;
-  const pixelRatio = Math.min(window.devicePixelRatio, maxPixelRatio);
-  return { maxPixelRatio, antialias: pixelRatio < 1.5, name: weak ? "ligera" : "movil" };
-}
 /** Ancho del tubo en pantalla a partir del cual se aclara y se ven los conductores. */
 const WIRE_REVEAL_PX = 16;
 /** Ancho del tubo en pantalla a partir del cual se dibuja con todo su detalle. */
@@ -208,38 +171,6 @@ const separationGap = (span: number, heightM: number) => THREE.MathUtils.clamp(s
 const UNIT_TINT = { normal: 0.5, chosen: 0.72, others: 0.08 };
 /** Al tocar la fachada, cuánto se entra para saber qué vivienda o local hay detrás del muro. */
 const BEHIND_FACADE_M = [0.4, 0.7, 1.1, 1.6];
-/** Muestras del gesto que cuentan para la velocidad al soltar. */
-const SAMPLE_WINDOW_MS = 100;
-/** Si el dedo lleva quieto más que esto al soltar, no hay inercia. */
-const STILL_BEFORE_RELEASE_MS = 60;
-
-interface GestureSample {
-  t: number;
-  x: number;
-  y: number;
-}
-
-/**
- * Hora del gesto en milisegundos (como `performance.now()`). Es la del
- * propio evento: con imágenes lentas, los movimientos llegan juntos y la hora
- * a la que se atienden no dice lo rápido que iba el dedo.
- */
-function eventTime(event: Event): number {
-  return event.timeStamp > 0 ? event.timeStamp : performance.now();
-}
-
-/** Velocidad al soltar (píxeles por segundo): de la última muestra a la más vieja de la última décima. */
-export function releaseSpeed(samples: GestureSample[], end: number): { vx: number; vy: number } | null {
-  if (samples.length < 2) return null;
-  const last = samples[samples.length - 1];
-  if (end - last.t > STILL_BEFORE_RELEASE_MS) return null;
-  let first = samples.length - 2;
-  while (first > 0 && last.t - samples[first - 1].t <= SAMPLE_WINDOW_MS) first--;
-  const from = samples[first];
-  const span = Math.max(16, last.t - from.t) / 1000;
-  return { vx: (last.x - from.x) / span, vy: (last.y - from.y) / span };
-}
-
 export interface VisorProps {
   preview?: boolean;
   building: BuildingAnalysis;

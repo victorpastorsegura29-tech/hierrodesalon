@@ -7,6 +7,7 @@
 
 import { fitLogo } from "@/lib/marca/marca";
 import { MEASURE_COLORS, paintMeasures, type MeasureDrawing } from "./medir-vista";
+import { clipText, wrapText } from "./texto-lienzo";
 import type { LabelLayer } from "./rotulos";
 
 /** Lo que se ve en el visor ahora mismo. Todas las medidas, en píxeles de la vista. */
@@ -123,28 +124,6 @@ function drawMark(context: CanvasRenderingContext2D, x: number, y: number, size:
   context.arc(47, 40, 7, 0, Math.PI * 2);
   context.fill();
   context.restore();
-}
-
-/** Texto recortado con puntos suspensivos para que quepa. */
-export function clipText(text: string, width: number, measure: (text: string) => number): string {
-  if (measure(text) <= width) return text;
-  let end = text.length;
-  while (end > 1 && measure(`${text.slice(0, end).trimEnd()}…`) > width) end--;
-  return `${text.slice(0, end).trimEnd()}…`;
-}
-
-/** Parte un texto en como mucho `rows` renglones de `width`; lo que no cabe acaba en puntos suspensivos. */
-export function wrapText(text: string, width: number, rows: number, measure: (text: string) => number): string[] {
-  const lines: string[] = [];
-  let rest = text.trim().split(/\s+/);
-  while (rest.length > 0 && lines.length < rows) {
-    let count = 1;
-    while (count < rest.length && measure(rest.slice(0, count + 1).join(" ")) <= width) count++;
-    const last = lines.length === rows - 1;
-    lines.push(clipText((last ? rest : rest.slice(0, count)).join(" "), width, measure));
-    rest = rest.slice(count);
-  }
-  return lines;
 }
 
 async function loadLogo(brand: ImageBrand): Promise<HTMLImageElement | null> {
