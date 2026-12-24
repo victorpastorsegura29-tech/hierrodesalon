@@ -221,7 +221,7 @@ function AgendaInner() {
       ) : null}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div role="tablist" aria-label="Vistas de la agenda" className="grid grid-cols-3 gap-1 rounded-control bg-muted p-1 sm:inline-grid">
+        <div role="tablist" aria-label="Vistas de la agenda" className="grid grid-cols-3 rounded-control border-[1.5px] border-input bg-card p-[3px] sm:inline-grid">
           {tabs.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -232,14 +232,13 @@ function AgendaInner() {
               aria-controls={`panel-${id}`}
               onClick={() => setTab(id)}
               className={cn(
-                "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-thumb px-3 text-[0.9375rem] font-semibold transition-colors",
-                // Lo elegido va en tinta
-                tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-thumb border-2 px-2 text-[0.9375rem] font-medium sm:px-3 transition-colors",
+                tab === id ? "border-primary bg-primary-soft font-bold text-foreground" : "border-transparent text-foreground hover:bg-muted",
               )}
             >
               <Icon aria-hidden className="size-[1.125rem]" />
               {label}
-              {counts[id] ? <span className={cn("rounded-full px-1.5 text-xs tabular-nums", tab === id ? "bg-primary-foreground/15 text-primary-foreground" : "bg-muted text-muted-foreground")}>{counts[id]}</span> : null}
+              {counts[id] ? <span className="text-sm font-medium text-muted-foreground tabular-nums">{counts[id]}</span> : null}
             </button>
           ))}
         </div>
@@ -285,14 +284,14 @@ function AgendaInner() {
           <div className="grid gap-7">
             {groups.vencido.length ? (
               <section aria-labelledby="g-vencido">
-                <h2 id="g-vencido" className="text-lg font-bold text-foreground">
+                <h2 id="g-vencido" className="panel-title">
                   Vencido ({groups.vencido.length})
                 </h2>
                 {renderList(groups.vencido)}
               </section>
             ) : null}
             <section aria-labelledby="g-pronto">
-              <h2 id="g-pronto" className="text-lg font-bold text-foreground">
+              <h2 id="g-pronto" className="panel-title">
                 Próximamente
               </h2>
               <p className="text-sm text-muted-foreground">
@@ -306,7 +305,7 @@ function AgendaInner() {
             </section>
             {groups.despues.length ? (
               <section aria-labelledby="g-despues">
-                <h2 id="g-despues" className="text-lg font-bold text-foreground">
+                <h2 id="g-despues" className="panel-title">
                   Más adelante ({groups.despues.length})
                 </h2>
                 {renderList(showLater ? groups.despues : groups.despues.slice(0, 5))}
@@ -319,7 +318,7 @@ function AgendaInner() {
             ) : null}
             {groups.faltan.length ? (
               <section aria-labelledby="g-faltan">
-                <h2 id="g-faltan" className="text-lg font-bold text-foreground">
+                <h2 id="g-faltan" className="panel-title">
                   Fichas incompletas ({groups.faltan.length})
                 </h2>
                 {renderList(groups.faltan)}
@@ -344,7 +343,7 @@ function AgendaInner() {
 
       {ready ? (
         <section aria-labelledby="ajustes-agenda" className="mt-12 rounded-card border border-border bg-card p-4 shadow-card sm:p-5">
-          <h2 id="ajustes-agenda" className="text-lg font-bold text-foreground">
+          <h2 id="ajustes-agenda" className="panel-title">
             Ajustes y copia de seguridad
           </h2>
           <AgendaStorageNote sync={sync} />

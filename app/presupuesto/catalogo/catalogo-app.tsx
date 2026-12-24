@@ -72,7 +72,7 @@ const UNIT_OPTIONS: Array<{ value: BudgetUnit; label: string }> = BUDGET_UNITS.m
 }));
 const FAMILY_OPTIONS: Array<{ value: CatalogFamily; label: string }> = CATALOG_FAMILY_ORDER.map((family) => ({ value: family, label: CATALOG_FAMILIES[family].name }));
 
-const SECTION_TITLE = "text-lg font-bold text-foreground";
+const SECTION_TITLE = "panel-title";
 const SECTION_TEXT = "mt-1 text-[0.9375rem] leading-relaxed text-pretty text-muted-foreground";
 
 export function CatalogApp() {
@@ -518,7 +518,7 @@ function ImportReview({
     <section aria-label="Revisar la tarifa antes de importarla" className="mt-5 rounded-card border-[1.5px] border-foreground bg-card p-4 sm:p-5" data-import-review>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-[0.9375rem] font-semibold text-foreground">Revisa la tarifa antes de importarla</h3>
+          <h3 className="text-lg leading-tight font-bold text-foreground">Revisa la tarifa antes de importarla</h3>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{review.fileName}</p>
         </div>
         <button type="button" onClick={onCancel} aria-label="Cancelar la importación" className="-m-1.5 rounded-control p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">

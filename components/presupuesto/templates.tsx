@@ -42,7 +42,7 @@ export function BudgetTemplates({ templates, canSave, onUse, onSave, onDelete, o
     <Card className="p-4 sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-foreground">Plantillas</h2>
+          <h2 className="panel-title">Plantillas</h2>
           <p className="mt-0.5 text-sm leading-snug text-muted-foreground">Las partidas y las condiciones de un trabajo que repites, sin cliente ni obra.</p>
         </div>
         <button type="button" onClick={onClose} aria-label="Cerrar las plantillas" className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-control hover:bg-muted">

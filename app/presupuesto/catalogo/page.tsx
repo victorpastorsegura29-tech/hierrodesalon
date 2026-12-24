@@ -19,9 +19,8 @@ export default function CatalogPage() {
         Volver al presupuesto
       </Link>
       <header className="mt-2 max-w-3xl">
-        <p className="label-instrument text-primary-text">Presupuestos</p>
-        <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">Tu catálogo de material</h1>
-        <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">
+        <h1 className="page-title">Tu catálogo de material</h1>
+        <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           Pon una vez tus precios, o lo que te cuesta cada cosa y tu margen, e importa las tarifas de tus almacenes. Cada presupuesto sale con ellos: los que haces a mano y
           los que salen de un plano.
         </p>

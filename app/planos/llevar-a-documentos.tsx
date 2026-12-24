@@ -42,7 +42,7 @@ export function PlanHandOff({ building }: { building: BuildingAnalysis }) {
 
   return (
     <Card className="scroll-mt-24 p-4 sm:p-6" id="llevar-a-documentos">
-      <h2 className="label-instrument mb-2 text-muted-foreground">Memoria, boletín, presupuesto y cuadro</h2>
+      <h2 className="panel-title mb-2">Memoria, boletín, presupuesto y cuadro</h2>
       <p className="text-[0.9375rem] leading-relaxed text-muted-foreground">
         Con lo medido en este plano salen la memoria técnica de diseño (MTD), el boletín (certificado de instalación) y el presupuesto: circuitos, longitudes, secciones, superficie, grado, metros y
         mecanismos, sin teclearlos. Solo te quedará poner el titular, la dirección y lo que midas en las pruebas. Con «Montar el cuadro» salen el IGA, los diferenciales y los

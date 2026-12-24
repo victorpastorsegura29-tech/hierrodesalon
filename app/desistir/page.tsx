@@ -14,8 +14,7 @@ export default function DesistirPage() {
   return (
     <div className="mx-auto max-w-xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
       <header>
-        <p className="label-instrument text-primary-text">Compras</p>
-        <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">{WITHDRAW_LABEL}</h1>
+        <h1 className="page-title">{WITHDRAW_LABEL}</h1>
         <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           Si has comprado un plan o documentos y te echas atrás, dínoslo aquí. No hace falta entrar en tu cuenta ni explicar el motivo.
         </p>

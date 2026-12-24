@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CancelledCheckout } from "./cancelled-checkout";
-import { Check } from "lucide-react";
 import Link from "next/link";
 import { RegionExampleInline } from "@/components/documentos/ejemplo-diferido";
 import { buttonVariants } from "@/components/ui/button";
@@ -12,7 +11,6 @@ import { PricingComparison } from "@/components/inicio/pricing-comparison";
 import { ReportSheet } from "@/components/inicio/report-sheet";
 import { Tilt } from "@/components/inicio/tilt";
 import { MotionProvider } from "@/components/motion/motion-provider";
-import { Reveal } from "@/components/ui/reveal";
 import { features, siteConfig } from "@/config/sitio";
 import { faqs } from "@/content/preguntas";
 
@@ -39,17 +37,17 @@ export default function PreciosPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
       <header className="max-w-3xl">
-        <p className="label-instrument text-muted-foreground">Precios</p>
-        <h1 className="mt-3 text-[clamp(2rem,4vw,3rem)] leading-[1.02] font-extrabold text-balance text-foreground">
+        <h1 className="page-title">
           Las calculadoras son gratis. Pagas por ahorrar tiempo.
         </h1>
-        <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">
+        <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           Boletines, memorias y presupuestos con tu logo, y planos en 3D con los metros de cable. Sin permanencia.
         </p>
       </header>
 
       {features.payments && <Suspense fallback={null}><CancelledCheckout /></Suspense>}
       <div id="planes" className="scroll-mt-24">
+        <h2 className="sr-only">Planes y precios</h2>
         <PricingCards className="mt-10" />
       </div>
 
@@ -57,29 +55,27 @@ export default function PreciosPage() {
       {features.payments ? null : <AvisamePro className="mt-10" />}
 
       {/* El informe que se paga: antes estaba en la portada */}
-      <section aria-labelledby="informe" className="mt-14 rounded-card border border-border bg-card bg-grid p-5 sm:p-8 lg:p-10">
-        <h2 id="informe" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+      <section aria-labelledby="informe" className="mt-14 rounded-card border border-border bg-card p-5 sm:p-8 lg:p-10">
+        <h2 id="informe" className="section-title">
           El informe que entregas a tu cliente
         </h2>
         <p className="mt-2 max-w-2xl text-lg leading-relaxed text-pretty text-muted-foreground">
           El cálculo se convierte en un documento con tu marca, listo para adjuntar al presupuesto o a la documentación de la obra.
         </p>
         <div className="mt-8 grid items-center gap-10 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-16">
-          <Reveal>
+          <div>
             <MotionProvider>
               <Tilt className="mx-auto max-w-sm" maxDegrees={7}>
                 <ReportSheet />
               </Tilt>
             </MotionProvider>
-          </Reveal>
-          <Reveal delay={120}>
+          </div>
+          <div>
             <h3 className="text-xl font-bold text-foreground">Qué lleva cada informe</h3>
             <ul className="mt-4 grid gap-3.5">
               {reportContents.map((item) => (
                 <li key={item} className="flex items-start gap-3 text-base leading-snug text-foreground">
-                  <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-tag border border-input bg-card">
-                    <Check aria-hidden className="size-3.5 text-foreground" strokeWidth={2.5} />
-                  </span>
+                  <span aria-hidden className="mt-[0.6em] h-[2.5px] w-4 shrink-0 bg-primary" />
                   {item}
                 </li>
               ))}
@@ -89,7 +85,7 @@ export default function PreciosPage() {
                 ? "Pruébalo gratis en cualquier calculadora con el botón «Descargar informe PDF»: en el plan gratuito sale con la marca de InstalaCalc."
                 : "La imagen es un ejemplo del diseño. Los informes PDF se activarán próximamente; las calculadoras son gratis desde el primer día."}
             </p>
-          </Reveal>
+          </div>
         </div>
       </section>
 
@@ -97,7 +93,7 @@ export default function PreciosPage() {
       <section id="ejemplo" aria-labelledby="ejemplo-titulo" className="mt-14 scroll-mt-24">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)] lg:gap-14">
           <div className="lg:sticky lg:top-24 lg:self-start">
-            <h2 id="ejemplo-titulo" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+            <h2 id="ejemplo-titulo" className="section-title">
               Mira cómo sale la memoria en tu comunidad
             </h2>
             <p className="mt-2 max-w-xl text-lg leading-relaxed text-pretty text-muted-foreground">
@@ -112,14 +108,14 @@ export default function PreciosPage() {
       </section>
 
       <section aria-labelledby="comparativa" className="mt-14">
-        <h2 id="comparativa" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+        <h2 id="comparativa" className="section-title">
           Qué incluye cada plan
         </h2>
         <PricingComparison className="mt-5" />
       </section>
 
       <section aria-labelledby="condiciones" className="mt-14 max-w-3xl">
-        <h2 id="condiciones" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+        <h2 id="condiciones" className="section-title">
           Condiciones claras
         </h2>
         <dl className="mt-4 grid gap-4 text-base leading-relaxed">
@@ -144,7 +140,7 @@ export default function PreciosPage() {
       </section>
 
       <section aria-labelledby="preguntas-precios" className="mt-14">
-        <h2 id="preguntas-precios" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+        <h2 id="preguntas-precios" className="section-title">
           Preguntas frecuentes
         </h2>
         <FaqList items={pricingFaqs} />

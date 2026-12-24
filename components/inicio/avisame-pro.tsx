@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
-import { BellRing, Check } from "lucide-react";
+import { Check } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { CONSENT_TEXT, INTEREST_OPTIONS, isValidEmail, normalizeEmail, type Interest } from "@/lib/aviso-pro/datos";
 import { cn } from "@/lib/utils";
@@ -72,11 +72,7 @@ export function AvisamePro({ className }: { className?: string }) {
     >
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:gap-12">
         <div>
-          <p className="label-instrument flex items-center gap-2 text-primary-text">
-            <BellRing aria-hidden className="size-4" />
-            Planes de pago
-          </p>
-          <h2 id={`${id}-title`} className="mt-2 text-2xl font-extrabold text-balance text-foreground">
+          <h2 id={`${id}-title`} className="section-title">
             Avísame cuando salga Pro
           </h2>
           <p className="mt-3 max-w-xl text-lg leading-relaxed text-pretty text-muted-foreground">

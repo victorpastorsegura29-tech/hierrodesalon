@@ -47,7 +47,7 @@ export function Sheet({ title, onClose, children, footer }: SheetProps) {
         className="relative flex max-h-[92dvh] w-full flex-col rounded-t-2xl border border-border bg-background shadow-raised outline-none sm:max-w-xl sm:rounded-card"
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
-          <h2 className="text-lg font-bold tracking-tight text-foreground">{title}</h2>
+          <h2 className="panel-title">{title}</h2>
           <button
             type="button"
             onClick={onClose}

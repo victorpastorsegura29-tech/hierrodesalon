@@ -176,7 +176,7 @@ function ReportView({ report }: { report: VerifiedReport }) {
   return (
     <Card className="overflow-hidden" aria-labelledby="informe-encontrado">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-        <h2 id="informe-encontrado" className="text-lg font-bold text-foreground">
+        <h2 id="informe-encontrado" className="panel-title">
           Informe registrado
         </h2>
         <Badge variant="ok" className="font-mono text-sm tracking-wider">
@@ -202,7 +202,7 @@ function ReportView({ report }: { report: VerifiedReport }) {
 
         {summary.secondary.length > 0 ? (
           <section aria-labelledby="otros-valores">
-            <h3 id="otros-valores" className="text-base font-bold text-foreground">
+            <h3 id="otros-valores" className="text-xl leading-tight font-bold text-foreground">
               Otros valores
             </h3>
             <dl className="mt-2 divide-y divide-border rounded-control border border-border">
@@ -228,7 +228,7 @@ function ReportView({ report }: { report: VerifiedReport }) {
 
         {summary.inputs.length > 0 ? (
           <section aria-labelledby="datos-entrada">
-            <h3 id="datos-entrada" className="text-base font-bold text-foreground">
+            <h3 id="datos-entrada" className="text-xl leading-tight font-bold text-foreground">
               Datos de entrada
             </h3>
             <dl className="mt-2 divide-y divide-border rounded-control border border-border">

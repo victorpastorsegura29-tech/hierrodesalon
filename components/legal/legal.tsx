@@ -33,19 +33,19 @@ export function Strong({ children }: { children: ReactNode }) {
 export function LegalSection({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
     <section id={id} className="scroll-mt-24">
-      <h2 className="text-xl font-extrabold text-foreground">{title}</h2>
+      <h2 className="section-title">{title}</h2>
       <div className="mt-3 grid gap-3 text-base leading-relaxed text-pretty text-muted-foreground">{children}</div>
     </section>
   );
 }
 
-/** Página legal: etiqueta, título, entradilla y secciones. */
+/** Página legal: nombre del texto, título en claro, entradilla y secciones. */
 export function LegalPage({ label, title, intro, updated, children }: { label: string; title: string; intro: ReactNode; updated: string; children: ReactNode }) {
   return (
     <div className="mx-auto max-w-3xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
       <header>
-        <p className="label-instrument text-primary-text">{label}</p>
-        <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-5xl">{title}</h1>
+        <h1 className="page-title">{label}</h1>
+        <p className="mt-2 text-xl font-semibold text-foreground">{title}</p>
         <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">{intro}</p>
         <p className="mt-3 text-sm text-muted-foreground">Última actualización: {updated}</p>
       </header>

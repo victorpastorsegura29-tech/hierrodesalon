@@ -365,7 +365,7 @@ export function SavedPlansList() {
 
   return (
     <section aria-labelledby="planos-guardados" className="mt-5 border-t border-border pt-4">
-      <h3 id="planos-guardados" className="text-[0.9375rem] font-medium text-foreground">
+      <h3 id="planos-guardados" className="text-lg leading-tight font-bold text-foreground">
         Tus planos guardados en la cuenta
       </h3>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">

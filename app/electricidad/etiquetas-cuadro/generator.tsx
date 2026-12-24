@@ -338,7 +338,7 @@ function PanelLabelsGenerator({
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-8">
         <Card className="p-4 sm:p-6">
           <div className="mb-4 flex items-center justify-between gap-3">
-            <h2 className="label-instrument text-muted-foreground">
+            <h2 className="panel-title">
               Circuitos
             </h2>
             <button
@@ -379,7 +379,7 @@ function PanelLabelsGenerator({
 
         <div className="grid gap-6">
           <Card className="p-4 sm:p-6">
-            <h2 className="label-instrument mb-4 text-muted-foreground">
+            <h2 className="panel-title mb-4">
               Cuadro
             </h2>
             <div className="grid gap-5 sm:grid-cols-2">
@@ -473,7 +473,7 @@ function PanelLabelsGenerator({
           </Card>
 
           <Card className="p-4 sm:p-6">
-            <h2 className="label-instrument mb-1 text-muted-foreground">
+            <h2 className="panel-title mb-1">
               Placa del instalador
             </h2>
             <p className="mb-4 text-sm leading-snug text-muted-foreground">
@@ -507,7 +507,7 @@ function PanelLabelsGenerator({
 
       <Card className="overflow-hidden p-4 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="label-instrument text-muted-foreground">
+          <h2 className="panel-title">
             Vista previa a tamaño real
           </h2>
           <Button

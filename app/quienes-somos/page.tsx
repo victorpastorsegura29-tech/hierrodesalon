@@ -31,8 +31,7 @@ export default function QuienesSomosPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
       <header>
-        <p className="label-instrument text-primary-text">Quiénes somos</p>
-        <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-5xl">
+        <h1 className="page-title">
           Menos papeleo para los autónomos
         </h1>
       </header>
@@ -56,7 +55,7 @@ export default function QuienesSomosPage() {
       </div>
 
       <section aria-labelledby="quien-responde" className="mt-12">
-        <h2 id="quien-responde" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+        <h2 id="quien-responde" className="section-title">
           Quién responde de lo que lees
         </h2>
         <div className="mt-4 grid gap-4 leading-relaxed text-pretty text-muted-foreground">
@@ -83,7 +82,7 @@ export default function QuienesSomosPage() {
       </section>
 
       <section aria-labelledby="compromisos" className="mt-12">
-        <h2 id="compromisos" className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+        <h2 id="compromisos" className="section-title">
           Lo que puedes esperar
         </h2>
         <dl className="mt-5 grid gap-6 sm:grid-cols-3">

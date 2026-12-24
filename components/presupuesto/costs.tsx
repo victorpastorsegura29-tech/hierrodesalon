@@ -38,7 +38,7 @@ export function BudgetCostsCard({ margin, costs, onLineCost, onChange }: BudgetC
       <div className="border-t border-border px-4 pt-4 pb-5 sm:px-6">
         {margin.lines.length > 0 ? (
           <>
-            <h3 className="text-[0.9375rem] font-semibold">Material y otras partidas</h3>
+            <h3 className="text-lg leading-tight font-bold">Material y otras partidas</h3>
             <p className="mt-0.5 text-sm leading-snug text-muted-foreground">Lo que te cuesta cada unidad, sin IVA. Si el artículo tiene precio de compra en tu catálogo, ya sale puesto.</p>
             <ul className="mt-3 divide-y divide-border border-y border-border">
               {margin.lines.map(({ line, unitCost, from, profit }) => (
@@ -68,7 +68,7 @@ export function BudgetCostsCard({ margin, costs, onLineCost, onChange }: BudgetC
           </>
         ) : null}
 
-        <h3 className={cn("text-[0.9375rem] font-semibold", margin.lines.length > 0 && "mt-5")}>Mano de obra y gastos</h3>
+        <h3 className={cn("text-lg leading-tight font-bold", margin.lines.length > 0 && "mt-5")}>Mano de obra y gastos</h3>
         <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-3">
           <NumberInput label="Horas de trabajo" unit="h" value={costs.hours} onChange={(value) => onChange({ hours: value === null ? null : Math.max(0, value) })} hint="Sumadas las de todos." />
           <NumberInput

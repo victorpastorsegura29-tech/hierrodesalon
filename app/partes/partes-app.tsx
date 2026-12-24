@@ -399,7 +399,7 @@ function PartesEditor() {
         {/* Firmado: todo queda bloqueado */}
         <fieldset disabled={signed} className="grid min-w-0 gap-6 disabled:opacity-80">
           <Card className="grid gap-5 p-4 sm:p-6">
-            <h2 className="label-instrument text-muted-foreground">Obra · {order.number}</h2>
+            <h2 className="panel-title">Obra · {order.number}</h2>
             {sites.length > 0 ? (
               <label className="grid grid-cols-[minmax(0,1fr)] gap-1.5 text-[0.9375rem] font-medium text-foreground">
                 Obra de la agenda
@@ -444,7 +444,7 @@ function PartesEditor() {
           </Card>
 
           <Card className="grid gap-5 p-4 sm:p-6">
-            <h2 className="label-instrument text-muted-foreground">Horas</h2>
+            <h2 className="panel-title">Horas</h2>
             <div className="grid gap-5 sm:grid-cols-3">
               <TextField label="Entrada" type="time" value={order.start} onChange={(value) => change((draft) => void (draft.start = value))} />
               <TextField label="Salida" type="time" value={order.end} onChange={(value) => change((draft) => void (draft.end = value))} />
@@ -472,7 +472,7 @@ function PartesEditor() {
           </Card>
 
           <Card className="grid gap-5 p-4 sm:p-6">
-            <h2 className="label-instrument text-muted-foreground">Trabajo hecho</h2>
+            <h2 className="panel-title">Trabajo hecho</h2>
             <TextAreaField
               label="Qué se ha hecho"
               rows={4}
@@ -491,7 +491,7 @@ function PartesEditor() {
           </Card>
 
           <Card className="grid gap-5 p-4 sm:p-6">
-            <h2 className="label-instrument text-muted-foreground">Material puesto</h2>
+            <h2 className="panel-title">Material puesto</h2>
             {order.materials.length > 0 ? (
               <ul className="grid gap-4">
                 {order.materials.map((material, index) => (
@@ -608,7 +608,7 @@ function PartesEditor() {
           </Card>
 
           <Card className="grid gap-4 p-4 sm:p-6">
-            <h2 className="label-instrument text-muted-foreground">Fotos</h2>
+            <h2 className="panel-title">Fotos</h2>
             <PhotoField
               key={order.id}
               owner="parte"
@@ -621,7 +621,7 @@ function PartesEditor() {
         </fieldset>
 
         <Card className="grid gap-5 p-4 sm:p-6">
-          <h2 className="label-instrument text-muted-foreground">Firma del cliente</h2>
+          <h2 className="panel-title">Firma del cliente</h2>
           {order.signature ? (
             <div className="grid gap-3">
               {/* eslint-disable-next-line @next/next/no-img-element -- imagen local en data: URL */}
@@ -663,7 +663,7 @@ function PartesEditor() {
         <Card className="overflow-hidden">
           <div data-theme="dark" className="bg-display p-5 text-on-display">
             <p className="label-instrument text-on-display-muted">Parte {order.number}</p>
-            <p className="mt-2 text-3xl font-extrabold">{hours === null ? "Sin horas" : formatHours(hours)}</p>
+            <p className="font-display mt-2 text-[2.5rem] leading-none font-extrabold">{hours === null ? "Sin horas" : formatHours(hours)}</p>
             <p className="mt-1 text-sm text-on-display-muted">
               {signed ? "Firmado por el cliente" : "Sin firmar"} · {order.finished ? "terminado" : "queda pendiente"}
             </p>

@@ -784,7 +784,7 @@ function Editor() {
       {totals.chapters.map(({ chapter, amount }) => (
         <Card key={chapter} className="overflow-hidden p-4 sm:p-6">
           <div className="mb-3 flex items-baseline justify-between gap-3">
-            <h2 className="label-instrument text-muted-foreground">{budgetChapterName(chapter, manual)}</h2>
+            <h2 className="panel-title">{budgetChapterName(chapter, manual)}</h2>
             <span className="font-mono text-sm font-semibold whitespace-nowrap">{euros(amount)}</span>
           </div>
           {/* En el móvil cada partida ocupa dos filas: la descripción y, debajo, cantidad, precio e importe */}

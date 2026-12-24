@@ -1,7 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, RadioTower, Zap, type LucideIcon } from "lucide-react";
-import { NormTag } from "@/components/confianza/norm-tag";
-import { Reveal } from "@/components/ui/reveal";
+import { ArrowLeft, RadioTower, Zap, type LucideIcon } from "lucide-react";
 import { calculatorsByCategory, categories, type CalculatorCategory } from "@/lib/calculadoras";
 import { cn } from "@/lib/utils";
 
@@ -31,54 +29,27 @@ function availableIn(category: CalculatorCategory) {
 }
 
 /**
- * Las dos puertas del apartado Calculadoras: eléctricos o teleco. Dos
- * tarjetas grandes lado a lado (también en el móvil), con lo que hay dentro
- * de cada una para que se sepa adónde lleva antes de tocar.
+ * Las dos puertas del apartado Calculadoras: eléctricos o teleco, en un mismo
+ * recuadro partido por la mitad, también en el móvil.
  */
 export function CategoryChooser() {
   return (
-    <ul className="grid grid-cols-2 gap-2.5 sm:gap-4" aria-label="Elige el tipo de cálculo">
-      {order.map((category, index) => {
-        const info = categories[category];
+    <ul className="grid grid-cols-2 divide-x divide-border overflow-hidden rounded-card border border-border bg-card" aria-label="Elige el tipo de cálculo">
+      {order.map((category) => {
         const choice = choices[category];
-        const entries = availableIn(category);
         return (
-          <Reveal as="li" key={category} delay={index * 80} className="grid">
+          <li key={category}>
             <Link
-              href={info.path}
-              className="group relative flex h-full flex-col rounded-card border border-border bg-card p-3.5 transition-[transform,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-foreground active:translate-y-0 active:scale-[0.995] sm:p-6"
+              href={categories[category].path}
+              className="group block h-full px-4 py-4 transition-colors duration-150 hover:bg-muted focus-visible:outline-offset-[-2px] active:bg-muted sm:px-6 sm:py-5"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="flex size-10 items-center justify-center rounded-control bg-muted text-foreground sm:size-12">
-                  <choice.icon aria-hidden className="size-5 sm:size-6" />
-                </span>
-                <NormTag className="max-sm:hidden">{info.norm}</NormTag>
-              </div>
-              <h2 className="mt-3 text-[1.0625rem] leading-[1.15] font-extrabold text-balance text-foreground sm:mt-5 sm:text-[1.5rem] sm:leading-[1.1]">
+              <h2 className="text-[1.625rem] leading-none font-extrabold text-balance text-foreground underline decoration-transparent decoration-2 underline-offset-4 transition-colors duration-150 group-hover:decoration-current sm:text-[2rem]">
                 {choice.title}
               </h2>
-              <p className="mt-1.5 text-[0.8125rem] leading-snug text-pretty text-muted-foreground sm:mt-2 sm:text-base sm:leading-relaxed">
-                {choice.text}
-              </p>
-              {/* Algunos nombres de lo que hay dentro (en el móvil no caben) */}
-              <ul className="mt-4 hidden gap-1.5 sm:grid" aria-label={`Algunas calculadoras de ${choice.shortTitle.toLowerCase()}`}>
-                {entries.slice(0, 4).map((entry) => (
-                  <li key={entry.slug} className="flex items-center gap-2.5 text-[0.9375rem] text-foreground">
-                    <span aria-hidden className="h-px w-3 shrink-0 bg-muted-foreground" />
-                    {entry.name}
-                  </li>
-                ))}
-              </ul>
-              <span className="mt-auto inline-flex items-center gap-1.5 pt-3.5 text-sm font-semibold whitespace-nowrap text-foreground sm:pt-6 sm:text-[0.9375rem]">
-                {/* En el móvil, corto para que quepa en una línea */}
-                <span>
-                  <span className="max-sm:hidden">Ver los </span>
-                  {entries.length} cálculos
-                </span>
-                <ArrowRight aria-hidden className="size-4 transition-transform duration-200 ease-out group-hover:translate-x-1" />
-              </span>
+              <p className="mt-2 text-[0.9375rem] leading-snug text-pretty text-muted-foreground max-sm:hidden">{choice.text}</p>
+              <p className="mt-2 text-[0.9375rem] font-semibold text-primary-text">{availableIn(category).length} calculadoras</p>
             </Link>
-          </Reveal>
+          </li>
         );
       })}
     </ul>
@@ -87,7 +58,7 @@ export function CategoryChooser() {
 
 /**
  * Selector pequeño arriba de /electricidad y /ict para pasar de un tipo de
- * cálculo al otro sin volver atrás. El tipo abierto va relleno.
+ * cálculo al otro sin volver atrás. El tipo abierto va marcado como en los selectores de los formularios.
  */
 export function CategorySwitch({ current }: { current: CalculatorCategory }) {
   return (
@@ -99,7 +70,7 @@ export function CategorySwitch({ current }: { current: CalculatorCategory }) {
         <ArrowLeft aria-hidden className="size-4 shrink-0" />
         Calculadoras
       </Link>
-      <div className="inline-flex rounded-full border border-border bg-card p-1">
+      <div className="inline-flex rounded-control border-[1.5px] border-input bg-card p-[3px]">
         {order.map((category) => {
           const choice = choices[category];
           const active = category === current;
@@ -109,8 +80,8 @@ export function CategorySwitch({ current }: { current: CalculatorCategory }) {
               href={categories[category].path}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[0.9375rem] font-medium whitespace-nowrap transition-colors active:scale-[0.97] sm:px-4",
-                active ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
+                "flex h-11 items-center gap-1.5 rounded-thumb border-2 px-3.5 text-[0.9375rem] font-medium whitespace-nowrap transition-colors sm:px-4",
+                active ? "border-primary bg-primary-soft font-bold text-foreground" : "border-transparent text-foreground hover:bg-muted",
               )}
             >
               <choice.icon aria-hidden className="size-4 shrink-0" />

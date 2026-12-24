@@ -133,7 +133,7 @@ export function WithdrawalForm() {
     const copy = `data:text/plain;charset=utf-8,${encodeURIComponent(`\uFEFF${declarationText(step.declaration, step)}`)}`;
     return (
       <section className={CARD}>
-        <h2 ref={heading} tabIndex={-1} className="flex items-center gap-2 text-xl font-extrabold tracking-[-0.02em] text-foreground outline-none">
+        <h2 ref={heading} tabIndex={-1} className="flex items-center gap-2 section-title outline-none">
           <CircleCheck aria-hidden className="size-6 shrink-0 text-ok-text" />
           Desistimiento presentado
         </h2>
@@ -165,7 +165,7 @@ export function WithdrawalForm() {
   if (step.name === "confirmar") {
     return (
       <section className={CARD}>
-        <h2 ref={heading} tabIndex={-1} className="text-xl font-extrabold tracking-[-0.02em] text-foreground outline-none">
+        <h2 ref={heading} tabIndex={-1} className="section-title outline-none">
           Revisa y confirma
         </h2>
         <p className="mt-3 text-base leading-relaxed text-foreground">{declarationSentence(step.declaration)}</p>
@@ -201,7 +201,7 @@ export function WithdrawalForm() {
 
   return (
     <form ref={form} onSubmit={review} noValidate className={cn(CARD, "grid gap-5")}>
-      <h2 ref={heading} tabIndex={-1} className="text-xl font-extrabold tracking-[-0.02em] text-foreground outline-none">
+      <h2 ref={heading} tabIndex={-1} className="section-title outline-none">
         Tu compra
       </h2>
 

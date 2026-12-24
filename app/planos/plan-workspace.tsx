@@ -597,7 +597,9 @@ export function PlanWorkspace() {
       if (!target) return;
       if (hasNotice || !busy) completed.current = opening;
       target.focus({ preventScroll: true });
-      target.scrollIntoView({ block: busy && !hasNotice ? "nearest" : "start" });
+      // De golpe, no suave: si el modelo termina de cargar y crece a mitad del
+      // desplazamiento, el navegador compensa y la página acaba más abajo.
+      target.scrollIntoView({ behavior: "instant", block: busy && !hasNotice ? "nearest" : "start" });
     });
     return () => cancelAnimationFrame(frame);
   }, [opening, hasNotice, busy, building]);
@@ -684,7 +686,7 @@ export function PlanWorkspace() {
           void openFiles([...event.dataTransfer.files], "add");
         }}
       >
-        <h2 className="label-instrument mb-4 text-muted-foreground">Plano</h2>
+        <h2 className="panel-title mb-4">Plano</h2>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <p className="text-[0.9375rem] font-medium text-foreground">
@@ -923,7 +925,7 @@ export function PlanWorkspace() {
           {fullPlans && analysis.circuits.length > 0 ? (
             <Card className="overflow-hidden p-4 sm:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="label-instrument text-muted-foreground">Circuitos</h2>
+                <h2 className="panel-title">Circuitos</h2>
                 <Button variant="outline" size="compact" onClick={() => downloadText("medicion-plano.csv", toCsv(analysis), "text/csv;charset=utf-8")}>
                   <Download aria-hidden />
                   Descargar en Excel (CSV)
@@ -998,7 +1000,7 @@ export function PlanWorkspace() {
           {/* ----- Material ----- */}
           {fullPlans && analysis.totals.cableBySection.length > 0 ? (
             <Card className="overflow-hidden p-4 sm:p-6">
-              <h2 className="label-instrument mb-4 text-muted-foreground">Lista de material</h2>
+              <h2 className="panel-title mb-4">Lista de material</h2>
               <DataTable
                 caption="Metros de conductor por sección y de tubo por diámetro"
                 columns={[{ header: "Material" }, { header: "Metros", numeric: true }]}
@@ -1019,7 +1021,7 @@ export function PlanWorkspace() {
           {/* ----- Estancias ----- */}
           {analysis.rooms.length > 0 ? (
             <Card className="overflow-hidden p-4 sm:p-6">
-              <h2 className="label-instrument mb-4 text-muted-foreground">Estancias</h2>
+              <h2 className="panel-title mb-4">Estancias</h2>
               <DataTable
                 caption="Estancias detectadas con su superficie y sus puntos"
                 columns={[
@@ -1070,7 +1072,7 @@ export function PlanWorkspace() {
 
           {/* ----- Ajustes ----- */}
           <Card className="p-4 sm:p-6">
-            <h2 className="label-instrument mb-4 text-muted-foreground">Ajustes de la medición</h2>
+            <h2 className="panel-title mb-4">Ajustes de la medición</h2>
             <div className="grid gap-5 sm:grid-cols-2">
               <SelectField label="Unidad del dibujo" options={UNIT_OPTIONS} value={settings.unit} onChange={(value) => set("unit", value)} hint={unitHint} />
               <SegmentedField

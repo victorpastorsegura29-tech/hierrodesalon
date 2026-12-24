@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
 import { GuideList } from "@/components/guias/guide-page";
 import type { GuideEntry } from "@/content/guias/guias";
 import { cn } from "@/lib/utils";
@@ -23,21 +22,17 @@ export function NextSteps({ steps, guides = [], className }: { steps: NextStep[]
     <div className={cn("grid gap-12 lg:gap-16", className)}>
       {steps.length > 0 ? (
         <section aria-labelledby="siguiente-paso">
-          <h2 id="siguiente-paso" className="text-xl font-extrabold text-foreground">
+          <h2 id="siguiente-paso" className="section-title">
             Siguiente paso
           </h2>
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="mt-4 overflow-hidden rounded-card border border-border bg-card lg:grid lg:auto-cols-fr lg:grid-flow-col">
             {steps.map((step) => (
-              <li key={step.href}>
-                <Link
-                  href={step.href}
-                  className="group flex h-full flex-col rounded-card border border-border bg-card p-5 transition-colors duration-[120ms] hover:border-foreground/40 hover:bg-muted"
-                >
-                  <span className="flex items-center justify-between gap-3 text-[1.0625rem] leading-snug font-semibold text-foreground">
+              <li key={step.href} className="border-b border-border last:border-b-0 lg:border-r lg:border-b-0 lg:last:border-r-0">
+                <Link href={step.href} className="group block h-full px-4 py-4 transition-colors duration-150 hover:bg-muted focus-visible:outline-offset-[-2px] active:bg-muted sm:px-5">
+                  <span className="block text-[1.0625rem] leading-snug font-bold text-primary-text underline decoration-transparent underline-offset-4 transition-colors duration-150 group-hover:decoration-current">
                     {step.label}
-                    <ArrowRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform duration-[120ms] group-hover:translate-x-0.5" />
                   </span>
-                  <span className="mt-2 text-sm leading-relaxed text-muted-foreground">{step.description}</span>
+                  <span className="mt-1 block text-[0.9375rem] leading-snug text-pretty text-muted-foreground">{step.description}</span>
                 </Link>
               </li>
             ))}
@@ -46,7 +41,7 @@ export function NextSteps({ steps, guides = [], className }: { steps: NextStep[]
       ) : null}
       {guides.length > 0 ? (
         <section aria-labelledby="guias-relacionadas">
-          <h2 id="guias-relacionadas" className="text-xl font-extrabold text-foreground">
+          <h2 id="guias-relacionadas" className="section-title">
             Guías relacionadas
           </h2>
           <GuideList items={guides} className="mt-4" />

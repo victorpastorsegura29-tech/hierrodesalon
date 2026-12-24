@@ -142,7 +142,7 @@ export function PointEditor({ point, editor, onMove }: { point: PlanPoint; edito
     <div className="mt-3 border-t border-border pt-3" data-editor="punto">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h4 className="text-sm font-semibold text-foreground">Corregir a mano</h4>
-        {point.edited ? <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary-text">{added ? "Añadido a mano" : "Corregido"}</span> : null}
+        {point.edited ? <span className="rounded-tag bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary-text">{added ? "Añadido a mano" : "Corregido"}</span> : null}
       </div>
       <div className="grid gap-2.5">
         <SmallSelect

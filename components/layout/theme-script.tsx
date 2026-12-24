@@ -1,6 +1,6 @@
 // Script en línea que se ejecuta antes de pintar la página:
 //  - aplica el tema guardado o, si no hay, la preferencia del sistema;
-//  - marca <html data-js> para activar las apariciones al hacer scroll;
+//  - marca <html data-js>, por si un estilo depende de que haya JavaScript;
 //  - pone <html data-obra> si el modo obra estaba puesto (obra-mode.ts).
 // Así no hay parpadeo de tema al cargar. (Patrón recomendado por Next.js.)
 

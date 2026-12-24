@@ -23,7 +23,7 @@ function OwnerField({ value, missing }: { value: string | null; missing: string 
 function Section({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
     <section id={id} className="scroll-mt-24">
-      <h2 className="text-xl font-extrabold tracking-[-0.02em] text-foreground">{title}</h2>
+      <h2 className="section-title">{title}</h2>
       <div className="mt-3 grid gap-3 text-base leading-relaxed text-pretty text-muted-foreground">{children}</div>
     </section>
   );
@@ -39,10 +39,8 @@ export default function PrivacidadPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
       <header>
-        <p className="label-instrument text-primary-text">Privacidad</p>
-        <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-5xl">
-          Tus datos, en pocas palabras
-        </h1>
+        <h1 className="page-title">Privacidad</h1>
+        <p className="mt-2 text-xl font-semibold text-foreground">Tus datos, en pocas palabras</p>
         <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           Las calculadoras funcionan sin registro. Sin cuenta, lo que calculas y guardas se queda en tu dispositivo: no nos
           llega. Solo guardamos datos tuyos si te creas una cuenta (y entonces, lo que tú guardes en ella), si descargas un

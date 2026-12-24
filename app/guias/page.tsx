@@ -24,7 +24,7 @@ export default function GuiasPage() {
         if (items.length === 0) return null;
         return (
           <section key={category} aria-labelledby={`guias-${category}`} className="mt-12">
-            <h2 id={`guias-${category}`} className="text-2xl font-extrabold tracking-[-0.02em] text-foreground">
+            <h2 id={`guias-${category}`} className="section-title">
               {GUIDE_CATEGORY_NAMES[category]}
             </h2>
             <GuideList items={items} className="mt-4" />

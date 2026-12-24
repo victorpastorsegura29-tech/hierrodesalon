@@ -108,7 +108,7 @@ export function BrandCard({ account }: { account: AccountInfo | null }) {
 
   return (
     <section className="rounded-card border border-border bg-card p-5 sm:p-7" aria-labelledby="marca-titulo">
-      <h2 id="marca-titulo" className="text-xl font-extrabold tracking-[-0.02em] text-foreground">
+      <h2 id="marca-titulo" className="section-title">
         Tu logo y tu empresa
       </h2>
       <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">

@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default function PreguntasFrecuentesPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
-      <PageHeader eyebrow="Preguntas frecuentes" title="Lo que conviene saber antes de usarlo" />
+      <PageHeader title="Preguntas frecuentes" />
       <div className="max-w-3xl">
         <FaqList items={faqs} />
       </div>

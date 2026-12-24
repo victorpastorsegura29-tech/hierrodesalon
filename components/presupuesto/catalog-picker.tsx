@@ -80,7 +80,7 @@ export function CatalogPicker({ prices, catalog, title, initialQuery = "", singl
   return (
     <section aria-label={title} className="rounded-card border-[1.5px] border-foreground bg-card p-4 shadow-sm sm:p-5" data-catalog-picker>
       <div className="flex items-start justify-between gap-3">
-        <h3 className="text-[0.9375rem] font-semibold text-foreground">{title}</h3>
+        <h3 className="text-lg leading-tight font-bold text-foreground">{title}</h3>
         <button type="button" onClick={onClose} aria-label="Cerrar el catálogo" className="-m-1.5 rounded-control p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
           <X className="size-5" aria-hidden />
         </button>

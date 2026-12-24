@@ -14,7 +14,7 @@ export type CalculatorCategory = "electricidad" | "ict";
  */
 const cableSectionAvailable = AMPACITY_TABLES.length > 0 || process.env.NODE_ENV === "development";
 
-/** Icono de la tarjeta (se dibuja en components/inicio/calculator-icon.tsx). */
+/** Tema de la calculadora. Las listas ya no llevan icono; se conserva en el catálogo. */
 export type CalculatorIcon =
   | "voltage-drop"
   | "cable"

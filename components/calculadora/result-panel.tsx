@@ -302,7 +302,7 @@ export function ResultPanel({
                 >
                   {result ? result.label : "Resultado"}
                 </p>
-                <p className="mt-0.5 flex min-w-0 items-baseline gap-1.5 text-display font-extrabold text-on-display tabular-nums lg:mt-3" aria-live="off">
+                <p className="mt-0.5 flex min-w-0 items-baseline gap-1.5 font-display font-extrabold text-on-display tabular-nums lg:mt-3" aria-live="off">
                   <span className={cn("truncate leading-[0.95]", valueSizeClass(finalValueText))} aria-hidden>
                     {valueText}
                   </span>

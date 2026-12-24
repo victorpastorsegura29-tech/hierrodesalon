@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Calculator, Menu, X, ArrowUpRight, ClipboardCheck, ClipboardList, Pin, FileText, HardHat, CalendarDays, LayoutGrid, Receipt, Ruler } from "lucide-react";
+import { Calculator, Menu, X, ClipboardCheck, ClipboardList, Pin, FileText, HardHat, CalendarDays, LayoutGrid, Receipt, Ruler } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AccountLink } from "./account-link";
 import { LoadLine } from "./load-line";
@@ -129,9 +129,9 @@ export function SiteHeader() {
       </div>
 
       <div ref={menuRef} popover="auto" id="menu-movil"
-        className="fixed inset-auto top-2 right-2 m-0 max-h-[calc(100dvh-1rem)] w-[min(22rem,calc(100vw-1rem))] overflow-auto rounded-2xl border border-border bg-card p-4 text-foreground shadow-raised backdrop:bg-black/50 lg:hidden">
+        className="fixed inset-auto top-2 right-2 m-0 max-h-[calc(100dvh-1rem)] w-[min(22rem,calc(100vw-1rem))] overflow-auto rounded-card border border-border bg-card p-4 text-foreground shadow-raised backdrop:bg-black/50 lg:hidden">
         <div className="flex items-center justify-between">
-          <span className="label-instrument mr-auto text-muted-foreground">Menú</span>
+          <span className="font-display mr-auto pl-3 text-2xl leading-none font-extrabold text-foreground">Menú</span>
           <button type="button" popoverTarget="menu-movil" popoverTargetAction="hide" aria-label="Cerrar menú" className="grid size-12 place-items-center rounded-control hover:bg-muted">
             <X aria-hidden />
           </button>
@@ -144,8 +144,8 @@ export function SiteHeader() {
                 <li key={item.href}>
                   <Link href={item.href} aria-current={isNavItemActive(item, pathname) ? "page" : undefined}
                     onClick={() => menuRef.current?.hidePopover()}
-                    className="flex min-h-14 min-w-0 items-center gap-2 rounded-control border border-border px-2 py-2 text-sm leading-tight font-semibold hover:bg-muted aria-[current=page]:border-foreground aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground">
-                    <Icon aria-hidden className="size-5 shrink-0" />
+                    className="flex min-h-14 min-w-0 items-center gap-2 rounded-control border border-border px-1.5 py-2 text-[0.8125rem] leading-tight font-semibold hover:bg-muted aria-[current=page]:border-foreground aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground">
+                    <Icon aria-hidden className="size-5 shrink-0 max-[339px]:hidden" />
                     <span className="min-w-0 break-words">{item.label}</span>
                   </Link>
                 </li>
@@ -157,8 +157,8 @@ export function SiteHeader() {
           {mobileNav.filter(item => !obra || !fieldTools.some(tool => tool.href === item.href)).map(item => (
             <Link key={item.href} href={item.href} aria-current={isNavItemActive(item, pathname) ? "page" : undefined}
               onClick={() => menuRef.current?.hidePopover()}
-              className="flex min-h-12 items-center justify-between rounded-control px-3 font-medium hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground">
-              {item.label}<ArrowUpRight aria-hidden className="size-4" />
+              className="flex min-h-12 items-center rounded-control px-3 font-medium hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground">
+              {item.label}
             </Link>
           ))}
         </nav>

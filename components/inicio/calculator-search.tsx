@@ -2,21 +2,20 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ClipboardCheck, FileText, HardHat, LayoutGrid, Receipt, Search, Upload, CalendarDays, Pin } from "lucide-react";
+import { Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { calculatorPath, calculators, matchesSearch, searchTerms, searchCalculators } from "@/lib/calculadoras";
-import { CalculatorIcon } from "./calculator-icon";
 
 const MAX_RESULTS = 5;
 const tools = [
-  { href: "/documentos", name: "Memoria y boletín", detail: "Documentos", icon: FileText, keywords: "hacer preparar descargar memoria tecnica diseño mtd boletin cie icc cortocircuito unifilar certificado instalacion papeleo" },
-  { href: "/planos", name: "Medir plano", detail: "Planos", icon: Upload, keywords: "subir abrir medir plano dxf dwg pdf medicion metros" },
-  { href: "/cuadro", name: "Cuadro eléctrico", detail: "Cuadro", icon: LayoutGrid, keywords: "montar cablear cuadro electrico diferencial magnetotermico pia iga telerruptor minutero automatico escalera rele contactor unifilar esquema simulador" },
-  { href: "/presupuesto", name: "Presupuesto", detail: "Presupuestos", icon: Receipt, keywords: "hacer preparar presupuesto presupuestar partidas precios oferta" },
-  { href: "/acta-pruebas", name: "Acta de pruebas", detail: "En la obra", icon: ClipboardCheck, keywords: "acta pruebas medir aislamiento continuidad tierra diferencial mediciones" },
-  { href: "/partes", name: "Parte de trabajo", detail: "En la obra", icon: HardHat, keywords: "parte partes trabajo horas firma cliente" },
-  { href: "/agenda", name: "Agenda", detail: "En la obra", icon: CalendarDays, keywords: "agenda cita calendario inspeccion clientes" },
-  { href: "/guardados", name: "Cálculos guardados", detail: "Guardados", icon: Pin, keywords: "calculos guardados historial recientes" },
+  { href: "/documentos", name: "Memoria y boletín", detail: "Documentos", keywords: "hacer preparar descargar memoria tecnica diseño mtd boletin cie icc cortocircuito unifilar certificado instalacion papeleo" },
+  { href: "/planos", name: "Medir plano", detail: "Planos", keywords: "subir abrir medir plano dxf dwg pdf medicion metros" },
+  { href: "/cuadro", name: "Cuadro eléctrico", detail: "Cuadro", keywords: "montar cablear cuadro electrico diferencial magnetotermico pia iga telerruptor minutero automatico escalera rele contactor unifilar esquema simulador" },
+  { href: "/presupuesto", name: "Presupuesto", detail: "Presupuestos", keywords: "hacer preparar presupuesto presupuestar partidas precios oferta" },
+  { href: "/acta-pruebas", name: "Acta de pruebas", detail: "En la obra", keywords: "acta pruebas medir aislamiento continuidad tierra diferencial mediciones" },
+  { href: "/partes", name: "Parte de trabajo", detail: "En la obra", keywords: "parte partes trabajo horas firma cliente" },
+  { href: "/agenda", name: "Agenda", detail: "En la obra", keywords: "agenda cita calendario inspeccion clientes" },
+  { href: "/guardados", name: "Cálculos guardados", detail: "Guardados", keywords: "calculos guardados historial recientes" },
 ];
 
 /**
@@ -59,15 +58,13 @@ export function CalculatorSearch() {
           <div className="mt-2 overflow-hidden rounded-card border border-border bg-card">
             {taskResults.length > 0 && (
               <ul aria-label="Herramientas">
-                {taskResults.map(({ href, name, detail, icon: Icon }) => (
+                {taskResults.map(({ href, name, detail }) => (
                   <li key={href} className="border-b border-border">
                     <Link href={href} className="flex min-h-16 items-center gap-3 px-4 py-2 hover:bg-muted">
-                      <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary-text"><Icon aria-hidden className="size-5" /></span>
                       <span className="min-w-0 flex-1">
                         <span className="block font-semibold text-foreground">{name}</span>
                         <span className="text-sm text-muted-foreground">{detail}</span>
                       </span>
-                      <ArrowRight aria-hidden className="size-5 shrink-0 text-muted-foreground" />
                     </Link>
                   </li>
                 ))}
@@ -86,20 +83,13 @@ export function CalculatorSearch() {
                 {shown.map((entry) => {
                   const row = (
                     <>
-                      <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary-text">
-                        <CalculatorIcon name={entry.icon} />
-                      </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[0.9375rem] font-semibold text-foreground">{entry.name}</span>
-                        <span className="label-instrument block truncate text-muted-foreground">
+                        <span className="block truncate text-sm text-muted-foreground">
                           {entry.norm}
                         </span>
                       </span>
-                      {entry.available ? (
-                        <ArrowRight aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-                      ) : (
-                        <Badge>Próximamente</Badge>
-                      )}
+                      {entry.available ? null : <Badge>Próximamente</Badge>}
                     </>
                   );
                   return (

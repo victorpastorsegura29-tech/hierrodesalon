@@ -248,7 +248,7 @@ export function BackupApp() {
       <IphoneStorageNotice always className="lg:col-span-2" />
 
       <Card className="p-4 sm:p-6">
-        <h2 className="text-xl font-bold text-foreground">En este dispositivo</h2>
+        <h2 className="section-title">En este dispositivo</h2>
         {work === null ? (
           <p className="mt-2 text-[0.9375rem] text-muted-foreground">Leyendo lo guardado…</p>
         ) : parts.length === 0 ? (
@@ -293,7 +293,7 @@ export function BackupApp() {
       </Card>
 
       <Card className="p-4 sm:p-6">
-        <h2 className="text-xl font-bold text-foreground">Cargar una copia</h2>
+        <h2 className="section-title">Cargar una copia</h2>
         <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">
           Se suma a lo que ya hay: no se borra nada. Si algo está en los dos sitios, se queda la versión más reciente.
         </p>
@@ -375,7 +375,7 @@ export function BackupApp() {
 
       {persist && persist !== "unsupported" ? (
         <Card className="p-4 sm:p-6 lg:col-span-2">
-          <h2 className="flex items-center gap-2 text-xl font-bold text-foreground">
+          <h2 className="flex items-center gap-2 section-title">
             <ShieldCheck aria-hidden className="size-6" />
             Que el navegador no lo borre
           </h2>

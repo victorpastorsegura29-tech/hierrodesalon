@@ -36,7 +36,7 @@ import { cn } from "@/lib/utils";
 
 const noSubscription = () => () => {};
 const shortDay = (iso: string) => iso.split("-").reverse().join("/");
-const chip = "inline-flex min-h-9 max-w-full items-center rounded-full border border-border px-3 text-sm font-medium text-foreground hover:bg-muted";
+const chip = "inline-flex min-h-9 max-w-full items-center rounded-tag border border-border px-3 text-sm font-medium text-foreground hover:bg-muted";
 const linkButton = cn(buttonVariants({ variant: "outline", size: "compact" }));
 
 export function ObrasApp() {
@@ -161,9 +161,8 @@ function ObraList({ fichas, agenda, today }: { fichas: ObraFicha[]; agenda: Agen
   return (
     <div>
       <header className="max-w-3xl">
-        <p className="label-instrument text-primary-text">Obras</p>
-        <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">Cada obra, con todo lo suyo</h1>
-        <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">
+        <h1 className="page-title">Tus obras</h1>
+        <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           El presupuesto, la memoria y el boletín, las actas, los partes y las citas de cada obra, y lo que falta para cerrarla. Se guarda en este dispositivo; no hace falta cuenta.
         </p>
       </header>
@@ -280,7 +279,7 @@ function NewObraForm({ agenda, onCancel }: { agenda: AgendaData; onCancel: () =>
 
   return (
     <Card className="mt-4 p-4 sm:p-5">
-      <h2 className="text-base font-bold text-foreground">Nueva obra</h2>
+      <h2 className="panel-title">Nueva obra</h2>
       <form
         className="mt-3 grid gap-4 sm:grid-cols-2"
         onSubmit={(event) => {
@@ -350,7 +349,7 @@ function Section({ icon: Icon, title, action, children }: { icon: typeof FileTex
   return (
     <Card className="p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-base font-bold text-foreground">
+        <h2 className="flex items-center gap-2 panel-title">
           <Icon aria-hidden className="size-4.5 text-muted-foreground" />
           {title}
         </h2>
@@ -376,8 +375,7 @@ function FichaView({ ficha, today, noticeMonths, paid }: { ficha: ObraFicha; tod
     <div>
       <BackLink />
       <header className="mt-3 max-w-3xl">
-        <p className="label-instrument text-primary-text">Obra</p>
-        <h1 className="mt-2 text-[1.75rem] leading-tight font-extrabold tracking-tight text-balance break-words text-foreground sm:text-4xl">{installation.address}</h1>
+        <h1 className="page-title">{installation.address}</h1>
         <p className="mt-2 text-[1.0625rem] leading-relaxed text-muted-foreground">
           {client.name} · {INSTALLATION_KINDS[installation.kind].label}
           {installation.powerKw !== null ? ` · ${formatNumber(installation.powerKw, 2)} kW` : ""}
@@ -411,7 +409,7 @@ function FichaView({ ficha, today, noticeMonths, paid }: { ficha: ObraFicha; tod
           </p>
         ) : (
           <Card className="border-[1.5px] border-foreground p-4 sm:p-5">
-            <h2 id="lo-que-falta" className="text-base font-bold text-foreground">
+            <h2 id="lo-que-falta" className="panel-title">
               {todo.length === 1 ? "Falta 1 cosa" : `Faltan ${todo.length} cosas`}
             </h2>
             <ul className="mt-2 divide-y divide-border">

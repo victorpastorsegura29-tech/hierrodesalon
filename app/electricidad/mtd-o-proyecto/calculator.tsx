@@ -76,7 +76,7 @@ export function DocRequirementCalculator() {
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] lg:gap-8">
       <Card className="grid gap-5 p-4 sm:p-6">
-        <h2 className="label-instrument text-muted-foreground">Datos</h2>
+        <h2 className="panel-title">Datos</h2>
         <SelectField label="Tipo de instalación" groups={kindGroups} value={kind} onChange={setKind} />
         <SegmentedField label="Actuación" options={workOptions} value={work} onChange={setWork} />
         <NumberField
@@ -118,13 +118,13 @@ export function DocRequirementCalculator() {
         <Card className="overflow-hidden">
           <div data-theme="dark" className="bg-display p-5 text-on-display lg:p-6">
             <p className="label-instrument text-on-display-muted">Documentación</p>
-            <p className="mt-2 text-[1.75rem] leading-tight font-extrabold">
+            <p className="mt-2 font-display text-[2.25rem] leading-none font-extrabold">
               {result ? (isProject ? "Proyecto" : "Memoria técnica de diseño") : "—"}
             </p>
             {result ? (
               <p
                 className={cn(
-                  "mt-3 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold",
+                  "mt-3 inline-flex rounded-tag px-2.5 py-1 text-xs font-semibold",
                   result.inspection.required ? "bg-warn-soft text-warn-text" : "bg-ok-soft text-ok-text",
                 )}
               >

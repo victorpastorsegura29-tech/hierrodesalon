@@ -93,7 +93,7 @@ const query = (page) => page.evaluate(() => window.location.search);
     const page = await context.newPage();
     watch(page);
     await page.goto(`${BASE}/obras`);
-    await page.getByRole("heading", { level: 1, name: "Cada obra, con todo lo suyo" }).waitFor();
+    await page.getByRole("heading", { level: 1, name: "Tus obras" }).waitFor();
     check("obras: sin nada, lo explica", await page.getByText("Aún no tienes obras").isVisible());
     await shot(page, "obras-vacia");
 

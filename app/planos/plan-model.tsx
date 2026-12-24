@@ -110,7 +110,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
     <Card id={id} className={cn("overflow-hidden", expanded && "fixed inset-0 z-[45] flex flex-col rounded-none border-0")} data-expanded={expanded}>
       {/* A pantalla completa en pantallas estrechas, la cabecera se queda en los botones para dejar sitio al modelo. */}
       <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-4 sm:px-6", expanded && "max-sm:py-2")}>
-        <h2 className={cn("label-instrument text-muted-foreground", expanded && "max-sm:sr-only")}>Modelo de la instalación</h2>
+        <h2 className={cn("panel-title", expanded && "max-sm:sr-only")}>Modelo de la instalación</h2>
         <div className="flex flex-wrap gap-2">
           {canUse3D ? (
             <>
@@ -272,7 +272,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
             )}
           >
             <div className="mb-2.5 flex items-start justify-between gap-3">
-              <h3 className="flex min-w-0 items-start gap-2 text-[0.9375rem] leading-snug font-semibold text-foreground">
+              <h3 className="flex min-w-0 items-start gap-2 text-lg leading-tight font-bold text-foreground">
                 {chosenCircuit ? (
                   <>
                     <span aria-hidden className="mt-1.5 size-2.5 shrink-0 rounded-full" style={{ backgroundColor: circuitColor(chosenCircuit.code) }} />

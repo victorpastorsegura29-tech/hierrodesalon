@@ -15,11 +15,10 @@ export default function AgendaPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 pt-8 pb-20 sm:px-6 lg:pt-12">
       <header className="max-w-3xl">
-        <p className="label-instrument text-primary-text">Agenda</p>
-        <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">
+        <h1 className="page-title">
           Clientes, citas e inspecciones
         </h1>
-        <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">
+        <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           Apunta cada obra con su fecha de certificado y la agenda te avisa de cuándo le toca la inspección del organismo de control, para que
           ofrezcas la revisión antes que nadie.
         </p>

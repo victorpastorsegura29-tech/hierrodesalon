@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { JsonLd } from "@/components/confianza/json-ld";
 import { NormSources } from "@/components/confianza/norm-sources";
 import { NormTag } from "@/components/confianza/norm-tag";
@@ -80,7 +80,7 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
       </nav>
 
       <header className="mt-2 max-w-3xl">
-        <h1 className="text-[clamp(2rem,4vw,3rem)] leading-[1.05] font-extrabold text-balance text-foreground">{guide.title}</h1>
+        <h1 className="page-title">{guide.title}</h1>
         <p className="mt-3 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">{guide.description}</p>
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
           <NormTag>{guide.norm}</NormTag>
@@ -103,7 +103,6 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
         ) : null}
         <Link href={guide.tool.href} className={cn(buttonVariants(), "mt-6 max-w-full py-2 text-center whitespace-normal")}>
           {guide.tool.label}
-          <ArrowRight aria-hidden className="size-4" />
         </Link>
       </header>
 
@@ -116,14 +115,13 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
         </p>
         <Link href={guide.tool.href} className={cn(buttonVariants({ variant: "outline" }), "mt-4 max-w-full py-2 text-center whitespace-normal")}>
           {guide.tool.label}
-          <ArrowRight aria-hidden className="size-4" />
         </Link>
         <p className="mt-4 text-sm text-muted-foreground">{DISCLAIMER}</p>
       </aside>
 
       {faqs.length > 0 ? (
         <section aria-labelledby="preguntas-guia" className="mt-12 lg:mt-16">
-          <h2 id="preguntas-guia" className="text-2xl font-extrabold text-foreground">
+          <h2 id="preguntas-guia" className="section-title">
             Preguntas frecuentes
           </h2>
           <FaqList items={faqs} className="mt-4" />
@@ -132,7 +130,7 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
 
       {related.length > 0 ? (
         <section aria-labelledby="otras-guias" className="mt-12 lg:mt-16">
-          <h2 id="otras-guias" className="text-xl font-extrabold text-foreground">
+          <h2 id="otras-guias" className="section-title">
             Más guías de {GUIDE_CATEGORY_NAMES[guide.category]}
           </h2>
           <GuideList items={related} className="mt-4" />
@@ -142,18 +140,17 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
   );
 }
 
-/** Lista de guías en tarjetas: titular y descripción. */
+/** Lista de guías: la pregunta y de qué va la respuesta, separadas por una línea. */
 export function GuideList({ items, className }: { items: GuideEntry[]; className?: string }) {
   return (
-    <ul className={cn("grid gap-3 sm:grid-cols-2 lg:grid-cols-3", className)}>
+    <ul className={cn("grid border-t border-border md:grid-cols-2 md:gap-x-10", className)}>
       {items.map((item) => (
-        <li key={item.slug}>
-          <Link
-            href={guidePath(item)}
-            className="flex h-full flex-col rounded-card border border-border bg-card p-5 transition-colors duration-[120ms] hover:border-foreground/40 hover:bg-muted"
-          >
-            <span className="text-[1.0625rem] leading-snug font-semibold text-foreground">{item.title}</span>
-            <span className="mt-2 line-clamp-3 text-sm leading-relaxed text-muted-foreground">{item.description}</span>
+        <li key={item.slug} className="border-b border-border">
+          <Link href={guidePath(item)} className="group block h-full py-4 active:bg-muted">
+            <span className="block text-[1.125rem] leading-snug font-bold text-balance text-foreground underline decoration-transparent underline-offset-4 transition-colors duration-150 group-hover:decoration-current">
+              {item.title}
+            </span>
+            <span className="mt-1 block text-[0.9375rem] leading-relaxed text-pretty text-muted-foreground">{item.description}</span>
           </Link>
         </li>
       ))}

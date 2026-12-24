@@ -55,7 +55,7 @@ export function BlockLibrary() {
   return (
     <div className="flex flex-col gap-6">
       <Card className="p-5 sm:p-6">
-        <h2 className="label-instrument mb-4 text-muted-foreground">Descargar</h2>
+        <h2 className="panel-title mb-4">Descargar</h2>
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <SegmentedField label="Unidades de tus planos" options={UNIT_OPTIONS} value={unit} onChange={setUnit} className="sm:max-w-md sm:flex-1" />
           <Button onClick={() => downloadText(libraryFileName(unit), libraryDxfBytes(unit), "application/dxf")}>
@@ -72,7 +72,7 @@ export function BlockLibrary() {
 
       {GROUPS.map((group) => (
         <section key={group} aria-labelledby={`grupo-${group}`}>
-          <h2 id={`grupo-${group}`} className="label-instrument mb-3 text-muted-foreground">
+          <h2 id={`grupo-${group}`} className="panel-title mb-3">
             {LIBRARY_GROUP_NAMES[group]}
           </h2>
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

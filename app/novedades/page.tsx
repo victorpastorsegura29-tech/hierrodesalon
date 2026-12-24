@@ -18,14 +18,14 @@ function longDate(isoDate: string): string {
 export default function NovedadesPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
-      <PageHeader eyebrow="Novedades" title="Lo nuevo de InstalaCalc" intro="Lo que vamos publicando, lo más reciente primero." />
+      <PageHeader title="Lo nuevo de InstalaCalc" intro="Lo que vamos publicando, lo más reciente primero." />
       <ol className="mt-10 grid gap-8">
         {releaseNotes.map((note) => (
           <li key={`${note.date}-${note.title}`} className="border-t border-border pt-6">
             <p className="label-instrument text-muted-foreground">
               <time dateTime={note.date}>{longDate(note.date)}</time>
             </p>
-            <h2 className="mt-1.5 text-xl font-bold text-foreground">
+            <h2 className="mt-1.5 section-title">
               {note.href ? (
                 <Link href={note.href} className="underline-offset-4 hover:underline">
                   {note.title}

@@ -56,7 +56,7 @@ export function CalculatorWorkspace({ figure, form, result, notice, detail, deta
           {figure}
           <Card className="p-4 sm:p-6">
             <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-x-2">
-              <h2 className="label-instrument text-muted-foreground">{source === "Ejemplo" ? "Datos de ejemplo" : "Datos"}</h2>
+              <h2 className="panel-title">{source === "Ejemplo" ? "Datos de ejemplo" : "Datos"}</h2>
               {source === "Ejemplo" && (
                 <button type="button" onClick={useMyData} className="min-h-11 text-sm font-semibold text-primary-text underline underline-offset-4">
                   Usar mis datos
@@ -69,7 +69,7 @@ export function CalculatorWorkspace({ figure, form, result, notice, detail, deta
           </Card>
           {detail ? (
             <Card {...{ [DETAIL_ATTRIBUTE]: detailTitle }} className="overflow-hidden p-4 sm:p-6">
-              <h2 className="label-instrument mb-4 text-muted-foreground">{detailTitle}</h2>
+              <h2 className="panel-title mb-4">{detailTitle}</h2>
               {detail}
             </Card>
           ) : null}

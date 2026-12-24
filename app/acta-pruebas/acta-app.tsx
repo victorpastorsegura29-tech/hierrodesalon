@@ -291,7 +291,7 @@ function ActaEditor() {
         </div>
 
         <Card className="grid gap-5 p-4 sm:p-6">
-          <h2 className="label-instrument text-muted-foreground">Obra</h2>
+          <h2 className="panel-title">Obra</h2>
           {sites.length > 0 ? (
             <label className="grid grid-cols-[minmax(0,1fr)] gap-1.5 text-[0.9375rem] font-medium text-foreground">
               Instalación de la agenda
@@ -340,7 +340,7 @@ function ActaEditor() {
         </Card>
 
         <Card className="grid gap-5 p-4 sm:p-6">
-          <h2 className="label-instrument text-muted-foreground">Aislamiento y continuidad</h2>
+          <h2 className="panel-title">Aislamiento y continuidad</h2>
           <SegmentedField
             label="Tensión nominal de la instalación"
             options={insulationOptions}
@@ -402,7 +402,7 @@ function ActaEditor() {
         </Card>
 
         <Card className="grid gap-5 p-4 sm:p-6">
-          <h2 className="label-instrument text-muted-foreground">Puesta a tierra</h2>
+          <h2 className="panel-title">Puesta a tierra</h2>
           <MeasureField
             key={k("tierra")}
             label="Resistencia de tierra"
@@ -427,7 +427,7 @@ function ActaEditor() {
         </Card>
 
         <Card className="grid gap-5 p-4 sm:p-6">
-          <h2 className="label-instrument text-muted-foreground">Diferenciales</h2>
+          <h2 className="panel-title">Diferenciales</h2>
           <ul className="grid gap-4">
             {report.rcds.map((rcd, index) => (
               <li key={rcd.id} className="grid gap-3 rounded-control border border-border p-3 sm:p-4">
@@ -511,7 +511,7 @@ function ActaEditor() {
         </Card>
 
         <Card className="grid gap-4 p-4 sm:p-6">
-          <h2 className="label-instrument text-muted-foreground">Fotos</h2>
+          <h2 className="panel-title">Fotos</h2>
           <PhotoField key={report.id} owner="acta" ownerId={report.id} photos={report.photos} onChange={(recipe) => change((draft) => void (draft.photos = recipe(draft.photos)))} />
         </Card>
 
@@ -525,7 +525,7 @@ function ActaEditor() {
         <Card className="overflow-hidden">
           <div data-theme="dark" className="bg-display p-5 text-on-display">
             <p className="label-instrument text-on-display-muted">Resultado del acta</p>
-            <p className="mt-2 text-3xl font-extrabold">{STATUS_LABEL[evaluation.status]}</p>
+            <p className="font-display mt-2 text-[2.5rem] leading-none font-extrabold">{STATUS_LABEL[evaluation.status]}</p>
             <p className="mt-1 text-sm text-on-display-muted">
               {failing.length > 0
                 ? `${failing.length} ${failing.length === 1 ? "prueba no cumple" : "pruebas no cumplen"}`
@@ -541,7 +541,7 @@ function ActaEditor() {
                   <span className="block font-medium text-foreground">{check.subject}</span>
                   <span className="block text-muted-foreground">{check.message}</span>
                 </span>
-                <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold", STATUS_CLASS[check.status])}>
+                <span className={cn("shrink-0 rounded-tag px-2 py-0.5 text-xs font-semibold", STATUS_CLASS[check.status])}>
                   {STATUS_LABEL[check.status]}
                 </span>
               </li>

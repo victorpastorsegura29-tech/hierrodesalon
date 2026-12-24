@@ -13,11 +13,10 @@ export default function SavedPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 pt-8 pb-20 sm:px-6 lg:pt-12">
       <header className="max-w-3xl">
-        <p className="label-instrument text-primary-text">Guardados</p>
-        <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">
+        <h1 className="page-title">
           Tus últimos cálculos
         </h1>
-        <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">
+        <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           Se guardan solos en este dispositivo, sin cuenta y sin enviarse a ningún sitio. Guarda los{" "}
           30 últimos; los que fijes no se borran.
         </p>

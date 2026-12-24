@@ -949,7 +949,7 @@ function Editor({ assetBase }: { assetBase: string }) {
                 Expediente incompleto · {missingText}
               </button>
             )}
-            <h3 className="mb-2 text-sm font-semibold">Comprobaciones técnicas</h3>
+            <h3 className="mb-2 text-lg leading-tight font-bold">Comprobaciones técnicas</h3>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               {showTechnicalStatus && <StatusLight status={technicalStatus} />}
               <p className="min-w-0 flex-1 text-sm leading-snug text-muted-foreground">

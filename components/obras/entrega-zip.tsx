@@ -231,7 +231,7 @@ function ZipPanel({ ficha, items, paid, onClose }: { ficha: ObraFicha; items: De
 
   return (
     <Card className="mt-3 p-4 sm:p-5">
-      <h2 className="text-base font-bold text-foreground">Todo lo de la obra en un archivo</h2>
+      <h2 className="panel-title">Todo lo de la obra en un archivo</h2>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">Cada documento va en su PDF, con las fotos dentro. Tus costes y tu margen no salen. Se prepara en tu dispositivo.</p>
       <fieldset disabled={busy} className="mt-2">
         <legend className="sr-only">Qué va en el ZIP</legend>

@@ -27,11 +27,10 @@ export default function InstalarPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
       <header>
-        <p className="label-instrument text-primary-text">App</p>
-        <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-5xl">
+        <h1 className="page-title">
           Llévala en el móvil, también sin cobertura
         </h1>
-        <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">
+        <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           Instálala una vez con conexión y úsala donde no llega la señal.
         </p>
       </header>

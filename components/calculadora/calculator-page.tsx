@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { NormSources } from "@/components/confianza/norm-sources";
 import { NormTag } from "@/components/confianza/norm-tag";
 import { ToolStructuredData, type Breadcrumb } from "@/components/confianza/tool-structured-data";
-import { CalculatorCard, calculatorTransitionName } from "@/components/inicio/calculator-card";
+import { CalculatorList, calculatorTransitionName } from "@/components/inicio/calculator-list";
 import { GuideList } from "@/components/guias/guide-page";
 import { FaqList } from "@/components/inicio/faq-list";
 import { NextSteps, type NextStep } from "@/components/inicio/next-steps";
@@ -53,10 +53,10 @@ export function CalculatorPage({
   related = [],
   path,
   nextSteps = [],
-  compactOnMobile = false,
+  compactOnMobile = true,
 }: CalculatorPageProps) {
-  // La calculadora de esta página en el catálogo: su icono y su título vienen
-  // viajando desde la tarjeta en la que se pulsó.
+  // La calculadora de esta página en el catálogo: su título viene
+  // viajando desde la lista en la que se pulsó.
   const entry = path ? calculators.find((candidate) => calculatorPath(candidate) === path) : undefined;
   // Guías que llevan a esta calculadora (respuestas a dudas concretas).
   const guides = path ? guidesForTool(path) : [];
@@ -95,8 +95,8 @@ export function CalculatorPage({
       </nav>
 
       <header className={cn("mt-2 mb-6 max-w-3xl lg:mb-8", compactOnMobile && "max-sm:mt-0 max-sm:mb-4")}>
-        <ViewTransition name={entry ? calculatorTransitionName(entry, "title") : undefined} share="calc-morph" default="none">
-          <h1 className={cn("w-fit text-[clamp(2.375rem,5vw,3.75rem)] leading-[0.95] font-extrabold text-balance text-foreground", compactOnMobile && "max-sm:text-[2rem]")}>
+        <ViewTransition name={entry ? calculatorTransitionName(entry) : undefined} share="calc-morph" default="none">
+          <h1 className={cn("page-title w-fit", compactOnMobile && "max-sm:text-[2rem]")}>
             {title}
           </h1>
         </ViewTransition>
@@ -111,7 +111,7 @@ export function CalculatorPage({
 
       {faqs.length > 0 ? (
         <section aria-labelledby="preguntas-calculadora" className="mt-12 lg:mt-16">
-          <h2 id="preguntas-calculadora" className="text-2xl font-extrabold text-foreground">
+          <h2 id="preguntas-calculadora" className="section-title">
             Preguntas frecuentes
           </h2>
           <FaqList items={faqs} className="mt-4" />
@@ -122,7 +122,7 @@ export function CalculatorPage({
 
       {guides.length > 0 ? (
         <section aria-labelledby="guias-calculadora" className="mt-12 lg:mt-16">
-          <h2 id="guias-calculadora" className="text-xl font-extrabold text-foreground">
+          <h2 id="guias-calculadora" className="section-title">
             Guías con casos resueltos
           </h2>
           <GuideList items={guides} className="mt-4" />
@@ -131,16 +131,10 @@ export function CalculatorPage({
 
       {related.length > 0 ? (
         <section aria-labelledby="relacionadas" className="mt-12 lg:mt-16">
-          <h2 id="relacionadas" className="text-xl font-extrabold text-foreground">
+          <h2 id="relacionadas" className="section-title">
             Calculadoras relacionadas
           </h2>
-          <ul className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
-            {related.map((entry) => (
-              <li key={entry.slug}>
-                <CalculatorCard entry={entry} />
-              </li>
-            ))}
-          </ul>
+          <CalculatorList entries={related} className="mt-5" />
         </section>
       ) : null}
     </div>

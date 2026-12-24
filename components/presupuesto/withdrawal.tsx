@@ -163,7 +163,7 @@ export function WithdrawalNotice({ days, trader }: { days: WithdrawalDays; trade
     <div className="rounded-control border border-border p-4" data-withdrawal-notice>
       {withdrawalNotice(days, trader).map((block, index) => (
         <div key={block.title} className={index > 0 ? "mt-4" : undefined}>
-          <h3 className="text-[0.9375rem] font-semibold">{block.title}</h3>
+          <h3 className="text-lg leading-tight font-bold">{block.title}</h3>
           {block.paragraphs.map((paragraph) => (
             <p key={paragraph} className="mt-2 text-sm leading-relaxed break-words">
               {paragraph}

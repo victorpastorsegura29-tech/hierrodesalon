@@ -49,7 +49,7 @@ export function AccountLink({ className }: { className?: string }) {
     >
       <span
         className={cn(
-          "flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-full border text-sm font-medium whitespace-nowrap transition-colors group-active:scale-[0.97]",
+          "flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-control border text-sm font-medium whitespace-nowrap transition-colors group-active:scale-[0.97]",
           "min-[385px]:px-3 lg:px-0 xl:px-3",
           active || signedIn
             ? "border-foreground bg-foreground text-background"

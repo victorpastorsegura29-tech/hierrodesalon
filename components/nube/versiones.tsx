@@ -89,7 +89,7 @@ export function Versiones<T>({ documentId, description, value, parse, restore }:
       <dialog ref={dialog} aria-label="Historial de versiones" onCancel={event => { if (busy) event.preventDefault(); }}
         className="m-auto max-h-[85dvh] w-[min(30rem,94vw)] overflow-y-auto rounded-card border border-border bg-card p-4 text-foreground shadow-raised backdrop:bg-black/50">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-lg font-bold">Historial de versiones</h2>
+          <h2 className="panel-title">Historial de versiones</h2>
           <button type="button" className="grid size-11 shrink-0 place-items-center" aria-label="Cerrar historial" disabled={busy} onClick={() => dialog.current?.close()}><X aria-hidden /></button>
         </div>
         <p className="mb-4 text-sm text-muted-foreground">{description} Las versiones se guardan en este navegador y van en la copia de seguridad (página «Copia»). No se suben a tu cuenta.</p>

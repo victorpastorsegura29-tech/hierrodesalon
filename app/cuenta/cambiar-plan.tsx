@@ -50,7 +50,7 @@ export function UpgradeCard({ autoStart, onChanged }: { autoStart: boolean; onCh
 
   return (
     <section ref={section} id="cambiar-plan" aria-labelledby="cambiar-plan-titulo" className="scroll-mt-24 rounded-card border border-border bg-card p-5 sm:p-7">
-      <h2 id="cambiar-plan-titulo" className="text-xl font-extrabold tracking-[-0.02em] text-foreground">
+      <h2 id="cambiar-plan-titulo" className="section-title">
         Pasar a Pro con planos
       </h2>
       <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">

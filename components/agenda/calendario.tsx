@@ -119,7 +119,7 @@ export function CalendarView({ today, month, onMonthChange, selected, onSelect, 
 
       <section aria-labelledby="dia-elegido">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="dia-elegido" className="text-lg font-bold text-foreground first-letter:uppercase">
+          <h2 id="dia-elegido" className="panel-title first-letter:uppercase">
             {dayLabel(selected)}
           </h2>
           <Button size="compact" variant="outline" onClick={() => onNewAppointment(selected)}>

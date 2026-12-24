@@ -112,7 +112,7 @@ export function AdminPanel({
 
   return (
     <section className="rounded-card border-2 border-foreground bg-card p-5 sm:p-7">
-      <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-[-0.02em] text-foreground">
+      <h2 className="flex items-center gap-2 section-title">
         <ShieldCheck aria-hidden className="size-5" />
         Administración
       </h2>
@@ -121,7 +121,7 @@ export function AdminPanel({
       </p>
 
       <form onSubmit={grant} className="mt-5 grid gap-4" noValidate>
-        <h3 className="text-base font-bold text-foreground">Dar un plan gratis</h3>
+        <h3 className="text-xl leading-tight font-bold text-foreground">Dar un plan gratis</h3>
         <div>
           <label htmlFor={ids.email} className={LABEL}>
             Correo de la cuenta
@@ -174,7 +174,7 @@ export function AdminPanel({
       </form>
 
       <form onSubmit={addAdmin} className="mt-8 grid gap-4 border-t border-border pt-6" noValidate>
-        <h3 className="text-base font-bold text-foreground">Administradores</h3>
+        <h3 className="text-xl leading-tight font-bold text-foreground">Administradores</h3>
         {admins.length > 0 ? (
           <ul className="grid gap-1 text-[0.9375rem] text-foreground">
             {admins.map((admin) => (

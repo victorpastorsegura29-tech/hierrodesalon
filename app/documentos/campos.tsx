@@ -234,7 +234,7 @@ export function ChoiceInput<T extends string>({ label, value, onChange, options,
       <span id={id} className={LABEL}>
         {label}
       </span>
-      <div role="radiogroup" aria-labelledby={id} className="flex h-11 gap-1 rounded-control border-[1.5px] border-input bg-muted p-1">
+      <div role="radiogroup" aria-labelledby={id} className="flex h-[3.25rem] rounded-control border-[1.5px] border-input bg-card p-[3px]">
         {options.map((option) => (
           <button
             key={option.value}
@@ -243,8 +243,8 @@ export function ChoiceInput<T extends string>({ label, value, onChange, options,
             aria-checked={option.value === value}
             onClick={() => onChange(option.value)}
             className={cn(
-              "min-w-0 flex-1 truncate rounded-thumb px-2 text-sm font-semibold transition-colors duration-150",
-              option.value === value ? "bg-card text-foreground shadow-card" : "text-muted-foreground hover:text-foreground",
+              "min-w-0 flex-1 truncate rounded-thumb border-2 px-2 text-sm font-medium transition-colors duration-150",
+              option.value === value ? "border-primary bg-primary-soft font-bold text-foreground" : "border-transparent text-foreground hover:bg-muted",
             )}
           >
             {option.label}
@@ -335,12 +335,12 @@ export function FormSection({ id, step, title, summary, status, open, onToggle, 
           onClick={onToggle}
           className="flex min-h-14 w-full items-center gap-3 rounded-card px-4 py-3 text-left sm:px-5"
         >
-          <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft font-mono text-sm font-semibold text-primary-text">
+          <span aria-hidden className="font-display w-5 shrink-0 text-center text-2xl leading-none font-extrabold text-primary-text">
             {step}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-base leading-tight font-semibold text-foreground">{title}</span>
-            {summary && !open ? <span className="mt-0.5 block truncate text-sm text-muted-foreground">{summary}</span> : null}
+            <span className="font-display block text-[1.3125rem] leading-tight font-extrabold text-foreground">{title}</span>
+            {summary && !open ? <span className="mt-0.5 block truncate font-sans text-sm tracking-normal text-muted-foreground">{summary}</span> : null}
           </span>
           {status && status !== "informativo" ? <StatusDot status={status} /> : null}
           <ChevronDown aria-hidden className={cn("size-5 shrink-0 text-muted-foreground transition-transform duration-200", open && "rotate-180")} />

@@ -123,7 +123,7 @@ export function NumberField({
                   className={cn(
                     // El botón mide 40 px, pero su zona de toque ocupa toda la altura del campo
                     "relative min-w-11 rounded-[4px] px-2 font-mono text-sm font-semibold transition-colors duration-150 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']",
-                    option === unit ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                    option === unit ? "bg-primary-soft font-bold text-foreground ring-2 ring-primary ring-inset" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {option}

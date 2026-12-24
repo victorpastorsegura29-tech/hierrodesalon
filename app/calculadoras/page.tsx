@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Check } from "lucide-react";
-import { CalculatorGrid } from "@/components/inicio/calculator-grid";
+import { CalculatorList } from "@/components/inicio/calculator-list";
 import { CalculatorSearch } from "@/components/inicio/calculator-search";
 import { CategoryChooser } from "@/components/inicio/category-chooser";
 import { HeroDemo } from "@/components/inicio/hero-demo";
 import { PageHeader } from "@/components/inicio/page-header";
-import { Reveal } from "@/components/ui/reveal";
+import { buttonVariants } from "@/components/ui/button";
+import { calculatorsByCategory, categories } from "@/lib/calculadoras";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
   title: "Calculadoras REBT e ICT gratis",
@@ -15,62 +16,55 @@ export const metadata: Metadata = {
   alternates: { canonical: "/calculadoras" },
 };
 
-const promises = [
-  "Gratis y sin registro, también sin cobertura si instalas la app",
-  "La norma y el artículo a la vista en cada resultado",
-  "Paso a paso con la fórmula y los valores sustituidos",
-];
-
 /**
  * El buscador permite llegar rápido a una herramienta de uso habitual.
- * Después están las categorías, una demostración y la lista completa.
+ * Después están las categorías, la lista completa y una demostración.
  */
 export default function CalculadorasPage() {
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
+    <div className="mx-auto max-w-6xl px-4 pt-8 pb-20 sm:px-6 lg:pt-12">
       <PageHeader
         title="Calculadoras de electricidad y telecomunicaciones"
-        intro="Busca lo que necesitas o elige una categoría. Los cálculos incluyen la norma y el resultado paso a paso."
+        intro="Busca lo que necesitas o elige una categoría. Cada resultado enseña la norma que aplica y las cuentas, paso a paso."
       />
 
       <div className="mt-6 max-w-2xl">
         <CalculatorSearch />
       </div>
-      <div className="mt-8 sm:mt-10">
+      <div className="mt-4 max-w-2xl">
         <CategoryChooser />
       </div>
 
-      <h2 className="mt-14 text-xl font-extrabold tracking-[-0.02em] text-foreground sm:mt-16">Cómo funcionan las calculadoras</h2>
-      <div className="mt-4 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12">
-        <Reveal className="lg:pt-2">
-          <ul className="grid gap-3">
-            {promises.map((item) => (
-              <li key={item} className="flex items-start gap-3 text-base leading-snug text-foreground">
-                <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-tag border border-input bg-card">
-                  <Check aria-hidden className="size-3.5 text-foreground" strokeWidth={2.5} />
-                </span>
-                {item}
-              </li>
-            ))}
-          </ul>
-        </Reveal>
-        <Reveal delay={120} className="mx-auto w-full max-w-md lg:max-w-none">
-          <HeroDemo />
-          <Link
-            href="/electricidad/caida-de-tension"
-            className="group mt-3 inline-flex min-h-12 items-center gap-1.5 text-[0.9375rem] font-semibold text-primary-text"
-          >
-            Probar esta calculadora
-            <ArrowRight aria-hidden className="size-4 transition-transform duration-200 ease-out group-hover:translate-x-1" />
-          </Link>
-        </Reveal>
+      <div id="lista" className="mt-12 grid scroll-mt-24 gap-12 lg:mt-16 lg:gap-16">
+        {(["electricidad", "ict"] as const).map((category) => (
+          <section key={category} aria-labelledby={`lista-${category}`}>
+            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+              <h2 id={`lista-${category}`} className="section-title">
+                {categories[category].name}
+              </h2>
+              <p className="text-sm font-medium text-muted-foreground">{categories[category].norm}</p>
+            </div>
+            <CalculatorList entries={calculatorsByCategory(category)} className="mt-5" />
+          </section>
+        ))}
       </div>
 
-      <h2 className="mt-14 text-xl font-extrabold tracking-[-0.02em] text-foreground sm:mt-16">Todas las calculadoras</h2>
-      <div id="lista" className="mt-6 grid scroll-mt-24 gap-12">
-        <CalculatorGrid category="electricidad" withHeading />
-        <CalculatorGrid category="ict" withHeading />
-      </div>
+      <section aria-labelledby="ejemplo" className="mt-16 grid items-center gap-8 lg:mt-24 lg:grid-cols-2 lg:gap-14">
+        <div>
+          <h2 id="ejemplo" className="section-title">Metes los datos y ves si cumple</h2>
+          <p className="mt-3 max-w-prose text-lg leading-relaxed text-pretty text-muted-foreground">
+            El resultado sale mientras escribes, comparado con el límite del reglamento y con el artículo del que sale. Debajo tienes la fórmula
+            con tus valores puestos, por si te la piden.
+          </p>
+          <p className="mt-3 max-w-prose text-lg leading-relaxed text-pretty text-muted-foreground">
+            Son gratis y sin registro. Si instalas la app, funcionan también sin cobertura.
+          </p>
+          <Link href="/electricidad/caida-de-tension" className={cn(buttonVariants({ variant: "outline" }), "mt-6")}>
+            Probar esta calculadora
+          </Link>
+        </div>
+        <HeroDemo className="mx-auto w-full max-w-md lg:max-w-none" />
+      </section>
     </div>
   );
 }

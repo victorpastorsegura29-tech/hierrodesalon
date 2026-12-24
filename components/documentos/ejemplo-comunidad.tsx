@@ -67,7 +67,7 @@ export function RegionExample({ initialRegion = "valencia", className }: RegionE
                 setDoc(item.id);
                 setIndex(0);
               }}
-              className={cn("rounded-[6px] px-4 text-sm font-semibold", doc === item.id ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}
+              className={cn("rounded-thumb border-2 px-4 text-sm font-medium", doc === item.id ? "border-primary bg-primary-soft font-bold text-foreground" : "border-transparent text-foreground hover:bg-muted")}
             >
               {item.label}
             </button>

@@ -251,22 +251,6 @@
 /* Animaciones (solo transform y opacity)                              */
 /* ------------------------------------------------------------------ */
 
-/* Aparición al hacer scroll. Solo se oculta si hay JavaScript (data-js lo
-   pone el script de tema), para que sin él todo el contenido se vea. */
-html[data-js] .reveal {
-  opacity: 0;
-  transform: translateY(14px);
-  transition:
-    opacity 420ms var(--ease-out),
-    transform 420ms var(--ease-out);
-  transition-delay: var(--reveal-delay, 0ms);
-}
-
-html[data-js] .reveal.is-visible {
-  opacity: 1;
-  transform: none;
-}
-
 /* Logo: el contacto del esquema. La cuchilla está abierta 40° y baja al
    pasar el ratón, al pulsar o al llegar con el teclado; al cerrar, el punto
    de contacto late y suelta un anillo. Al salir vuelve a abrir con rebote. */
@@ -529,7 +513,7 @@ html[data-theme-switching] .site-header {
   }
 }
 
-/* De la tarjeta a la página: el icono y el título viajan en 340 ms */
+/* De la lista a la página: el título viaja en 340 ms */
 ::view-transition-group(.calc-morph) {
   animation-duration: 340ms;
   animation-timing-function: var(--ease-io);
@@ -582,11 +566,6 @@ html[data-theme-switching] .site-header {
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     transition-delay: 0ms !important;
-  }
-
-  html[data-js] .reveal {
-    opacity: 1;
-    transform: none;
   }
 
   ::view-transition-group(*),
@@ -660,10 +639,35 @@ html[data-theme-switching] .site-header {
   opacity: 0.5;
 }
 
-/* Titular fuera de un h1-h3 (el nombre de la web, una cifra grande) */
-@utility text-display {
+/* Título de página. En las herramientas baja un punto en el móvil para que lo
+   que se rellena quede a la vista (calculator-page.tsx) */
+@utility page-title {
+  font-size: clamp(2.375rem, 5vw, 3.75rem);
+  line-height: 0.95;
+  font-weight: 800;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  color: var(--foreground);
+}
+
+/* Título de apartado dentro de una página. La condensada necesita más
+   cuerpo que una letra normal para leerse igual de grande. */
+@utility section-title {
+  font-size: clamp(1.625rem, 3vw, 2.125rem);
+  line-height: 1.05;
+  font-weight: 800;
+  text-wrap: balance;
+  color: var(--foreground);
+}
+
+/* Título de un bloque de datos o de un panel de herramienta */
+@utility panel-title {
   font-family: var(--font-display);
+  font-size: 1.4375rem;
+  line-height: 1.1;
+  font-weight: 800;
   letter-spacing: -0.005em;
+  color: var(--foreground);
 }
 
 /* Frase marcada en azul dentro de un titular. El texto va siempre en
@@ -717,9 +721,10 @@ html[data-theme-switching] .site-header {
 .prose-calc h2 {
   margin-top: 2.5rem;
   margin-bottom: 0.75rem;
-  font-size: 1.5rem;
+  font-size: 1.75rem;
   font-weight: 800;
-  line-height: 1.2;
+  line-height: 1.1;
+  text-wrap: balance;
 }
 
 .prose-calc h2:first-child {
@@ -729,9 +734,9 @@ html[data-theme-switching] .site-header {
 .prose-calc h3 {
   margin-top: 1.75rem;
   margin-bottom: 0.5rem;
-  font-size: 1.125rem;
+  font-size: 1.375rem;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.2;
 }
 
 .prose-calc p,

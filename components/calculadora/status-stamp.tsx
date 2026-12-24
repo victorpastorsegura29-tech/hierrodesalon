@@ -48,7 +48,7 @@ export function StatusStamp({ status, landing = false, className }: StatusStampP
   return (
     <span
       className={cn(
-        "stamp inline-flex items-center gap-[7px] rounded-tag border-2 py-1.5 pr-2.5 pl-[9px] text-display text-lg leading-none font-extrabold whitespace-nowrap",
+        "stamp inline-flex items-center gap-[7px] rounded-tag border-2 py-1.5 pr-2.5 pl-[9px] font-display text-lg leading-none font-extrabold whitespace-nowrap",
         meta ? cn("border-current", meta.textClass) : "border-dashed border-on-display-muted/60 text-on-display-muted",
         landing && status && "stamp-land",
         landing && status === "no-cumple" && "stamp-shake",

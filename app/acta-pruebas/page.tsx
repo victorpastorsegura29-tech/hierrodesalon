@@ -25,10 +25,10 @@ export default function ActaPage() {
     <div className="mx-auto max-w-6xl px-4 pt-8 pb-20 sm:px-6 lg:pt-12">
       <ToolStructuredData name="Acta de pruebas de la instalación eléctrica" description={description} path={path} breadcrumbs={[{ href: "/", label: "Inicio" }, { href: "/en-la-obra", label: "En la obra" }, { label: "Acta de pruebas" }]} />
       <header className="max-w-3xl">
-        <h1 className="text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">
+        <h1 className="page-title">
           Acta de pruebas de la instalación, en la obra
         </h1>
-        <p className="mt-3 text-lg leading-relaxed text-pretty text-muted-foreground">
+        <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           Aislamiento, continuidad del conductor de protección, tierra y diferenciales. Cada medida se compara con la norma al
           escribirla y luego pasa sola al certificado y a la memoria.
         </p>

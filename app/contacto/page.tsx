@@ -38,7 +38,7 @@ const topics = [
 export default function ContactoPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 pt-10 pb-20 sm:px-6 lg:pt-14">
-      <PageHeader eyebrow="Contacto" title="Escríbenos" intro="Para dudas, fallos, tu cuenta o ideas, escríbenos un correo." />
+      <PageHeader title="Escríbenos" intro="Para dudas, fallos, tu cuenta o ideas, escríbenos un correo." />
 
       {owner.contactEmail ? (
         <p className="mt-8 rounded-card border border-border bg-card p-5 text-lg shadow-card">

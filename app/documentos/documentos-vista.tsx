@@ -267,8 +267,8 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
               aria-controls="panel-documento"
               onClick={() => setTab(candidate.id)}
               className={cn(
-                "min-h-11 shrink-0 rounded-control px-2 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors duration-150 sm:px-3 sm:text-sm",
-                candidate.id === active.id ? "bg-primary-soft text-primary-text" : "text-muted-foreground hover:text-foreground",
+                "min-h-11 shrink-0 rounded-thumb border-2 px-2 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors duration-150 sm:px-3 sm:text-sm",
+                candidate.id === active.id ? "border-primary bg-primary-soft font-bold text-foreground" : "border-transparent text-foreground hover:bg-muted",
               )}
             >
               {candidate.label}
@@ -355,7 +355,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
         ) : null}
         {pending ? (
           <div role="group" aria-labelledby="confirmar-obra" className="mb-3 rounded-control border-[1.5px] border-foreground bg-card p-3.5">
-            <h3 id="confirmar-obra" ref={confirmRef} tabIndex={-1} className="text-base font-bold text-foreground outline-none">
+            <h3 id="confirmar-obra" ref={confirmRef} tabIndex={-1} className="text-xl leading-tight font-bold text-foreground outline-none">
               Comprueba la obra antes de {pending.which === "share" ? "enviarla" : "descargarla"}
             </h3>
             <p className="mt-1 text-sm leading-relaxed text-foreground">{costText(pending)}</p>
@@ -412,7 +412,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
         ) : null}
         {/* Mientras se confirma, los botones de la pregunta son los únicos */}
         <div className={cn("flex flex-wrap gap-2", pending && "hidden")}>
-          <Button variant="accent" size="compact" loading={busy === "all"} disabled={busy !== null} onClick={() => start(fullRequest)} className={cn("flex-1", canShare && "basis-full")}>
+          <Button variant="accent" size="compact" loading={busy === "all"} disabled={busy !== null} onClick={() => start(fullRequest)} className={cn("flex-1 max-sm:basis-full", canShare && "basis-full")}>
             <Download aria-hidden />
             Memoria completa (PDF)
           </Button>

@@ -79,7 +79,7 @@ interface Hanging {
 const SHOWN = 4;
 
 function HangingRow({ title, items, tool, projectId, newLabel }: { title: string; items: Hanging[]; tool: string; projectId: string; newLabel: string }) {
-  const chip = "inline-flex min-h-8 items-center rounded-full border border-border px-3 text-xs font-medium text-foreground hover:bg-muted";
+  const chip = "inline-flex min-h-8 items-center rounded-tag border border-border px-3 text-xs font-medium text-foreground hover:bg-muted";
   return (
     <div className="grid gap-1.5 sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:items-baseline">
       <dt className="text-xs font-semibold text-muted-foreground">
@@ -248,7 +248,7 @@ function ProjectList() {
               <li key={project.id} className="rounded-card border border-border bg-card p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
                   <div className="min-w-0 flex-1 basis-60">
-                    <h2 className="text-[1.0625rem] leading-snug font-bold break-words text-foreground">{project.name}</h2>
+                    <h2 className="panel-title break-words">{project.name}</h2>
                     {project.client || project.address ? (
                       <p className="mt-0.5 text-sm leading-snug break-words text-muted-foreground">{[project.client, project.address].filter(Boolean).join(" · ")}</p>
                     ) : null}

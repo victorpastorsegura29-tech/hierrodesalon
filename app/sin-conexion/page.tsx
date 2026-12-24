@@ -14,7 +14,7 @@ export default function SinConexionPage() {
   return (
     <div className="mx-auto max-w-2xl px-4 py-16 sm:px-6">
       <ConnectionMark />
-      <h1 className="mt-5 text-3xl font-extrabold tracking-tight text-foreground">Sin conexión</h1>
+      <h1 className="page-title mt-5">Sin conexión</h1>
       <p className="mt-3 text-lg leading-relaxed text-muted-foreground">
         Esta página no estaba guardada en el dispositivo. Estas calculadoras sí funcionan sin cobertura:
       </p>

@@ -61,7 +61,7 @@ export function SiteFooter() {
     // El pie es una pantalla oscura en los dos temas: lleva data-theme="dark"
     // para que dentro valgan los colores del modo oscuro y el logo invertido.
     <footer data-theme="dark" className="mt-auto border-t border-display-line bg-display text-foreground">
-      {/* En el móvil, los enlaces en dos columnas, como en escritorio */}
+      {/* En el móvil, los enlaces en dos columnas; la primera, la más larga, ocupa el alto de las otras dos */}
       <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-4 gap-y-8 px-4 py-10 sm:gap-10 sm:px-6 sm:py-12 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
         <div className="col-span-2 max-w-sm lg:col-span-1">
           <Logo />
@@ -70,8 +70,8 @@ export function SiteFooter() {
         </div>
 
         {footerLinks.map((group) => (
-          <nav key={group.title} aria-label={group.title}>
-            <h2 className="label-instrument text-muted-foreground">{group.title}</h2>
+          <nav key={group.title} aria-label={group.title} className="max-lg:first-of-type:row-span-2">
+            <h2 className="panel-title">{group.title}</h2>
             <ul className="mt-2 grid">
               {group.links.map((link) => (
                 <li key={link.href}>

@@ -4,7 +4,6 @@ import { SecurePayment } from "@/components/confianza/secure-payment";
 import { Badge } from "@/components/ui/badge";
 import { PlanBuyButtons } from "@/components/inicio/plan-buy-buttons";
 import { buttonVariants } from "@/components/ui/button";
-import { Reveal } from "@/components/ui/reveal";
 import { currentPrice, launchOffer, plans, type Plan } from "@/config/planes";
 import { features } from "@/config/sitio";
 import { formatPrice } from "@/lib/formato";
@@ -16,31 +15,27 @@ const conditions = ["Precios con IVA incluido", "Sin permanencia", "Cancela cuan
 export function PricingCards({ className }: { className?: string }) {
   return (
     <div className={className}>
-      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {plans.map((plan, index) => (
-          <Reveal as="li" key={plan.id} delay={Math.min(index, 4) * 60} className="grid">
-            {/* El plan recomendado va en una tarjeta de tinta con una etiqueta azul; los demás, con borde fino */}
-            <div
-              data-theme={plan.highlighted ? "dark" : undefined}
-              className={cn(
-                "relative flex flex-col rounded-card border p-5",
-                plan.highlighted ? "border-display bg-display text-on-display" : "border-border bg-card",
-              )}
-            >
+      {/* Un solo recuadro partido en columnas, como la tabla de un presupuesto; el recomendado lleva la barra marrón */}
+      <ul className="grid gap-px overflow-hidden rounded-card border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+        {plans.map((plan) => (
+          <li
+            key={plan.id}
+            className={cn("flex flex-col border-t-[6px] bg-card px-5 pt-4 pb-5", plan.highlighted ? "border-t-primary" : "border-t-transparent")}
+          >
               <div className="flex items-start justify-between gap-3">
-                <h3 className="text-lg leading-tight font-bold text-foreground">{plan.name}</h3>
+                <h3 className="text-2xl leading-none font-extrabold text-foreground">{plan.name}</h3>
                 {plan.highlighted ? (
-                  <Badge variant="accent" className="font-mono text-[0.6875rem] font-bold tracking-[0.08em] uppercase">
+                  <Badge variant="accent">
                     Recomendado
                   </Badge>
                 ) : null}
               </div>
               <PlanPriceBlock plan={plan} />
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{plan.summary}</p>
+              <p className="mt-3 text-[0.9375rem] leading-snug text-pretty text-muted-foreground">{plan.summary}</p>
 
               <ul className="mt-4 mb-6 grid gap-2.5 border-t border-border pt-4">
                 {plan.includes.map((item) => (
-                  <li key={item} className="flex items-start gap-2 text-sm leading-snug text-foreground">
+                  <li key={item} className="flex items-start gap-2 text-[0.9375rem] leading-snug text-foreground">
                     <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-foreground" strokeWidth={2.5} />
                     <span>
                       <span className="sr-only">Incluye: </span>
@@ -51,7 +46,7 @@ export function PricingCards({ className }: { className?: string }) {
                 {plan.excludes.map((item) => (
                   <li key={item} className="flex items-start gap-2 text-sm leading-snug text-muted-foreground">
                     <X aria-hidden className="mt-0.5 size-4 shrink-0" strokeWidth={2.5} />
-                    <span className="line-through decoration-1">
+                    <span>
                       <span className="sr-only">No incluye: </span>
                       {item}
                     </span>
@@ -73,21 +68,20 @@ export function PricingCards({ className }: { className?: string }) {
                   </Link>
                 )}
               </div>
-            </div>
-          </Reveal>
+          </li>
         ))}
       </ul>
 
       {launchOffer.active ? (
-        <Reveal className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-border bg-card p-4">
-          <Badge variant="accent" className="font-mono text-[0.6875rem] font-bold tracking-[0.08em] uppercase">
+        <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-border bg-card p-4">
+          <Badge variant="accent">
             {launchOffer.label}
           </Badge>
           <p className="text-sm leading-snug text-foreground">{launchOffer.description}</p>
-        </Reveal>
+        </div>
       ) : null}
 
-      <Reveal className="mt-6 grid gap-4 lg:grid-cols-[1fr_auto] lg:items-center">
+      <div className="mt-6 grid gap-4 lg:grid-cols-[1fr_auto] lg:items-center">
         <ul className="flex flex-wrap gap-x-5 gap-y-2">
           {conditions.map((condition) => (
             <li key={condition} className="flex items-center gap-1.5 text-sm font-medium text-foreground">
@@ -117,7 +111,7 @@ export function PricingCards({ className }: { className?: string }) {
             tarjeta.
           </p>
         )}
-      </Reveal>
+      </div>
     </div>
   );
 }
@@ -129,17 +123,17 @@ function PlanPriceBlock({ plan }: { plan: Plan }) {
   return (
     <div className="mt-3">
       {onOffer ? (
-        <Badge variant="accent" className="mb-2 font-mono text-[0.6875rem] font-bold tracking-[0.08em] uppercase">
+        <Badge variant="accent" className="mb-2.5">
           {launchOffer.label}
         </Badge>
       ) : null}
       <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
         {plan.packOptions ? <span className="text-sm text-muted-foreground">desde</span> : null}
-        <span className="font-mono text-[2rem] leading-none font-bold text-foreground">
+        <span className="font-display text-[3rem] leading-none font-extrabold text-foreground">
           {formatPrice(price.monthly)}
         </span>
         {onOffer ? (
-          <span className="font-mono text-base text-muted-foreground line-through">
+          <span className="text-lg text-muted-foreground line-through">
             <span className="sr-only">Precio normal: </span>
             {formatPrice(plan.price.monthly)}
           </span>

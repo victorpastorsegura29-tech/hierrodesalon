@@ -500,7 +500,7 @@ function LinksCard({ building }: { building: BuildingAnalysis }) {
           : "No se ha encontrado la centralización de contadores en el plano.";
   return (
     <Card className="overflow-hidden p-4 sm:p-6">
-      <h2 className="label-instrument mb-1 text-muted-foreground">Derivaciones individuales y línea general</h2>
+      <h2 className="panel-title mb-1">Derivaciones individuales y línea general</h2>
       <p className="mb-4 text-sm leading-relaxed text-muted-foreground">{where} Son de todo el edificio: no cambian al elegir plantas.</p>
       {links.lines.length > 0 ? (
         <DataTable
@@ -573,7 +573,7 @@ function LinksCard({ building }: { building: BuildingAnalysis }) {
       <div className="mt-5 grid gap-6 lg:grid-cols-2">
         {general ? (
           <div>
-            <h3 className="mb-2 text-[0.9375rem] font-semibold text-foreground">Línea general de alimentación (ITC-BT-14)</h3>
+            <h3 className="mb-2 text-lg leading-tight font-bold text-foreground">Línea general de alimentación (ITC-BT-14)</h3>
             <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-sm">
               <SheetRow label="Potencia que lleva">{formatNumber(general.powerW, 0)} W</SheetRow>
               <SheetRow label="Longitud">{formatNumber(general.lengthM, 1)} m</SheetRow>
@@ -593,7 +593,7 @@ function LinksCard({ building }: { building: BuildingAnalysis }) {
         ) : null}
         {forecast ? (
           <div>
-            <h3 className="mb-2 text-[0.9375rem] font-semibold text-foreground">Previsión de cargas (ITC-BT-10)</h3>
+            <h3 className="mb-2 text-lg leading-tight font-bold text-foreground">Previsión de cargas (ITC-BT-10)</h3>
             <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-sm">
               {forecast.dwellings > 0 ? (
                 <>
@@ -616,7 +616,7 @@ function LinksCard({ building }: { building: BuildingAnalysis }) {
 
       {links.lines.length > 0 ? (
         <div className="mt-6">
-          <h3 className="mb-3 text-[0.9375rem] font-semibold text-foreground">Material de las derivaciones</h3>
+          <h3 className="mb-3 text-lg leading-tight font-bold text-foreground">Material de las derivaciones</h3>
           <DataTable
             caption="Material de las derivaciones individuales"
             columns={[{ header: "Material" }, { header: "Metros", numeric: true }]}
@@ -666,7 +666,7 @@ function TelecomUnitsCard({ building, floorKeys }: { building: BuildingAnalysis;
   if (units.length === 0) return null;
   return (
     <Card className="overflow-hidden p-4 sm:p-6">
-      <h2 className="label-instrument mb-1 text-muted-foreground">Redes interiores de usuario</h2>
+      <h2 className="panel-title mb-1">Redes interiores de usuario</h2>
       <p className="mb-4 text-sm leading-relaxed text-muted-foreground">
         En estrella desde el PAU: un cable por toma y por servicio. Metros sin el margen, de una sola vivienda o local.
       </p>
@@ -754,7 +754,7 @@ function TelecomBuildingCard({ building }: { building: BuildingAnalysis }) {
   const floorName = new Map(building.floors.map((floor) => [floor.key, floor.name]));
   return (
     <Card className="p-4 sm:p-6">
-      <h2 className="label-instrument mb-4 text-muted-foreground">Parte común de la ICT</h2>
+      <h2 className="panel-title mb-4">Parte común de la ICT</h2>
       <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 text-sm sm:max-w-xl">
         {telecom.enclosures.map((enclosure) => (
           <SheetRow key={`${enclosure.kind}-${enclosure.floorKey}`} label={`Recinto ${enclosure.kind.toUpperCase()}`}>
@@ -985,7 +985,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           {building.floors.length > 1 ? (
             <div className="min-w-0">
-              <h2 className="label-instrument text-muted-foreground">Plantas</h2>
+              <h2 className="panel-title">Plantas</h2>
               <p className="mt-1 text-sm text-muted-foreground">Toca una planta para verla sola y añade otras para verlas juntas.</p>
               <div role="group" aria-label="Plantas que se ven" className="mt-3 flex flex-wrap gap-2">
                 <button
@@ -1023,7 +1023,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
               </div>
             </div>
           ) : (
-            <h2 className="label-instrument text-muted-foreground">{building.floors[0]?.name ?? "Planta"}</h2>
+            <h2 className="panel-title">{building.floors[0]?.name ?? "Planta"}</h2>
           )}
           <SegmentedField
             label="Modelo"
@@ -1133,7 +1133,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
           {/* ----- Unidades ----- */}
           {units.length > 0 ? (
             <Card className="overflow-hidden p-4 sm:p-6">
-              <h2 className="label-instrument mb-1 text-muted-foreground">Viviendas, locales y oficinas</h2>
+              <h2 className="panel-title mb-1">Viviendas, locales y oficinas</h2>
               <p className="mb-4 text-sm leading-relaxed text-muted-foreground">
                 Cada una con sus circuitos desde su propio cuadro. Ábrela para ver sus circuitos o para cambiar su tipo. Los locales y oficinas no siguen la tabla de circuitos de
                 viviendas (ITC-BT-25): van en circuitos de alumbrado, de emergencia, de tomas y de cada receptor.
@@ -1160,7 +1160,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
             <Card className="overflow-hidden p-4 sm:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <h2 className="label-instrument text-muted-foreground">Lista de material de los circuitos</h2>
+                  <h2 className="panel-title">Lista de material de los circuitos</h2>
                   <p className="mt-1 text-sm text-muted-foreground">{selectionName}</p>
                 </div>
                 <Button
@@ -1200,7 +1200,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
           <Card className="overflow-hidden p-4 sm:p-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="label-instrument text-muted-foreground">Lista de material de telecomunicaciones</h2>
+                <h2 className="panel-title">Lista de material de telecomunicaciones</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{selectionName}</p>
               </div>
               <Button
@@ -1244,7 +1244,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
 
       {/* ----- Plantas ----- */}
       <Card className="overflow-hidden p-4 sm:p-6">
-        <h2 className="label-instrument mb-1 text-muted-foreground">Plantas del edificio</h2>
+        <h2 className="panel-title mb-1">Plantas del edificio</h2>
         <p className="mb-4 text-sm leading-relaxed text-muted-foreground">De abajo arriba. Abre una para cambiar qué planta es, cuántas veces se repite o sus alturas.</p>
         <ul className="-mx-4 border-t border-border sm:-mx-6">
           {building.floors.map((floor) => (

@@ -28,7 +28,7 @@ export function ToggleField({ label, detail, checked, onChange, disabled = false
       {...reportField(detail ? `${label} (${detail})` : label, checked ? "Sí" : "No")}
       className={cn(
         "flex min-h-12 items-center gap-3 rounded-control border-[1.5px] px-3.5 py-2.5 transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
-        disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+        disabled ? "cursor-not-allowed opacity-75" : "cursor-pointer",
         checked ? "border-primary bg-primary-soft" : cn("border-input bg-card", !disabled && "hover:border-muted-foreground/50"),
         className,
       )}

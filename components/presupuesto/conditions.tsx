@@ -22,7 +22,7 @@ export function BudgetConditions({ value, usual, onChange, onKeep }: BudgetCondi
   const same = text === mine;
   return (
     <Card className="p-4 sm:p-6">
-      <h2 className="label-instrument text-muted-foreground">Condiciones</h2>
+      <h2 className="panel-title">Condiciones</h2>
       <AreaInput
         className="mt-3"
         label="Forma de pago, plazo, garantía…"

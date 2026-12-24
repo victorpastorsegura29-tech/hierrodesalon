@@ -52,7 +52,7 @@ function SavedCalcCard({ entry, editable = false }: SavedCalcCardProps) {
           {!entry.query && <p className="mt-1 text-xs text-muted-foreground">Solo se guardó el resultado. La calculadora se abrirá con el ejemplo.</p>}
         </div>
         {entry.status !== "informativo" ? (
-          <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold", meta.softClass, meta.textClass)}>
+          <span className={cn("shrink-0 rounded-tag px-2.5 py-1 text-xs font-semibold", meta.softClass, meta.textClass)}>
             {meta.label}
           </span>
         ) : null}
@@ -143,7 +143,7 @@ export function RecentCalcsStrip() {
   return (
     <section aria-labelledby="recientes" className="mx-auto max-w-6xl px-4 pt-10 sm:px-6">
       <div className="flex items-baseline justify-between gap-4">
-        <h2 id="recientes" className="text-xl font-bold tracking-tight text-foreground">
+        <h2 id="recientes" className="section-title">
           Tus últimos cálculos
         </h2>
         <Link href="/guardados" className="text-[0.9375rem] font-semibold text-primary-text underline underline-offset-4">

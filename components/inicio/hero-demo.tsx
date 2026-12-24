@@ -143,7 +143,7 @@ export function HeroDemo({ className }: { className?: string }) {
         {/* Formulario claro */}
         <div className="grid gap-3.5 px-[18px] pt-[18px] pb-5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5">
-            <p className="text-display text-[1.0625rem] leading-tight font-bold text-foreground">
+            <p className="font-display text-[1.0625rem] leading-tight font-bold text-foreground">
               Caída de tensión
             </p>
             <p className="label-instrument text-muted-foreground">Monofásica {demo.voltageV} V · cobre · PVC</p>
@@ -175,9 +175,9 @@ export function HeroDemo({ className }: { className?: string }) {
           <div>
             <p className="mb-[7px] text-[0.8125rem] leading-none font-medium text-foreground">Sección</p>
             <div className="relative grid grid-cols-4 rounded-control border-[1.5px] border-input bg-card p-[3px]">
-              {/* Pastilla de tinta que se desliza hasta la opción elegida */}
+              {/* Marco que se desliza hasta la opción elegida */}
               <span
-                className="absolute top-[3px] bottom-[3px] left-[3px] w-[calc((100%-6px)/4)] rounded-thumb bg-primary transition-transform duration-200 ease-out"
+                className="absolute top-[3px] bottom-[3px] left-[3px] w-[calc((100%-6px)/4)] rounded-thumb border-2 border-primary bg-primary-soft transition-transform duration-200 ease-out"
                 style={{ transform: `translateX(${state.section * 100}%)` }}
               />
               {sections.map((section, index) => (
@@ -185,7 +185,7 @@ export function HeroDemo({ className }: { className?: string }) {
                   key={section}
                   className={cn(
                     "relative z-10 flex h-10 items-baseline justify-center gap-0.5 pt-[11px] font-mono text-[0.9375rem] font-semibold transition-colors duration-200",
-                    state.section === index ? "text-primary-foreground" : "text-foreground",
+                    state.section === index ? "font-bold text-foreground" : "text-foreground",
                   )}
                 >
                   {formatCompact(section)}

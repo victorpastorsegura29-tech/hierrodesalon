@@ -44,7 +44,7 @@ export function PricingComparison({ className }: { className?: string }) {
               <th
                 scope="colgroup"
                 colSpan={plans.length + 1}
-                className="label-instrument border-b border-border bg-muted/40 px-4 pt-4 pb-2 text-muted-foreground sm:px-5"
+                className="font-display border-b border-border bg-muted/40 px-4 pt-4 pb-2 text-lg leading-tight font-extrabold text-foreground sm:px-5"
               >
                 {group.title}
               </th>
@@ -76,8 +76,8 @@ export function PricingComparison({ className }: { className?: string }) {
 function FeatureMark({ value }: { value: FeatureValue }) {
   if (value === true) {
     return (
-      <span className="inline-flex size-6 items-center justify-center rounded-full bg-foreground text-background">
-        <Check aria-hidden className="size-4" strokeWidth={3} />
+      <span className="inline-flex size-6 items-center justify-center text-foreground">
+        <Check aria-hidden className="size-5" strokeWidth={3} />
         <span className="sr-only">Incluido</span>
       </span>
     );

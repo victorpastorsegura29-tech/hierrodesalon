@@ -260,7 +260,7 @@ export function ClientDetail({
 
       <section aria-labelledby="ficha-instalaciones" className="mt-6">
         <div className="flex items-center justify-between gap-2">
-          <h3 id="ficha-instalaciones" className="text-base font-bold text-foreground">
+          <h3 id="ficha-instalaciones" className="text-xl leading-tight font-bold text-foreground">
             Instalaciones
           </h3>
           <Button variant="outline" size="compact" onClick={onNewInstallation}>
@@ -289,7 +289,7 @@ export function ClientDetail({
 
       <section aria-labelledby="ficha-citas" className="mt-6">
         <div className="flex items-center justify-between gap-2">
-          <h3 id="ficha-citas" className="text-base font-bold text-foreground">
+          <h3 id="ficha-citas" className="text-xl leading-tight font-bold text-foreground">
             Citas
           </h3>
           <Button variant="outline" size="compact" onClick={() => onSchedule(null)}>

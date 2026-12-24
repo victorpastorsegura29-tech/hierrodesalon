@@ -86,11 +86,11 @@ export function BudgetAcceptanceCard({ budget, total, today, orders, trader, typ
 
   return (
     <Card className="p-4 sm:p-6" data-status={status}>
-      <h2 className="label-instrument text-muted-foreground">Estado y firma del cliente</h2>
+      <h2 className="panel-title">Estado y firma del cliente</h2>
 
       {acceptance ? (
         <div className="mt-3 grid gap-3">
-          <p className="inline-flex w-fit rounded-full bg-ok-soft px-3 py-1 text-sm font-semibold text-ok-text">Aceptado y firmado</p>
+          <p className="inline-flex w-fit rounded-tag bg-ok-soft px-3 py-1 text-sm font-semibold text-ok-text">Aceptado y firmado</p>
           {/* eslint-disable-next-line @next/next/no-img-element -- imagen local en data: URL */}
           <img src={acceptance.image} alt={`Firma de ${acceptance.signer || "el cliente"}`} className="w-full max-w-md rounded-control border border-border bg-white" />
           <p className="text-sm text-muted-foreground">
@@ -101,13 +101,13 @@ export function BudgetAcceptanceCard({ budget, total, today, orders, trader, typ
         </div>
       ) : (
         <>
-          <div role="radiogroup" aria-label="Estado del presupuesto" className="mt-3 grid grid-cols-2 gap-1 rounded-control border-[1.5px] border-input bg-muted p-1 sm:grid-cols-4">
+          <div role="radiogroup" aria-label="Estado del presupuesto" className="mt-3 grid grid-cols-2 rounded-control border-[1.5px] border-input bg-card p-[3px] sm:grid-cols-4">
             {BUDGET_STATUSES.map((option) => (
               <label
                 key={option}
                 className={cn(
-                  "flex min-h-11 cursor-pointer items-center justify-center rounded-thumb px-2 text-[0.9375rem] font-semibold transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
-                  option === status ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-card",
+                  "flex min-h-11 cursor-pointer items-center justify-center rounded-thumb border-2 px-2 text-[0.9375rem] font-medium transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
+                  option === status ? "border-primary bg-primary-soft font-bold text-foreground" : "border-transparent text-foreground hover:bg-muted",
                 )}
               >
                 <input type="radio" name={group} value={option} checked={option === status} onChange={() => onStatus(option)} className="sr-only" />

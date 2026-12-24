@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
-import { CreditCard, Eye, EyeOff, LogOut, Trash2, UserRound } from "lucide-react";
+import { CreditCard, Eye, EyeOff, LogOut, Trash2 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { MIN_PASSWORD_LENGTH } from "@/config/cuentas";
 import { FREE_MONTHLY_DOCUMENTS, plans } from "@/config/planes";
@@ -120,7 +120,7 @@ function PasswordField({
 function Card({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
   return (
     <section className="rounded-card border border-border bg-card p-5 sm:p-7">
-      <h2 className="text-xl font-extrabold tracking-[-0.02em] text-foreground">{title}</h2>
+      <h2 className="section-title">{title}</h2>
       {intro ? <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">{intro}</p> : null}
       <div className="mt-5">{children}</div>
     </section>
@@ -277,7 +277,7 @@ function AuthForms({ supabase, view, setView }: { supabase: SupabaseClient; view
   return (
     <Card title={copy.title} intro={copy.intro}>
       {view === "entrar" || view === "registro" ? (
-        <div role="tablist" aria-label="Entrar o crear cuenta" className="mb-5 grid grid-cols-2 gap-1 rounded-control bg-muted p-1">
+        <div role="tablist" aria-label="Entrar o crear cuenta" className="mb-5 grid grid-cols-2 rounded-control border-[1.5px] border-input bg-card p-[3px]">
           {(["entrar", "registro"] as const).map((tab) => (
             <button
               key={tab}
@@ -287,8 +287,8 @@ function AuthForms({ supabase, view, setView }: { supabase: SupabaseClient; view
               disabled={busy}
               onClick={() => go(tab)}
               className={cn(
-                "min-h-10 rounded-[calc(var(--radius-control)-2px)] text-sm font-semibold transition-colors",
-                view === tab ? "bg-card text-foreground shadow-card" : "text-muted-foreground hover:text-foreground",
+                "min-h-11 rounded-thumb border-2 text-[0.9375rem] font-medium transition-colors",
+                view === tab ? "border-primary bg-primary-soft font-bold text-foreground" : "border-transparent text-foreground hover:bg-muted",
               )}
             >
               {tab === "entrar" ? "Entrar" : "Crear cuenta"}
@@ -623,7 +623,7 @@ function AccountPanel({ supabase, session, onChangePassword }: { supabase: Supab
       ) : null}
 
       <section className="rounded-card border border-border p-5 sm:p-7">
-        <h2 className="text-lg font-bold text-foreground">Borrar mi cuenta y mis datos</h2>
+        <h2 className="panel-title">Borrar mi cuenta y mis datos</h2>
         <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">
           Se borran de nuestros servidores tu cuenta, tu correo, tu plan y todo lo que tengas guardado en ella (logo, proyectos, presupuestos, actas,
           partes y agenda). No se puede deshacer. Lo que haya en este dispositivo no se toca.
@@ -712,11 +712,7 @@ export function CuentaApp() {
   return (
     <>
       <header className="mb-8">
-        <p className="label-instrument flex items-center gap-2 text-primary-text">
-          <UserRound aria-hidden className="size-4" />
-          Cuenta
-        </p>
-        <h1 className="mt-2 text-[2rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">
+        <h1 className="page-title">
           {session ? "Hola de nuevo" : "Tu cuenta de InstalaCalc"}
         </h1>
       </header>

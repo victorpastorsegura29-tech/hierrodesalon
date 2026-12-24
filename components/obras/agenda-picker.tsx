@@ -70,7 +70,7 @@ export function AgendaPicker({
   return (
     <section aria-label={title} className={cn("rounded-card border border-border bg-card p-3 shadow-card sm:p-4", className)}>
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[0.9375rem] font-bold text-foreground">{title}</h3>
+        <h3 className="text-lg leading-tight font-bold text-foreground">{title}</h3>
         <Button variant="ghost" size="compact" onClick={onClose} aria-label="Cerrar sin elegir">
           <X aria-hidden />
         </Button>
