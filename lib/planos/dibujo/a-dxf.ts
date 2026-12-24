@@ -10,7 +10,8 @@ import type { Point2 } from "../dxf";
 import { dxfBytes, writeDxf, type DrawItem, type Drawing } from "../escribir-dxf";
 import { findLibraryBlock, type LibraryBlock } from "../bloques";
 import { DECLARED_OPENING_LAYERS, DRAWN_PLAN_LAYER, type DeclaredOpeningKind } from "../huecos-declarados";
-import { classifyRoomLabel } from "../clasificar";
+import { OPEN_AIR_NAME } from "../carpinteria";
+import { classifyRoomLabel, normalizeName } from "../clasificar";
 import { areaOf, cross, distance, dot, EPS, innerPoint, inscribedSquare, place, scale, sub, subtractSpans, type Line, type Span, type Vec } from "./geometria";
 import { leavesOf, placedOpenings, type PlacedOpening } from "./huecos";
 import { ROOM_KINDS, type DrawnOpeningKind, type DrawnRoom, type PlanDrawing } from "./modelo";
@@ -30,10 +31,12 @@ export const DXF_LAYERS = {
 export function roomLabel(room: DrawnRoom): string {
   const name = room.name.trim();
   const spec = ROOM_KINDS[room.kind];
+  /** Se lee como lo que es, y una terraza además como sitio al aire libre. */
+  const says = (label: string): boolean => classifyRoomLabel(label) === spec.type && (!spec.open || OPEN_AIR_NAME.test(normalizeName(label)));
   if (name === "") return spec.name.toUpperCase();
-  if (classifyRoomLabel(name) === spec.type) return name.toUpperCase();
+  if (says(name)) return name.toUpperCase();
   const full = `${spec.name} ${name}`;
-  return (classifyRoomLabel(full) === spec.type ? full : spec.name).toUpperCase();
+  return (says(full) ? full : spec.name).toUpperCase();
 }
 
 /** Lo menos que tiene que medir una estancia para que el lector la cuente como tal: de ancho y de superficie. */
@@ -170,4 +173,4 @@ function sweepOf(centre: Vec, latch: Vec, tip: Vec): { startDeg: number; endDeg:
 export const drawingToDxf = (drawing: PlanDrawing): string => writeDxf(drawingToCad(drawing, true), "\n");
 
 /** Archivo para abrir en un CAD: R12, que lo leen todos. */
-export const drawingToDxfFile = (drawing: PlanDrawing): Uint8Array => dxfBytes(writeDxf(drawingToCad(drawing, false), "\r\n", { r12: true }));
+export const drawingToDxfFile = (drawing: PlanDrawing): Uint8Array<ArrayBuffer> => dxfBytes(writeDxf(drawingToCad(drawing, false), "\r\n", { r12: true }));

@@ -288,7 +288,7 @@ export function writeDxf(drawing: Drawing, lineEnding: "\n" | "\r\n" = "\r\n", o
  * Bytes de un DXF R12 en Windows-1252 (la página de códigos que declara).
  * `writeDxf` con `r12` ya deja solo caracteres de esa página entre U+0000 y U+00FF.
  */
-export function dxfBytes(source: string): Uint8Array {
+export function dxfBytes(source: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(source.length);
   for (let index = 0; index < source.length; index++) {
     const code = source.charCodeAt(index);

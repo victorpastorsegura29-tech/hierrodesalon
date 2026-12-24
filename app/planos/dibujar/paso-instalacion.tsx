@@ -11,7 +11,7 @@ import { findLibraryBlock, LIBRARY_BLOCKS } from "@/lib/planos/bloques";
 import { roomMeasuresLength } from "@/lib/normativa/itc-bt-25";
 import { DWELLING_CIRCUITS, type DwellingCircuitCode } from "@/lib/normativa/rebt";
 import { clearAuto, placeMissing, replaceAuto, type Extra } from "@/lib/planos/dibujo/colocar";
-import { allNeeds, entranceNeeds, roomNeeds, type Need, type NeedId, type RoomNeeds } from "@/lib/planos/dibujo/exigencias";
+import { allNeeds, entranceNeeds, lackingOf, missingPoints, roomNeeds, type Need, type NeedId, type RoomNeeds } from "@/lib/planos/dibujo/exigencias";
 import { boxOf } from "@/lib/planos/dibujo/geometria";
 import { MAX_POINTS, ROOM_KINDS, roomById, type DrawnPoint, type DrawnRoom } from "@/lib/planos/dibujo/modelo";
 import { edgeById } from "@/lib/planos/dibujo/paredes";
@@ -114,8 +114,7 @@ const NEED_NAMES: Record<NeedId, [string, string]> = {
   bell: ["pulsador del timbre", "pulsadores del timbre"],
 };
 
-const lacking = (need: Need): number => Math.max(0, need.needed - need.placed);
-const lackingText = (need: Need): string => `${lacking(need)} ${NEED_NAMES[need.id][lacking(need) === 1 ? 0 : 1]}`;
+const lackingText = (need: Need): string => `${lackingOf(need)} ${NEED_NAMES[need.id][lackingOf(need) === 1 ? 0 : 1]}`;
 
 export function PointsStep(props: StepProps & { extras: ReadonlySet<Extra>; onExtras: (extras: ReadonlySet<Extra>) => void }) {
   const { drawing, state } = props;
@@ -179,7 +178,7 @@ function Requirements({ drawing, state, dispatch, say, show, extras, onExtras }:
   const needs = useMemo(() => allNeeds(drawing), [drawing]);
   const entrance = useMemo(() => entranceNeeds(drawing), [drawing]);
   const shared = [entrance.panel, ...(entrance.bell ? [entrance.bell] : [])];
-  const missing = [...needs.flatMap((item) => item.needs), ...shared].reduce((sum, need) => sum + lacking(need), 0);
+  const missing = useMemo(() => missingPoints(drawing), [drawing]);
   const automatic = drawing.points.some((point) => point.auto);
 
   const place = () => {
@@ -249,13 +248,13 @@ function Requirements({ drawing, state, dispatch, say, show, extras, onExtras }:
         <ChevronDown aria-hidden className={cn("size-4 text-muted-foreground transition-transform lg:hidden", open && "rotate-180")} />
       </button>
       <ul className={cn("flex flex-col divide-y divide-border rounded-card border border-border bg-card", !open && "max-lg:hidden")}>
-        <NeedsRow name="Junto a la entrada" missing={shared.filter((need) => lacking(need) > 0)} note={entrance.panelForbiddenIn ? `El cuadro no puede ir en «${entrance.panelForbiddenIn.name}» (ITC-BT-17).` : entrance.bell ? undefined : "Falta la puerta de entrada."} />
+        <NeedsRow name="Junto a la entrada" missing={shared.filter((need) => lackingOf(need) > 0)} note={entrance.panelForbiddenIn ? `El cuadro no puede ir en «${entrance.panelForbiddenIn.name}» (ITC-BT-17).` : entrance.bell ? undefined : "Falta la puerta de entrada."} />
         {needs.map((item) => (
           <NeedsRow
             key={item.room.id}
             name={item.room.name}
             size={sizeText(item)}
-            missing={item.needs.filter((need) => lacking(need) > 0)}
+            missing={item.needs.filter((need) => lackingOf(need) > 0)}
             onOpen={() => {
               dispatch({ type: "select", selection: { type: "room", id: item.room.id } });
               show({ type: "room", id: item.room.id });
@@ -315,7 +314,7 @@ function RoomNeedsPanel({ room, drawing, state, dispatch, say, extras }: StepPro
           {found.needs.map((need) => (
             <tr key={need.id}>
               <td className="py-2 text-foreground first-letter:uppercase">{NEED_NAMES[need.id][1]}</td>
-              <td className={cn("py-2 text-right font-mono font-semibold", lacking(need) > 0 ? "text-warn-text" : "text-foreground")}>{need.placed}</td>
+              <td className={cn("py-2 text-right font-mono font-semibold", lackingOf(need) > 0 ? "text-warn-text" : "text-foreground")}>{need.placed}</td>
               <td className="py-2 pl-2 text-right font-mono text-xs whitespace-nowrap text-muted-foreground">mín. {need.needed}</td>
             </tr>
           ))}

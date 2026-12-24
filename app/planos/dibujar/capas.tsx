@@ -315,6 +315,9 @@ export const LabelsLayer = memo(function LabelsLayer({ rooms, k, areas, avoid, r
 // Miniatura
 // ---------------------------------------------------------------------------
 
+/** Por debajo de esto los mecanismos son manchas: solo se dibuja la planta. */
+const THUMBNAIL_POINTS_PX = 100;
+
 /** El plano entero, pequeño y sin rótulos. `pixels`: lo que mide de ancho en pantalla, más o menos. */
 export const PlanThumbnail = memo(function PlanThumbnail({ drawing, pixels = 180, className }: { drawing: PlanDrawing; pixels?: number; className?: string }) {
   const points = outlineOf(drawing).flatMap((loop) => loop.points);
@@ -327,7 +330,7 @@ export const PlanThumbnail = memo(function PlanThumbnail({ drawing, pixels = 180
       <WallsLayer drawing={drawing} />
       <FloorsLayer rooms={drawing.rooms} selected={null} />
       <OpeningsLayer drawing={drawing} />
-      <PointsLayer drawing={drawing} scale={Math.min(2, Math.max(1, 7 / ((SYMBOL_M * pixels) / width)))} />
+      {pixels >= THUMBNAIL_POINTS_PX ? <PointsLayer drawing={drawing} scale={Math.min(2, Math.max(1, 7 / ((SYMBOL_M * pixels) / width)))} /> : null}
     </svg>
   );
 });

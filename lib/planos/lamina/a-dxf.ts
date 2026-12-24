@@ -152,4 +152,4 @@ export function measuredCad(floors: ReadonlyArray<MeasuredFloor>, drawing: PlanD
 }
 
 /** Archivo para abrir en un CAD: R12, que lo leen todos. */
-export const measuredDxfFile = (floors: ReadonlyArray<MeasuredFloor>, drawing: PlanDrawing | null = null): Uint8Array => dxfBytes(writeDxf(measuredCad(floors, drawing), "\r\n", { r12: true }));
+export const measuredDxfFile = (floors: ReadonlyArray<MeasuredFloor>, drawing: PlanDrawing | null = null): Uint8Array<ArrayBuffer> => dxfBytes(writeDxf(measuredCad(floors, drawing), "\r\n", { r12: true }));

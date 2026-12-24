@@ -202,7 +202,7 @@ export function MeasureInput({ label, hideLabel = false, value, onCommit, step =
   );
 }
 
-export function TextInput({ label, value, onChange, onDone, placeholder, maxLength }: { label: string; value: string; onChange: (value: string) => void; onDone?: () => void; placeholder?: string; maxLength: number }) {
+export function TextInput({ label, value, onChange, onDone, placeholder, maxLength, type = "text" }: { label: string; value: string; onChange: (value: string) => void; onDone?: () => void; placeholder?: string; maxLength?: number; type?: "text" | "date" }) {
   const id = useId();
   return (
     <div>
@@ -211,7 +211,7 @@ export function TextInput({ label, value, onChange, onDone, placeholder, maxLeng
       </label>
       <input
         id={id}
-        type="text"
+        type={type}
         autoComplete="off"
         enterKeyHint="done"
         value={value}

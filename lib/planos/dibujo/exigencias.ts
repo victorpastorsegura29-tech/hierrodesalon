@@ -238,3 +238,12 @@ export function entranceOf(drawing: PlanDrawing): Access | null {
 }
 
 export const allNeeds = (drawing: PlanDrawing): RoomNeeds[] => drawing.rooms.map((room) => roomNeeds(drawing, room));
+
+/** Lo que falta para llegar a un mínimo. */
+export const lackingOf = (need: Need): number => Math.max(0, need.needed - need.placed);
+
+/** Mecanismos que faltan en total para los mínimos, con el cuadro y el timbre. */
+export function missingPoints(drawing: PlanDrawing): number {
+  const { panel, bell } = entranceNeeds(drawing);
+  return [...allNeeds(drawing).flatMap((item) => item.needs), panel, ...(bell ? [bell] : [])].reduce((sum, need) => sum + lackingOf(need), 0);
+}

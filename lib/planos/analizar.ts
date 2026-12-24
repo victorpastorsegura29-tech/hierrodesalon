@@ -38,6 +38,7 @@ import { applyFloorEdits, pointEditKey, type FloorEdits } from "./correcciones";
 import { classifyBuildingSymbol } from "./simbolos-edificio";
 import { buildFloorMap, DEFAULT_FLOOR_OPTIONS, evaluateClosure, labelFloorZones, nearInside, paintClosure, rasterizeSegments, roomAt, roomsWithDeepAnchor, zoneNear, type FloorMap, type Room, type RoomLabel } from "./estancias";
 import { DEFAULT_OPENING_OPTIONS, findWallOpenings, type WallOpening } from "./huecos";
+import { openAirRooms } from "./carpinteria";
 import { declaredOpeningOf, DRAWN_PLAN_LAYER, isDeclaringLayer, type Closure } from "./huecos-declarados";
 import {
   DEFAULT_PLAN_OPTIONS,
@@ -468,6 +469,14 @@ export interface FloorReading {
   sizeM: { width: number; height: number };
   /** `true` si hay muros dibujados. */
   hasWalls: boolean;
+  /** `true` si el plano se ha dibujado en la web («Dibuja tu plano»). */
+  drawnHere: boolean;
+}
+
+/** Superficie útil de una planta. En un plano dibujado en la web no cuentan las terrazas ni los patios, igual que en el propio dibujo. */
+export function usefulAreaOf({ floor, drawnHere }: Pick<FloorReading, "floor" | "drawnHere">): number {
+  const outdoors = drawnHere ? openAirRooms(floor.rooms) : null;
+  return floor.rooms.reduce((sum, room) => (outdoors?.has(room.id) ? sum : sum + room.areaM2), 0);
 }
 
 /** Opciones completas a partir de las que se cambian. */
@@ -1178,6 +1187,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
     warnings,
     sizeM,
     hasWalls,
+    drawnHere: declares,
   };
 }
 
@@ -1380,7 +1390,7 @@ export function finishFloorAnalysis(prepared: PreparedPlan, reading: FloorReadin
   const { points, floor } = reading;
   const counts: Partial<Record<PointKind, number>> = {};
   for (const point of points) counts[point.kind] = (counts[point.kind] ?? 0) + 1;
-  const usefulAreaM2 = floor.rooms.reduce((sum, room) => sum + room.areaM2, 0);
+  const usefulAreaM2 = usefulAreaOf(reading);
   const ev = points.some((point) => point.kind === "ev");
   return {
     unit: prepared.unit,

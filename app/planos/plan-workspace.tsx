@@ -11,7 +11,7 @@ import { Versiones } from "@/components/nube/versiones";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { Download, FilePlus2, FileUp, ScanSearch, X } from "lucide-react";
+import { Download, FilePlus2, FileUp, PencilRuler, ScanSearch, X } from "lucide-react";
 import { DataTable } from "@/components/calculadora/data-table";
 import { Notice } from "@/components/calculadora/notice";
 import { NumberField } from "@/components/calculadora/number-field";
@@ -19,7 +19,7 @@ import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
 import { StatusLight } from "@/components/calculadora/status-light";
 import { ToggleField } from "@/components/calculadora/toggle-field";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { LimitNotice, UpgradeCard, useEntitlement } from "@/components/cuentas/limites";
 import { DISCLAIMER } from "@/config/sitio";
@@ -30,6 +30,7 @@ import { POINT_KIND_NAMES, type LayerRole, type PointKind } from "@/lib/planos/c
 import { decodeDxfBytes, DxfError } from "@/lib/planos/dxf";
 import { looksLikePdf, PdfError, type ExtractedPdf } from "@/lib/planos/pdf";
 import type { SymbolRegistry } from "@/lib/planos/pdf-geometria";
+import type { PlanDrawing } from "@/lib/planos/dibujo/modelo";
 import { DEFAULT_PREMISES_CRITERIA, type BuildingAnalysis, type BuildingOptionsInput, type FloorSettings, type UnitSettings } from "@/lib/planos/edificio";
 import { EXAMPLE_BUILDINGS, exampleBuildingDxf, type ExampleBuilding } from "@/lib/planos/ejemplo-edificio";
 import { EXAMPLE_PLANS, exampleDxf, type ExamplePlan } from "@/lib/planos/ejemplos";
@@ -67,6 +68,10 @@ function ModelLoading() {
 
 const PlanModel = dynamic(() => loadPlanModel().then((module) => module.PlanModel), { loading: ModelLoading });
 const BuildingView = dynamic(() => loadBuildingView().then((module) => module.BuildingView), { loading: ModelLoading });
+
+// Planos dibujados aquí (/planos/dibujar) y el plano medido en PDF y DXF.
+const DrawnPlansList = dynamic(() => import("./dibujar/en-planos").then((module) => module.DrawnPlansList), { ssr: false });
+const PlanSheetsCard = dynamic(() => import("./plano-en-papel").then((module) => module.PlanSheetsCard));
 
 /** Tamaño a partir del cual no se intenta leer el archivo en el navegador. */
 const MAX_FILE_BYTES = 60 * 1024 * 1024;
@@ -345,6 +350,11 @@ export function PlanWorkspace() {
   const symbolRegistry = useRef<SymbolRegistry>([]);
   const [pdfScale, setPdfScale] = useState<PdfScaleChoice>("auto");
   const [pdfScaleOther, setPdfScaleOther] = useState("");
+  // El dibujo del que sale el plano abierto, si se hizo aquí, y la altura que trajo a los ajustes.
+  const [drawn, setDrawn] = useState<{ file: number; drawing: PlanDrawing } | null>(null);
+  const drawnCeiling = useRef<string | null>(null);
+  // Lo último que se ha querido abrir era un dibujo.
+  const [fromDrawing, setFromDrawing] = useState(false);
   const replaceRef = useRef<HTMLInputElement>(null);
   const addRef = useRef<HTMLInputElement>(null);
   const [opening, setOpening] = useState(0);
@@ -369,6 +379,7 @@ export function PlanWorkspace() {
     loadBuildingView().catch(() => undefined);
   }, [hasPlan]);
   const analysis = building?.single ? building.floors[0].analysis : null;
+  const drawing = drawn && files.length === 1 && files[0].id === drawn.file ? drawn.drawing : null;
 
   /**
    * Cambia los archivos. Al cambiar de plano, las correcciones de capas,
@@ -377,11 +388,16 @@ export function PlanWorkspace() {
    * sitio. Al quitar un archivo, las plantas y unidades cambian de número y se
    * borran; las capas y los bloques (que van por nombre) se guardan.
    */
-  const applyFiles = useCallback((next: PlanFile[], example: boolean, keep: "nothing" | "everything" | "names" = "nothing") => {
+  const applyFiles = useCallback((next: PlanFile[], example: boolean, keep: "nothing" | "everything" | "names" = "nothing", ceiling: string | null = null) => {
     setReadError(null);
     setHidden(new Set());
     setSelection(null);
-    if (keep === "nothing") setSettings((current) => ({ ...current, ...PER_PLAN }));
+    if (keep === "nothing") {
+      // La altura de un plano dibujado es la suya: con el siguiente vuelve la de siempre.
+      const brought = drawnCeiling.current;
+      drawnCeiling.current = ceiling;
+      setSettings((current) => ({ ...current, ...PER_PLAN, ceiling: ceiling ?? (current.ceiling === brought ? INITIAL_SETTINGS.ceiling : current.ceiling) }));
+    }
     else if (keep === "names") setSettings((current) => ({ ...current, floors: {}, units: {}, edits: {} }));
     setFromExample(example);
     setFiles(next);
@@ -394,6 +410,7 @@ export function PlanWorkspace() {
     async (chosen: File[], mode: "replace" | "add") => {
       if (chosen.length === 0) return;
       setOpening(value => value + 1);
+      setFromDrawing(false);
       setReadError(null);
       setPlanBlocked(null);
       const tooBig = chosen.filter((file) => file.size > MAX_FILE_BYTES);
@@ -556,6 +573,50 @@ export function PlanWorkspace() {
     [applyFiles],
   );
 
+  /** Abre un plano dibujado en /planos/dibujar: se mide como cualquier otro y cuenta como un plano propio. */
+  const openDrawing = useCallback(
+    async (chosen: PlanDrawing) => {
+      setOpening((value) => value + 1);
+      setFromDrawing(true);
+      setPlanBlocked(null);
+      setReadError(null);
+      setReading(true);
+      try {
+        const { measurableDrawing } = await import("./dibujar/abrir");
+        const plan = await measurableDrawing(chosen);
+        const allowance = limitsActive() ? await requestPlan(plan.print) : null;
+        if (allowance && !allowance.ok) {
+          setPlanBlocked(allowance.reason);
+          return;
+        }
+        const id = nextId.current++;
+        applyFiles([{ id, name: chosen.name.trim() || "Plano sin nombre", text: plan.text, size: plan.text.length, print: plan.print }], false, "nothing", text(chosen.ceilingM));
+        setDrawn({ file: id, drawing: chosen });
+      } catch {
+        setReadError("No se ha podido abrir el dibujo. Vuelve a intentarlo.");
+      } finally {
+        setReading(false);
+      }
+    },
+    [applyFiles],
+  );
+
+  // El editor de planos enlaza aquí con su dibujo (#dibujo-...), que está guardado en este dispositivo.
+  useEffect(() => {
+    const { hash } = window.location;
+    if (!hash.startsWith("#dibujo-")) return;
+    let cancelled = false;
+    void import("./dibujar/abrir").then(({ DRAWING_HASH, storedDrawing }) => {
+      if (cancelled) return;
+      const found = storedDrawing(decodeURIComponent(DRAWING_HASH.exec(hash)?.[1] ?? ""));
+      if (found) void openDrawing(found);
+      else setReadError("Ese dibujo no está en este dispositivo: los planos se guardan solo donde se dibujan.");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [openDrawing]);
+
   // La portada enlaza a ejemplos locales, sin transportar el DXF en la URL.
   useEffect(() => {
     const id = window.location.hash.match(/^#ejemplo-([a-z]+)$/)?.[1];
@@ -691,7 +752,9 @@ export function PlanWorkspace() {
               {files.length === 0 ? "Sube la planta en DXF o en PDF" : files.length === 1 ? files[0].name : `${files.length} archivos`}
             </p>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-              El plano se lee en tu dispositivo: no se envía a ningún servidor. Vale el DXF o el PDF que sale del programa de CAD (no uno escaneado). Si es un edificio y cada planta va en su archivo, súbelos todos juntos.
+              {drawing
+                ? "Dibujado aquí. Lo que cambies en el dibujo se vuelve a medir al abrirlo."
+                : "El plano se lee en tu dispositivo: no se envía a ningún servidor. Vale el DXF o el PDF que sale del programa de CAD (no uno escaneado). Si es un edificio y cada planta va en su archivo, súbelos todos juntos."}
             </p>
             {limitsActive() && !fullPlans && files.length === 0 && (
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
@@ -734,6 +797,12 @@ export function PlanWorkspace() {
                 Añadir planta
               </Button>
             ) : null}
+            {files.length === 0 || drawing ? (
+              <Link href={drawing ? `/planos/dibujar?plano=${encodeURIComponent(drawing.id)}` : "/planos/dibujar"} className={buttonVariants({ variant: "outline" })}>
+                <PencilRuler aria-hidden />
+                {drawing ? "Editar el dibujo" : "Dibujar el plano"}
+              </Link>
+            ) : null}
             <Button onClick={() => replaceRef.current?.click()} loading={busy}>
               <FileUp aria-hidden />
               {files.length > 0 ? "Cambiar de plano" : "Elegir DXF o PDF"}
@@ -748,7 +817,10 @@ export function PlanWorkspace() {
                 text="Con tu plan puedes abrir un plano de una sola planta. Los edificios por plantas, locales y oficinas van en Pro con planos."
               />
             ) : planBlocked ? (
-              <LimitNotice reason={planBlocked} kind="plan" />
+              <>
+                <LimitNotice reason={planBlocked} kind="plan" />
+                {fromDrawing ? <p className="mt-2 text-sm text-muted-foreground">Tu dibujo sigue guardado en este dispositivo: ábrelo desde aquí cuando quieras.</p> : null}
+              </>
             ) : readError || analysisError ? (
               <Notice tone="warn" title="No se ha podido leer el plano">
                 {readError ?? analysisError}
@@ -785,12 +857,17 @@ export function PlanWorkspace() {
         />
         <PlanFormatsGuide />
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-          ¿Dibujas tú el plano?{" "}
+          ¿No tienes el plano?{" "}
+          <Link href="/planos/dibujar" className="font-medium text-primary-text underline underline-offset-2">
+            Dibújalo aquí con las medidas de la obra
+          </Link>
+          , también desde el móvil. Si lo dibujas en CAD,{" "}
           <Link href="/planos/bloques" className="font-medium text-primary-text underline underline-offset-2">
-            Descarga gratis nuestros bloques DXF
+            descarga gratis nuestros bloques DXF
           </Link>{" "}
           de electricidad y teleco: se reconocen siempre, sin tener que decir qué es cada símbolo.
         </p>
+        {files.length === 0 ? <DrawnPlansList disabled={reading} onOpen={(chosen) => void openDrawing(chosen)} /> : null}
         {files.length === 0 ? <SavedPlansList /> : null}
         <div className="mt-5 border-t border-border pt-4">
           <p id="elegir-ejemplo" className="text-sm text-muted-foreground">¿No tienes un plano a mano? Prueba con uno de ejemplo:</p>
@@ -1065,6 +1142,9 @@ export function PlanWorkspace() {
 
       {building && info ? (
         <>
+          {/* ----- Plano en PDF y DXF ----- */}
+          {fullPlans ? <PlanSheetsCard building={building} drawing={building.single ? drawing : null} id={drawing?.id ?? savedFiles.map((file) => file.name).join("|").slice(0, 200)} name={files.length === 1 ? files[0].name.replace(/\.(dxf|pdf)$/i, "") : "edificio"} /> : null}
+
           {/* ----- Memoria y presupuesto ----- */}
           {fullPlans ? <PlanHandOff building={building} /> : null}
 
