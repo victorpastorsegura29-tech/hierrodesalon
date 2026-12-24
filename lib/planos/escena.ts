@@ -352,7 +352,7 @@ function drawnHeight(point: PlanPoint, ceilingM: number): number {
  * si no se sabe cuál es, a cualquier estancia). Devuelve el punto de la pared
  * y hacia dónde mira el mecanismo.
  */
-function findWall(floor: FloorMap, walls: Segment[], point: PlanPoint): { at: Point2; facing: Point2 } | null {
+export function findWall(floor: FloorMap, walls: Segment[], point: Pick<PlanPoint, "position" | "roomId">): { at: Point2; facing: Point2 } | null {
   let best: { at: Point2; facing: Point2; gap: number; own: boolean } | null = null;
   for (const wall of walls) {
     const dx = wall.b.x - wall.a.x;
