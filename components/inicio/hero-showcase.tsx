@@ -90,10 +90,10 @@ export function HeroShowcase({ selected, onSelect, href, takeoff, className }: {
             ))}
           </tbody>
           <tfoot>
-            <tr className="font-bold max-sm:border-t max-sm:border-border max-sm:text-2xl max-sm:leading-none max-sm:font-extrabold">
+            <tr className="font-bold max-sm:border-t max-sm:border-border max-sm:text-[clamp(1.25rem,6.2vw,1.5rem)] max-sm:leading-none max-sm:font-extrabold">
               <th scope="row" className="py-2 text-left">{byCircuit ? "Total" : "Total de cable"}</th>
               <td className="py-2 text-right whitespace-nowrap">{metres(takeoff.cableM)}</td>
-              {byCircuit ? <td className="py-2 text-right whitespace-nowrap">{metres(takeoff.conduitM)}</td> : null}
+              {byCircuit ? <td className="py-2 pl-3 text-right whitespace-nowrap">{metres(takeoff.conduitM)}</td> : null}
             </tr>
             {byCircuit ? null : (
               <tr className="border-t border-border font-bold">
