@@ -14,6 +14,7 @@ import { formatNumber } from "@/lib/formato";
 import type { BuildingAnalysis } from "@/lib/planos/edificio";
 import { POINT_KIND_NAMES, type PointKind } from "@/lib/planos/clasificar";
 import { cn } from "@/lib/utils";
+import { useStageTheme } from "./visor/tema-lienzo";
 import { circuitColor } from "./colores";
 import { EDITABLE_KINDS, PointEditor, type PlanEditor } from "./corregir";
 import { BUTTON_ZOOM, CircuitSheet, PointSheet, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover } from "./fichas";
@@ -74,6 +75,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
 
   const exitFullscreen = useCallback(() => setExpanded(false), []);
   useFullscreen(expanded, exitFullscreen);
+  useStageTheme(stageRef, showing3D);
 
   // Lo elegido solo vale si sigue existiendo en la medición de ahora.
   const chosenCircuit = selection?.kind === "circuit" ? analysis.circuits.find((circuit) => circuit.id === selection.id) : undefined;

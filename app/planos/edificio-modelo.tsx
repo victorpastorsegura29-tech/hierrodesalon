@@ -19,6 +19,7 @@ import { TELECOM_SERVICE_NAMES } from "@/lib/planos/simbolos-edificio";
 import { TELECOM_CABLE_NAMES } from "@/lib/planos/teleco";
 import { UNIT_TYPE_NAMES, type UnitType } from "@/lib/planos/unidades";
 import { cn } from "@/lib/utils";
+import { useStageTheme } from "./visor/tema-lienzo";
 import { circuitColor, LINK_COLORS, TELECOM_COLORS, UNIT_TYPE_COLORS } from "./colores";
 import { BuildingPlan2D, buildingSymbolCounts, telecomSymbolOf } from "./edificio-planta-2d";
 import { BUTTON_ZOOM, CircuitSheet, PointSheet, Row, SHEET_GRID, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover } from "./fichas";
@@ -206,6 +207,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
 
   const exitFullscreen = useCallback(() => setExpanded(false), []);
   useFullscreen(expanded, exitFullscreen);
+  useStageTheme(stageRef, showing3D);
 
   // Lo elegido solo vale si sigue existiendo en la medición y en las plantas de ahora.
   const unit = selectedUnit ? building.units.find((item) => item.key === selectedUnit) : undefined;

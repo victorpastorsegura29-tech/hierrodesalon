@@ -496,7 +496,8 @@ const NIGHT_PALETTE: Palette = {
   floor: color("#dcdedd"),
   wood: color("#d3b58c"),
   wall: color("#f4f1ec"),
-  footprint: color("#060a14"),
+  // La huella de un muro escondido, del color de los remates: la planta sigue cerrada por delante
+  footprint: color("#868d88"),
   cap: color("#8d948f"),
   threshold: color("#bfc2bc"),
   ceiling: color("#f6f4ef"),
