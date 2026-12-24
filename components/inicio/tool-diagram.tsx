@@ -8,10 +8,12 @@ const calculatorCount = calculators.filter((entry) => entry.available).length;
 interface Tool {
   href: string;
   title: string;
+  /** Nombre corto, para la etiqueta de un interruptor (breaker-board.tsx). */
+  short?: string;
   text: string;
 }
 
-const groups: Array<{ title: string; tools: Tool[] }> = [
+export const toolGroups: Array<{ title: string; tools: Tool[] }> = [
   {
     title: "Del plano a los papeles",
     tools: [
@@ -35,7 +37,7 @@ const groups: Array<{ title: string; tools: Tool[] }> = [
       { href: "/acta-pruebas", title: "Acta de pruebas", text: "Aislamiento, tierra y diferenciales, comparados con la norma." },
       { href: "/partes", title: "Parte de trabajo", text: "Horas y material, firmado por el cliente en el móvil." },
       { href: "/agenda", title: "Agenda", text: "Clientes, citas y próximas inspecciones." },
-      { href: "/en-la-obra", title: "Todo lo de la obra", text: "Etiquetas del cuadro y trabajos recientes." },
+      { href: "/en-la-obra", title: "Todo lo de la obra", short: "Más de la obra", text: "Etiquetas del cuadro y trabajos recientes." },
     ],
   },
 ];
@@ -49,8 +51,8 @@ const groups: Array<{ title: string; tools: Tool[] }> = [
 export function ToolDiagram() {
   return (
     <nav aria-label="Índice de herramientas" className="mt-8 grid lg:mt-10 lg:grid-cols-3">
-      {groups.map((group, groupIndex) => {
-        const lastGroup = groupIndex === groups.length - 1;
+      {toolGroups.map((group, groupIndex) => {
+        const lastGroup = groupIndex === toolGroups.length - 1;
         return (
           <section
             key={group.title}

@@ -1,8 +1,9 @@
 "use client";
 
 import { lazy, Suspense, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
-import { InputOrigin } from "./calculator-workspace";
+import { InputOrigin, MobileDock } from "./calculator-workspace";
 import { ChevronUp, Copy, FileDown, FolderPlus, Lightbulb, Share2, TriangleAlert } from "lucide-react";
+import { flushSync } from "react-dom";
 import { usePathname } from "next/navigation";
 import { ReportProblemLink } from "@/components/contacto/aviso-fallo";
 import { Disclaimer } from "@/components/confianza/disclaimer";
@@ -112,7 +113,9 @@ function valueSizeClass(text: string): string {
  * paso a paso y los botones.
  *  - Escritorio: fijo a la derecha de los datos.
  *  - Móvil: la franja de arriba de la pantalla es una barra pegada abajo con
- *    la cifra y el sello; al tocarla se despliega hacia arriba.
+ *    la cifra y el sello; al tocarla se despliega hacia arriba. Con
+ *    `mobileDock="top"` en CalculatorWorkspace va encima de los datos, pegada
+ *    bajo la cabecera, con la barra del límite a la vista.
  *
  * Gesto de la casa cada vez que sale un resultado: una línea flúor recorre la
  * pantalla, la cifra cuenta hasta el valor nuevo, la barra se llena, el sello
@@ -131,6 +134,7 @@ export function ResultPanel({
 }: ResultPanelProps) {
   const screenId = useId();
   const origin = useContext(InputOrigin);
+  const dockTop = useContext(MobileDock) === "top";
   const actionsId = useId();
   const toast = useToast();
   const isDesktop = useIsDesktop();
@@ -144,8 +148,11 @@ export function ResultPanel({
   const animatedValue = useCountUp(result?.value ?? 0);
   const gesture = useResultGesture(result ? `${result.value}|${result.status}` : "", result?.status ?? null);
 
-  const sheetOpen = expanded && !isDesktop;
+  // Pegada arriba no es una hoja sobre la página: al desplegarla se abre en su sitio
+  const sheetOpen = expanded && !isDesktop && !dockTop;
   const detailsHidden = !isDesktop && !expanded;
+  /** Con la pantalla arriba, lo que no se ve hasta desplegarla. */
+  const folded = dockTop && !expanded && "max-lg:hidden";
 
   // Con el panel desplegado en el móvil: Escape lo cierra y el fondo no se desplaza.
   useEffect(() => {
@@ -166,6 +173,12 @@ export function ResultPanel({
   useEffect(() => {
     if (gesture.traceRun > 0 && gesture.status === "cumple") pulseLogoContact(900);
   }, [gesture.traceRun, gesture.status]);
+
+  /** Con la pantalla arriba, el detalle se abre en su sitio de la página: hay que ir hasta allí. */
+  const showDetail = () => {
+    flushSync(() => setExpanded(true));
+    sectionRef.current?.scrollIntoView({ behavior: "instant", block: "start" });
+  };
 
   const meta = result ? statusMeta[result.status] : null;
   const formatValue = (value: number) =>
@@ -269,13 +282,17 @@ export function ResultPanel({
       <section
         ref={sectionRef}
         aria-label="Resultado"
-        data-result-bar=""
+        data-result-bar={dockTop ? "top" : ""}
         className={cn(
-          "fixed inset-x-0 bottom-0 z-30 transition-transform duration-[320ms] ease-out lg:sticky lg:top-24 lg:z-auto lg:transform-none",
-          !expanded && "max-lg:translate-y-[calc(100%-5.25rem-env(safe-area-inset-bottom))]",
+          "lg:sticky lg:top-24 lg:z-auto lg:transform-none",
+          dockTop
+            ? "max-lg:order-1 max-lg:-mx-4 max-lg:scroll-mt-14 sm:max-lg:-mx-6"
+            : "fixed inset-x-0 bottom-0 z-30 transition-transform duration-[320ms] ease-out",
+          dockTop && !expanded && "max-lg:sticky max-lg:top-14 max-lg:z-20",
+          !dockTop && !expanded && "max-lg:translate-y-[calc(100%-5.25rem-env(safe-area-inset-bottom))]",
         )}
       >
-        <div className="max-h-[86dvh] overflow-y-auto overscroll-contain rounded-t-xl border border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-raised lg:max-h-[calc(100dvh-7.5rem)] lg:rounded-card lg:pb-0 lg:shadow-none">
+        <div className={cn("border-border bg-card lg:overflow-y-auto lg:overscroll-contain lg:border lg:max-h-[calc(100dvh-7.5rem)] lg:rounded-card lg:pb-0 lg:shadow-none", dockTop ? "max-lg:border-b" : "max-lg:max-h-[86dvh] max-lg:overflow-y-auto max-lg:overscroll-contain max-lg:rounded-t-xl max-lg:border max-lg:pb-[env(safe-area-inset-bottom)] max-lg:shadow-raised")}>
           {/* Pantalla oscura del resultado: oscura en los dos temas */}
           <div data-theme="dark" className="relative overflow-hidden bg-display text-on-display">
             <span
@@ -288,7 +305,7 @@ export function ResultPanel({
             <div
               className={cn(
                 "relative flex items-center justify-between gap-3 px-4 lg:h-auto lg:items-end lg:px-6 lg:pt-6 lg:pb-5",
-                expanded ? "min-h-[5.25rem] py-3" : "h-[5.25rem]",
+                dockTop ? "max-lg:min-h-[4.25rem] sm:max-lg:px-6" : expanded ? "min-h-[5.25rem] py-3" : "h-[5.25rem]",
               )}
             >
               <div className="min-w-0 flex-1">
@@ -329,7 +346,7 @@ export function ResultPanel({
                   aria-hidden
                   className={cn(
                     "size-6 text-on-display-muted transition-transform duration-[320ms] ease-io lg:hidden",
-                    expanded && "rotate-180",
+                    expanded !== dockTop && "rotate-180",
                   )}
                 />
               </div>
@@ -338,8 +355,8 @@ export function ResultPanel({
                 type="button"
                 aria-expanded={expanded}
                 aria-controls={`${screenId} ${actionsId}`}
-                onClick={() => setExpanded((value) => !value)}
-                className="absolute inset-0 rounded-t-xl lg:hidden"
+                onClick={() => (dockTop && !expanded ? showDetail() : setExpanded(!expanded))}
+                className={cn("absolute inset-0 lg:hidden", dockTop ? "focus-visible:outline-offset-[-3px]" : "rounded-t-xl")}
               >
                 <span className="sr-only">{expanded ? "Ocultar el detalle del resultado" : "Ver el detalle del resultado"}</span>
               </button>
@@ -353,7 +370,7 @@ export function ResultPanel({
                 : emptyMessage}
             </p>
 
-            <div id={screenId} inert={detailsHidden} className="px-4 pt-2 pb-6 lg:px-6 lg:pt-0">
+            <div id={screenId} inert={detailsHidden} className={cn("px-4 pt-2 pb-6 lg:px-6 lg:pt-0", dockTop && "sm:max-lg:px-6", dockTop && !expanded && (result?.limit ? "max-lg:pb-4" : "max-lg:hidden"))}>
               {result ? (
                 <>
                   {result.limit ? (
@@ -365,7 +382,7 @@ export function ResultPanel({
                         decimals={result.decimals}
                         status={result.status}
                       />
-                      <p className="mt-4 text-sm leading-snug text-on-display-muted">
+                      <p className={cn("mt-4 text-sm leading-snug text-on-display-muted", folded)}>
                         {result.limit.label}:{" "}
                         <strong className="font-mono font-semibold text-on-display">
                           {formatCompact(result.limit.value)} {result.limit.unit}
@@ -380,7 +397,7 @@ export function ResultPanel({
                       etiqueta, sube a la línea de encima de su etiqueta, alineada a la
                       derecha: nunca se monta sobre ella ni queda entre dos filas. */}
                   {secondary.length > 0 ? (
-                    <dl className={cn("grid gap-2.5", result.limit && "mt-5")}>
+                    <dl className={cn("grid gap-2.5", result.limit && "mt-5", folded)}>
                       {secondary.map((item) => (
                         <div key={item.label} className="flex flex-wrap-reverse items-baseline justify-end gap-x-2 gap-y-0.5">
                           <dt className="flex min-w-0 flex-[1_1_9rem] items-baseline gap-2 text-sm text-on-display-muted">
@@ -402,7 +419,7 @@ export function ResultPanel({
           </div>
 
           {/* Tarjeta clara: recomendación, avisos, paso a paso y acciones */}
-          <div id={actionsId} inert={detailsHidden} className="divide-y divide-border">
+          <div id={actionsId} inert={detailsHidden} className={cn("divide-y divide-border", folded)}>
             {result && recommendation ? (
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 bg-muted px-4 py-3.5 lg:px-6">
                 <p className="flex min-w-0 flex-1 basis-48 items-start gap-2 text-sm leading-snug font-medium text-foreground">
@@ -463,6 +480,13 @@ export function ResultPanel({
           </div>
         </div>
       </section>
+      {/* Al acabar de escribir, el detalle queda lejos: se abre también desde aquí */}
+      {dockTop && result && !expanded ? (
+        <Button variant="outline" size="lg" className="order-2 mt-4 lg:hidden" onClick={showDetail}>
+          <FileDown aria-hidden />
+          Paso a paso, PDF y guardar
+        </Button>
+      ) : null}
       {reportOpen && result ? (
         <Suspense fallback={null}>
           <ReportDialog

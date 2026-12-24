@@ -4,6 +4,7 @@ import { JsonLd } from "@/components/confianza/json-ld";
 import { VoltageLine } from "@/components/esquemas/voltage-line";
 import { RecentCalcsStrip } from "@/components/historial/saved-list";
 import { homeImages } from "@/components/inicio/home-images";
+import { BreakerBoard } from "@/components/inicio/breaker-board";
 import { Hero } from "@/components/inicio/hero";
 import { ContinueWork } from "@/components/inicio/continue-work";
 import { Section } from "@/components/inicio/section";
@@ -79,9 +80,15 @@ export default function HomePage() {
       {/* Solo aparece si ya hay cálculos guardados en este dispositivo */}
       <RecentCalcsStrip />
 
-      <Section id="por-donde-empezar" title="Elige lo que necesitas hoy" className="pt-2 sm:pt-4 lg:pt-6">
+      <Section id="por-donde-empezar" title="Elige lo que necesitas hoy" className="pt-2 max-sm:hidden sm:pt-4 lg:pt-6">
         <ToolDiagram />
       </Section>
+
+      {/* En el móvil el índice es un cuadro eléctrico, un interruptor por herramienta */}
+      <section data-theme="dark" aria-labelledby="cuadro-titulo" className="bg-display px-4 pt-9 pb-10 text-foreground sm:hidden">
+        <h2 id="cuadro-titulo" className="text-[1.75rem] leading-[1.05] font-extrabold">Elige lo que necesitas hoy</h2>
+        <BreakerBoard className="mt-6" />
+      </section>
 
       {/* La memoria: dos hojas de verdad, hechas con la web */}
       <section aria-labelledby="memoria-titulo" className="overflow-hidden bg-card">

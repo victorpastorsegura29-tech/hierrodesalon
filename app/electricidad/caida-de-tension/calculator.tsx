@@ -343,6 +343,7 @@ export function VoltageDropCalculator({
           <PrefillNotice prefill={prefill} missingLength={question !== "length" && length.trim() === ""} />
         ) : undefined
       }
+      mobileDock="top"
       figure={<VoltageLine data={line} />}
       form={
         <>
@@ -424,6 +425,7 @@ export function VoltageDropCalculator({
             warning={notPositive(sectionMm2)}
             suggestions={sectionSuggestions}
             suggestionsLabel="Secciones habituales en mm²"
+            className="max-sm:[&_[role=group]]:grid max-sm:[&_[role=group]]:grid-cols-7 max-sm:[&_[role=group]]:gap-1 max-sm:[&_[role=group]>button]:min-w-0 max-sm:[&_[role=group]>button]:px-0"
           />
 
           <SegmentedField
@@ -431,9 +433,10 @@ export function VoltageDropCalculator({
             options={materialOptions}
             value={material}
             onChange={setMaterial}
+            className="min-[22.5rem]:max-sm:col-span-1!"
           />
 
-          <SegmentedField label="Aislamiento" options={insulationOptions} value={insulation} onChange={setInsulation} />
+          <SegmentedField label="Aislamiento" options={insulationOptions} value={insulation} onChange={setInsulation} className="min-[22.5rem]:max-sm:col-span-1! max-sm:[&_label]:px-0 max-sm:[&_label]:text-[0.8125rem]" />
 
           <SelectField
             label="Tramo de la instalación"
