@@ -130,6 +130,28 @@ const drawing = (page) =>
     const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
     return { extra: box.scrollWidth - box.clientWidth, font: Math.min(...[...svg.querySelectorAll("text")].map((text) => parseFloat(getComputedStyle(text).fontSize) * scale)) };
   });
+/**
+ * Textos del dibujo que se pisan o se salen de él, con la letra que pinta de verdad la página: el esquema
+ * reparte los rótulos con una tabla de anchos (lib/cuadro/renglones.ts) que solo vale para esa letra.
+ */
+const clashes = (page) =>
+  page.evaluate(() => {
+    const svg = document.querySelector("#cuadro-tablero svg");
+    const frame = svg.getBoundingClientRect();
+    const boxes = [...svg.querySelectorAll("text")]
+      .filter((text) => text.textContent.trim())
+      .map((text) => {
+        const { left, right, top, bottom } = text.getBoundingClientRect();
+        // La caja lleva el aire de encima y de debajo del renglón
+        const air = (bottom - top) * 0.24;
+        return { text: text.textContent.trim(), left: left + 0.5, right: right - 0.5, top: top + air, bottom: bottom - air };
+      });
+    const bad = boxes.filter((box) => box.left < frame.left || box.right > frame.right || box.top < frame.top || box.bottom > frame.bottom).map((box) => `«${box.text}» se sale`);
+    boxes.forEach((a, index) => {
+      for (const b of boxes.slice(index + 1)) if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) bad.push(`«${a.text}» y «${b.text}»`);
+    });
+    return bad;
+  });
 const stored = (page, key) => page.evaluate((name) => JSON.parse(localStorage.getItem(name) ?? "null"), key);
 const openDesign = (store) => store?.items?.find((item) => item.id === store.current)?.design ?? null;
 
@@ -180,6 +202,8 @@ const openDesign = (store) => store?.items?.find((item) => item.id === store.cur
   check("La comprobación sale sin fallos", (await failures(page)) === 0);
   check("El sello pasa a «sin fallos»", (await stamp(page)) === "sin fallos", await stamp(page));
   check("El unifilar se dibuja", (await page.locator('svg[aria-label="Esquema unifilar"]').count()) === 1);
+  let crossed = await clashes(page);
+  check("Ningún texto del dibujo pisa a otro ni se sale", crossed.length === 0, crossed.slice(0, 3).join(" · "));
   await board(page).first().scrollIntoViewIfNeeded();
   await shot(page, "2-cableado");
 
@@ -356,6 +380,8 @@ const openDesign = (store) => store?.items?.find((item) => item.id === store.cur
   await toStep(page, "Cuadro");
   size = await drawing(page);
   check("Y el dibujo se ve entero a lo ancho y se lee", size.extra <= 1 && size.font >= 11, `${size.extra} px de más · letra de ${size.font.toFixed(1)} px`);
+  crossed = await clashes(page);
+  check("Tampoco con 40 circuitos se pisan los textos", crossed.length === 0, crossed.slice(0, 3).join(" · "));
   await shot(page, "7-local-40");
   await page.waitForTimeout(SAVE_WAIT);
   await page.reload({ waitUntil: "networkidle" });
