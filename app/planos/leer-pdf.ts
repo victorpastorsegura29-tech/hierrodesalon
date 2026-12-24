@@ -8,7 +8,7 @@ import { extractPdf, PdfError, type ExtractedPdf, type PdfJsLib } from "@/lib/pl
 let loading: Promise<PdfJsLib> | null = null;
 
 /** Carga PDF.js una sola vez. */
-function loadPdfJs(): Promise<PdfJsLib> {
+export function loadPdfJs(): Promise<PdfJsLib> {
   loading ??= import("pdfjs-dist").then((module) => {
     const lib = module as unknown as PdfJsLib & { GlobalWorkerOptions: { workerPort: Worker | null } };
     if (typeof Worker !== "undefined" && !lib.GlobalWorkerOptions.workerPort) {

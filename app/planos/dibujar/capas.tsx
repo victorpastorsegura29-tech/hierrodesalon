@@ -37,14 +37,18 @@ const pathOf = (points: ReadonlyArray<Vec>): string => `M${points.map((p) => `${
 
 const WET = new Set(["kitchen", "bathroom", "toilet", "laundry"]);
 
-/** Los muros son lo que queda entre el contorno de fuera y los suelos. */
-export const WallsLayer = memo(function WallsLayer({ drawing }: { drawing: PlanDrawing }) {
-  return <path d={outlineOf(drawing).map((loop) => pathOf(loop.points)).join("")} fillRule="evenodd" className="fill-foreground" />;
+/** Los muros son lo que queda entre el contorno de fuera y los suelos. `over`: hay un plano debajo que se tiene que ver. */
+export const WallsLayer = memo(function WallsLayer({ drawing, over = false }: { drawing: PlanDrawing; over?: boolean }) {
+  const loops = outlineOf(drawing).map((loop) => pathOf(loop.points));
+  // Con un plano debajo, los suelos no tapan los muros: hay que recortarlos.
+  const d = over ? [...loops, ...drawing.rooms.map((room) => pathOf(room.vertices))] : loops;
+  return <path d={d.join("")} fillRule="evenodd" className={over ? "fill-foreground/75" : "fill-foreground"} />;
 });
 
-const Floor = memo(function Floor({ room, selected, tiles, boards }: { room: DrawnRoom; selected: boolean; tiles: string; boards: string }) {
+const Floor = memo(function Floor({ room, selected, over, tiles, boards }: { room: DrawnRoom; selected: boolean; over: boolean; tiles: string; boards: string }) {
   const d = pathOf(room.vertices);
   const pattern = ROOM_KINDS[room.kind].open ? boards : WET.has(room.kind) ? tiles : null;
+  if (over) return <path d={d} className={selected ? "fill-accent/45 dark:fill-accent/30" : "fill-accent/20 dark:fill-accent/12"} />;
   return (
     <>
       <path d={d} className="fill-card" />
@@ -54,7 +58,7 @@ const Floor = memo(function Floor({ room, selected, tiles, boards }: { room: Dra
   );
 });
 
-export const FloorsLayer = memo(function FloorsLayer({ rooms, selected }: { rooms: ReadonlyArray<DrawnRoom>; selected: string | null }) {
+export const FloorsLayer = memo(function FloorsLayer({ rooms, selected, over = false }: { rooms: ReadonlyArray<DrawnRoom>; selected: string | null; over?: boolean }) {
   const id = useId();
   const [tiles, boards] = [`${id}-baldosa`, `${id}-tarima`];
   return (
@@ -68,7 +72,7 @@ export const FloorsLayer = memo(function FloorsLayer({ rooms, selected }: { room
         </pattern>
       </defs>
       {rooms.map((room) => (
-        <Floor key={room.id} room={room} selected={room.id === selected} tiles={tiles} boards={boards} />
+        <Floor key={room.id} room={room} selected={room.id === selected} over={over} tiles={tiles} boards={boards} />
       ))}
     </>
   );

@@ -52,9 +52,7 @@ const underlay = z.object({
   metersPerPixel: z.number().finite().positive(),
   x: metres,
   y: metres,
-  angleDeg: z.number().finite(),
   opacity: z.number().min(0).max(1),
-  scaled: z.boolean(),
 });
 
 /** Las piezas de una lista que se entienden; las demás se saltan. */

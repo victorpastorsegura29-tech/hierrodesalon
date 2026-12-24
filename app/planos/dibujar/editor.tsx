@@ -3,6 +3,7 @@
 // El editor a pantalla completa: el lienzo, el panel del paso en el que se está
 // y la barra de pasos. En el móvil el panel va debajo; en el ordenador, al lado.
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState, type Dispatch } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { ArrowLeft, Check, DoorOpen, LayoutDashboard, LayoutGrid, Minus, Plus, Plug, Redo2, Undo2 } from "lucide-react";
@@ -16,8 +17,10 @@ import { fitOpening, changeOpening, removeOpening } from "@/lib/planos/dibujo/hu
 import { OPENING_KINDS, ROOM_KINDS, roomById, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
 import { edgeById } from "@/lib/planos/dibujo/paredes";
 import { dropPoint, movePoint, removePoint, spotOf } from "@/lib/planos/dibujo/puntos";
-import type { Box } from "@/lib/planos/dibujo/geometria";
+import { boxOf, type Box } from "@/lib/planos/dibujo/geometria";
 import { cn } from "@/lib/utils";
+import type { TracedImage } from "./calcar/calcar";
+import { useUnderlay } from "./calcar/usar-fondo";
 import { editorReducer, startEditor, type EditorAction, type EditorState, type Selection, type Step, type Tool } from "./estado";
 import { Canvas } from "./lienzo";
 import { OpeningsStep } from "./paso-huecos";
@@ -27,6 +30,11 @@ import { ResultStep } from "./paso-resultado";
 import { IconButton, MeasureInput } from "./piezas";
 import { selectionBox, type DragResult } from "./tocar";
 import { useVisibleArea } from "./ventana";
+
+const TraceWindow = dynamic(() => import("./calcar/calcar").then((module) => module.TraceWindow), { ssr: false });
+
+/** Con esto se ve la imagen que se calca sin que tape lo que se dibuja. */
+const UNDERLAY_OPACITY = 0.7;
 
 export interface StepProps {
   /** El dibujo que se ve: el de verdad o cómo quedaría lo que se está arrastrando. */
@@ -47,18 +55,24 @@ const STEPS: ReadonlyArray<{ id: Step; name: string; short: string; icon: typeof
 
 interface EditorProps {
   initial: PlanDrawing;
+  /** Empezar por la imagen que se va a calcar; `file`, si ya se trae. */
+  trace?: { file: File | null } | null;
   onSave: (drawing: PlanDrawing) => LocalSaveProblem | null;
   onExit: () => void;
 }
 
-export function Editor({ initial, onSave, onExit }: EditorProps) {
+export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
   const [state, dispatch] = useReducer(editorReducer, initial, startEditor);
   const [draft, setDraft] = useState<DragResult | null>(null);
   const [measuring, setMeasuring] = useState<{ roomId: string; edgeId: string } | null>(null);
   const [notice, setNotice] = useState<{ message: string; tone: "ok" | "bad"; nonce: number } | null>(null);
   const [focus, setFocus] = useState<{ box: Box | null; nonce: number }>({ box: null, nonce: 0 });
-  const [tracing, setTracing] = useState(false);
+  /** Con un plano debajo, lo natural es trazar encima. */
+  const [tracing, setTracing] = useState(initial.underlay !== undefined);
   const [extras, setExtras] = useState<ReadonlySet<Extra>>(new Set());
+  const [underlayWindow, setUnderlayWindow] = useState<{ mode: "choose" | "measure"; file: File | null } | null>(trace ? { mode: "choose", file: trace.file } : null);
+  const [underlayShown, setUnderlayShown] = useState(true);
+  const [magnetic, setMagnetic] = useState(true);
   const area = useVisibleArea();
   const present = state.history.present;
   const drawing = draft?.drawing ?? present;
@@ -102,6 +116,30 @@ export function Editor({ initial, onSave, onExit }: EditorProps) {
     setMeasuring(null);
     dispatch({ type: "step", step, selection });
     if (selection) show(selection);
+  };
+
+  const { loaded: underlay, missing: underlayMissing } = useUnderlay(present.underlay);
+  const placeUnderlay = (image: TracedImage) => {
+    const size = { x: image.width * image.metersPerPixel, y: image.height * image.metersPerPixel };
+    const before = present.underlay;
+    const around = before
+      ? { minX: before.x, minY: before.y, maxX: before.x + before.width * before.metersPerPixel, maxY: before.y + before.height * before.metersPerPixel }
+      : present.rooms.length > 0
+        ? boxOf(present.rooms.flatMap((room) => room.vertices))
+        : { minX: 0, minY: 0, maxX: size.x, maxY: size.y };
+    // Con el centro donde estaba la de antes, o en el de lo ya dibujado.
+    const corner = { x: (around.minX + around.maxX - size.x) / 2, y: (around.minY + around.maxY - size.y) / 2 };
+    const loose = !before && present.rooms.length > 0;
+    dispatch({
+      type: "commit",
+      drawing: { ...present, underlay: { ...image, ...corner, opacity: before?.opacity ?? UNDERLAY_OPACITY } },
+      select: null,
+      tool: loose ? { type: "underlay" } : present.rooms.length === 0 ? { type: "room", kind: "living" } : null,
+    });
+    setUnderlayWindow(null);
+    setUnderlayShown(true);
+    setTracing(true);
+    setFocus((last) => ({ box: null, nonce: last.nonce + 1 }));
   };
 
   const issues = useMemo(() => (state.step === "result" ? checkDrawing(present) : []), [present, state.step]);
@@ -226,6 +264,10 @@ export function Editor({ initial, onSave, onExit }: EditorProps) {
             measuring={measuredEdge ? measuredEdge.id : null}
             say={say}
             focus={focus}
+            underlay={underlay}
+            underlayShown={underlayShown && !underlayMissing}
+            onUnderlayShown={setUnderlayShown}
+            magnetic={magnetic}
           />
           <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center gap-2 p-2.5">
             {draft ? null : measured && measuredEdge ? (
@@ -252,7 +294,7 @@ export function Editor({ initial, onSave, onExit }: EditorProps) {
         </div>
 
         <aside ref={panelRef} aria-label={STEPS.find((step) => step.id === state.step)?.name} className={cn("shrink-0 overflow-y-auto overscroll-contain border-border bg-background px-4 pt-2 pb-4 max-lg:border-t lg:w-[23rem] lg:border-l lg:pt-3", area.keyboard ? "max-lg:max-h-[58%]" : "max-lg:max-h-[46%]")}>
-          {state.step === "rooms" ? <RoomsStep {...stepProps} tracing={tracing} onTracing={setTracing} onUnderlay={() => say("Pronto")} /> : null}
+          {state.step === "rooms" ? <RoomsStep {...stepProps} tracing={tracing} onTracing={setTracing} underlay={{ missing: underlayMissing, magnetic, onMagnetic: setMagnetic, onChoose: () => setUnderlayWindow({ mode: "choose", file: null }), onMeasure: () => setUnderlayWindow({ mode: "measure", file: null }) }} /> : null}
           {state.step === "openings" ? <OpeningsStep {...stepProps} /> : null}
           {state.step === "points" ? <PointsStep {...stepProps} extras={extras} onExtras={setExtras} /> : null}
           {state.step === "result" ? <ResultStep {...stepProps} issues={issues} onGo={goTo} onFlush={flush} /> : null}
@@ -272,6 +314,8 @@ export function Editor({ initial, onSave, onExit }: EditorProps) {
           );
         })}
       </nav>
+
+      {underlayWindow ? <TraceWindow current={underlayWindow.mode === "measure" ? (present.underlay ?? null) : null} file={underlayWindow.file} onDone={placeUnderlay} onClose={() => setUnderlayWindow(null)} /> : null}
     </div>,
     document.body,
   );
@@ -337,6 +381,8 @@ function hintOf(tool: Tool): string {
       return "Toca la pared en la que va el pilar.";
     case "corners":
       return tool.vertex ? "Arrastra la esquina a su sitio." : "Arrastra una esquina, o toca una pared para añadir otra.";
+    case "underlay":
+      return "Arrastra la imagen hasta que cuadre con lo dibujado.";
   }
 }
 

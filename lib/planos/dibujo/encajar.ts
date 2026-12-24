@@ -2,7 +2,8 @@
 // a las de al lado dejando el grosor del tabique, y se alinea con las que ya hay
 // para que las fachadas y los pasillos queden rectos.
 
-import { boxesMeet, boxOf, cross, dot, EPS, growBox, place, sub, toMm, type Line, type Vec } from "./geometria";
+import type { Magnet } from "../calco/iman";
+import { boxesMeet, boxOf, cross, dot, EPS, growBox, place, sub, toMm, type Box, type Line, type Vec } from "./geometria";
 import { wallBetween, type DrawnRoom, type DrawnRoomKind, type PlanDrawing } from "./modelo";
 import { edgesOf, onEdge, type Edge } from "./paredes";
 
@@ -98,12 +99,36 @@ export function snapRoom(drawing: PlanDrawing, room: DrawnRoom, shift: Vec, reac
   return { shift: { x: toMm(shift.x + result.shift.x), y: toMm(shift.y + result.shift.y) }, guides: result.guides };
 }
 
-/** Cuánto hay que mover una pared (de los `by` metros hacia fuera que se piden) para que encaje. */
-export function snapEdge(drawing: PlanDrawing, edge: Edge, by: number, reach: number): { by: number; guides: Line[] } {
-  const moved: Edge = { ...edge, a: onEdge(edge, 0, -by), b: onEdge(edge, edge.length, -by) };
+/** Lo que se busca en el plano calcado, en metros: con el plano muy lejos o muy cerca, ni media habitación ni nada. */
+const PHOTO_REACH_M = [0.12, 0.45] as const;
+/** Con una pared del plano calcado debajo, la estancia de al lado solo manda si cae casi en el mismo sitio. */
+const BESIDE_PHOTO_M = 0.09;
+/** Las medidas que salen del plano calcado van al centímetro. */
+const PHOTO_STEP_M = 0.01;
+
+const photoReach = (reach: number): number => Math.min(PHOTO_REACH_M[1], Math.max(PHOTO_REACH_M[0], reach));
+const roundTo = (value: number, step: number): number => Math.round(value / step) * step;
+
+/** Lo que hay que sacar una pared recta (hacia fuera de su estancia) para dejarla en la del plano calcado. */
+function outToPhoto(edge: Edge, magnet: Magnet, reach: number): number | null {
+  const axis = Math.abs(edge.u.x) < 0.002 ? "x" : Math.abs(edge.u.y) < 0.002 ? "y" : null;
+  if (!axis) return null;
+  const along = axis === "x" ? "y" : "x";
+  const [from, to] = [edge.a[along], edge.b[along]].sort((a, b) => a - b);
+  const inside = edge.n[axis] > 0 ? 1 : -1;
+  const found = magnet.near(axis, edge.a[axis], from, to, inside, photoReach(reach));
+  return found === null ? null : -(found - edge.a[axis]) * inside;
+}
+
+/** Cuánto hay que mover una pared (de los `wanted` metros hacia fuera que se piden) para que encaje. */
+export function snapEdge(drawing: PlanDrawing, edge: Edge, wanted: number, reach: number, photo: { magnet: Magnet; reach: number } | null = null): { by: number; guides: Line[] } {
+  const at = (by: number): Edge => ({ ...edge, a: onEdge(edge, 0, -by), b: onEdge(edge, edge.length, -by) });
+  const out = photo ? outToPhoto(at(wanted), photo.magnet, photo.reach) : null;
+  const by = wanted + (out ?? 0);
+  const moved = at(by);
+  if (out !== null) reach = BESIDE_PHOTO_M;
   const others = drawing.rooms.filter((room) => room.id !== edge.room.id);
-  const fits = fitsOf(drawing, edge.room.kind, moved, others, reach).sort((a, b) => weight(a, reach) - weight(b, reach),
-  );
+  const fits = fitsOf(drawing, edge.room.kind, moved, others, reach).sort((a, b) => weight(a, reach) - weight(b, reach));
   // También con las otras paredes de la misma estancia: así un quiebro se deshace solo.
   for (const own of edgesOf(edge.room)) {
     if (own.id === edge.id || Math.abs(cross(own.u, edge.u)) > 0.002 || dot(own.u, edge.u) < 0) continue;
@@ -111,17 +136,17 @@ export function snapEdge(drawing: PlanDrawing, edge: Edge, by: number, reach: nu
     if (Math.abs(away) <= reach) fits.unshift({ n: edge.n, by: -away, guide: { a: own.a, b: own.b }, kind: "wall", apart: 0 });
   }
   const best = fits[0];
-  return best ? { by: toMm(by - best.by), guides: [best.guide] } : { by: roundStep(by, edge), guides: [] };
+  if (best) return { by: toMm(by - best.by), guides: [best.guide] };
+  return out === null ? { by: roundStep(by, edge, STEP_M), guides: [] } : { by: roundStep(by, edge, PHOTO_STEP_M), guides: [{ a: moved.a, b: moved.b }] };
 }
 
 /** Sin nada con lo que encajar, la medida de las paredes vecinas va de 5 en 5 cm. */
 const STEP_M = 0.05;
 
-function roundStep(by: number, edge: Edge): number {
+function roundStep(by: number, edge: Edge, step: number): number {
   // Se redondea la profundidad de la estancia, no el movimiento: queda 3,45 y no 3,43 + 0,05.
   const depth = depthBehind(edge);
-  if (depth === null) return toMm(Math.round(by / STEP_M) * STEP_M);
-  return toMm(Math.round((depth + by) / STEP_M) * STEP_M - depth);
+  return toMm(depth === null ? roundTo(by, step) : roundTo(depth + by, step) - depth);
 }
 
 /** Distancia de una pared a la de enfrente, dentro de su estancia. */
@@ -150,43 +175,49 @@ export function snapVertex(room: DrawnRoom, vertexId: string, to: Vec, reach: nu
   if (inY) y = inY.value;
   if (inX) guides.push({ a: inX.from, b: { x, y } });
   if (inY) guides.push({ a: inY.from, b: { x, y } });
-  return { point: { x: toMm(inX ? x : Math.round(x / STEP_M) * STEP_M), y: toMm(inY ? y : Math.round(y / STEP_M) * STEP_M) }, guides };
+  return { point: { x: toMm(inX ? x : roundTo(x, STEP_M)), y: toMm(inY ? y : roundTo(y, STEP_M)) }, guides };
 }
 
-/** Encaja un rectángulo que se está dibujando con el dedo: el lado que se mueve y el de partida. */
-export function snapCorner(drawing: PlanDrawing, kind: DrawnRoomKind, corner: Vec, opposite: Vec | null, reach: number): SnapPoint {
-  const guides: Line[] = [];
-  const out = { ...corner };
-  for (const axis of ["x", "y"] as const) {
-    let best: { by: number; guide: Line; cost: number } | null = null;
-    // Hacia dónde queda la estancia nueva respecto a esta esquina (sin saberlo, se prueban los dos lados).
-    const inward = opposite ? Math.sign(opposite[axis] - corner[axis]) || 1 : 0;
-    for (const room of drawing.rooms) {
-      for (const edge of edgesOf(room)) {
-        const across = axis === "x" ? Math.abs(edge.u.x) : Math.abs(edge.u.y);
-        if (across > 0.002) continue;
-        const at = edge.a[axis];
-        // La estancia existente queda al lado de su normal: al otro lado, dejando el tabique, va la nueva.
-        const side = -Math.sign(axis === "x" ? edge.n.x : edge.n.y);
-        const wall = wallBetween(drawing, kind, room.kind);
-        const options = [
-          { value: at + side * wall, ok: inward === 0 || inward === side, cost: 0 },
-          { value: at, ok: inward === 0 || inward === -side, cost: reach * 0.25 },
-        ];
-        for (const option of options) {
-          const by = option.value - corner[axis];
-          const cost = Math.abs(by) + option.cost;
-          if (option.ok && Math.abs(by) <= reach && (!best || cost < best.cost)) best = { by, guide: { a: edge.a, b: edge.b }, cost };
-        }
-      }
+/** Sitio en el que un lado nuevo queda pegado a una estancia que ya está, o en línea con ella. `inside`: hacia dónde queda la suya. */
+function besideRooms(drawing: PlanDrawing, kind: DrawnRoomKind, axis: "x" | "y", at: number, inside: 1 | -1, reach: number): { value: number; guide: Line } | null {
+  let best: { value: number; guide: Line; cost: number } | null = null;
+  for (const room of drawing.rooms) {
+    for (const edge of edgesOf(room)) {
+      if (Math.abs(edge.u[axis]) > 0.002) continue;
+      // La estancia que ya está queda al lado de su normal: al otro lado, dejando el tabique, va la nueva.
+      const beyond = edge.n[axis] > 0 ? -1 : 1;
+      const value = edge.a[axis] + (inside === beyond ? beyond * wallBetween(drawing, kind, room.kind) : 0);
+      const cost = Math.abs(value - at) + (inside === beyond ? 0 : reach * 0.25);
+      if (Math.abs(value - at) <= reach && (!best || cost < best.cost)) best = { value, guide: { a: edge.a, b: edge.b }, cost };
     }
-    if (best) {
-      out[axis] = corner[axis] + best.by;
-      guides.push(best.guide);
-    } else if (opposite) {
-      const size = Math.round(Math.abs(corner[axis] - opposite[axis]) / STEP_M) * STEP_M;
-      out[axis] = opposite[axis] + Math.sign(corner[axis] - opposite[axis]) * size;
-    } else out[axis] = Math.round(corner[axis] / STEP_M) * STEP_M;
   }
-  return { point: { x: toMm(out.x), y: toMm(out.y) }, guides };
+  return best;
+}
+
+/** Encaja el rectángulo que se dibuja de esquina a esquina: cada lado, con el plano calcado, con las estancias que ya hay o de 5 en 5 cm. */
+export function snapBox(drawing: PlanDrawing, kind: DrawnRoomKind, start: Vec, end: Vec, reach: number, photo: { magnet: Magnet; reach: number } | null = null): { box: Box; guides: Line[] } {
+  const guides: Line[] = [];
+  const traced: Array<{ axis: "x" | "y"; value: number }> = [];
+  const spanOf = (axis: "x" | "y"): [number, number] => {
+    const along = axis === "x" ? "y" : "x";
+    const [from, to] = [start[along], end[along]].sort((a, b) => a - b);
+    const side = (at: number, inside: 1 | -1, origin: number | null): number => {
+      const face = photo?.magnet.near(axis, at, from, to, inside, photoReach(photo.reach)) ?? null;
+      const beside = besideRooms(drawing, kind, axis, face ?? at, inside, face === null ? reach : BESIDE_PHOTO_M);
+      if (beside) guides.push(beside.guide);
+      else if (face !== null) traced.push({ axis, value: face });
+      if (beside) return beside.value;
+      const step = face === null ? STEP_M : PHOTO_STEP_M;
+      // Se redondea lo que mide la estancia, no dónde cae.
+      return origin === null ? roundTo(face ?? at, step) : origin + roundTo((face ?? at) - origin, step);
+    };
+    const inside = end[axis] >= start[axis] ? 1 : -1;
+    const first = side(start[axis], inside, null);
+    const second = side(end[axis], inside === 1 ? -1 : 1, first);
+    return [Math.min(first, second), Math.max(first, second)];
+  };
+  const [x, y] = [spanOf("x"), spanOf("y")];
+  const box = { minX: toMm(x[0]), minY: toMm(y[0]), maxX: toMm(x[1]), maxY: toMm(y[1]) };
+  for (const { axis, value } of traced) guides.push(axis === "x" ? { a: { x: value, y: box.minY }, b: { x: value, y: box.maxY } } : { a: { x: box.minX, y: value }, b: { x: box.maxX, y: value } });
+  return { box, guides };
 }

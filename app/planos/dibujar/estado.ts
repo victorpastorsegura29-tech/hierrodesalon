@@ -18,7 +18,9 @@ export type Tool =
   /** Quitarle una esquina a la estancia elegida, sacarle un pilar o mover sus esquinas. */
   | { type: "notch" }
   | { type: "pillar" }
-  | { type: "corners"; vertex: string | null };
+  | { type: "corners"; vertex: string | null }
+  /** Mover la imagen que se calca. */
+  | { type: "underlay" };
 
 export interface EditorState {
   history: History;

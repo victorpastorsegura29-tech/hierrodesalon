@@ -11,6 +11,7 @@ import { perimeterOf } from "@/lib/planos/dibujo/geometria";
 import { INNER_WALL_OPTIONS, MAX_ROOMS, MAX_SIDE_M, OUTER_WALL_OPTIONS, ROOM_KIND_ORDER, ROOM_KINDS, roomById, type DrawnRoom, type DrawnRoomKind, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
 import { edgesOf } from "@/lib/planos/dibujo/paredes";
 import { cn } from "@/lib/utils";
+import { UnderlayPanel, type UnderlayControls } from "./calcar/panel-fondo";
 import type { StepProps } from "./editor";
 import { ActionButton, Choice, IconButton, MeasureInput, Palette, PaletteButton, PanelHeading, QuickPick, ROOM_ICONS, TextInput } from "./piezas";
 import { usefulArea } from "./resumen";
@@ -22,15 +23,22 @@ export function putEdgeLength(drawing: PlanDrawing, roomId: string, edgeId: stri
   return next ? { drawing: next } : { problem: "Con esa medida la estancia no cierra bien." };
 }
 
-export function RoomsStep(props: StepProps & { tracing: boolean; onTracing: (tracing: boolean) => void; onUnderlay: () => void }) {
-  const { drawing, state } = props;
+export function RoomsStep(props: StepProps & { tracing: boolean; onTracing: (tracing: boolean) => void; underlay: UnderlayControls }) {
+  const { drawing, state, dispatch, underlay } = props;
   /** La que se acaba de añadir: en el ordenador, lista para teclear su medida. */
   const [fresh, setFresh] = useState<string | null>(null);
   const room = state.selection?.type === "room" ? roomById(drawing, state.selection.id) : undefined;
   return (
     <div className="flex flex-col gap-4">
       <RoomPalette {...props} onAdded={setFresh} />
-      {room ? <RoomPanel key={room.id} {...props} room={room} fresh={room.id === fresh} /> : drawing.rooms.length > 0 ? <RoomsSummary {...props} /> : <BlankHint onUnderlay={props.onUnderlay} />}
+      {room ? (
+        <RoomPanel key={room.id} {...props} room={room} fresh={room.id === fresh} />
+      ) : (
+        <>
+          {drawing.rooms.length > 0 ? <RoomsSummary {...props} onUnderlay={underlay.onChoose} /> : drawing.underlay ? <TraceHint /> : <BlankHint onUnderlay={underlay.onChoose} />}
+          <UnderlayPanel state={state} dispatch={dispatch} controls={underlay} />
+        </>
+      )}
     </div>
   );
 }
@@ -83,6 +91,13 @@ function BlankHint({ onUnderlay }: { onUnderlay: () => void }) {
     </div>
   );
 }
+
+const TraceHint = () => (
+  <p className="text-sm leading-relaxed text-muted-foreground">
+    Elige arriba qué estancia es y arrastra sobre el plano de una esquina a la contraria, <strong className="font-semibold text-foreground">por dentro de las paredes</strong>. <span className="pointer-fine:hidden">Con dos dedos lo acercas y lo mueves.</span>
+    <span className="hidden pointer-fine:inline">Con la rueda del ratón lo acercas.</span>
+  </p>
+);
 
 const roomKindOptions = ROOM_KIND_ORDER.map((kind) => ({ value: kind, label: ROOM_KINDS[kind].name }));
 

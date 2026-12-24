@@ -4,8 +4,8 @@
 // cajetín, con la hoja a la vista tal como se descarga. Lo usan el editor y
 // cualquier plano ya medido.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Download, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, Download } from "lucide-react";
 import { PagePreview } from "@/app/documentos/vista-pagina";
 import { SaveError, saveFile } from "@/app/documentos/descargar";
 import { SendButton } from "@/components/compartir/send-button";
@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { planFileName } from "./archivos";
 import { rememberedTitleBlock, rememberTitleBlock } from "./cajetin";
 import { Choice, TextInput } from "./piezas";
+import { WideWindow } from "./ventana-ancha";
 
 /** Un plano listo para ponerlo en papel. */
 export interface PrintablePlan {
@@ -117,7 +118,7 @@ export function PlanSheetDialog({ plan, onClose }: { plan: PrintablePlan; onClos
   };
 
   return (
-    <SheetWindow title="Plano en PDF" onClose={close}>
+    <WideWindow title="Plano en PDF" onClose={close}>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain lg:flex-row lg:overflow-hidden">
         <ol tabIndex={0} aria-label="Hojas del plano" className="flex shrink-0 snap-x snap-mandatory items-center gap-3 overflow-x-auto bg-muted p-4 lg:order-2 lg:block lg:min-h-0 lg:flex-1 lg:space-y-5 lg:overflow-y-auto lg:p-6">
           {shown.pages.map((page, index) => (
@@ -191,43 +192,6 @@ export function PlanSheetDialog({ plan, onClose }: { plan: PrintablePlan; onClos
           </Button>
         </div>
       </div>
-    </SheetWindow>
-  );
-}
-
-/** Ventana ancha: a toda la pantalla en el móvil y centrada en el ordenador. Se cierra con Escape, con la X o tocando fuera. */
-function SheetWindow({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  const panelRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
-    panelRef.current?.focus();
-    return () => {
-      document.body.style.overflow = overflow;
-      previous?.focus?.();
-    };
-  }, []);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center lg:items-center lg:p-6">
-      <div aria-hidden className="absolute inset-0 bg-slate-950/50 backdrop-blur-[2px]" onClick={onClose} />
-      <div ref={panelRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="relative flex h-dvh w-full flex-col bg-background text-foreground shadow-raised outline-none lg:h-[min(54rem,100%)] lg:max-w-7xl lg:overflow-hidden lg:rounded-card lg:border lg:border-border">
-        <div className="flex items-center justify-between gap-3 border-b border-border py-1.5 pr-1.5 pl-4 lg:pl-5">
-          <h2 className="text-lg font-bold tracking-tight">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="inline-flex size-11 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground">
-            <X aria-hidden className="size-5" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+    </WideWindow>
   );
 }

@@ -179,7 +179,7 @@ export interface DrawnPoint {
 // El dibujo
 // ---------------------------------------------------------------------------
 
-/** Imagen que se calca. La foto va aparte (IndexedDB); aquí, cómo se coloca. */
+/** Imagen que se calca, ya recta. La foto va aparte (IndexedDB); aquí, cómo se coloca. */
 export interface DrawnUnderlay {
   /** Clave de la imagen guardada en el dispositivo. */
   imageId: string;
@@ -191,12 +191,8 @@ export interface DrawnUnderlay {
   /** Esquina de arriba a la izquierda de la imagen, en metros del plano. */
   x: number;
   y: number;
-  /** Giro alrededor de esa esquina, en grados (en el sentido de las agujas del reloj). */
-  angleDeg: number;
   /** De 0 (no se ve) a 1. */
   opacity: number;
-  /** `true` cuando la escala sale de una medida que se ha dado y no de la que se supone al ponerla. */
-  scaled: boolean;
 }
 
 export interface PlanDrawing {

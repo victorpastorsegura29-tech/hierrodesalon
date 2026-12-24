@@ -42,6 +42,7 @@ import { countFloorEdits, parseFloorEdits, type FloorEdits } from "@/lib/planos/
 import { parseSavedPlan, SAVED_PLAN_VERSION, type SavedPlan } from "@/lib/planos/en-cuenta";
 import { dxfContentPrint, pdfPagePrint, planSetId } from "@/lib/planos/huella";
 import { cn } from "@/lib/utils";
+import { leaveForTracing, TRACE_HREF } from "./dibujar/calcar/pendiente";
 import { Tile } from "./casilla";
 import { circuitColor } from "./colores";
 import { addPoint, changePoint, changeRoom, RoomsEditor, type PlanEditor } from "./corregir";
@@ -336,6 +337,8 @@ export function PlanWorkspace() {
   const [fromExample, setFromExample] = useState(false);
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
   const [readError, setReadError] = useState<string | null>(null);
+  // Archivo que no se puede medir porque es una imagen, pero sí calcar.
+  const [traceable, setTraceable] = useState<File | null>(null);
   // Plano propio que el plan no deja abrir: sin cuenta, ya usado el plano gratis o un edificio sin Pro con planos.
   const [planBlocked, setPlanBlocked] = useState<Extract<LimitResult, { ok: false }>["reason"] | "building" | null>(null);
   const entitlement = useEntitlement();
@@ -412,7 +415,14 @@ export function PlanWorkspace() {
       setOpening(value => value + 1);
       setFromDrawing(false);
       setReadError(null);
+      setTraceable(null);
       setPlanBlocked(null);
+      const picture = chosen.find((file) => file.type.startsWith("image/") && !/dxf/i.test(file.type + file.name));
+      if (picture) {
+        setReadError("Es una imagen: no tiene líneas que se puedan medir.");
+        setTraceable(picture);
+        return;
+      }
       const tooBig = chosen.filter((file) => file.size > MAX_FILE_BYTES);
       if (tooBig.length > 0) {
         setReadError(`${tooBig.map((file) => `«${file.name}»`).join(", ")} ${tooBig.length === 1 ? "pesa" : "pesan"} más de 60 MB. Guarda cada planta en un DXF aparte y súbelos de nuevo.`);
@@ -484,6 +494,7 @@ export function PlanWorkspace() {
         }
       } catch (problem) {
         setReadError(problem instanceof DxfError || problem instanceof PdfError ? problem.message : "No se ha podido leer el archivo.");
+        if (problem instanceof PdfError && (problem.code === "scanned" || problem.code === "no-drawing") && chosen.length === 1) setTraceable(chosen[0]);
       } finally {
         setReading(false);
       }
@@ -824,6 +835,15 @@ export function PlanWorkspace() {
             ) : readError || analysisError ? (
               <Notice tone="warn" title="No se ha podido leer el plano">
                 {readError ?? analysisError}
+                {readError && traceable ? (
+                  <>
+                    <p className="mt-1.5">Puedes calcarlo encima en unos minutos: con una medida que conozcas queda a escala y se mide igual que los demás.</p>
+                    <Link href={TRACE_HREF} onClick={() => leaveForTracing(traceable)} className={cn(buttonVariants({ variant: "outline" }), "mt-3")}>
+                      <PencilRuler aria-hidden />
+                      Calcarlo
+                    </Link>
+                  </>
+                ) : null}
               </Notice>
             ) : (
               <p role="status">{reading ? "Leyendo el archivo…" : "Analizando el plano…"}</p>
@@ -857,9 +877,9 @@ export function PlanWorkspace() {
         />
         <PlanFormatsGuide />
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-          ¿No tienes el plano?{" "}
+          ¿No tienes el plano, o solo en papel?{" "}
           <Link href="/planos/dibujar" className="font-medium text-primary-text underline underline-offset-2">
-            Dibújalo aquí con las medidas de la obra
+            Dibújalo aquí con las medidas de la obra o calcando una foto
           </Link>
           , también desde el móvil. Si lo dibujas en CAD,{" "}
           <Link href="/planos/bloques" className="font-medium text-primary-text underline underline-offset-2">

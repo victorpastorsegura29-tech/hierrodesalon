@@ -2,7 +2,8 @@
 // un dedo es igual de gordo con el plano lejos que cerca.
 
 import { boxOf, distance, dot, insidePolygon, nearestOn, sub, type Box, type Line, type Vec } from "@/lib/planos/dibujo/geometria";
-import { snapCorner, snapEdge, snapRoom, snapVertex } from "@/lib/planos/dibujo/encajar";
+import type { Magnet } from "@/lib/planos/calco/iman";
+import { snapBox, snapEdge, snapRoom, snapVertex } from "@/lib/planos/dibujo/encajar";
 import { addRoom, MIN_ROOM_M, moveRoom, moveVertex, pushLimit, rectangleOutline } from "@/lib/planos/dibujo/estancias";
 import { changeOpening, edgeNear, fitOpening, freeSpans, placeOf, placedOpenings } from "@/lib/planos/dibujo/huecos";
 import { roomById, type DrawnOpeningKind, type DrawnRoom, type DrawnRoomKind, type PlanDrawing } from "@/lib/planos/dibujo/modelo";
@@ -22,6 +23,8 @@ export type Target =
   | { type: "point"; id: string }
   /** Con una estancia por dibujar en la mano, todo el lienzo es papel. */
   | { type: "draw"; kind: DrawnRoomKind }
+  /** La imagen que se calca, cuando se está moviendo. */
+  | { type: "underlay" }
   | { type: "empty" };
 
 export interface Scene {
@@ -30,6 +33,8 @@ export interface Scene {
   step: Step;
   selection: Selection;
   tool: Tool | null;
+  /** Paredes del plano que se calca, si hay uno a la vista. */
+  magnet: Magnet | null;
 }
 
 /** Radio con el que se acierta, en píxeles. */
@@ -93,6 +98,7 @@ export function pickTarget(scene: Scene, at: Vec, touch: boolean, symbolM: numbe
   const { drawing, view, step, selection, tool } = scene;
   const p = toWorld(view, at);
   if (tool?.type === "room") return { type: "draw", kind: tool.kind };
+  if (tool?.type === "underlay") return { type: "underlay" };
   // Con una herramienta en la mano, lo que ya hay solo se coge si se toca de lleno.
   const reach = tool ? 11 : REACH_PX[input(touch)];
   if (step === "openings") {
@@ -118,7 +124,7 @@ export function pickTarget(scene: Scene, at: Vec, touch: boolean, symbolM: numbe
 
 /** Con el dedo solo se arrastra lo que ya está elegido: así no se descoloca nada al mover el plano. */
 export function grabs({ step, selection, tool }: Scene, target: Target, touch: boolean): boolean {
-  if (target.type === "draw") return true;
+  if (target.type === "draw" || target.type === "underlay") return true;
   if (tool?.type === "corners") return target.type === "vertex" || target.type === "wall";
   if (tool) return false;
   const chosen = (type: "room" | "opening" | "point", id: string): boolean => !touch || (selection?.type === type && selection.id === id);
@@ -145,9 +151,10 @@ export interface DragResult {
 }
 
 /** Cómo queda el dibujo al arrastrar una pieza de `from` a `at` (en píxeles). `null`: así no se puede. */
-export function dragTarget({ drawing, view }: Scene, target: Target, from: Vec, at: Vec, touch: boolean): DragResult | null {
+export function dragTarget({ drawing, view, magnet }: Scene, target: Target, from: Vec, at: Vec, touch: boolean): DragResult | null {
   const shift = { x: (at.x - from.x) / view.k, y: (at.y - from.y) / view.k };
   const reach = SNAP_PX[input(touch)] / view.k;
+  const photo = magnet && { magnet, reach: REACH_PX[input(touch)] / view.k };
   switch (target.type) {
     case "room": {
       const room = roomById(drawing, target.id);
@@ -159,7 +166,7 @@ export function dragTarget({ drawing, view }: Scene, target: Target, from: Vec, 
       const room = roomById(drawing, target.roomId);
       const edge = room && edgeById(room, target.edgeId);
       if (!room || !edge) return null;
-      const snap = snapEdge(drawing, edge, -dot(shift, edge.n), reach);
+      const snap = snapEdge(drawing, edge, -dot(shift, edge.n), reach, photo);
       const moved = pushLimit(drawing, room.id, edge.id, snap.by);
       return moved ? { drawing: moved, guides: snap.guides, selection: { type: "room", id: room.id } } : null;
     }
@@ -172,14 +179,11 @@ export function dragTarget({ drawing, view }: Scene, target: Target, from: Vec, 
       return moved ? { drawing: moved, guides: snap.guides, selection: { type: "room", id: room.id } } : null;
     }
     case "draw": {
-      const [start, end] = [toWorld(view, from), toWorld(view, at)];
-      const first = snapCorner(drawing, target.kind, start, end, reach);
-      const second = snapCorner(drawing, target.kind, end, first.point, reach);
-      const box = boxOf([first.point, second.point]);
+      const { box, guides } = snapBox(drawing, target.kind, toWorld(view, from), toWorld(view, at), reach, photo);
       const [width, height] = [box.maxX - box.minX, box.maxY - box.minY];
       if (width < MIN_ROOM_M || height < MIN_ROOM_M) return null;
       const added = addRoom(drawing, target.kind, rectangleOutline(box.minX, box.minY, width, height));
-      return { drawing: added.drawing, guides: [...first.guides, ...second.guides], selection: { type: "room", id: added.room.id } };
+      return { drawing: added.drawing, guides, selection: { type: "room", id: added.room.id } };
     }
     case "opening": {
       const opening = drawing.openings.find((item) => item.id === target.id);
@@ -198,6 +202,10 @@ export function dragTarget({ drawing, view }: Scene, target: Target, from: Vec, 
       const snap = point.edge === undefined ? snapCeiling(drawing, point.id, p, reach) : { point: p, guides: [] };
       const place = dropPoint(drawing, point.block, snap.point, (REACH_PX[input(touch)] * 2) / view.k);
       return place ? { drawing: movePoint(drawing, point.id, place), guides: snap.guides, selection: { type: "point", id: point.id } } : null;
+    }
+    case "underlay": {
+      const { underlay } = drawing;
+      return underlay ? { drawing: { ...drawing, underlay: { ...underlay, x: underlay.x + shift.x, y: underlay.y + shift.y } }, guides: [], selection: null } : null;
     }
     default:
       return null;

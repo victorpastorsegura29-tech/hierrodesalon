@@ -2,12 +2,15 @@
 
 // Entrada: empezar un plano o seguir con uno guardado.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Copy, SquarePen, Trash2 } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
-import { DRAWING_TEMPLATES, drawingFromTemplate, type DrawingTemplate } from "@/lib/planos/dibujo/plantillas";
+import { DRAWING_TEMPLATES, drawingFromTemplate } from "@/lib/planos/dibujo/plantillas";
 import type { PlanDrawing } from "@/lib/planos/dibujo/modelo";
+import { forgetTitleBlock } from "./cajetin";
+import { sweepUnderlays } from "./calcar/fondos";
 import { PlanThumbnail } from "./capas";
+import type { StartOptions } from "./dibujar-app";
 import { summaryOf } from "./resumen";
 import { deleteDrawing, freeDrawingName, newDrawingId, storeDrawing, useDrawings } from "./usar-dibujos";
 
@@ -15,10 +18,24 @@ const cardClass = "group flex w-full flex-col overflow-hidden rounded-card borde
 
 const samples = DRAWING_TEMPLATES.map((template) => ({ template, drawing: drawingFromTemplate(template, template.id, template.name, new Date(0)) }));
 
-export function StartScreen({ onStart, onOpen, missing }: { onStart: (template?: DrawingTemplate) => boolean; onOpen: (drawing: PlanDrawing) => void; missing: boolean }) {
+interface StartScreenProps {
+  onStart: (options: StartOptions) => boolean;
+  onOpen: (drawing: PlanDrawing) => void;
+  /** El plano de la dirección no está en este dispositivo. */
+  missing: boolean;
+  /** Hay un dibujo abierto encima. */
+  editing: boolean;
+}
+
+export function StartScreen({ onStart, onOpen, missing, editing }: StartScreenProps) {
   const drawings = useDrawings();
   const [blocked, setBlocked] = useState(false);
-  const start = (template?: DrawingTemplate) => setBlocked(!onStart(template));
+  const start = (options: StartOptions) => setBlocked(!onStart(options));
+
+  // Las imágenes calcadas de dibujos que ya no están no se quedan ocupando sitio. Mientras se edita, no: se puede deshacer.
+  useEffect(() => {
+    if (!editing) void sweepUnderlays(new Set(drawings.flatMap((drawing) => (drawing.underlay ? [drawing.underlay.imageId] : []))));
+  }, [drawings, editing]);
 
   return (
     <div className="flex flex-col gap-10">
@@ -30,7 +47,7 @@ export function StartScreen({ onStart, onOpen, missing }: { onStart: (template?:
           Empieza un plano
         </h2>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <button type="button" onClick={() => start()} className={cardClass}>
+          <button type="button" onClick={() => start({})} className={cardClass}>
             <span className="flex h-36 items-center justify-center border-b border-border bg-[linear-gradient(var(--grid-line)_1px,transparent_1px),linear-gradient(90deg,var(--grid-line)_1px,transparent_1px)] bg-size-[18px_18px]">
               <SquarePen aria-hidden className="size-8 text-foreground" />
             </span>
@@ -39,8 +56,17 @@ export function StartScreen({ onStart, onOpen, missing }: { onStart: (template?:
               <span className="text-sm leading-snug text-muted-foreground">Pon cada estancia con las medidas que tomes en la obra.</span>
             </span>
           </button>
+          <button type="button" onClick={() => start({ trace: { file: null } })} className={cardClass}>
+            <span className="flex h-36 items-center justify-center overflow-hidden border-b border-border bg-muted">
+              <TraceArt />
+            </span>
+            <span className="flex flex-col gap-0.5 p-3.5">
+              <span className="text-base font-semibold text-foreground">Calcar un plano</span>
+              <span className="text-sm leading-snug text-muted-foreground">De una foto, un escaneo o un PDF. Se endereza y los trazos se pegan a las paredes.</span>
+            </span>
+          </button>
           {samples.map(({ template, drawing }) => (
-            <button key={template.id} type="button" onClick={() => start(template)} className={cardClass}>
+            <button key={template.id} type="button" onClick={() => start({ template })} className={cardClass}>
               <span className="flex h-36 items-center justify-center border-b border-border bg-background p-3">
                 <PlanThumbnail drawing={drawing} pixels={200} className="h-full w-full" />
               </span>
@@ -70,6 +96,19 @@ export function StartScreen({ onStart, onOpen, missing }: { onStart: (template?:
   );
 }
 
+/** Una hoja torcida con un plano, y encima la estancia que se traza. */
+const TraceArt = () => (
+  <svg viewBox="0 0 160 112" className="h-32 w-auto" fill="none" aria-hidden focusable="false">
+    <g transform="rotate(-7 80 56)">
+      <rect x={24} y={10} width={112} height={90} className="fill-card stroke-border" strokeWidth={1.5} />
+      <path d="M38 24H122V86H38ZM84 24V86M84 58H122" className="stroke-muted-foreground" strokeWidth={3} />
+      <path d="M40 26H82V84H40Z" className="fill-accent/60 stroke-foreground dark:fill-accent/40" strokeWidth={3} />
+    </g>
+    <circle cx={43} cy={29} r={4.5} className="fill-card stroke-foreground" strokeWidth={2} />
+    <circle cx={92} cy={80} r={4.5} className="fill-card stroke-foreground" strokeWidth={2} />
+  </svg>
+);
+
 const dayFormat = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", year: "numeric" });
 
 function SavedCard({ drawing, onOpen }: { drawing: PlanDrawing; onOpen: () => void }) {
@@ -93,7 +132,12 @@ function SavedCard({ drawing, onOpen }: { drawing: PlanDrawing; onOpen: () => vo
         {asking ? (
           <>
             <span className="px-2 text-sm font-medium text-foreground">¿Borrarlo?</span>
-            <button type="button" onClick={() => deleteDrawing(drawing.id)} className="min-h-11 rounded-control px-2.5 text-sm font-semibold text-bad-text hover:bg-bad-soft">
+            <button
+              type="button"
+              onClick={() => {
+                if (!deleteDrawing(drawing.id)) forgetTitleBlock(drawing.id);
+              }}
+              className="min-h-11 rounded-control px-2.5 text-sm font-semibold text-bad-text hover:bg-bad-soft">
               Sí, borrar
             </button>
             <button type="button" onClick={() => setAsking(false)} className="min-h-11 rounded-control px-2.5 text-sm font-medium text-foreground hover:bg-muted">

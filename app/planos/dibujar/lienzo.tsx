@@ -4,7 +4,7 @@
 // cambios. El dibujo y lo elegido los tiene el editor; aquí solo está la vista.
 
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type Dispatch } from "react";
-import { Maximize, Minus, Plus } from "lucide-react";
+import { Eye, EyeOff, Maximize, Minus, Plus } from "lucide-react";
 import { formatNumber } from "@/lib/formato";
 import { addOpening } from "@/lib/planos/dibujo/huecos";
 import { depthBehind } from "@/lib/planos/dibujo/encajar";
@@ -15,6 +15,7 @@ import { backingsOf, edgeById, edgesOf, outlineOf, type Edge } from "@/lib/plano
 import { addPoint, dropPoint, spotOf } from "@/lib/planos/dibujo/puntos";
 import { cn } from "@/lib/utils";
 import { ZOOM_STEP } from "../gesto-rueda";
+import type { LoadedUnderlay } from "./calcar/usar-fondo";
 import { FloorsLayer, LabelsLayer, OpeningsLayer, PointsLayer, SYMBOL_M, symbolScale, WallsLayer } from "./capas";
 import type { EditorAction, EditorState } from "./estado";
 import { watchGestures } from "./gestos";
@@ -50,9 +51,15 @@ export interface CanvasProps {
   say: (message: string, tone?: "ok" | "bad") => void;
   /** Al cambiar, trae esa caja a la vista (o encuadra todo, si es `null`). */
   focus: { box: Box | null; nonce: number };
+  /** Imagen que se calca, si la hay. */
+  underlay: LoadedUnderlay | null;
+  underlayShown: boolean;
+  onUnderlayShown: (shown: boolean) => void;
+  /** Que lo que se traza se pegue a las paredes de la imagen. */
+  magnetic: boolean;
 }
 
-export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, say, focus }: CanvasProps) {
+export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, say, focus, underlay, underlayShown, onUnderlayShown, magnetic }: CanvasProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size | null>(null);
   const [view, setView] = useState<View>({ k: 40, x: 0, y: 0 });
@@ -71,7 +78,17 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
 
   // --- Vista ---------------------------------------------------------------
 
-  const plan = useMemo(() => planBox(drawing), [drawing]);
+  // En el resultado ya no hace falta la imagen de debajo.
+  const placed = underlayShown && step !== "result" ? (drawing.underlay ?? null) : null;
+  const image = underlay ? placed : null;
+  const tracing = step === "rooms" ? placed : null;
+  const below = tracing && underlay ? underlay.ink : null;
+  // Mientras se calca se encuadra lo que hay dibujado en la imagen; después, el plano.
+  const plan = useMemo(() => {
+    const own = planBox(drawing);
+    if (!own || !below) return own ?? below;
+    return { minX: Math.min(own.minX, below.minX), minY: Math.min(own.minY, below.minY), maxX: Math.max(own.maxX, below.maxX), maxY: Math.max(own.maxY, below.maxY) };
+  }, [drawing, below]);
 
   const fly = useCallback((to: View) => {
     cancelAnimationFrame(flight.current);
@@ -149,6 +166,15 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
   });
   useEffect(() => onChosen(), [chosenId, nothing, step]);
 
+  // La imagen que se calca llega un momento después que el dibujo.
+  const loaded = below !== null;
+  const onLoaded = useEffectEvent(() => {
+    if (size && framing.current === "plan") fly(wholePlan(size));
+  });
+  useEffect(() => {
+    if (loaded) onLoaded();
+  }, [loaded]);
+
   // La barra de arriba no tapa el plano: si le cae encima, baja un poco.
   const onBar = useEffectEvent(() => {
     if (size && framing.current === "plan" && (!bar || (plan && toScreen(view, { x: 0, y: plan.minY }).y < 72))) fly(wholePlan(size));
@@ -157,13 +183,14 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
 
   // --- Gestos ----------------------------------------------------------------
 
-  const scene: Scene = { drawing: state.history.present, view, step, selection, tool };
+  const scene: Scene = { drawing: state.history.present, view, step, selection, tool, magnet: magnetic && tracing && underlay ? underlay.magnet : null };
 
   const settleView = (next: View): View => (size ? keepInSight(next, plan ?? BLANK, size) : next);
 
   const tap = (target: Target, at: Vec, touch: boolean) => {
     const present = state.history.present;
     const p = toWorld(view, at);
+    if (target.type === "underlay") return;
     if (target.type === "draw") {
       // Un toque sin arrastrar la pone con su medida corriente alrededor del dedo.
       const [width, height] = ROOM_KINDS[target.kind].size;
@@ -319,6 +346,17 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
       >
         {size ? (
           <>
+            {image && underlay ? (
+              // eslint-disable-next-line @next/next/no-img-element -- es una imagen del propio dispositivo, no de la web
+              <img
+                src={underlay.url}
+                alt=""
+                draggable={false}
+                data-underlay
+                className="pointer-events-none absolute top-0 left-0 max-w-none origin-top-left dark:hue-rotate-180 dark:invert"
+                style={{ width: image.width, height: image.height, opacity: image.opacity, transform: `translate(${(image.x - view.x) * view.k}px, ${(image.y - view.y) * view.k}px) scale(${image.metersPerPixel * view.k})` }}
+              />
+            ) : null}
             <svg width={size.width} height={size.height} className="absolute inset-0 block" aria-hidden focusable="false">
               <defs>
                 <pattern id="dibujar-cuadricula" width={grid} height={grid} patternUnits="userSpaceOnUse" patternTransform={`translate(${ox} ${oy})`}>
@@ -327,8 +365,8 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
               </defs>
               <rect width={size.width} height={size.height} fill="url(#dibujar-cuadricula)" />
               <g transform={`translate(${ox} ${oy}) scale(${view.k})`}>
-                <WallsLayer drawing={drawing} />
-                <FloorsLayer rooms={drawing.rooms} selected={chosenRoom?.id ?? null} />
+                <WallsLayer drawing={drawing} over={image !== null} />
+                <FloorsLayer rooms={drawing.rooms} selected={chosenRoom?.id ?? null} over={image !== null} />
                 <OpeningsLayer drawing={drawing} selected={shownSelection?.type === "opening" ? shownSelection.id : null} />
                 {ghost?.opening ? <OpeningsLayer drawing={ghost.drawing} only={ghost.opening} ghost /> : null}
               </g>
@@ -357,6 +395,11 @@ export function Canvas({ state, dispatch, draft, onDraft, onMeasure, measuring, 
       </div>
 
       <div className="absolute right-2.5 bottom-2.5 flex overflow-hidden rounded-control border-[1.5px] border-foreground bg-card lg:flex-col-reverse">
+        {underlay && drawing.underlay && step !== "result" ? (
+          <CanvasButton label={underlayShown ? "Ocultar el plano calcado" : "Ver el plano calcado"} onClick={() => onUnderlayShown(!underlayShown)}>
+            {underlayShown ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
+          </CanvasButton>
+        ) : null}
         <CanvasButton label="Ver el plano entero" onClick={zoomOut}>
           <Maximize aria-hidden />
         </CanvasButton>
@@ -540,6 +583,7 @@ function ghostOf(state: EditorState, view: View, at: Vec, hovered: Target | null
 function cursorOf({ tool, step, selection }: EditorState, hovered: Target | null, drawing: PlanDrawing, dragging: boolean): string {
   if (dragging) return "grabbing";
   if (tool?.type === "room") return "crosshair";
+  if (tool?.type === "underlay") return "grab";
   if (!hovered) return tool ? "crosshair" : "grab";
   if (hovered.type === "chip") return "pointer";
   if (hovered.type === "vertex") return "move";
