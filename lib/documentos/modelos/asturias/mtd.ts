@@ -15,6 +15,8 @@ import type { Dossier, Line, LinkLine } from "../../tipos";
 import { compactUnifilarFits, drawBlockDiagram, drawUnifilar } from "../../unifilar";
 import { conduitColumn } from "../cataluna/mtd";
 import { bt20Code, circuitWithPoints, conductorsText, num } from "../comunes";
+import { sketchInField } from "../croquis";
+import { layoutText } from "../descripcion";
 import { KIND_NAMES } from "../hojas";
 import { P1, P2, P3, P5, P6, P7, type LineRow } from "./casillas";
 import { MTD_ASTURIAS_FILES, MTD_ASTURIAS_SOURCE } from "./origen";
@@ -30,6 +32,8 @@ export interface MtdAsturiasResult {
   loadsGrouped: number;
   /** El esquema unifilar no cabía en su hoja y va un diagrama de bloques. */
   blockDiagram: boolean;
+  /** El croquis del trazado va entero en su hoja del impreso: no hace falta otra. */
+  sketchWhole: boolean;
 }
 
 /** Rellena el modelo asturiano de la memoria técnica de diseño. */
@@ -229,11 +233,11 @@ export function buildMtdAsturias(dossier: Dossier, result: DossierResult): MtdAs
     }
   }
 
-  // ===== Hoja 7 · Croquis: lo dibuja quien firma; aquí van el emplazamiento y la nota del trazado =====
-  const sketch = [dossier.locationNote.trim() ? `Emplazamiento: ${dossier.locationNote.trim()}` : "", dossier.layoutNote.trim() ? `Trazado: ${dossier.layoutNote.trim()}` : ""]
-    .filter(Boolean)
-    .join("\n");
-  put(P7.sketch, "Croquis de la instalación", sketch, { size: 9 });
+  // ===== Hoja 7 · Croquis: el del plano (sin plano, lo dibuja quien firma), con el emplazamiento y la nota del trazado =====
+  const notes = [dossier.locationNote.trim() ? `Emplazamiento: ${dossier.locationNote.trim()}` : "", layoutText(dossier)].filter(Boolean).join("\n");
+  const sketch = sketchInField(dossier, P7.sketch, notes);
+  pages[6].push(...sketch.items);
+  put(sketch.note, "Croquis de la instalación", notes, { size: sketch.noteSize });
 
   const { width, height } = MTD_ASTURIAS_SOURCE.pageSize;
   const landscape: readonly number[] = MTD_ASTURIAS_SOURCE.landscapePages;
@@ -254,5 +258,6 @@ export function buildMtdAsturias(dossier: Dossier, result: DossierResult): MtdAs
     annexCodes,
     loadsGrouped,
     blockDiagram,
+    sketchWhole: sketch.whole,
   };
 }

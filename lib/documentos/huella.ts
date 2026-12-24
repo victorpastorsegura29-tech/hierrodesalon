@@ -10,7 +10,7 @@
 // da) y, si contaran, completar el expediente después de la primera descarga
 // lo cobraría otra vez.
 
-import { exampleDossier, type ExampleName } from "./expediente";
+import { EXAMPLE_PLAN_DATE, exampleDossier, type ExampleName } from "./expediente";
 import type { Dossier } from "./tipos";
 
 /** Mayúsculas, sin acentos, espacios ni signos: «C/ Mayor, 3» y «c/mayor 3» son lo mismo. */
@@ -25,8 +25,9 @@ function clean(value: string): string {
 /** Texto del que sale la huella (se pasa por SHA-256 antes de enviarlo). */
 export function dossierIdentity(dossier: Dossier): string {
   const parts = [dossier.holder.idNumber, dossier.site.address, dossier.site.postalCode].map(clean);
-  // Sin ningún dato que identifique la obra, cada borrador distinto cuenta como uno
-  if (parts.every((part) => part === "")) return `borrador:${JSON.stringify({ ...dossier, signature: null })}`;
+  // Sin ningún dato que identifique la obra, cada borrador distinto cuenta como uno. El croquis no
+  // cuenta: los borradores de antes no lo tenían y no pueden pasar a ser otros por tenerlo
+  if (parts.every((part) => part === "")) return `borrador:${JSON.stringify({ ...dossier, signature: null, sketches: undefined })}`;
   return `expediente:${parts.join("|")}`;
 }
 
@@ -38,4 +39,9 @@ export function isExampleDossier(dossier: Dossier): boolean {
     const example = exampleDossier(name, "2000-01-01");
     return dossier.holder.name === example.holder.name && dossierIdentity(dossier) === dossierIdentity(example);
   });
+}
+
+/** true si el expediente es ya de otra obra, pero conserva el dibujo del piso de ejemplo. */
+export function keepsExampleSketch(dossier: Dossier): boolean {
+  return dossier.sketches.length > 0 && dossier.plan?.createdAt === EXAMPLE_PLAN_DATE && !isExampleDossier(dossier);
 }

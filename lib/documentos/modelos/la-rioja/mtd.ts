@@ -16,8 +16,10 @@ import type { DocumentationResult } from "../../requisitos";
 import type { Dossier, EvScheme, Line, OtherInstallationType } from "../../tipos";
 import { compactUnifilarFits, drawBlockDiagram, drawUnifilar } from "../../unifilar";
 import { kw, material, num, splitAddress } from "../comunes";
+import { sketchInField } from "../croquis";
+import { layoutText } from "../descripcion";
 import { KIND_NAMES, WORK_NAMES } from "../hojas";
-import { P1, P2, P3, P4 } from "./casillas";
+import { P1, P2, P3, P4, SKETCH_BOX } from "./casillas";
 import { MTD_LA_RIOJA_FILES, MTD_LA_RIOJA_SOURCE } from "./origen";
 
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -92,6 +94,8 @@ export interface MtdLaRiojaResult {
   blockDiagram: boolean;
   /** Circuitos que no caben en la tabla de receptores (10 filas): van juntos en la última. */
   receiversGrouped: number;
+  /** El croquis del trazado va entero en su hoja del impreso: no hace falta otra. */
+  sketchWhole: boolean;
 }
 
 /** Rellena el modelo BT-21 de La Rioja. */
@@ -281,8 +285,10 @@ export function buildMtdLaRioja(dossier: Dossier, result: DossierResult, documen
   put(P2.year, "Año", year ?? "", centre);
   put(P2.signedBy, "Firma", designer.signs ? designer.name : installer.installerName, centre);
 
-  // ===== Hoja 3 · Croquis del trazado: lo dibuja quien firma; aquí va la nota del trazado =====
-  put(P3.layout, "Croquis del trazado", dossier.layoutNote.trim() ? `Trazado: ${dossier.layoutNote.trim()}` : "", { valign: "top" });
+  // ===== Hoja 3 · Croquis del trazado, acotado: el del plano, con su nota; sin plano, lo dibuja quien firma =====
+  const sketch = sketchInField(dossier, dossier.sketches.length > 0 ? SKETCH_BOX : P3.layout, layoutText(dossier));
+  pages[2].push(...sketch.items);
+  put(sketch.note, "Croquis del trazado", layoutText(dossier), { size: sketch.noteSize, valign: "top" });
 
   // ===== Hoja 4 · Esquema unifilar (o diagrama de bloques si no cabe; el completo va en la hoja adjunta) =====
   const area = P4.unifilar;
@@ -311,5 +317,6 @@ export function buildMtdLaRioja(dossier: Dossier, result: DossierResult, documen
     overflow,
     blockDiagram,
     receiversGrouped,
+    sketchWhole: sketch.whole,
   };
 }

@@ -190,6 +190,9 @@ export const P4 = {
   signedBy: dots(4, 98.8, 447.5, 145.9, 8, 7.5),
 } as const;
 
+/** Hoja 6 (anexo II): plano en planta con los receptores, entre su título y su nota. */
+export const P6 = { plan: box(6, [30, 126, 530, 590], 9, true) } as const;
+
 /** x de las 12 columnas del esquema unifilar: casillas de potencia y receptor (18,1 de ancho). */
 const UNIFILAR_BOX_X = [126.0, 154.2, 185.1, 219.4, 249.6, 280.9, 313.8, 348.4, 384.1, 420.0, 454.3, 483.4] as const;
 /** x de la línea de trazos de cada circuito (la de puntos va 3,5 a su derecha). */

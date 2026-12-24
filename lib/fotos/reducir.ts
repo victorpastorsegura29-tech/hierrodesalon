@@ -14,7 +14,8 @@ interface Decoded {
   close(): void;
 }
 
-async function decode(file: Blob): Promise<Decoded> {
+/** Abre una imagen ya girada como toca. Quien la pide la cierra. */
+export async function decodePhoto(file: Blob): Promise<Decoded> {
   if (typeof createImageBitmap === "function") {
     try {
       const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
@@ -36,7 +37,7 @@ async function decode(file: Blob): Promise<Decoded> {
 }
 
 export async function reducePhoto(file: Blob): Promise<{ bytes: ArrayBuffer; width: number; height: number }> {
-  const decoded = await decode(file);
+  const decoded = await decodePhoto(file);
   try {
     if (!(decoded.width > 0 && decoded.height > 0)) throw new PhotoReadError("Esa foto está vacía.");
     const size = fitPhoto(decoded.width, decoded.height);

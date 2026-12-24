@@ -76,8 +76,23 @@ export interface DocumentBalance {
   credits: number | null;
 }
 
+/** ¿Puede elegir entre un documento gratis (con marca) y uno suelto (con su logo)? */
+export function canChoose(pending: DocumentBalance): boolean {
+  return (pending.freeLeft ?? 0) > 0 && (pending.credits ?? 0) > 0;
+}
+
+/** Sin gratis pero con documentos sueltos: la descarga gasta uno, y sale con su logo. */
+export function spendsCredit(pending: DocumentBalance): boolean {
+  return pending.freeLeft === 0 && (pending.credits ?? 0) > 0;
+}
+
+const left = (count: number) => (count === 1 ? "te queda 1" : `te quedan ${count}`);
+
 /** Qué gasta la descarga de una obra nueva, en una frase. */
 export function costText(pending: DocumentBalance): string {
+  if (canChoose(pending)) {
+    return `Es una obra nueva. Con un documento suelto (${left(pending.credits ?? 0)}) sale con tu logo; con uno de los gratis de este mes (${left(pending.freeLeft ?? 0)}), con la marca de InstalaCalc.`;
+  }
   if (pending.freeLeft !== null && pending.freeLeft > 0) {
     return `Es una obra nueva: gasta uno de los documentos gratis de este mes (te ${pending.freeLeft === 1 ? "queda 1" : `quedan ${pending.freeLeft}`}).`;
   }

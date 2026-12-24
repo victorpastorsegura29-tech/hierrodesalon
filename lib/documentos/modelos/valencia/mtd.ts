@@ -16,6 +16,7 @@ import { A4, BLACK, fieldCross, fieldText, type DocFile, type DocPage, type Fiel
 import type { Dossier, EvScheme, Line, SpecialPremisesType } from "../../tipos";
 import { compactUnifilarFits, drawBlockDiagram, drawUnifilar } from "../../unifilar";
 import { OTHER_ORDER, SPECIAL_NAMES } from "../comunes";
+import { boardsInField } from "../croquis";
 import { MTD_VALENCIA_FIELDS } from "./mtd-campos";
 import { MTD_VALENCIA_FILES, MTD_VALENCIA_SOURCE } from "./origen";
 
@@ -125,10 +126,9 @@ export function buildMtdValencia(dossier: Dossier, result: DossierResult): MtdVa
   const pages: PageItem[][] = Array.from({ length: MTD_VALENCIA_SOURCE.pages }, () => []);
   const overflow: OverflowNote[] = [];
 
-  const put = (name: FieldName, value: string | number | null, options?: FieldTextOptions) => {
+  const put = (name: FieldName, value: string | number | null, options?: FieldTextOptions, field: FormField = FIELDS[name]) => {
     const textValue = typeof value === "number" ? num(value) : (value ?? "");
     if (!textValue.trim()) return;
-    const field = FIELDS[name];
     const drawn = fieldText(field, textValue, options);
     pages[field.page - 1].push(...drawn.items);
     if (drawn.truncated) overflow.push({ field: name, text: textValue });
@@ -425,8 +425,11 @@ export function buildMtdValencia(dossier: Dossier, result: DossierResult): MtdVa
     for (const scheme of dossier.ev.schemes) cross(EV_CHECK[scheme], true);
   }
 
-  // H e I · Croquis del trazado y plano de emplazamiento (texto; los dibujos van en hoja aparte)
-  put("H_CT1", dossier.layoutNote, { size: 8 });
+  // H e I · El impreso pide en H solo la situación de los cuadros en la planta: el croquis con el trazado
+  // va en hoja adjunta. Sin plano, el recuadro lleva la nota y el dibujo lo pone quien firma
+  const boards = boardsInField(dossier, FIELDS.H_CT1);
+  if (boards) pages[4].push(...boards.items);
+  put("H_CT1", dossier.layoutNote, { size: 8 }, boards?.note);
   put("I_CT1", dossier.locationNote, { size: 8 });
 
   // ===== Página 6 =====

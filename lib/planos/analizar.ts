@@ -36,8 +36,10 @@ import {
 import { parseDxf, type DxfDocument, type Point2 } from "./dxf";
 import { applyFloorEdits, pointEditKey, type FloorEdits } from "./correcciones";
 import { classifyBuildingSymbol } from "./simbolos-edificio";
-import { buildFloorMap, evaluateClosure, labelFloorZones, nearInside, paintClosure, rasterizeSegments, roomAt, roomsWithDeepAnchor, zoneNear, type FloorMap, type Room, type RoomLabel } from "./estancias";
+import { buildFloorMap, DEFAULT_FLOOR_OPTIONS, evaluateClosure, labelFloorZones, nearInside, paintClosure, rasterizeSegments, roomAt, roomsWithDeepAnchor, zoneNear, type FloorMap, type Room, type RoomLabel } from "./estancias";
 import { DEFAULT_OPENING_OPTIONS, findWallOpenings, type WallOpening } from "./huecos";
+import { openAirRooms } from "./carpinteria";
+import { declaredOpeningOf, DRAWN_PLAN_LAYER, isDeclaringLayer, type Closure } from "./huecos-declarados";
 import {
   DEFAULT_PLAN_OPTIONS,
   INSUNITS_CODES,
@@ -198,7 +200,7 @@ export interface PlanAnalysis {
   unknownBlocks: UnknownBlock[];
   warnings: CalcWarning[];
   /** Geometría para dibujar el modelo: muros, carpintería y cierres de hueco, en metros. */
-  geometry: { walls: Segment[]; openings: Segment[]; closures: Segment[]; doorLeaves: Segment[] };
+  geometry: { walls: Segment[]; openings: Segment[]; closures: Closure[]; doorLeaves: Segment[] };
   floor: FloorMap;
   options: PlanOptions;
   normativeVersion: string;
@@ -447,7 +449,7 @@ export interface FloorReading {
   walls: Segment[];
   openings: Segment[];
   /** Cierres de hueco: los de las puertas dibujadas y los de los huecos sin dibujar. */
-  closures: Segment[];
+  closures: Closure[];
   /** Solo los cierres de las puertas dibujadas (con su arco). */
   doorClosures: Segment[];
   doorLeaves: Segment[];
@@ -467,6 +469,14 @@ export interface FloorReading {
   sizeM: { width: number; height: number };
   /** `true` si hay muros dibujados. */
   hasWalls: boolean;
+  /** `true` si el plano se ha dibujado en la web («Dibuja tu plano»). */
+  drawnHere: boolean;
+}
+
+/** Superficie útil de una planta. En un plano dibujado en la web no cuentan las terrazas ni los patios, igual que en el propio dibujo. */
+export function usefulAreaOf({ floor, drawnHere }: Pick<FloorReading, "floor" | "drawnHere">): number {
+  const outdoors = drawnHere ? openAirRooms(floor.rooms) : null;
+  return floor.rooms.reduce((sum, room) => (outdoors?.has(room.id) ? sum : sum + room.areaM2), 0);
 }
 
 /** Opciones completas a partir de las que se cambian. */
@@ -561,7 +571,9 @@ export function preparePlan(source: string | DxfDocument, partialOptions: Partia
 
   // ----- Para qué sirve cada capa -----
   const layerCounts = new Map<string, number>();
-  const countLayer = (layer: string) => layerCounts.set(layer, (layerCounts.get(layer) ?? 0) + 1);
+  const countLayer = (layer: string) => {
+    if (!isDeclaringLayer(layer)) layerCounts.set(layer, (layerCounts.get(layer) ?? 0) + 1);
+  };
   raw.segments.forEach((item) => countLayer(item.layer));
   raw.arcs.forEach((item) => countLayer(item.layer));
   raw.circles.forEach((item) => countLayer(item.layer));
@@ -730,8 +742,17 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
   const walls: Segment[] = [];
   const openings: Segment[] = [];
   const doorClosures: Segment[] = [];
+  // Un plano dibujado en la web dice dónde están sus huecos y qué es cada uno (ver `huecos-declarados.ts`).
+  const declares = plan.points.some((point) => point.layer === DRAWN_PLAN_LAYER);
+  const declared: Closure[] = [];
   for (const segment of plan.segments) {
     if (!inside(middleOf(segment))) continue;
+    const kind = declares && declaredOpeningOf(segment.layer);
+    if (kind) {
+      // Las dos caras de cada hueco van seguidas en el archivo.
+      declared.push({ a: segment.a, b: segment.b, declared: { kind, opening: declared.length >> 1 } });
+      continue;
+    }
     const role = pieceRole(segment.layer, segment.owner);
     if (role === "wall") walls.push({ a: segment.a, b: segment.b });
     else if (role === "opening") openings.push({ a: segment.a, b: segment.b });
@@ -850,7 +871,10 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
     if (!inside(circle.center)) continue;
     if (pieceRole(circle.layer, circle.owner) === "wall") walls.push(...pathSegments(tessellateCircle(circle)));
   }
-  const wallOpenings = findWallOpenings(walls);
+  const wallOpenings: WallOpening[] =
+    declares
+      ? declared.map((line) => ({ lines: [line], weak: false, facing: true, widthM: gap(line.a, line.b), fromWallEnd: true, rank: 0 }))
+      : findWallOpenings(walls);
 
   // ----- Planta y estancias -----
   const labels: RoomLabel[] = [];
@@ -871,7 +895,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
   // un tabique junto a una puerta. Solo se dan por buenos si separan dos
   // estancias que tienen cada una su rótulo, o una estancia con rótulo del exterior.
   const buildFloor = (accepted: WallOpening[]): FloorMap =>
-    buildFloorMap([...walls, ...openings, ...doorClosures, ...accepted.flatMap((opening) => opening.lines)], labels, undefined, anchors);
+    buildFloorMap([...walls, ...openings, ...doorClosures, ...accepted.flatMap((opening) => opening.lines)], labels, { ...DEFAULT_FLOOR_OPTIONS, labelledOnly: declares }, anchors);
   const acceptedOpenings = wallOpenings.filter((opening) => !opening.weak);
   let floor = buildFloor(acceptedOpenings);
   /** Un punto a cada lado del hueco, a 12 cm de sus líneas de cierre. */
@@ -936,7 +960,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
   // calle, y detrás una zona sin rótulo y sin ningún punto eléctrico bien
   // dentro. Es un patio o un porche abierto y no una estancia: se deja abierto.
   // Solo si el plano trae rótulos (si no, que falte uno no quiere decir nada).
-  if (labels.length > 0) {
+  if (labels.length > 0 && !declares) {
     for (;;) {
       const anchored = roomsWithDeepAnchor(floor, anchors);
       const mouth = acceptedOpenings.findIndex((opening) => {
@@ -951,7 +975,8 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
       floor = buildFloor(acceptedOpenings);
     }
   }
-  const closures = [...doorClosures, ...acceptedOpenings.flatMap((opening) => opening.lines)];
+  // Los huecos declarados ya traen las dos caras de cada puerta: los arcos solo dicen dónde va la hoja.
+  const closures: Closure[] = declares ? declared : [...doorClosures, ...acceptedOpenings.flatMap((opening) => opening.lines)];
   if (floor.coarse) {
     warnings.push({
       code: "plan-very-large",
@@ -1162,6 +1187,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
     warnings,
     sizeM,
     hasWalls,
+    drawnHere: declares,
   };
 }
 
@@ -1364,7 +1390,7 @@ export function finishFloorAnalysis(prepared: PreparedPlan, reading: FloorReadin
   const { points, floor } = reading;
   const counts: Partial<Record<PointKind, number>> = {};
   for (const point of points) counts[point.kind] = (counts[point.kind] ?? 0) + 1;
-  const usefulAreaM2 = floor.rooms.reduce((sum, room) => sum + room.areaM2, 0);
+  const usefulAreaM2 = usefulAreaOf(reading);
   const ev = points.some((point) => point.kind === "ev");
   return {
     unit: prepared.unit,

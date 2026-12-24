@@ -13,6 +13,7 @@ import {
   type LineType,
 } from "@/lib/normativa/rebt";
 import { assignDwellingRcds, CONFLICTIVE_DWELLING_CODES, usualRcdRating } from "@/lib/calc/reparto-diferenciales";
+import { MAX_UNIT_SKETCHES, planSketchSchema } from "@/lib/planos/lamina/boceto";
 import { dwellingCircuitPower } from "./calculo";
 import { LINE_METHOD_IDS } from "./metodos";
 import type { Bathroom, Circuit, Dossier, Line, LinkLine, Rcd, RegionCode } from "./tipos";
@@ -129,6 +130,7 @@ export function emptyDossier(date: string = todayIso()): Dossier {
     verification: { insulationMohm: null, earthResistanceOhm: null, rcdTripOk: false, continuityOk: false, inspectionReference: "", notes: "" },
     signature: { place: "", date },
     plan: null,
+    sketches: [],
     agenda: null,
   };
 }
@@ -240,6 +242,9 @@ export function regionExample(region: RegionCode, date: string = todayIso()): Do
   dossier.signature = { place: place.town, date };
   return dossier;
 }
+
+/** Fecha del plano del piso de ejemplo (lib/documentos/ejemplo-plano.json): con ella se reconoce su dibujo. */
+export const EXAMPLE_PLAN_DATE = "2026-12-24T09:00:00.000Z";
 
 export function exampleDossier(name: ExampleName = "dwelling", date: string = todayIso()): Dossier {
   const dossier = emptyDossier(date);
@@ -590,6 +595,8 @@ export const dossierSchema = z.object({
   }),
   signature: z.object({ place: z.string(), date: z.string() }),
   plan: z.object({ createdAt: z.string().max(40), unitName: z.string().max(200), files: z.string().max(400).default("") }).nullable(),
+  // Un croquis estropeado no puede llevarse por delante el expediente entero.
+  sketches: z.array(planSketchSchema).max(MAX_UNIT_SKETCHES).catch([]),
   agenda: z.object({ clientId: z.string().min(1).max(80), installationId: z.string().min(1).max(80).nullable() }).nullable().catch(null),
 }) satisfies z.ZodType<Dossier>;
 

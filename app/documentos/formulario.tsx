@@ -16,6 +16,7 @@ import { REGIONS } from "@/lib/documentos/documentos";
 import { usualRcdRating } from "@/lib/calc/reparto-diferenciales";
 import { gradeDefaults, newRcd } from "@/lib/documentos/expediente";
 import { KIND_NAMES, METER_NAMES, OTHER_INSTALLATION_NAMES, SPECIAL_PREMISES_NAMES, WORK_NAMES } from "@/lib/documentos/modelos/hojas";
+import type { DocFile } from "@/lib/documentos/pagina";
 import type { DocumentationResult } from "@/lib/documentos/requisitos";
 import type {
   Dossier,
@@ -33,6 +34,7 @@ import type {
 import { INSTALLER_SPECIALITIES } from "@/lib/normativa/itc-bt-04";
 import { STANDARD_BREAKER_RATINGS_A } from "@/lib/normativa/rebt";
 import { AreaInput, CheckInput, ChoiceInput, FieldGrid, GroupTitle, NumberInput, SelectInput, TextInput } from "./campos";
+import { SketchField } from "./croquis";
 import { SavedCompanyNote } from "./empresa-guardada";
 import { LineAdvancedFields, LineSummary, SECTION_SUGGESTIONS, SYSTEM_SUGGESTIONS } from "./lineas";
 import type { UpdateDossier } from "./tipos";
@@ -824,15 +826,16 @@ export function VerificationSection({ dossier, update, onMakeReport }: SectionPr
 // 10 · Croquis, fecha y firma
 // ---------------------------------------------------------------------------
 
-export function SignatureSection({ dossier, update }: SectionProps) {
+export function SignatureSection({ dossier, update, sketch }: SectionProps & { sketch: DocFile | null }) {
   return (
     <div>
+      <SketchField dossier={dossier} update={update} sketch={sketch} />
       <FieldGrid>
         <AreaInput
           label="Croquis del trazado (descripción)"
           value={dossier.layoutNote}
           onChange={(value) => update((draft) => void (draft.layoutNote = value))}
-          hint="Dónde está el cuadro y por dónde van las canalizaciones. El dibujo se añade a mano o en hoja aparte."
+          hint="Dónde está el cuadro y por dónde van las canalizaciones."
           rows={3}
           className="col-span-2 sm:col-span-4"
         />

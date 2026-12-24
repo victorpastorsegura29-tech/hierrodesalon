@@ -96,7 +96,8 @@ export function textWidth(text: string, size: number, font: FontStyle = "regular
 export function wrapText(text: string, maxWidth: number, size: number, font: FontStyle = "regular"): string[] {
   const lines: string[] = [];
   for (const paragraph of text.split(/\r?\n/)) {
-    const words = sanitizeText(paragraph).split(" ").filter(Boolean);
+    // El signo de tanto por ciento no se queda solo al empezar una línea
+    const words = sanitizeText(paragraph).split(/ (?!%)/).filter(Boolean);
     let current = "";
     for (let word of words) {
       // Palabra más ancha que la línea: se parte por donde quepa

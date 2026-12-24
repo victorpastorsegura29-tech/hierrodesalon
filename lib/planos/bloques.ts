@@ -579,7 +579,7 @@ export function libraryDxf(unit: LibraryUnit): string {
 
 /** Los bytes del archivo, en Windows-1252 como declara su cabecera. */
 export function libraryDxfBytes(unit: LibraryUnit): Uint8Array<ArrayBuffer> {
-  return dxfBytes(libraryDxf(unit)) as Uint8Array<ArrayBuffer>;
+  return dxfBytes(libraryDxf(unit));
 }
 
 // ---------------------------------------------------------------------------

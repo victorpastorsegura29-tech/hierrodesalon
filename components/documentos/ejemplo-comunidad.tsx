@@ -7,7 +7,8 @@
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PagePreview } from "@/app/documentos/vista-pagina";
-import { buildDocuments, REGIONS } from "@/lib/documentos/documentos";
+import { buildDocuments, memoryFiles, REGIONS } from "@/lib/documentos/documentos";
+import { withExamplePlan } from "@/lib/documentos/ejemplo-plano";
 import { regionExample } from "@/lib/documentos/expediente";
 import type { RegionCode } from "@/lib/documentos/tipos";
 import { cn } from "@/lib/utils";
@@ -30,10 +31,10 @@ export function RegionExample({ initialRegion = "valencia", className }: RegionE
   const [region, setRegion] = useState<RegionCode>(initialRegion);
   const [doc, setDoc] = useState<Doc>("memoria");
   const [index, setIndex] = useState(0);
-  const set = useMemo(() => buildDocuments(regionExample(region)), [region]);
+  const set = useMemo(() => buildDocuments(withExamplePlan(regionExample(region))), [region]);
   const info = REGIONS.find((candidate) => candidate.code === region) ?? REGIONS[0];
-  // La memoria completa, como en el PDF: el impreso, el unifilar y los cálculos
-  const pages = doc === "memoria" ? [...set.mtd.pages, ...set.unifilar.pages, ...set.calculations.pages] : set.certificate.pages;
+  // La memoria completa, como en el PDF
+  const pages = doc === "memoria" ? memoryFiles(set).flatMap((file) => file.pages) : set.certificate.pages;
   const at = Math.min(index, pages.length - 1);
 
   return (
@@ -99,7 +100,9 @@ export function RegionExample({ initialRegion = "valencia", className }: RegionE
           <ChevronRight aria-hidden className="size-5" />
         </button>
       </div>
-      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Ejemplo con datos inventados: el titular, la empresa y la vivienda no existen.</p>
+      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+        Ejemplo con datos inventados: el titular, la empresa y la vivienda no existen. El croquis del trazado sale del plano de la vivienda, con Pro con planos.
+      </p>
     </div>
   );
 }

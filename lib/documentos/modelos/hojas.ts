@@ -70,7 +70,8 @@ function n(value: number | null, decimals = 2): string {
   return value === null ? "—" : formatCompact(value, decimals);
 }
 
-function siteLine(dossier: Dossier): string {
+/** Emplazamiento en un renglón: calle, código postal, municipio y provincia. */
+export function siteLine(dossier: Dossier): string {
   const { site } = dossier;
   return [site.address, [site.postalCode, site.town].filter(Boolean).join(" "), site.province].filter(Boolean).join(", ");
 }
@@ -788,7 +789,7 @@ export function buildGeneralMtd(dossier: Dossier, result: DossierResult, documen
   flow.paragraph("Los cálculos de la derivación individual y de los circuitos, con sus elementos de protección, van en la hoja «Cálculos justificativos», y el esquema unifilar en su hoja, ambas adjuntas a esta memoria.", 8.5);
   flow.fields(
     [
-      { label: "Croquis del trazado", value: dossier.layoutNote, span: 4 },
+      { label: "Croquis del trazado", value: [dossier.layoutNote.trim(), dossier.sketches.length > 0 ? "El dibujo va en la hoja adjunta." : ""].filter(Boolean).join(" "), span: 4 },
       { label: "Emplazamiento y acceso", value: dossier.locationNote, span: 4 },
     ],
     4,

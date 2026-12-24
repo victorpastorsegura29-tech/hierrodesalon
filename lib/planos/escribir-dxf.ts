@@ -39,7 +39,8 @@ export interface DrawBlock {
 export interface Drawing {
   /** Valor de $INSUNITS (4 = mm, 5 = cm, 6 = m), o `null` para no declararlo. */
   insUnits: number | null;
-  layers: Array<{ name: string; visible?: boolean }>;
+  /** `color`: número de color de AutoCAD (1 a 255); sin él, blanco o negro según el fondo. */
+  layers: Array<{ name: string; visible?: boolean; color?: number }>;
   blocks: DrawBlock[];
   items: DrawItem[];
 }
@@ -251,7 +252,7 @@ export function writeDxf(drawing: Drawing, lineEnding: "\n" | "\r\n" = "\r\n", o
     out.pair(2, layer.name);
     out.pair(70, 0);
     // Color negativo = capa apagada.
-    out.pair(62, layer.visible === false ? -7 : 7);
+    out.pair(62, (layer.color ?? 7) * (layer.visible === false ? -1 : 1));
     out.pair(6, "CONTINUOUS");
   }
   out.pair(0, "ENDTAB");
@@ -287,7 +288,7 @@ export function writeDxf(drawing: Drawing, lineEnding: "\n" | "\r\n" = "\r\n", o
  * Bytes de un DXF R12 en Windows-1252 (la página de códigos que declara).
  * `writeDxf` con `r12` ya deja solo caracteres de esa página entre U+0000 y U+00FF.
  */
-export function dxfBytes(source: string): Uint8Array {
+export function dxfBytes(source: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(source.length);
   for (let index = 0; index < source.length; index++) {
     const code = source.charCodeAt(index);

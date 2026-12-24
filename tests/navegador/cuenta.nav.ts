@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addDays, addYears, todayIso } from "@/lib/agenda/fechas";
 import type { AgendaData } from "@/lib/agenda/tipos";
 import { EXAMPLE_PLANS, exampleDxf } from "@/lib/planos/ejemplos";
+import { EXAMPLE_BUILDINGS, exampleBuildingDxf } from "@/lib/planos/ejemplo-edificio";
 import { createTestDatabase, type TestDatabase } from "../base/base";
 import { fakeSupabase, launchBrowser, NAV_URL, openDevice, type Device, type FakeSupabase, type TestUser } from "./entorno";
 
@@ -656,8 +657,9 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     await phone.page.goto(`${NAV_URL}/precios`);
     const link = phone.page.getByRole("link", { name: "Pasar a este plan" });
     await link.waitFor(SOON);
-    // Pro con planos ya no se puede comprar aparte; los documentos sueltos, sí
-    expect(await phone.page.getByRole("button", { name: "Pagar al mes" }).count()).toBe(1);
+    // Lo que ya incluye su plan no se le vuelve a vender
+    expect(await phone.page.getByRole("button", { name: /^(Pagar|Comprar)/ }).count()).toBe(0);
+    await phone.page.getByRole("link", { name: "Es tu plan: ver mi cuenta" }).waitFor();
     await link.scrollIntoViewIfNeeded();
     if (SHOTS) await phone.page.waitForTimeout(900).then(() => phone.page.screenshot({ path: `${SHOTS}/cambio-precios.png` }));
     await link.click();
@@ -702,5 +704,109 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
       await phone.open("/precios");
       expect(await phone.page.getByRole("link", { name: "Pasar a este plan" }).count()).toBe(status === "regalo" ? 0 : 1);
     }
+  });
+
+  // ----- Qué ve y qué gasta cada plan -----
+  const plansUsed = async (user: TestUser) => (await database.admin("select 1 from public.plan_uses where user_id = $1", [user.id])).length;
+  const dxf = (name: string, content: string) => ({ name, mimeType: "application/dxf", buffer: Buffer.from(content, "utf8") });
+  const PLAN_INPUT = "Archivos DXF o PDF del plano";
+
+  it("planes: con Gratis y con Pro se ve el plano en 3D sin metros; con Pro con planos, con la medición entera", async () => {
+    for (const plan of ["free", "pro", "proPlanos"] as const) {
+      const user = await newUser(plan);
+      const { page, open, errors } = await device(user);
+      await open("/planos");
+      await page.getByLabel(PLAN_INPUT).setInputFiles(dxf("casa.dxf", exampleDxf(EXAMPLE_PLANS[0])));
+      const legend = page.getByRole("list", { name: "Circuitos que se dibujan" });
+      await legend.waitFor(SOON);
+      await expect.poll(() => plansUsed(user), SOON).toBe(1);
+      await page.getByRole("button", { name: "Planta", exact: true }).click();
+      const full = plan === "proPlanos";
+      expect(/\d m\b/.test(await legend.innerText()), plan).toBe(full);
+      expect(await page.getByText("Lista de material", { exact: true }).count(), plan).toBe(full ? 1 : 0);
+      expect(await page.getByText("Circuitos, metros de cable y lista de material: Pro con planos").count(), plan).toBe(full ? 0 : 1);
+      expect(await page.getByRole("button", { name: "Añadir punto" }).count(), plan).toBe(full ? 1 : 0);
+      if (!full) {
+        // Otro plano distinto ya no entra, y el que está abierto se queda
+        await page.getByLabel(PLAN_INPUT).setInputFiles(dxf("otra.dxf", exampleDxf(EXAMPLE_PLANS[1])));
+        await page.getByText("Tu plan incluye un plano").waitFor(SOON);
+        expect(await legend.count()).toBe(1);
+        expect(await plansUsed(user)).toBe(1);
+      }
+      expect(errors).toEqual([]);
+    }
+  });
+
+  it("planes: un edificio no gasta el único plano de Gratis, y después puede abrir su vivienda", async () => {
+    const user = await newUser("free");
+    const target = await device(user, { width: 390, height: 844, mobile: true });
+    const { page } = target;
+    await target.open("/planos");
+    await page.getByLabel(PLAN_INPUT).setInputFiles(dxf("bloque.dxf", exampleBuildingDxf(EXAMPLE_BUILDINGS[0])));
+    await page.getByText("Este no ha gastado tu plano gratis").waitFor(SOON);
+    expect(await plansUsed(user)).toBe(0);
+    await shot(target, "planes-edificio");
+    await page.getByLabel(PLAN_INPUT).setInputFiles(dxf("casa.dxf", exampleDxf(EXAMPLE_PLANS[0])));
+    await page.getByRole("list", { name: "Circuitos que se dibujan" }).waitFor(SOON);
+    await expect.poll(() => plansUsed(user), SOON).toBe(1);
+    await shot(target, "planes-gratis-plano");
+    expect(await target.overflow()).toBeLessThanOrEqual(0);
+    expect(target.errors).toEqual([]);
+  });
+
+  it("planes: sin cobertura, Pro con planos abre sus planos y Pro descarga; Gratis espera a la conexión", async () => {
+    for (const [plan, opens] of [["proPlanos", true], ["free", false]] as const) {
+      const { page, open } = await device(await newUser(plan));
+      await open("/planos");
+      await page.waitForFunction(() => localStorage.getItem("instalacalc:cuenta:v1") !== null);
+      supabase.setOnline(false);
+      await page.getByLabel(PLAN_INPUT).setInputFiles(dxf("casa.dxf", exampleDxf(EXAMPLE_PLANS[0])));
+      await (opens ? page.getByRole("list", { name: "Circuitos que se dibujan" }) : page.getByText("No se ha podido comprobar tu plan")).waitFor(SOON);
+      supabase.setOnline(true);
+    }
+    const { page, open } = await device(await newUser("pro"));
+    await open("/documentos");
+    await fillWork(page);
+    await page.waitForFunction(() => localStorage.getItem("instalacalc:cuenta:v1") !== null);
+    supabase.setOnline(false);
+    await Promise.all([page.waitForEvent("download", { timeout: 45_000 }), page.getByRole("button", { name: "Memoria completa (PDF)" }).click()]);
+  });
+
+  /** Un expediente que ya identifica una obra. */
+  async function fillWork(page: Page) {
+    await goToHolder(page);
+    await page.getByLabel("Apellidos y nombre o razón social").first().fill("Obra de prueba");
+    await page.getByLabel("NIF o NIE").first().fill("12345678Z");
+  }
+
+  it("planes: con documentos sueltos se elige entre el logo y uno gratis, y una obra gratis se puede pasar al logo", async () => {
+    const user = await newUser("free");
+    await database.admin("update public.profiles set document_credits = 2 where id = $1", [user.id]);
+    const target = await device(user, { width: 390, height: 844, mobile: true });
+    const { page } = target;
+    const used = async () => (await database.admin<{ source: string }>("select source from public.document_uses where user_id = $1", [user.id])).map((row) => row.source);
+    const credits = async () => (await database.admin<{ document_credits: number }>("select document_credits from public.profiles where id = $1", [user.id]))[0].document_credits;
+    await target.open("/documentos");
+    await fillWork(page);
+    const complete = page.getByRole("button", { name: "Memoria completa (PDF)" });
+    await complete.click();
+    await page.getByRole("button", { name: "Con mi logo: gasta 1 suelto" }).waitFor(SOON);
+    await shot(target, "planes-elegir");
+    await Promise.all([page.waitForEvent("download", { timeout: 45_000 }), page.getByRole("button", { name: "Gratis, con la marca de InstalaCalc" }).click()]);
+    expect([await used(), await credits()]).toEqual([["free"], 2]);
+
+    const upgrade = page.getByRole("button", { name: "Gastar 1 y descargar con mi logo" });
+    await upgrade.waitFor(SOON);
+    await shot(target, "planes-pasar-al-logo");
+    await Promise.all([page.waitForEvent("download", { timeout: 45_000 }), upgrade.click()]);
+    expect([await used(), await credits()]).toEqual([["pack"], 1]);
+    await expect.poll(() => upgrade.count(), SOON).toBe(0);
+
+    // Volver a descargarla no gasta nada
+    await Promise.all([page.waitForEvent("download", { timeout: 45_000 }), complete.click()]);
+    await page.getByText("Esta obra ya está pagada").waitFor(SOON);
+    expect(await credits()).toBe(1);
+    expect(await target.overflow()).toBeLessThanOrEqual(0);
+    expect(target.errors).toEqual([]);
   });
 });

@@ -43,6 +43,7 @@ const PARTS: Readonly<Record<BackupPart, { href: string; one: string; many: stri
   actas: { href: "/acta-pruebas", one: "acta de pruebas", many: "actas de pruebas" },
   agenda: { href: "/agenda", one: "cliente o cita en la agenda", many: "clientes y citas en la agenda" },
   cuadros: { href: "/cuadro", one: "cuadro eléctrico", many: "cuadros eléctricos", max: "30 cuadros" },
+  planos: { href: "/planos/dibujar", one: "plano dibujado", many: "planos dibujados" },
   calculos: { href: "/guardados", one: "cálculo guardado", many: "cálculos guardados" },
   tarifa: { href: "/presupuesto", one: "precio o artículo de tu tarifa", many: "precios y artículos de tu tarifa" },
   memoria: { href: "/documentos", one: "expediente de Memorias", many: "expedientes de Memorias" },

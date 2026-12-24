@@ -16,6 +16,7 @@ const STATIC_PAGES = [
   "/",
   "/calculadoras",
   "/planos",
+  "/planos/dibujar",
   "/planos/bloques",
   "/documentos",
   "/presupuesto",

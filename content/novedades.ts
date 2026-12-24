@@ -14,6 +14,40 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-24",
+    title: "Tu plan, más claro y sin sorpresas",
+    href: "/precios",
+    items: [
+      "Con documentos sueltos eliges en cada obra: con tu logo o con uno de los gratis del mes. Una obra que hiciste gratis también se puede pasar a tu logo.",
+      "Si abres un edificio con el plan Gratis o Pro, ya no gasta tu plano: puedes abrir después uno de una sola planta.",
+      "Pro descarga las memorias y Pro con planos abre sus planos también sin cobertura.",
+      "La tabla de Precios incluye el cuadro en 3D, el catálogo de material y el croquis.",
+    ],
+  },
+  {
+    date: "2026-12-24",
+    title: "Dibuja tu plano, aunque no tengas ninguno",
+    href: "/planos/dibujar",
+    items: [
+      "Dibuja la vivienda desde el móvil, con el dedo y con las medidas que tomas en la obra. Los muros salen solos entre las estancias.",
+      "Calca una foto, un escaneo o un PDF: la hoja se endereza sola y lo que trazas se pega a las paredes.",
+      "«Poner lo que pide la norma»: cuadro, luces, interruptores y enchufes con los mínimos de la ITC-BT-25, cada uno en su circuito.",
+      "Plano en PDF a escala, con cotas, leyenda y cajetín, y en DXF por capas. Gratis y sin cuenta.",
+      "Ábrelo en 3D y, con Pro con planos, saca los metros de tubo y de cable, el material, el presupuesto y la memoria.",
+    ],
+  },
+  {
+    date: "2026-12-24",
+    title: "El croquis del trazado, dibujado en la memoria",
+    href: "/documentos",
+    items: [
+      "La ITC-BT-04 lo pide y hasta ahora se hacía a mano. Al llevar un plano a la memoria, sale a escala, con sus medidas, los mecanismos y el recorrido de cada circuito.",
+      "Va dentro del impreso oficial en Canarias, Galicia, Castilla-La Mancha, Asturias, La Rioja y Murcia. En las demás, en una hoja adjunta con su cajetín.",
+      "Si cambias una sección o un automático en la memoria, la leyenda del croquis cambia también. Con Pro con planos.",
+      "Desde cualquier plano que abras en 3D puedes sacar la hoja con la instalación en PDF y un DXF con los circuitos por capas.",
+    ],
+  },
+  {
+    date: "2026-12-24",
     title: "Más cómodo con el móvil en la mano",
     href: "/planos",
     items: [

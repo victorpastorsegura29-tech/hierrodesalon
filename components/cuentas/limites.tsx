@@ -84,7 +84,7 @@ const COPY: Record<LimitKind, Record<Blocked, { title: string; text: string }>> 
 };
 
 /** Aviso cuando el plan no deja hacer algo, con el siguiente paso. */
-export function LimitNotice({ reason, kind, className }: { reason: Blocked; kind: LimitKind; className?: string }) {
+export function LimitNotice({ reason, kind, text, className }: { reason: Blocked; kind: LimitKind; /** En lugar de la explicación de siempre. */ text?: string; className?: string }) {
   const copy = COPY[kind][reason];
   const path = usePathname();
   const next = kind === "plan" ? "planos" : path === "/proyectos" ? "proyectos" : "documentos";
@@ -94,7 +94,7 @@ export function LimitNotice({ reason, kind, className }: { reason: Blocked; kind
         {reason === "guest" ? <UserRound aria-hidden className="mt-0.5 size-4 shrink-0" /> : <Lock aria-hidden className="mt-0.5 size-4 shrink-0" />}
         {copy.title}
       </p>
-      <p className="mt-1">{copy.text}</p>
+      <p className="mt-1">{text ?? copy.text}</p>
       {reason === "guest" ? (
         <div className="mt-3 grid grid-cols-2 gap-2">
           <Link href={`/cuenta?vista=registro&siguiente=${next}`} className={cn(buttonVariants({ variant: "primary", block: true, size: "compact" }))}>

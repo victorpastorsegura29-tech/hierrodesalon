@@ -23,6 +23,11 @@ export const workTools = [
     href: "/agenda",
   },
   {
+    title: "Dibujar un plano",
+    text: "La planta con tus medidas o calcada de una foto, con los mínimos de la ITC-BT-25, en PDF a escala y en DXF.",
+    href: "/planos/dibujar",
+  },
+  {
     title: "Cuadro eléctrico",
     text: "Diferenciales y magnetotérmicos según el REBT, telerruptores y minuteros. Cablea borna a borna y pruébalo.",
     href: "/cuadro",

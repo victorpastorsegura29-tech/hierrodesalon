@@ -19,6 +19,8 @@ import { parseHistory, type SavedCalc } from "@/lib/historial/historial";
 import { emptyWorkOrder } from "@/lib/partes/partes";
 import { newBudget, type SavedBudget } from "@/lib/presupuesto/guardados";
 import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
+import { parseDrawings } from "@/lib/planos/dibujo/guardar";
+import { DRAWING_TEMPLATES, drawingFromTemplate } from "@/lib/planos/dibujo/plantillas";
 
 class MemoryStorage {
   data = new Map<string, string>();
@@ -45,6 +47,8 @@ function calc(id: string, savedAt: string, pinned = false): SavedCalc {
   return { id, path: "/electricidad/caida-de-tension", query: "", name: "Caída de tensión", label: "Caída", valueText: "1,2", unit: "%", status: "cumple", details: [], savedAt, pinned };
 }
 
+const drawing = (id: string, name: string, at: string) => ({ ...drawingFromTemplate(DRAWING_TEMPLATES[0], id, name, new Date(at)), updatedAt: at });
+
 /** Un dispositivo con un poco de todo. */
 function filledDevice(): MemoryStorage {
   const storage = new MemoryStorage();
@@ -56,6 +60,7 @@ function filledDevice(): MemoryStorage {
   storage.setItem(BACKUP_KEYS.agenda, JSON.stringify(agendaWith("Ana", "Luis")));
   storage.setItem(BACKUP_KEYS.calculos, JSON.stringify([calc("h-1", "2026-12-10T09:00:00.000Z", true)]));
   storage.setItem(BACKUP_KEYS.tarifa, JSON.stringify({ prices: { rcd: 90 } }));
+  storage.setItem(BACKUP_KEYS.planos, JSON.stringify([drawing("plano-1", "Piso de Ana", "2026-12-10T13:00:00.000Z")]));
   const dossier = exampleDossier("dwelling", "2026-12-10");
   dossier.holder.name = "Marta Ruiz";
   storage.setItem(BACKUP_KEYS.memoria, JSON.stringify(dossier));
@@ -69,7 +74,7 @@ describe("copia de todo lo guardado", () => {
     const empty = summarizeStorage(new MemoryStorage());
     expect(hasWork(empty)).toBe(false);
     const summary = summarizeStorage(filledDevice());
-    expect(summary).toMatchObject({ presupuestos: 1, partes: 1, actas: 1, agenda: 2, calculos: 1, tarifa: 1, memoria: 1 });
+    expect(summary).toMatchObject({ presupuestos: 1, partes: 1, actas: 1, agenda: 2, planos: 1, calculos: 1, tarifa: 1, memoria: 1 });
     expect(hasWork(summary)).toBe(true);
   });
 
@@ -194,6 +199,37 @@ describe("copia de todo lo guardado", () => {
     const prices = JSON.parse(target.getItem(BACKUP_KEYS.tarifa) ?? "{}").prices as Record<string, number>;
     expect(prices.rcd).toBe(80);
     expect(prices.pia).toBe(12);
+  });
+});
+
+describe("planos dibujados en la copia", () => {
+  const source = new MemoryStorage();
+  source.setItem(BACKUP_KEYS.planos, JSON.stringify([drawing("a", "Copia nueva", "2026-12-21T10:00:00.000Z"), drawing("b", "Solo en la copia", "2026-12-01T10:00:00.000Z"), drawing("c", "Copia vieja", "2026-12-01T10:00:00.000Z"), { id: "roto" }, 7]));
+
+  it("se cuentan los que se entienden y vuelven enteros", () => {
+    expect(summarizeStorage(source).planos).toBe(3);
+    const target = new MemoryStorage();
+    restoreBackup(target, buildBackup(source, NOW), NOW);
+    expect(parseDrawings(target.getItem(BACKUP_KEYS.planos))).toEqual(parseDrawings(source.getItem(BACKUP_KEYS.planos)));
+  });
+
+  it("de un mismo plano vale el último que se tocó", () => {
+    const target = new MemoryStorage();
+    target.setItem(BACKUP_KEYS.planos, JSON.stringify([drawing("a", "Aquí viejo", "2026-12-02T10:00:00.000Z"), drawing("c", "Aquí nuevo", "2026-12-20T10:00:00.000Z")]));
+    const report = restoreBackup(target, buildBackup(source, NOW), NOW);
+    expect(report.parts.planos).toEqual({ added: 1, updated: 1, skipped: 0, failed: false });
+    expect(parseDrawings(target.getItem(BACKUP_KEYS.planos)).map((item) => `${item.id} ${item.name}`)).toEqual(["a Copia nueva", "c Aquí nuevo", "b Solo en la copia"]);
+  });
+
+  it("la imagen que se calca no va en la copia, y sin ella el plano se abre igual", () => {
+    const traced = { ...drawing("d", "Calcado", "2026-12-05T10:00:00.000Z"), underlay: { imageId: "foto-1", width: 1200, height: 900, metersPerPixel: 0.01, x: 0, y: 0, opacity: 0.7 } };
+    const other = new MemoryStorage();
+    other.setItem(BACKUP_KEYS.planos, JSON.stringify([traced]));
+    const target = new MemoryStorage();
+    restoreBackup(target, buildBackup(other, NOW), NOW);
+    const [back] = parseDrawings(target.getItem(BACKUP_KEYS.planos));
+    expect(back.rooms).toHaveLength(traced.rooms.length);
+    expect(back.underlay?.imageId).toBe("foto-1");
   });
 });
 

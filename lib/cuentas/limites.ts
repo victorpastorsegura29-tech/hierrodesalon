@@ -34,6 +34,8 @@ export type LimitResult =
       again?: boolean;
       freeLeft?: number;
       credits?: number;
+      /** Permiso dado sin conexión por el plan: la cuenta no lo ha apuntado. */
+      unrecorded?: true;
     }
   | { ok: false; reason: "guest" | "limit" | "fair-use" | "error" };
 
@@ -67,26 +69,45 @@ interface RpcAnswer {
   credits?: number;
 }
 
-async function ask(fn: "use_document" | "use_plan", key: string): Promise<LimitResult> {
+type Permission = "use_document" | "use_document_credit" | "use_plan";
+
+/**
+ * Sin cobertura no se puede preguntar, pero lo pagado tiene que funcionar en la
+ * obra: vale lo último que se supo del plan. Lo que gasta algo (gratis, un
+ * documento suelto, el plano propio) espera a tener conexión.
+ */
+function withoutAnswer(fn: Permission, key: string): LimitResult {
+  const { account } = accountSnapshot();
+  if (fn === "use_plan") return account?.plan === "proPlanos" ? { ok: true, source: "plan" } : { ok: false, reason: "error" };
+  if (account?.pro) return { ok: true, source: "plan", unrecorded: true };
+  if (account?.paidKeys.includes(key)) return { ok: true, source: "pack", again: true };
+  return { ok: false, reason: "error" };
+}
+
+async function ask(fn: Permission, key: string): Promise<LimitResult> {
   if (!limitsActive()) return { ok: true, source: null };
   if (!hasStoredSession()) return { ok: false, reason: "guest" };
   try {
     const supabase = await client();
     // Con la sesión guardada pero sin poder renovarla (sin conexión), no es un invitado
-    if (!supabase) return { ok: false, reason: hasStoredSession() ? "error" : "guest" };
+    if (!supabase) return hasStoredSession() ? withoutAnswer(fn, key) : { ok: false, reason: "guest" };
     const { data, error } = await supabase.rpc(fn, { p_key: key });
-    if (error || !data) return { ok: false, reason: "error" };
+    if (error || !data) return withoutAnswer(fn, key);
     const answer = data as RpcAnswer;
     if (!answer.ok) return { ok: false, reason: answer.reason === "fair-use" ? "fair-use" : "limit" };
     return { ok: true, source: answer.source ?? null, again: answer.again === true, freeLeft: answer.free_left, credits: answer.credits };
   } catch {
-    return { ok: false, reason: "error" };
+    return withoutAnswer(fn, key);
   }
 }
 
-/** Permiso para descargar los documentos del expediente con esa huella. */
-export function requestDocument(key: string): Promise<LimitResult> {
-  return ask("use_document", key);
+/**
+ * Permiso para descargar los documentos del expediente con esa huella. Con
+ * `credit` gasta un documento suelto (sale con el logo del instalador) aunque
+ * queden gratis o la obra ya se hubiera hecho gratis.
+ */
+export function requestDocument(key: string, { credit = false }: { credit?: boolean } = {}): Promise<LimitResult> {
+  return ask(credit ? "use_document_credit" : "use_document", key);
 }
 
 /** Permiso para abrir el plano propio con esa huella. */
@@ -94,18 +115,31 @@ export function requestPlan(key: string): Promise<LimitResult> {
   return ask("use_plan", key);
 }
 
-/** Documentos gratis usados este mes (para avisar antes de gastar otro); null si no se sabe. */
-export async function loadFreeDocumentsUsed(): Promise<number | null> {
+async function loadUsage(field: "free_used" | "plans_used"): Promise<number | null> {
   if (!limitsActive() || !hasStoredSession()) return null;
   try {
     const supabase = await client();
     if (!supabase) return null;
     const { data, error } = await supabase.rpc("my_usage");
-    const used = (data as { free_used?: unknown } | null)?.free_used;
+    const used = (data as Record<string, unknown> | null)?.[field];
     return !error && typeof used === "number" && Number.isFinite(used) ? Math.max(0, Math.floor(used)) : null;
   } catch {
     return null;
   }
+}
+
+/** Documentos gratis usados este mes (para avisar antes de gastar otro); null si no se sabe. */
+export function loadFreeDocumentsUsed(): Promise<number | null> {
+  return loadUsage("free_used");
+}
+
+/**
+ * ¿Está sin gastar el único plano propio de su plan? Entonces no se gasta hasta
+ * saber que se le puede enseñar: un edificio o un archivo dañado no se lo comen.
+ */
+export async function firstPlanUnused(): Promise<boolean> {
+  const { fullPlans, unknown } = await loadEntitlement();
+  return !fullPlans && !unknown && (await loadUsage("plans_used")) === 0;
 }
 
 /** Qué incluye el plan de quien está dentro (todo abierto si no hay límites). */

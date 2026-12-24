@@ -214,8 +214,10 @@ export function buildMtdCantabria(dossier: Dossier, result: DossierResult): MtdC
   put(P2.remarks, "Observaciones", remarks.join("\n"), { size: 8 });
 
   // ===== Hoja 3 · Documentación adjunta y firma =====
-  // Anexo 1, el esquema unifilar, va siempre en las hojas adjuntas; la tierra y el croquis, si el instalador los añade
+  // Anexo 1, el esquema unifilar, va siempre en las hojas adjuntas; el 3, el croquis, si el expediente trae el plano;
+  // el 2, la tierra, lo añade el instalador
   cross(P3.unifilarAnnex, true);
+  cross(P3.sketchAnnex, dossier.sketches.length > 0);
   const [year, month, day] = dossier.signature.date.split("-");
   put(P3.place, "Lugar", dossier.signature.place, centre);
   put(P3.day, "Día", day ? String(Number(day)) : "", centre);

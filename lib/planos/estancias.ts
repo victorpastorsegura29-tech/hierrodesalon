@@ -77,6 +77,8 @@ export interface FloorOptions {
   extendM: number;
   /** Un paso hacia el exterior más ancho que esto no es una rendija: la zona está abierta. */
   openGapM: number;
+  /** Una zona sin rótulo no es una estancia, sino un patinillo: para los planos que rotulan todas. */
+  labelledOnly: boolean;
 }
 
 export const DEFAULT_FLOOR_OPTIONS: FloorOptions = {
@@ -87,6 +89,7 @@ export const DEFAULT_FLOOR_OPTIONS: FloorOptions = {
   minAreaM2: 1,
   extendM: 0.015,
   openGapM: 0.5,
+  labelledOnly: false,
 };
 
 const UNREACHED = 0xffff;
@@ -765,9 +768,9 @@ export function buildFloorMap(
   // «cerrado» por el paso 2 igual que una puerta sin dibujar. Si una zona
   // abierta al exterior no tiene rótulo ni ningún punto eléctrico bien dentro
   // (un punto de luz en el techo, no un mecanismo sobre la pared), es exterior.
-  if (open.size > 0) {
+  if (open.size > 0 || options.labelledOnly) {
     const anchored = roomsWithDeepAnchor(map, anchors);
-    const dropped = new Set(kept.filter((room) => open.has(room) && room.labels.length === 0 && !anchored.has(room.id)).map((room) => room.id));
+    const dropped = new Set(kept.filter((room) => room.labels.length === 0 && (options.labelledOnly || (open.has(room) && !anchored.has(room.id)))).map((room) => room.id));
     if (dropped.size > 0) {
       const renumber = new Int32Array(kept.length + 1);
       const remaining = kept.filter((room) => !dropped.has(room.id));

@@ -13,6 +13,7 @@ import type { PlanAnalysis } from "./analizar";
 import type { Segment } from "./aplanar";
 import type { Point2 } from "./dxf";
 import type { FloorMap } from "./estancias";
+import type { Closure } from "./huecos-declarados";
 
 // ---------------------------------------------------------------------------
 // Criterios de la herramienta
@@ -52,7 +53,7 @@ const MAX_LOOSE_M = 3.5;
 /** Muros y cierres de hueco con los que se levanta el modelo. */
 export interface WallDrawing {
   walls: Segment[];
-  closures: Segment[];
+  closures: Closure[];
   /** Cierres que son de una ventana dibujada encima del muro: ahí no hay ninguna puerta. */
   windows: ReadonlySet<Segment>;
 }
@@ -374,6 +375,8 @@ function drawnWindows(floor: FloorMap, walls: Segment[], lines: Segment[], closu
  */
 export function openDrawnWindows(analysis: Pick<PlanAnalysis, "floor" | "geometry">, outdoors: ReadonlySet<number>): WallDrawing {
   const { walls, openings } = analysis.geometry;
+  // Si el archivo dice dónde están sus huecos, no hay ninguno más que buscar.
+  if (analysis.geometry.closures.some((closure) => closure.declared)) return { walls, closures: analysis.geometry.closures, windows: new Set() };
   const loose = looseLines(walls);
   // De la punta de una raya suelta a la de otra, o a la esquina, el análisis ve huecos que no lo son: el muro sigue a los dos lados.
   const tips = loose.flatMap((line) => [line.a, line.b]);

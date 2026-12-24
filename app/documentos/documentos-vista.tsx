@@ -18,8 +18,8 @@ import { pdfFile, shareFile } from "@/lib/compartir/archivo";
 import { dossierShareText } from "@/lib/compartir/textos";
 import { limitsActive, type LimitResult } from "@/lib/cuentas/limites";
 import { storedUser } from "@/lib/cuentas/sesion-local";
-import { costText, identityFields, type DocumentBalance } from "@/lib/documentos/descargas";
-import { buildDocuments, templateFiles, type DocumentSet } from "@/lib/documentos/documentos";
+import { canChoose, costText, identityFields, spendsCredit, type DocumentBalance } from "@/lib/documentos/descargas";
+import { buildDocuments, memoryFiles, templateFiles, type DocumentSet } from "@/lib/documentos/documentos";
 import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
 import type { DocFile } from "@/lib/documentos/pagina";
 import { claimDocument, downloadCost } from "@/lib/documentos/permiso";
@@ -31,7 +31,7 @@ import { AgendaAfterDownload } from "./agenda-obra";
 import { SaveError, saveFile } from "./descargar";
 import { PagePreview } from "./vista-pagina";
 
-type TabId = "mtd" | "unifilar" | "calculos" | "certificado";
+type TabId = "mtd" | "unifilar" | "croquis" | "calculos" | "certificado";
 
 /** Nombre de archivo sin acentos ni espacios a partir del titular. */
 function slug(text: string): string {
@@ -46,6 +46,7 @@ function slug(text: string): string {
 
 /** Lo que queda del plan tras una descarga, en una frase. */
 function allowanceText(result: Extract<LimitResult, { ok: true }>): string | null {
+  if (result.source === "pack" && result.again) return "Esta obra ya está pagada: volver a descargarla no gasta nada.";
   if (result.source === "free" && result.freeLeft !== undefined) {
     return result.freeLeft === 0
       ? "Has usado los 2 documentos gratis de este mes. Este expediente lo puedes volver a descargar cuando quieras."
@@ -59,9 +60,11 @@ function allowanceText(result: Extract<LimitResult, { ok: true }>): string | nul
 
 /** Lo que se ha pedido: descargar o enviar, la memoria completa o la hoja que se ve. */
 interface Request {
-  ids: ReadonlyArray<TabId>;
+  what: "complete" | TabId;
   fileName: string;
   which: "all" | "one" | "share";
+  /** Gastar un documento suelto, para que salga con su logo. */
+  credit?: boolean;
 }
 
 /** Una obra nueva a la espera de que se confirme antes de gastar un documento. */
@@ -88,12 +91,16 @@ interface DocumentsViewProps {
   className?: string;
 }
 
-const FILE_OF: Record<TabId, (set: DocumentSet) => DocFile> = {
-  mtd: (set) => set.mtd,
-  unifilar: (set) => set.unifilar,
-  calculos: (set) => set.calculations,
-  certificado: (set) => set.certificate,
-};
+/** Las pestañas, en el orden en que se entregan los papeles. El croquis, solo si el expediente sale de un plano. */
+const tabsOf = (set: DocumentSet): Array<{ id: TabId; label: string; file: DocFile }> => [
+  { id: "mtd", label: "Memoria", file: set.mtd },
+  { id: "unifilar", label: "Unifilar", file: set.unifilar },
+  ...(set.sketch ? [{ id: "croquis" as const, label: "Croquis", file: set.sketch }] : []),
+  { id: "calculos", label: "Cálculos", file: set.calculations },
+  { id: "certificado", label: "Certificado", file: set.certificate },
+];
+
+const filesOf = (set: DocumentSet, what: Request["what"]): DocFile[] => (what === "complete" ? memoryFiles(set) : tabsOf(set).filter((tab) => tab.id === what).map((tab) => tab.file));
 
 export function DocumentsView({ set, dossier, assetBase, logo = null, ownBranding = false, signedIn = false, onAgendaLinked, className }: DocumentsViewProps) {
   const [tab, setTab] = useState<TabId>("mtd");
@@ -103,12 +110,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
   const [blocked, setBlocked] = useState<Extract<LimitResult, { ok: false }>["reason"] | null>(null);
   const [allowanceNote, setAllowanceNote] = useState<string | null>(null);
 
-  const tabs: ReadonlyArray<{ id: TabId; label: string; file: DocFile }> = [
-    { id: "mtd", label: "Memoria", file: set.mtd },
-    { id: "unifilar", label: "Unifilar", file: set.unifilar },
-    { id: "calculos", label: "Cálculos", file: set.calculations },
-    { id: "certificado", label: "Certificado", file: set.certificate },
-  ];
+  const tabs = tabsOf(set);
   const active = tabs.find((candidate) => candidate.id === tab) ?? tabs[0];
   const holder = slug(dossier.holder.name) || "expediente";
 
@@ -143,6 +145,23 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
     setShareReady(null);
   };
 
+  // Obra ya hecha gratis de quien tiene documentos sueltos: se puede pasar a su logo
+  const [upgrade, setUpgrade] = useState<{ identity: string; credits: number } | null>(null);
+  const workIdentity = useMemo(() => dossierIdentity(dossier), [dossier]);
+  useEffect(() => {
+    if (!limitsActive() || ownBranding || !account || account.credits === 0) return;
+    let cancelled = false;
+    void downloadCost(dossier, account).then((cost) => {
+      if (!cancelled) setUpgrade({ identity: workIdentity, credits: cost.kind === "libre" ? (cost.credits ?? 0) : 0 });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Al terminar una descarga (`busy`) la obra puede haber pasado a estar hecha.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuenta la obra, no cada cambio del expediente
+  }, [workIdentity, account, ownBranding, busy]);
+  const upgradeCredits = !ownBranding && account && account.credits > 0 && upgrade?.identity === workIdentity ? upgrade.credits : 0;
+
   const shareText = dossierShareText("la memoria técnica", dossier.site.address);
 
   /** Obra (por su huella) de la que se acaba de descargar o enviar algo: se ofrece apuntarla en la agenda. */
@@ -169,14 +188,14 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
       setBusy(null);
       // Sin nada que gastar no se pregunta: la base dirá que no y se enseña cómo seguir
       if (cost.kind === "gasta") {
-        setPending({ ...request, freeLeft: cost.freeLeft, credits: cost.credits });
+        setPending({ ...request, freeLeft: cost.freeLeft, credits: cost.credits, credit: spendsCredit(cost) });
         return;
       }
     }
     await run(request);
   };
 
-  const run = async ({ ids, fileName, which }: Request) => {
+  const run = async ({ what, fileName, which, credit = false }: Request) => {
     setPending(null);
     resetMessages();
     setBusy(which);
@@ -188,7 +207,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
       // lo que ya enseña la vista previa, salvo que esta descarga diga otra cosa.
       let own = ownBranding;
       if (limitsActive() && !isExampleDossier(dossier)) {
-        const claim = await claimDocument(dossier, ownBranding);
+        const claim = await claimDocument(dossier, ownBranding, credit);
         if (!claim.ok) {
           setBlocked(claim.reason);
           return;
@@ -200,7 +219,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
       // Si la descarga sale distinta de la vista previa (se acaba de pagar con un
       // documento suelto, o el plan ha cambiado), se preparan otra vez las hojas.
       const source = own === ownBranding ? set : buildDocuments(dossier, { logo: own ? logo : null });
-      const files = ids.map((id) => FILE_OF[id](source));
+      const files = filesOf(source, what);
       // pdf-lib solo se descarga cuando se pide el primer PDF
       const { renderPdf } = await import("@/lib/documentos/pdf");
       const bytes = await renderPdf(
@@ -226,7 +245,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
     }
   };
 
-  const fullRequest: Request = { ids: ["mtd", "unifilar", "calculos"], fileName: `memoria-tecnica-${holder}.pdf`, which: "all" };
+  const fullRequest: Request = { what: "complete", fileName: `memoria-tecnica-${holder}.pdf`, which: "all" };
   const identity = identityFields(dossier);
   const missingIdentity = identity.fields.filter((field) => field.value === "");
   const readyToShare = shareReady !== null && shareReady.dossier === dossier ? shareReady.file : null;
@@ -255,8 +274,9 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
         expanded ? "fixed inset-0 z-50 flex flex-col overflow-hidden rounded-none border-0" : cn("flex flex-col", className),
       )}
     >
-      <div className="flex items-center gap-2 border-b border-border px-3 py-2 sm:px-4">
-        <div role="tablist" aria-label="Documento" className="-mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto px-1">
+      <div className="flex items-start gap-2 border-b border-border px-3 py-2 sm:px-4">
+        {/* Con el croquis son cinco: si no caben en una fila, van en dos, que se vean todas */}
+        <div role="tablist" aria-label="Documento" className="-mx-1 flex min-w-0 flex-1 flex-wrap gap-1 px-1">
           {tabs.map((candidate) => (
             <button
               key={candidate.id}
@@ -267,7 +287,8 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
               aria-controls="panel-documento"
               onClick={() => setTab(candidate.id)}
               className={cn(
-                "min-h-11 shrink-0 rounded-thumb border-2 px-2 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors duration-150 sm:px-3 sm:text-sm",
+                "min-h-11 shrink-0 rounded-thumb border-2 px-2 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors duration-150 sm:text-sm",
+                tabs.length < 5 && "sm:px-3",
                 candidate.id === active.id ? "border-primary bg-primary-soft font-bold text-foreground" : "border-transparent text-foreground hover:bg-muted",
               )}
             >
@@ -291,6 +312,11 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
         {active.id === "mtd" && !set.officialForm ? (
           <Notice tone="warn" className="mb-3">
             Este es el modelo general, con el contenido mínimo de la ITC-BT-04. No es el impreso oficial de tu comunidad.
+          </Notice>
+        ) : null}
+        {active.id === "croquis" && set.sketchInForm ? (
+          <Notice tone="info" className="mb-3">
+            Este croquis ya va dibujado dentro del impreso. Aquí lo tienes en hoja aparte, por si te lo piden suelto.
           </Notice>
         ) : null}
         {active.id === "certificado" && set.officialCertificate ? (
@@ -380,10 +406,21 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
               </p>
             ) : null}
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="accent" size="compact" onClick={() => run(pending)} className="flex-1">
-                {pending.which === "share" ? <Send aria-hidden /> : <Download aria-hidden />}
-                {pending.which === "share" ? "Sí, enviar" : "Sí, descargar"}
-              </Button>
+              {canChoose(pending) ? (
+                <>
+                  <Button variant="accent" size="compact" onClick={() => run({ ...pending, credit: true })} className="flex-1 basis-full">
+                    Con mi logo: gasta 1 suelto
+                  </Button>
+                  <Button variant="outline" size="compact" onClick={() => run(pending)} className="flex-1 basis-full">
+                    Gratis, con la marca de InstalaCalc
+                  </Button>
+                </>
+              ) : (
+                <Button variant="accent" size="compact" onClick={() => run(pending)} className="flex-1">
+                  {pending.which === "share" ? <Send aria-hidden /> : <Download aria-hidden />}
+                  {pending.which === "share" ? "Sí, enviar" : "Sí, descargar"}
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="compact"
@@ -410,6 +447,15 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             </p>
           </div>
         ) : null}
+        {upgradeCredits > 0 && !pending ? (
+          <div className="mb-3 rounded-control border border-border bg-muted p-3 text-sm leading-relaxed text-foreground">
+            <p>Esta obra se hizo gratis y lleva la marca de InstalaCalc. Con un documento suelto (te {upgradeCredits === 1 ? "queda 1" : `quedan ${upgradeCredits}`}) sale con tu logo.</p>
+            <Button variant="outline" size="compact" className="mt-2" disabled={busy !== null} onClick={() => run({ ...fullRequest, credit: true })}>
+              <Download aria-hidden />
+              Gastar 1 y descargar con mi logo
+            </Button>
+          </div>
+        ) : null}
         {/* Mientras se confirma, los botones de la pregunta son los únicos */}
         <div className={cn("flex flex-wrap gap-2", pending && "hidden")}>
           <Button variant="accent" size="compact" loading={busy === "all"} disabled={busy !== null} onClick={() => start(fullRequest)} className={cn("flex-1 max-sm:basis-full", canShare && "basis-full")}>
@@ -421,7 +467,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             size="compact"
             loading={busy === "one"}
             disabled={busy !== null}
-            onClick={() => start({ ids: [active.id], fileName: `${active.file.fileName}-${holder}.pdf`, which: "one" })}
+            onClick={() => start({ what: active.id, fileName: `${active.file.fileName}-${holder}.pdf`, which: "one" })}
             className="flex-1"
           >
             <Download aria-hidden />
@@ -435,7 +481,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
           ) : null}
         </div>
         <p className="mt-2 text-xs leading-snug text-muted-foreground">
-          La memoria completa lleva la memoria, el esquema unifilar y los cálculos. El PDF se crea en tu navegador.{" "}
+          La memoria completa lleva la memoria, el esquema unifilar{set.sketch && !set.sketchInForm ? ", el croquis del trazado" : ""} y los cálculos. El PDF se crea en tu navegador.{" "}
           {ownBranding ? (
             logo ? (
               "Las hojas propias salen con tu logo y sin la marca de InstalaCalc; el impreso oficial no lleva logo."
