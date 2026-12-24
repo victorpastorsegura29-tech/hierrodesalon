@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { JsonLd } from "@/components/confianza/json-ld";
+import { Live } from "@/components/esquemas/live";
 import { VoltageLine } from "@/components/esquemas/voltage-line";
 import { RecentCalcsStrip } from "@/components/historial/saved-list";
 import { homeImages } from "@/components/inicio/home-images";
+import { LineIndex } from "@/components/inicio/line-index";
 import { Hero } from "@/components/inicio/hero";
 import { ContinueWork } from "@/components/inicio/continue-work";
 import { Section } from "@/components/inicio/section";
@@ -79,13 +81,16 @@ export default function HomePage() {
       {/* Solo aparece si ya hay cálculos guardados en este dispositivo */}
       <RecentCalcsStrip />
 
-      <Section id="por-donde-empezar" title="Elige lo que necesitas hoy" className="pt-2 sm:pt-4 lg:pt-6">
-        <ToolDiagram />
+      <Section id="por-donde-empezar" title="Elige lo que necesitas hoy" className="pt-2 max-sm:pb-0 sm:pt-4 lg:pt-6">
+        <div className="max-sm:hidden"><ToolDiagram /></div>
+        <div className="mt-4 sm:hidden"><LineIndex /></div>
       </Section>
 
       {/* La memoria: dos hojas de verdad, hechas con la web */}
-      <section aria-labelledby="memoria-titulo" className="overflow-hidden bg-card">
-        <div className="mx-auto grid max-w-6xl items-center gap-x-14 px-4 sm:px-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <section aria-labelledby="memoria-titulo" className="relative overflow-hidden bg-card">
+        {/* En el móvil, el cable del índice sigue bajando hasta el cálculo */}
+        <Live className="absolute inset-y-0 left-4 sm:hidden"><span aria-hidden className="feeder left-0" /></Live>
+        <div className="mx-auto grid max-w-6xl items-center gap-x-14 px-4 max-sm:pl-11 sm:px-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
           <div className="pt-10 pb-6 sm:pt-12 sm:pb-8 lg:py-20">
             <h2 id="memoria-titulo" className="text-[1.75rem] leading-[1.05] font-extrabold text-balance sm:text-5xl sm:leading-[0.95]">La memoria sale rellena</h2>
             <p className="mt-4 max-w-[30rem] text-[1.0625rem] leading-relaxed text-pretty text-muted-foreground">
@@ -112,8 +117,9 @@ export default function HomePage() {
       </section>
 
       {/* Un cálculo entero: el dibujo, la cuenta y la norma */}
-      <section aria-labelledby="calculo-titulo" className="py-10 sm:py-16 lg:py-24">
-        <div className="mx-auto grid max-w-6xl gap-x-14 gap-y-8 px-4 sm:px-6 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
+      <section aria-labelledby="calculo-titulo" className="relative py-10 sm:py-16 lg:py-24">
+        <Live className="absolute inset-y-0 left-4 sm:hidden"><span aria-hidden className="feeder left-0" /></Live>
+        <div className="mx-auto grid max-w-6xl gap-x-14 gap-y-8 px-4 max-sm:pl-11 sm:px-6 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
           <div className="min-w-0 lg:order-1">
             <h2 id="calculo-titulo" className="text-[1.75rem] leading-[1.05] font-extrabold text-balance sm:text-5xl sm:leading-[0.95]">La cuenta, a la vista</h2>
             <p className="mt-4 max-w-[30rem] text-[1.0625rem] leading-relaxed text-pretty text-muted-foreground">

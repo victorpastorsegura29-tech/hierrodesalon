@@ -2,6 +2,7 @@
 
 import { createContext, useRef, useState, type ReactNode } from "react";
 import { Card } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import { DETAIL_ATTRIBUTE, FORM_ATTRIBUTE, WORKSPACE_ATTRIBUTE } from "./report-collect";
 import { ToastProvider } from "./toast";
 
@@ -14,6 +15,11 @@ interface CalculatorWorkspaceProps {
   clearExample?: () => void;
   /** Dibujo de la instalación con los datos de ahora, encima de los campos. */
   figure?: ReactNode;
+  /**
+   * «line»: en el móvil los datos van sin tarjeta, con cifras grandes, y el
+   * dibujo se queda a la vista bajo la cabecera mientras se escriben.
+   */
+  mobileLayout?: "card" | "line";
   /** Campos de datos de la calculadora. */
   form: ReactNode;
   /** Normalmente un <ResultPanel />. */
@@ -31,7 +37,8 @@ interface CalculatorWorkspaceProps {
  * Escritorio: datos a la izquierda y resultado fijo a la derecha.
  * Móvil: datos arriba y barra de resultado pegada abajo.
  */
-export function CalculatorWorkspace({ figure, form, result, notice, detail, detailTitle = "Detalle", inputs, origin = "Ejemplo", clearExample }: CalculatorWorkspaceProps) {
+export function CalculatorWorkspace({ figure, form, result, notice, detail, detailTitle = "Detalle", inputs, origin = "Ejemplo", clearExample, mobileLayout = "card" }: CalculatorWorkspaceProps) {
+  const line = mobileLayout === "line";
   const fields = useRef<HTMLDivElement>(null);
   const key = JSON.stringify(inputs);
   const [initial] = useState(key);
@@ -53,8 +60,11 @@ export function CalculatorWorkspace({ figure, form, result, notice, detail, deta
       <div {...{ [WORKSPACE_ATTRIBUTE]: "" }} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] lg:gap-8">
         <div className="grid min-w-0 gap-6">
           {notice}
-          {figure}
-          <Card className="p-4 sm:p-6">
+          {line && figure ? (
+            // En pantallas bajas no se queda pegado: dejaría muy poco sitio a los datos
+            <div className="z-20 max-sm:-mx-4 max-sm:border-b max-sm:border-border max-sm:bg-background max-sm:px-4 max-sm:py-3 max-sm:[@media(min-height:43rem)]:sticky max-sm:top-14">{figure}</div>
+          ) : figure}
+          <Card className={cn("p-4 sm:p-6", line && "max-sm:border-0 max-sm:bg-transparent max-sm:p-0")}>
             <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-x-2">
               <h2 className="panel-title">{source === "Ejemplo" ? "Datos de ejemplo" : "Datos"}</h2>
               {source === "Ejemplo" && (

@@ -32,6 +32,7 @@ import { dischargeMaxLampPower, dischargeMinimumCurrent, dischargeMinimumVA } fr
 import { lineFromQuery, toFieldText, type LinePrefill } from "@/lib/enlaces/encadenar";
 import { savedLineOptions, savedLineQuery, type SavedLineOptions } from "@/lib/enlaces/linea-guardada";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
+import { cn } from "@/lib/utils";
 import { DISCHARGE_LAMP_VA_PER_W } from "@/lib/normativa/receptores";
 import {
   CONDUCTOR_REACTANCE,
@@ -118,6 +119,13 @@ const sectionSuggestions = ["1,5", "2,5", "4", "6", "10", "16", "25"];
 /** Potencia de ejemplo para explicar el 1,8 de las lámparas de descarga (ITC-BT-44). */
 const EXAMPLE_LAMPS_W = 1000;
 
+/**
+ * En el móvil, los tres datos que cambian en cada circuito van sin caja y con la
+ * cifra grande; el resto se queda plegado detrás de su resumen.
+ */
+const bigNumber =
+  "max-sm:[&_input]:h-14 max-sm:[&_input]:rounded-none max-sm:[&_input]:border-x-0 max-sm:[&_input]:border-t-0 max-sm:[&_input]:border-b-2 max-sm:[&_input]:bg-transparent max-sm:[&_input]:pl-0 max-sm:[&_input]:font-display max-sm:[&_input]:text-[2.5rem] max-sm:[&_input]:font-extrabold max-sm:[&_input]:focus:ring-0 max-sm:[&_input]:focus:bg-card";
+
 const MUST_BE_POSITIVE = "Tiene que ser mayor que cero.";
 
 /**
@@ -143,6 +151,8 @@ export function VoltageDropCalculator({
   question?: DropQuestion;
 }) {
   const [question, setQuestion] = useState<DropQuestion>(initialQuestion);
+  const [lineOpen, setLineOpen] = useState(false);
+  const lineField = cn("max-sm:order-2", !lineOpen && "max-sm:hidden");
   // Valores por defecto: los más habituales, para que haya resultado al abrir.
   // Si vienen de otra calculadora, la longitud queda vacía: solo la sabe quien está en la obra.
   const [lineType, setLineType] = useState<LineType>(prefill?.lineType ?? "singlePhase");
@@ -328,6 +338,15 @@ export function VoltageDropCalculator({
       ? `Con esta línea, las lámparas pueden sumar como mucho ${formatNumber(maxLampPowerW, 0)} W.`
       : undefined;
 
+  const limit = VOLTAGE_DROP_LIMITS[stretch];
+  const lineSummary = [
+    lineType === "singlePhase" ? "Monofásica" : "Trifásica",
+    question !== "power" && loadKind === "current" ? "por intensidad" : "",
+    material === "copper" ? "cobre" : "aluminio",
+    insulation,
+    `${limit.name.charAt(0).toLowerCase()}${limit.name.slice(1)}, límite ${formatCompact(limit.percent)} %`,
+  ].filter(Boolean).join(", ");
+
   return (
     <CalculatorWorkspace
       inputs={reopenQuery}
@@ -343,6 +362,7 @@ export function VoltageDropCalculator({
           <PrefillNotice prefill={prefill} missingLength={question !== "length" && length.trim() === ""} />
         ) : undefined
       }
+      mobileLayout="line"
       figure={<VoltageLine data={line} />}
       form={
         <>
@@ -351,9 +371,10 @@ export function VoltageDropCalculator({
             options={questionOptions}
             value={question}
             onChange={setQuestion}
+            className="max-sm:-order-1"
           />
 
-          <SegmentedField label="Tipo de línea" options={lineOptions} value={lineType} onChange={setLineType} />
+          <SegmentedField label="Tipo de línea" options={lineOptions} value={lineType} onChange={setLineType} className={lineField} />
 
           {question === "power" ? (
             <>
@@ -364,7 +385,7 @@ export function VoltageDropCalculator({
               <LoadRuleNotice rule={dischargeRule} extra={dischargeMaxPowerTip} />
             </>
           ) : (
-            <SegmentedField label="Dato de la carga" options={loadOptions} value={loadKind} onChange={setLoadKind} />
+            <SegmentedField label="Dato de la carga" options={loadOptions} value={loadKind} onChange={setLoadKind} className={lineField} />
           )}
 
           {question === "power" ? null : loadKind === "power" ? (
@@ -378,6 +399,7 @@ export function VoltageDropCalculator({
                 onChange={power.setText}
                 help={`Potencia activa que alimenta la línea. Puedes escribirla en vatios o en kilovatios. Si son lámparas de descarga (fluorescentes, vapor de sodio...), la ITC-BT-44 pide calcular con ${formatCompact(DISCHARGE_LAMP_VA_PER_W)} veces su potencia.`}
                 warning={notPositive(power.value)}
+                className={bigNumber}
               />
               {askPowerFactor ? (
                 <PowerFactorField
@@ -395,6 +417,7 @@ export function VoltageDropCalculator({
                 onChange={setCurrent}
                 help="Corriente que circula por la línea, en amperios."
                 warning={notPositive(currentA)}
+                className={bigNumber}
               />
               <PowerFactorField
                 field={powerFactor}
@@ -412,6 +435,7 @@ export function VoltageDropCalculator({
               onChange={setLength}
               help="Longitud de la línea de un extremo a otro (solo ida). La fórmula ya cuenta el conductor de vuelta."
               warning={notPositive(lengthM)}
+              className={bigNumber}
             />
           )}
 
@@ -424,22 +448,36 @@ export function VoltageDropCalculator({
             warning={notPositive(sectionMm2)}
             suggestions={sectionSuggestions}
             suggestionsLabel="Secciones habituales en mm²"
+            className={cn(bigNumber, "max-sm:[&_[role=group]]:grid max-sm:[&_[role=group]]:grid-cols-7 max-sm:[&_[role=group]]:gap-1 max-sm:[&_[role=group]>button]:min-w-0 max-sm:[&_[role=group]>button]:px-0")}
           />
+
+          {/* Resumen de lo que casi nunca cambia, solo en el móvil */}
+          <button
+            type="button"
+            aria-expanded={lineOpen}
+            onClick={() => setLineOpen(!lineOpen)}
+            className="order-1 flex min-h-14 items-center justify-between gap-3 border-y border-border py-2 text-left sm:hidden"
+          >
+            <span className="leading-snug">{lineSummary}</span>
+            <span className="shrink-0 font-semibold text-primary-text underline underline-offset-4">{lineOpen ? "Cerrar" : "Cambiar"}</span>
+          </button>
 
           <SegmentedField
             label="Material del conductor"
             options={materialOptions}
             value={material}
             onChange={setMaterial}
+            className={lineField}
           />
 
-          <SegmentedField label="Aislamiento" options={insulationOptions} value={insulation} onChange={setInsulation} />
+          <SegmentedField label="Aislamiento" options={insulationOptions} value={insulation} onChange={setInsulation} className={lineField} />
 
           <SelectField
             label="Tramo de la instalación"
             groups={stretchGroups}
             value={stretch}
             onChange={setStretch}
+            className={lineField}
             hint={
               stretch === "otherLighting" || stretch === "ownTransformerLighting"
                 ? "El tramo decide el límite de caída de tensión. Si es alumbrado exterior enterrado, 6 mm² de cobre como mínimo (ITC-BT-09)."
