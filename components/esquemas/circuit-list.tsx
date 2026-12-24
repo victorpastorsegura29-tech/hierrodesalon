@@ -1,7 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { Contact } from "@/components/esquemas/contact";
-import { Live } from "@/components/esquemas/live";
 import { cn } from "@/lib/utils";
 
 export interface CircuitItem {
@@ -20,7 +19,7 @@ export interface CircuitItem {
  * línea, el contacto que se cierra al pulsarla. Es el índice de la portada
  * (tool-diagram.tsx) para listas largas. En pantallas anchas va en dos bajadas
  * que se leen de arriba abajo; en el móvil, en una sola, que es el
- * cable de la portada (line-index.tsx) y cierra los contactos al ir bajando.
+ * cable de la portada (line-index.tsx).
  */
 export function CircuitList({ items, className, label }: { items: CircuitItem[]; className?: string; label?: string }) {
   const rows = Math.ceil(items.length / 2);
@@ -52,22 +51,20 @@ export function CircuitList({ items, className, label }: { items: CircuitItem[];
         );
         const row = "flex h-full min-h-[4.25rem] gap-3 rounded-r-control py-2.5 pr-2 max-sm:pl-[9px]";
         return (
-          <li key={item.key}>
-            <Live className="relative h-full">
-              <span aria-hidden className="feeder left-0 sm:hidden" />
-              {/* La bajada: entera, o solo hasta la derivación si es la última */}
-              <span
-                aria-hidden
-                className={cn("absolute top-0 left-0 w-[3px] bg-primary max-sm:hidden", last ? "h-[1.75rem]" : "h-full", endsColumn && !last && "lg:h-[1.75rem]")}
-              />
-              {item.href ? (
-                <Link href={item.href} className={cn(row, "circuit-link group transition-colors duration-150 hover:bg-card focus-visible:outline-offset-[-2px] active:bg-card")}>
-                  {body}
-                </Link>
-              ) : (
-                <div className={row}>{body}</div>
-              )}
-            </Live>
+          <li key={item.key} className="relative">
+            <span aria-hidden className="feeder left-0 sm:hidden" />
+            {/* La bajada: entera, o solo hasta la derivación si es la última */}
+            <span
+              aria-hidden
+              className={cn("absolute top-0 left-0 w-[3px] bg-primary max-sm:hidden", last ? "h-[1.75rem]" : "h-full", endsColumn && !last && "lg:h-[1.75rem]")}
+            />
+            {item.href ? (
+              <Link href={item.href} className={cn(row, "circuit-link group transition-colors duration-150 hover:bg-card focus-visible:outline-offset-[-2px] active:bg-card")}>
+                {body}
+              </Link>
+            ) : (
+              <div className={row}>{body}</div>
+            )}
           </li>
         );
       })}

@@ -342,7 +342,8 @@
 
 /* Índice de herramientas en esquema unifilar (portada): cada enlace es un
    circuito con su contacto abierto, el mismo gesto del logo. Se cierra al pasar
-   el ratón, al llegar con el teclado o al pulsar. */
+   el ratón, al llegar con el teclado, al pulsar o al pasar el dedo
+   (components/esquemas/touch-contacts.tsx). */
 .contact-blade {
   transform-box: view-box;
   transform-origin: 17px 16px;
@@ -350,48 +351,26 @@
   transition: transform var(--dur-3) var(--ease-snap);
 }
 
-/* Línea del móvil: un cable que baja por la portada y por los índices. En pantallas táctiles
-   no hay ratón que cierre los contactos, así que se cierran al llegar a la
-   vista (components/esquemas/live.tsx) mientras el blanco avanza por dentro del
-   cable. Al pulsar un circuito, su contacto vuelve a abrirse. */
+.circuit-link:is(:focus-visible, :active, [data-touched]) .contact-blade {
+  transform: rotate(0deg);
+  transition: transform 150ms cubic-bezier(0.55, 0, 0.9, 0.45);
+}
+
+/* Solo con ratón: en táctil el «hover» se queda pegado al último que se tocó. */
+@media (hover: hover) {
+  .circuit-link:hover .contact-blade {
+    transform: rotate(0deg);
+    transition: transform 150ms cubic-bezier(0.55, 0, 0.9, 0.45);
+  }
+}
+
+/* Línea del móvil: el cable blanco que baja por la portada y por los índices. */
 .feeder {
   position: absolute;
   inset-block: 0;
   width: 9px;
   border-inline: 2px solid var(--foreground);
-  background: var(--border);
-}
-
-.feeder::before {
-  content: "";
-  position: absolute;
-  inset: 0;
   background: #ffffff;
-  transform: scaleY(0);
-  transform-origin: top;
-  transition: transform 220ms linear calc(var(--i, 0) * 110ms);
-}
-
-[data-live] .feeder::before {
-  transform: none;
-}
-
-/* Con ratón el contacto se cierra al pasar por encima, así que aquí no hace falta. */
-@media (width < 40rem), (hover: none) {
-  [data-live] .circuit-link .contact-blade {
-    transform: none;
-    transition-delay: calc(var(--i, 0) * 110ms + 90ms);
-  }
-
-  [data-live] .circuit-link:active .contact-blade {
-    transform: rotate(-32deg);
-    transition: transform 80ms linear;
-  }
-}
-
-.circuit-link:is(:hover, :focus-visible, :active) .contact-blade {
-  transform: rotate(0deg);
-  transition: transform 150ms cubic-bezier(0.55, 0, 0.9, 0.45);
 }
 
 /* Pantalla del resultado. Cada vez que sale un resultado, una línea flúor

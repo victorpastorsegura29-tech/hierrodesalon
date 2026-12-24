@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import { TouchContacts } from "@/components/esquemas/touch-contacts";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { PwaProvider } from "@/components/pwa/pwa-provider";
@@ -145,6 +146,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           Saltar al contenido
         </a>
         <PwaProvider />
+        <TouchContacts />
         <SiteHeader />
         <main id="contenido" className="flex-1">
           {children}
