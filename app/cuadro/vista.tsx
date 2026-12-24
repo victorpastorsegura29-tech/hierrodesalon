@@ -77,7 +77,7 @@ export function LazyPanel3D(props: Panel3DProps) {
   }, [Loaded, onUnavailable]);
   if (!Loaded)
     return (
-      <p role="status" className="grid h-[min(75svh,135vw)] min-h-[22rem] place-items-center rounded-[8px] border-[1.5px] border-foreground bg-stage text-sm text-muted-foreground sm:h-[clamp(30rem,72dvh,54rem)]">
+      <p role="status" className="grid h-[min(70svh,135vw)] min-h-[22rem] place-items-center rounded-[8px] border-[1.5px] border-foreground bg-stage text-sm text-muted-foreground sm:h-[clamp(30rem,72dvh,54rem)]">
         Cargando el cuadro en 3D…
       </p>
     );

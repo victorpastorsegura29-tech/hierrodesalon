@@ -76,8 +76,13 @@ export function roundedRect(x0: number, y0: number, x1: number, y1: number, radi
   ] as const)
     for (let step = 0; step <= steps; step++) {
       const angle = from + (step / steps) * (Math.PI / 2);
-      out.push([cx + r * Math.cos(angle), cy + r * Math.sin(angle)]);
+      const point: Pair = [cx + r * Math.cos(angle), cy + r * Math.sin(angle)];
+      // Cuando el lado recto no mide nada, dos esquinas acaban en el mismo punto
+      const last = out[out.length - 1];
+      if (!last || Math.hypot(point[0] - last[0], point[1] - last[1]) > 1e-6) out.push(point);
     }
+  const [first, last] = [out[0], out[out.length - 1]];
+  if (Math.hypot(first[0] - last[0], first[1] - last[1]) < 1e-6) out.pop();
   return out;
 }
 

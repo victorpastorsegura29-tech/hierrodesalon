@@ -5,17 +5,23 @@
 // solo se pasan los cambios al motor y sus avisos a la página.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ImageDown, LoaderCircle, Maximize2, Minus, Plus, SquareSquare } from "lucide-react";
+import { ImageDown, LoaderCircle, Maximize2, Minus, Plug, Plus, Route, SquareSquare, Trash2 } from "lucide-react";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { siteConfig } from "@/config/sitio";
 import { issuerName } from "@/lib/marca/marca";
 import { fileSlug } from "@/lib/obras/entrega";
+import type { EditorMessage } from "@/lib/cuadro/editor";
 import { cn } from "@/lib/utils";
+import { toolButton, toolButtonPrimary } from "../estilos";
 import styles from "./en-3d.module.css";
 import { getPanelEngine, wireLegend, type PanelDom, type PanelEvents, type PanelProps, type PanelView } from "./motor";
+import { captionUnder, helpLine, type HelpLine } from "./textos";
 
-export interface Panel3DProps extends Omit<PanelProps, "view" | "guide"> {
-  guide: PanelProps["guide"];
+export interface Panel3DProps extends Omit<PanelProps, "view"> {
+  /** Cables que faltan por poner; `left`, los que quedan de la guía contando el propuesto. */
+  missing: number;
+  left: number;
+  message: EditorMessage | null;
   /** Lo que se dice al pie de la imagen que se guarda. */
   caption: string;
   onTerminal: PanelEvents["onTerminal"];
@@ -25,6 +31,9 @@ export interface Panel3DProps extends Omit<PanelProps, "view" | "guide"> {
   onTest: PanelEvents["onTest"];
   onPush: PanelEvents["onPush"];
   onBackground: PanelEvents["onBackground"];
+  /** Pedir el siguiente cable, o poner el que se propone. */
+  onNext: () => void;
+  onRemoveWire: () => void;
   /** El navegador no puede dibujar en 3D, o ha dejado de poder. */
   onUnavailable: () => void;
 }
@@ -34,6 +43,14 @@ const VIEWS: ReadonlyArray<{ value: PanelView; label: string }> = [
   { value: "tapa", label: "Con tapa" },
   { value: "abierto", label: "Sin tapa" },
 ];
+
+const HELP_ACTIONS: Record<NonNullable<HelpLine["action"]>, { label: string; icon: ReactNode }> = {
+  next: { label: "Siguiente cable", icon: <Route aria-hidden /> },
+  place: { label: "Poner este cable", icon: <Plug aria-hidden /> },
+  remove: { label: "Quitar cable", icon: <Trash2 aria-hidden /> },
+};
+
+const HELP_TONES: Record<HelpLine["tone"], string> = { plain: "text-foreground", ok: "font-medium text-ok-text", err: "font-medium text-bad-text" };
 
 /** Lado largo de la imagen que se guarda, en píxeles. */
 const IMAGE_LONG_SIDE = 2400;
@@ -143,7 +160,7 @@ export default function Panel3D(props: Panel3DProps) {
       const [{ composePanelImage }, { saveImage }] = await Promise.all([import("./imagen-cuadro"), import("@/app/planos/visor/guardar-imagen")]);
       const blob = await composePanelImage(
         shot,
-        { caption: props.caption, legend: wireLegend(wires) },
+        { caption: captionUnder(name, props.caption), legend: wireLegend(wires) },
         {
           title: name,
           date: new Date().toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }),
@@ -160,6 +177,12 @@ export default function Panel3D(props: Panel3DProps) {
   };
 
   const engine = () => getPanelEngine();
+  const choose = (value: PanelView) => {
+    setView(value);
+    // De cerca, la tapa y la puerta no se reconocen: se ve el cuadro entero
+    if (value !== "abierto") engine().home();
+  };
+  const help = helpLine({ panel, wires, sim, selected, selectedWire, focused: lit !== null, guide, left: props.left, missing: props.missing, message: props.message, view });
   return (
     <div className="overflow-hidden rounded-[8px] border-[1.5px] border-foreground bg-card">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border p-1.5">
@@ -171,7 +194,7 @@ export default function Panel3D(props: Panel3DProps) {
               role="radio"
               aria-checked={view === item.value}
               className={cn("inline-flex min-h-[2.375rem] items-center rounded-[6px] px-2.5 text-sm font-medium whitespace-nowrap", view === item.value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}
-              onClick={() => setView(item.value)}
+              onClick={() => choose(item.value)}
             >
               {item.label}
             </button>
@@ -198,7 +221,7 @@ export default function Panel3D(props: Panel3DProps) {
       <div
         ref={rootRef}
         id="cuadro-3d"
-        className={cn(styles.stage, "h-[min(75svh,135vw)] min-h-[22rem] scroll-mt-32 bg-stage sm:h-[clamp(30rem,72dvh,54rem)]")}
+        className={cn(styles.stage, "h-[min(70svh,135vw)] min-h-[22rem] scroll-mt-32 bg-stage sm:h-[clamp(30rem,72dvh,54rem)]")}
         data-ready="false"
         tabIndex={0}
         role="group"
@@ -211,6 +234,18 @@ export default function Panel3D(props: Panel3DProps) {
         <p role="status" className={notice ? "absolute top-3 right-3 z-10 rounded-control bg-foreground px-3 py-2 text-sm font-medium text-background shadow-raised" : "sr-only"}>
           {notice}
         </p>
+      </div>
+      {/* Lo mismo que dice el visor de arriba, que en el móvil no se ve mientras se cablea; el lector de pantalla ya lo ha leído allí */}
+      <div className="flex min-h-[3.875rem] items-center gap-3 border-t border-border px-3 py-2">
+        <p aria-hidden className={cn("line-clamp-4 min-w-0 flex-1 text-sm leading-snug", HELP_TONES[help.tone])}>
+          {help.text}
+        </p>
+        {help.action ? (
+          <button type="button" className={cn(toolButton, help.action === "place" && toolButtonPrimary)} onClick={help.action === "remove" ? props.onRemoveWire : props.onNext}>
+            {HELP_ACTIONS[help.action].icon}
+            {HELP_ACTIONS[help.action].label}
+          </button>
+        ) : null}
       </div>
     </div>
   );

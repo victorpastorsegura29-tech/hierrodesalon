@@ -17,8 +17,10 @@ export interface Chip extends Spot {
   side: "below" | "above" | "right";
   /** Los de delante ganan si se pisan. */
   priority: number;
-  /** Con sitio de sobra: un rótulo suelto, no el de un circuito. */
-  wide?: boolean;
+  /** «wide»: un rótulo suelto, con sitio de sobra. «tight»: circuitos muy juntos. */
+  size?: "wide" | "tight";
+  /** Si va en una fila de circuitos: su puesto, el sitio que hay hasta el siguiente y lo que baja (con el cuadro ladeado van en cuesta). */
+  line?: { order: number; room: number; lean: number };
 }
 
 interface ChipItem {
@@ -46,6 +48,7 @@ export interface ShownChip extends Box {
   title: string;
   subtitle: string;
   tone: NonNullable<Chip["tone"]>;
+  tight: boolean;
 }
 
 const overlaps = (a: Box, b: Box, gap: number) => a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
@@ -84,11 +87,12 @@ export class ChipLayer {
     const prepared = chips.map((chip) => {
       alive.add(chip.key);
       const item = this.item(chip);
-      const look = chip.tone ?? "plain";
+      const look = `${chip.tone ?? "plain"} ${chip.size ?? ""}`;
       if (item.look !== look) {
         item.look = look;
-        item.root.dataset.tone = look;
-        item.root.dataset.wide = String(chip.wide === true);
+        item.root.dataset.tone = chip.tone ?? "plain";
+        item.root.dataset.size = chip.size ?? "";
+        item.width = 0;
       }
       const text = `${chip.title}\n${chip.subtitle ?? ""}`;
       if (item.text !== text) {
@@ -107,8 +111,10 @@ export class ChipLayer {
       item.height = item.root.offsetHeight;
       if (!item.shown) item.root.style.display = "none";
     }
+    // Si uno solo no cabe al lado del siguiente, toda la fila va a dos alturas: uno arriba y otro abajo
+    const crowded = prepared.some(({ chip, item }) => chip.line && item.width + 1 > chip.line.room);
     for (const { chip, item } of [...prepared].sort((a, b) => b.chip.priority - a.chip.priority)) {
-      const place = chip.at && this.place(chip, chip.at, item, width, height, taken);
+      const place = chip.at && this.place(chip, chip.at, item, width, height, taken, crowded);
       if (!place) {
         this.hide(item);
         continue;
@@ -132,7 +138,7 @@ export class ChipLayer {
     }
   }
 
-  private place(chip: Chip, at: { x: number; y: number }, item: ChipItem, width: number, height: number, taken: readonly Box[]): Box | null {
+  private place(chip: Chip, at: { x: number; y: number }, item: ChipItem, width: number, height: number, taken: readonly Box[], crowded: boolean): Box | null {
     const { width: w, height: h } = item;
     const free = (box: Box) => box.x >= 2 && box.y >= 2 && box.x + w <= width - 2 && box.y + h <= height - 2 && !taken.some((other) => overlaps(box, other, 1));
     const box = (x: number, y: number): Box => ({ x, y, width: w, height: h });
@@ -142,11 +148,11 @@ export class ChipLayer {
       for (const spot of [box(at.x + 8, at.y - h / 2), box(at.x - 8 - w, at.y - h / 2)]) if (free(spot)) return spot;
       return null;
     }
-    const step = chip.side === "below" ? 1 : -1;
     const first = chip.side === "below" ? at.y : at.y - h;
-    // En escalera si el de al lado no deja sitio
-    for (let row = 0; row < 3; row++) {
-      const spot = box(chip.tone === "tag" ? inX(at.x - w / 2) : at.x - w / 2, first + step * row * (h + 2));
+    // En cuesta, las alturas van más separadas: así el siguiente puede volver arriba
+    const step = (chip.side === "below" ? 1 : -1) * (h + 2 + Math.abs(chip.line?.lean ?? 0) * 1.6);
+    for (const row of crowded && chip.line && chip.line.order % 2 ? [1, 0, 2] : [0, 1, 2]) {
+      const spot = box(chip.tone === "tag" ? inX(at.x - w / 2) : at.x - w / 2, first + step * row);
       if (free(spot)) return spot;
     }
     return null;
@@ -162,7 +168,7 @@ export class ChipLayer {
   shown(): ShownChip[] {
     return [...this.items.values()]
       .filter((item) => item.shown)
-      .map((item) => ({ x: item.x, y: item.y, width: item.width, height: item.height, title: item.title.textContent ?? "", subtitle: item.subtitle.textContent ?? "", tone: (item.look || "plain") as NonNullable<Chip["tone"]> }));
+      .map((item) => ({ x: item.x, y: item.y, width: item.width, height: item.height, title: item.title.textContent ?? "", subtitle: item.subtitle.textContent ?? "", tone: (item.root.dataset.tone ?? "plain") as NonNullable<Chip["tone"]>, tight: item.root.dataset.size === "tight" }));
   }
 
   clear() {

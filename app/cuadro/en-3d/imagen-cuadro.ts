@@ -5,8 +5,8 @@ import { composeImage, type ImageText } from "@/app/planos/visor/imagen";
 import type { PanelShot } from "./motor";
 
 const TONES = {
-  day: { back: "#ffffff", line: "#c9cdc4", ink: "#0e1110", muted: "#4f5650" },
-  night: { back: "#141816", line: "#3a423d", ink: "#f1f3ee", muted: "#a3aba5" },
+  day: { back: "rgb(255 255 255 / 0.82)", ink: "#0e1110", muted: "#4f5650", strongBack: "#0e1110", strongInk: "#ffffff" },
+  night: { back: "rgb(20 24 22 / 0.82)", ink: "#f1f3ee", muted: "#a3aba5", strongBack: "#f1f3ee", strongInk: "#0e1110" },
 } as const;
 
 /** Rótulos de los circuitos encima de la imagen, como se ven en la pantalla. */
@@ -22,21 +22,19 @@ function drawChips(shot: PanelShot) {
   context.textBaseline = "alphabetic";
   for (const chip of shot.chips) {
     const strong = chip.tone === "tag" || chip.tone === "alert";
-    context.fillStyle = strong ? "#0e1110" : colors.back;
-    context.strokeStyle = strong ? "#0e1110" : colors.line;
-    context.lineWidth = 1;
+    context.fillStyle = strong ? colors.strongBack : colors.back;
     context.beginPath();
-    context.roundRect(chip.x + 0.5, chip.y + 0.5, chip.width - 1, chip.height - 1, 5);
+    context.roundRect(chip.x, chip.y, chip.width, chip.height, 4);
     context.fill();
-    context.stroke();
     const middle = chip.x + chip.width / 2;
-    context.fillStyle = strong ? "#ffffff" : colors.ink;
-    context.font = `700 12px ${font}`;
-    context.fillText(chip.title, middle, chip.y + (chip.subtitle ? 14 : chip.height / 2 + 4.3));
+    const titlePx = chip.tight ? 11 : 12;
+    context.fillStyle = strong ? colors.strongInk : colors.ink;
+    context.font = `700 ${titlePx}px ${font}`;
+    context.fillText(chip.title, middle, chip.y + (chip.subtitle ? 14 : chip.height / 2 + titlePx * 0.36));
     if (!chip.subtitle) continue;
-    context.fillStyle = strong ? "#ffffff" : colors.muted;
+    context.fillStyle = strong ? colors.strongInk : colors.muted;
     context.font = `500 11px ${font}`;
-    context.fillText(chip.subtitle, middle, chip.y + 27, chip.width - 8);
+    context.fillText(chip.subtitle, middle, chip.y + 27, chip.width - 4);
   }
   context.restore();
 }

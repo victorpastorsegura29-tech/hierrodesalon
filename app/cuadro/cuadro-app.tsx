@@ -166,12 +166,12 @@ function CuadroEditor() {
   const [state, dispatch] = useReducer(editorReducer, start, (loaded) => ({ ...initialEditor(currentCuadro(loaded.store).design, Date.now()), message: loaded.message }));
   const [step, setStep] = useState<Step>("cuadro");
   const [adding, setAdding] = useState(false);
-  /** Esquema o 3D: se recuerda en el dispositivo. */
-  const [boardView, setBoardView] = useState(readBoardView);
-  const [no3D, setNo3D] = useState(false);
   /** Escala elegida a mano; «auto» es tamaño real en el móvil y ajustado al ancho en el ordenador. */
   const [zoomChoice, setZoomChoice] = useState<number | null | "auto">("auto");
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
+  /** Esquema o 3D: se recuerda en el dispositivo. */
+  const [boardView, setBoardView] = useState(readBoardView);
+  const [no3D, setNo3D] = useState(false);
   const [unsavable, setUnsavable] = useState(false);
   const backupPending = useRef(start.backup);
   const boardRef = useRef<HTMLDivElement>(null);
@@ -472,7 +472,7 @@ function CuadroEditor() {
                 </div>
                 <div className="-mx-1 mt-2 flex items-center gap-2 overflow-x-auto px-1 pb-1 lg:flex-wrap lg:overflow-visible">
                   {/* En el móvil van primero el tamaño y «Añadir aparato»: lo demás se alcanza deslizando. En pantallas anchas van sobre la esquina del dibujo */}
-                  <div className="order-1 shrink-0 lg:hidden">{zoomControl(true)}</div>
+                  {in3D ? null : <div className="order-1 shrink-0 lg:hidden">{zoomControl(true)}</div>}
                   <div className="order-2 shrink-0 lg:hidden">{addButton}</div>
                   <button type="button" className={cn(toolButton, "max-lg:order-4")} disabled={state.selectedWire < 0} onClick={() => act({ type: "removeWire", now: Date.now() })}>
                     <Trash2 aria-hidden />
@@ -546,6 +546,9 @@ function CuadroEditor() {
                       flash={flash}
                       burst={state.burst}
                       guide={guideWire}
+                      left={state.guide?.left ?? 0}
+                      missing={missing}
+                      message={state.message}
                       onTerminal={(id) => act({ type: "terminal", id, now: Date.now() })}
                       onWire={(index) => act({ type: "wire", index, now: Date.now() })}
                       onFocus={(focus) => act({ type: "focus", focus })}
@@ -553,6 +556,8 @@ function CuadroEditor() {
                       onTest={(id) => act({ type: "test", id, now: Date.now() })}
                       onPush={press}
                       onBackground={() => act({ type: "background" })}
+                      onNext={() => act({ type: "nextWire", now: Date.now() })}
+                      onRemoveWire={() => act({ type: "removeWire", now: Date.now() })}
                       onUnavailable={leave3D}
                     />
                   ) : null}

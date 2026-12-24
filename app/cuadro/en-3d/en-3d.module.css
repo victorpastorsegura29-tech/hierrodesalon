@@ -45,10 +45,19 @@
   will-change: transform;
 }
 
-.chip[data-wide="true"] {
+.chip[data-size="wide"] {
   align-items: flex-start;
   max-width: 16rem;
   padding: 3px 7px 4px;
+}
+
+.chip[data-size="tight"] {
+  padding: 0 1px 1px;
+}
+
+.chip[data-size="tight"] .chipTitle {
+  font-size: 0.6875rem;
+  letter-spacing: -0.01em;
 }
 
 .chip[data-tone="tag"],

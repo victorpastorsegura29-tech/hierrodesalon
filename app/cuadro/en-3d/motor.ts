@@ -109,9 +109,9 @@ const NARROW_PX = 640;
 /** Hasta dónde se gira: el cuadro va en una pared. */
 const LIMITS = { yaw: 1.12, pitchMin: -0.45, pitchMax: 0.98 } as const;
 /** Con el dedo, por debajo de estos píxeles por milímetro el primer toque acerca. */
-const TOUCH_SCALE = 2.2;
+const TOUCH_SCALE = 2;
 /** Escala a la que se acerca ese toque. */
-const CLOSE_SCALE = 3.7;
+const CLOSE_SCALE = 3;
 const TAP_MOVE_PX = 7;
 const TAP_TIME_MS = 450;
 const ORBIT_SPEED = 0.62;
@@ -126,6 +126,10 @@ const LEVER_AXIS_Z = MM.nose - 4;
 const STAGE_S = 0.52;
 /** Cable nuevo: lo que tarda en dibujarse y lo que espera cada uno al anterior. */
 const DRAW_S = 0.34;
+/** Lo que laten un fallo o el cable de la guía si nadie toca nada: después se quedan fijos y no gastan batería. */
+const PULSE_MS = 30_000;
+/** Lo que se espera a que el navegador devuelva el 3D: en el móvil lo quita al cambiar de aplicación. */
+const LOST_MS = 4_000;
 const DRAW_STEP_S = 0.016;
 const DRAW_MAX_DELAY_S = 0.64;
 /** Cuánto se apaga un cable: sin servicio, y cuando se resaltan otros. */
@@ -133,10 +137,10 @@ const DIM = { idle: 0.5, others: 0.86 } as const;
 
 const STAGE_OF: Record<PanelView, number> = { puerta: 0, tapa: 1, abierto: 2 };
 
-/** Pared y fondo, de día y de noche. */
+/** Pared, fondo e interior de la caja, de día y de noche. Hacia el último se apagan los cables. */
 const WALL = {
-  day: { near: new THREE.Color("#eff1eb"), far: new THREE.Color("#dadcd5") },
-  night: { near: new THREE.Color("#2a312d"), far: new THREE.Color("#0b0e0d") },
+  day: { near: new THREE.Color("#eff1eb"), far: new THREE.Color("#dadcd5"), inside: new THREE.Color("#e3e6df") },
+  night: { near: new THREE.Color("#2a312d"), far: new THREE.Color("#0b0e0d"), inside: new THREE.Color("#c6cac3") },
 } as const;
 
 const clamp = THREE.MathUtils.clamp;
@@ -219,7 +223,7 @@ function spotGeometry(count: number, attributes: Record<string, number>): { geom
   return { geometry, attributes: made };
 }
 
-const MAX_RINGS = 6;
+const MAX_RINGS = 12;
 
 export class PanelEngine {
   private renderer: THREE.WebGLRenderer | null = null;
@@ -242,7 +246,7 @@ export class PanelEngine {
 
   // ----- Materiales y piezas que valen para cualquier cuadro -----
   private readonly wireData: THREE.IUniform<THREE.DataTexture | null> = { value: null };
-  private readonly backdrop: THREE.IUniform<THREE.Color> = { value: new THREE.Color("#e2e5de") };
+  private readonly backdrop: THREE.IUniform<THREE.Color> = { value: new THREE.Color() };
   private readonly grow: THREE.IUniform<number> = { value: 0.001 };
   private wall: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null = null;
   private wireMeshes: { main: THREE.Mesh; ink: THREE.Mesh; fluor: THREE.Mesh; shadow: THREE.Mesh } | null = null;
@@ -353,6 +357,8 @@ export class PanelEngine {
     this.detach = () => {};
     if (this.frame) cancelAnimationFrame(this.frame);
     if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+    window.clearTimeout(this.pulseTimer);
+    this.pulseKey = "";
     this.frame = 0;
     this.hoverFrame = 0;
     this.rig.stopFlight();
@@ -383,9 +389,10 @@ export class PanelEngine {
     canvas.setAttribute("aria-hidden", "true");
     canvas.addEventListener("webglcontextlost", (event) => {
       event.preventDefault();
-      this.events?.onLost();
+      this.waitForContext();
     });
     canvas.addEventListener("webglcontextrestored", () => {
+      window.clearTimeout(this.lostTimer);
       this.shadowDirty = true;
       this.renderNow();
     });
@@ -408,7 +415,7 @@ export class PanelEngine {
     this.wireMeshes = {
       main: wires(wireMaterial(this.shared, this.wireData, this.backdrop, TIP_LENGTH, { fewTaps })),
       ink: wires(wireHull(this.wireData, BRAND.ink, this.grow, 0.032)),
-      fluor: wires(wireHull(this.wireData, BRAND.fluor, this.grow, 0.02)),
+      fluor: wires(wireHull(this.wireData, BRAND.fluor, this.grow, 0.021)),
       shadow: wires(wireDepth(this.wireData)),
     };
     this.world.add(this.wireMeshes.ink, this.wireMeshes.fluor, this.wireMeshes.main);
@@ -424,6 +431,20 @@ export class PanelEngine {
     this.world.add(mesh);
     this.rings = { mesh, spot: attributes.aSpot, look: attributes.aLook };
   }
+
+  /** Si el 3D no vuelve solo, se sigue en el esquema; al pedirlo otra vez se empieza de cero. */
+  private waitForContext() {
+    window.clearTimeout(this.lostTimer);
+    this.lostTimer = window.setTimeout(() => {
+      if (document.hidden) {
+        this.waitForContext();
+        return;
+      }
+      if (engine === this) engine = null;
+      this.events?.onLost();
+    }, LOST_MS);
+  }
+  private lostTimer = 0;
 
   /** Mide el hueco. Devuelve si ha cambiado. */
   private measure(): boolean {
@@ -461,6 +482,11 @@ export class PanelEngine {
     if (rebuilt || before.wires !== next.wires) this.rebuildWires(before && !rebuilt ? before : null);
     if (rebuilt || before.states !== next.states || before.sim !== next.sim) this.updateState(rebuilt);
     if (rebuilt || before.guide !== next.guide || before.selected !== next.selected || before.wires !== next.wires) this.updateGhost();
+    const pulse = [[...next.flash].map(wireKey).join(), next.guide && wireKey(next.guide), next.selected].join("|");
+    if (pulse !== this.pulseKey) {
+      this.pulseKey = pulse;
+      this.wake();
+    }
     this.updateActions();
     this.updateRings();
     if (this.dom) {
@@ -805,7 +831,7 @@ export class PanelEngine {
     const ease = jump || this.reducedMotion ? 1 : 1 - Math.exp(-dt / 0.07);
     let moving = false;
     let changed = jump;
-    const blink = props.flash.size > 0 ? (this.reducedMotion ? 1 : Math.round((Math.sin(this.shared.uTime.value * Math.PI * 4) + 1) / 2)) : 0;
+    const blink = props.flash.size > 0 ? (!this.pulsing() ? 1 : Math.round((Math.sin(this.shared.uTime.value * Math.PI * 4) + 1) / 2)) : 0;
     const apply = (look: WireLook, strand: number, goal: { dim: number; high: number }, flash: boolean) => {
       if (look.progress < 1) {
         if (look.delay > 0) look.delay -= dt;
@@ -1033,12 +1059,15 @@ export class PanelEngine {
   private updateRings() {
     const { content, props, rings } = this;
     if (!content || !props || !rings) return;
-    const spots: Array<{ at: Point3; radius: number; min: number; fill: number; pulse: number }> = [];
-    const terminal = (id: string, look: { fill: number; pulse: number; min?: number }) => {
+    const spots: Array<{ at: Point3; radius: number; min: number; fill: number; pulse: number; bad?: boolean }> = [];
+    const terminal = (id: string, look: { fill: number; pulse: number; min?: number; bad?: boolean }) => {
       const found = content.scene.terminals[id];
-      if (found) spots.push({ at: found.face, radius: 5.2, min: look.min ?? 9, fill: look.fill, pulse: look.pulse });
+      if (found) spots.push({ at: found.face, radius: 5.2, min: look.min ?? 9, fill: look.fill, pulse: look.pulse, bad: look.bad });
     };
     if (props.view === "abierto") {
+      // Dónde está el fallo: un cable corto entre dos bornas vecinas casi no se ve
+      const faulty = new Set([...props.flash].slice(0, 3).flatMap((wire) => [wire.a, wire.b]));
+      for (const id of faulty) terminal(id, { fill: 0.3, pulse: 1, min: 8, bad: true });
       if (props.guide) for (const id of [props.guide.a, props.guide.b]) terminal(id, { fill: 0.2, pulse: 1, min: 8 });
       if (props.selected) terminal(props.selected, { fill: 0.55, pulse: 1, min: 9 });
       if (this.hovered?.kind === "terminal" && this.hovered.id !== props.selected) terminal(this.hovered.id, { fill: 0.3, pulse: 0 });
@@ -1054,7 +1083,7 @@ export class PanelEngine {
         continue;
       }
       rings.spot.setXYZW(index, spot.at[0] * UNIT, spot.at[1] * UNIT, (spot.at[2] + 1) * UNIT, spot.radius * UNIT);
-      rings.look.setXYZW(index, spot.min, spot.fill, this.reducedMotion ? 0 : spot.pulse, 1);
+      rings.look.setXYZW(index, spot.min, spot.fill, this.reducedMotion ? 0 : spot.pulse, spot.bad ? 2 : 1);
     }
     rings.spot.needsUpdate = true;
     rings.look.needsUpdate = true;
@@ -1064,9 +1093,20 @@ export class PanelEngine {
   /** Hay algo latiendo: se sigue dibujando aunque nada se mueva. */
   private pulsing(): boolean {
     const { props } = this;
-    if (!props || this.reducedMotion) return false;
+    if (!props || this.reducedMotion || performance.now() > this.pulseUntil) return false;
     return props.flash.size > 0 || this.ghost?.core.visible === true || (props.view === "abierto" && (props.guide !== null || props.selected !== null));
   }
+
+  /** Alguien sigue ahí: los latidos vuelven a contar desde ahora. */
+  private wake() {
+    this.pulseUntil = performance.now() + PULSE_MS;
+    window.clearTimeout(this.pulseTimer);
+    // Una imagen más al terminar, con lo que parpadea a la vista
+    this.pulseTimer = window.setTimeout(() => this.invalidate(), PULSE_MS + 40);
+  }
+  private pulseUntil = 0;
+  private pulseTimer = 0;
+  private pulseKey = "";
 
   // -------------------------------------------------------------------------
   // Botones y rótulos
@@ -1102,7 +1142,7 @@ export class PanelEngine {
     const { actions, content, props } = this;
     if (!actions || !content || !props) return;
     const { scene, controls } = content;
-    const text = { panel: props.panel, wires: props.wires, states: props.states, sim: props.sim };
+    const text = { panel: props.panel, wires: props.wires, states: props.states, sim: props.sim, now: props.now };
     const list: Action[] = [];
     const add = (target: Exclude<Target, { kind: "wire" } | { kind: "door" }>, size: readonly [number, number], pressed?: boolean) =>
       list.push({ key: `${target.kind}:${target.id}`, label: actionLabel(target, text), size, pressed, run: () => this.act(target) });
@@ -1150,20 +1190,26 @@ export class PanelEngine {
       return at && at.x > -40 && at.y > -40 && at.x < rig.width + 40 && at.y < rig.height + 40 ? at : null;
     };
     const plates = scene.outlets.map((outlet) => spot([outlet.x, PLATE.y - PLATE.half - 2.5, TUBE_Z]));
+    // Sitio de un circuito al siguiente, y lo que baja la fila si el cuadro se ve ladeado
+    let [room, lean] = [Infinity, 0];
+    plates.forEach((at, index) => {
+      const before = plates[index - 1];
+      if (!at || !before) return;
+      const gap = Math.abs(at.x - before.x);
+      if (gap >= room) return;
+      room = gap;
+      lean = at.y - before.y;
+    });
     scene.outlets.forEach((outlet, index) => {
-      const at = plates[index];
-      const scale = at?.scale ?? 0;
-      // Sitio hasta los vecinos: con holgura, también para qué es
-      const gaps = [index - 1, index + 1].map((other) => (scene.outlets[other] ? Math.abs(scene.outlets[other].x - outlet.x) * scale : Infinity));
-      const roomy = Math.min(...gaps) > 62;
-      out.push({ key: `o:${outlet.id}`, at, title: outlet.name, subtitle: roomy ? outlet.use : undefined, side: "below", priority: 10 - index * 0.01 });
+      // Con holgura, también para qué es
+      out.push({ key: `o:${outlet.id}`, at: plates[index], title: outlet.name, subtitle: room > 62 ? outlet.use : undefined, side: "below", priority: 10 - index * 0.01, size: room < 26 ? "tight" : undefined, line: { order: index, room, lean } });
     });
     const arrivalTop = spot([scene.arrival.x + TUBE.arrivalRadius + 2, scene.box.top + 24, TUBE_Z]);
-    out.push({ key: "llegada", at: arrivalTop, title: "Llegada", subtitle: rig.width > 480 ? "Derivación individual · 230 V" : undefined, side: "right", priority: 9, wide: true });
+    out.push({ key: "llegada", at: arrivalTop, title: "Llegada", subtitle: rig.width > 480 ? "Derivación individual · 230 V" : undefined, side: "right", priority: 9, size: "wide" });
     for (const pilot of controls.pilots) {
       const { id, kind } = pilot.device.device;
       const left = kind === "mint" ? timerLeft(props.states, id, props.now) : null;
-      if (left !== null && props.view !== "puerta") out.push({ key: `t:${id}`, at: spot([pilot.x, pilot.device.y + MM.window / 2 + 1, MM.nose]), title: `${left} s`, tone: "alert", side: "above", priority: 30 });
+      if (left !== null && props.view !== "puerta") out.push({ key: `t:${id}`, at: spot([pilot.x, pilot.device.y + MM.deviceHeight / 2 + 3, MM.shoulder]), title: `${left} s`, tone: "alert", side: "above", priority: 30 });
     }
     const chosen = props.selectedWire >= 0 ? props.wires[props.selectedWire] : undefined;
     if (chosen && props.view === "abierto")
@@ -1181,7 +1227,7 @@ export class PanelEngine {
   private updateTip() {
     const { dom, hovered, props } = this;
     if (!dom || !props) return;
-    const text = hovered ? hoverText(hovered, { panel: props.panel, wires: props.wires, states: props.states, sim: props.sim }) : "";
+    const text = hovered ? hoverText(hovered, { panel: props.panel, wires: props.wires, states: props.states, sim: props.sim, now: props.now }) : "";
     if (dom.tip.textContent !== text) dom.tip.textContent = text;
     dom.tip.dataset.shown = text ? "true" : "false";
     if (!text) return;
@@ -1250,7 +1296,7 @@ export class PanelEngine {
     near.value.lerpColors(WALL.day.near, WALL.night.near, this.night);
     far.value.lerpColors(WALL.day.far, WALL.night.far, this.night);
     this.renderer!.setClearColor(far.value, 1);
-    this.backdrop.value.copy(near.value).lerp(far.value, 0.4);
+    this.backdrop.value.lerpColors(WALL.day.inside, WALL.night.inside, this.night);
     return this.night !== this.nightTarget;
   }
   private lightReady = false;
@@ -1378,10 +1424,13 @@ export class PanelEngine {
     const at = this.planePoint(x, y);
     const { box } = content!.scene;
     const distance = (rig.height * UNIT) / (CLOSE_SCALE * 2 * Math.tan(THREE.MathUtils.degToRad(FOV) / 2)) + MM.shoulder * UNIT;
-    const half = ((rig.width / CLOSE_SCALE) * UNIT) / 2;
     // Que no quede media pantalla vacía al acercarse a una esquina
-    const edge = Math.max(0, (box.right + 20) * UNIT - half);
-    const target = new THREE.Vector3(clamp(at.x, -edge, edge), clamp(at.y, PLATE.y * UNIT, box.top * UNIT), 0);
+    const fit = (value: number, low: number, high: number, seen: number) => (high - low <= seen ? (low + high) / 2 : clamp(value, low + seen / 2, high - seen / 2));
+    const target = new THREE.Vector3(
+      fit(at.x, (box.left - 16) * UNIT, (box.right + 16) * UNIT, (rig.width / CLOSE_SCALE) * UNIT),
+      fit(at.y, (PLATE.y - 26) * UNIT, (box.top + 34) * UNIT, (rig.height / CLOSE_SCALE) * UNIT),
+      0,
+    );
     this.front = true;
     this.whole = false;
     rig.flyTo({ target, yaw: 0, pitch: 0, distance, fov: FOV, ortho: false, orthoHalf: 1 }, this.reducedMotion ? 0 : FLY_MS * 0.75);
@@ -1475,6 +1524,7 @@ export class PanelEngine {
       plate: { y: PLATE.y, half: PLATE.half, z: TUBE_Z + PLATE.depth / 2 },
       wires: this.wirePaths,
       view: props!.view,
+      wiring: props!.selected !== null,
       camera: [rig.position.x / UNIT, rig.position.y / UNIT, rig.position.z / UNIT],
       project: (point) => this.project(point),
     };
@@ -1530,6 +1580,7 @@ export class PanelEngine {
     const same = JSON.stringify(target) === JSON.stringify(this.hovered);
     if (!same) {
       this.hovered = target;
+      this.wake();
       if (this.dom) {
         if (target) this.dom.root.dataset.hover = target.kind;
         else delete this.dom.root.dataset.hover;
@@ -1580,7 +1631,10 @@ export class PanelEngine {
     const onPointerDown = (event: PointerEvent) => {
       if (event.target instanceof Element && event.target.closest("button, [data-encima]")) return;
       grab();
+      this.wake();
       root.focus({ preventScroll: true });
+      if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+      this.hoverFrame = 0;
       this.setHover(null);
       const { x, y } = this.local(event);
       this.pointers.set(event.pointerId, { x, y, type: event.pointerType });

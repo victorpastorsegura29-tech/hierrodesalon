@@ -372,7 +372,7 @@ void main() {
   });
 }
 
-/** Funda alrededor de los cables resaltados: el mismo cable, más gordo y del revés. */
+/** Funda alrededor de los cables resaltados: el mismo cable, más gordo y del revés. `extra`: lo que sobresale, en centésimas de píxel. */
 export function wireHull(wires: THREE.IUniform<THREE.DataTexture | null>, color: string, grow: THREE.IUniform<number>, extra: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { uWires: wires, uGrow: grow, uExtra: { value: extra }, uTint: { value: linear(color) } },
@@ -390,10 +390,13 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
-  // Un ancho fijo en la pantalla, pero nunca menos que en el cuadro
+  // Un ancho fijo en la pantalla, y de cerca nunca más fino que un tercio
   float depth = -(viewMatrix * vec4(position, 1.0)).z;
-  vec3 grown = position + normal * max(uExtra, uGrow * depth * uExtra * 100.0) * state.z;
-  gl_Position = projectionMatrix * viewMatrix * vec4(grown, 1.0);
+  vec4 grown = vec4(position + normal * max(uExtra * 0.33, uGrow * depth * uExtra * 100.0) * state.z, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * grown;
+  // Con la profundidad de algo más adelante: la pared de la caja no se come el resalte del cable que va pegado a ella
+  vec4 nearer = projectionMatrix * viewMatrix * vec4(grown.xyz + normalize(cameraPosition - position) * 0.022, 1.0);
+  gl_Position.z = nearer.z / nearer.w * gl_Position.w;
 }`,
     fragmentShader: /* glsl */ `
 uniform vec3 uTint;
@@ -544,11 +547,11 @@ void main() {
   vec3 view = normalize(cameraPosition - vWorld);
   float rim = pow(1.0 - abs(dot(normal, view)), 3.0);
   vec3 seen = reflect(-view, normal);
-  // Dos franjas de luz en diagonal, como las de una ventana
-  float line = seen.x * 0.8 + seen.y * 1.3 + vWorld.x * 0.05;
-  float band = smoothstep(0.1, 0.16, line) * (1.0 - smoothstep(0.34, 0.4, line)) + 0.6 * smoothstep(0.46, 0.5, line) * (1.0 - smoothstep(0.55, 0.6, line));
-  vec3 color = mix(vec3(0.02, 0.03, 0.03), uSky + uKeyColor * 0.5, clamp(band * 0.22 + rim * 0.5, 0.0, 1.0));
-  gl_FragColor = vec4(color, clamp(0.4 + band * 0.12 + rim * 0.4, 0.0, 1.0) * uOpacity);
+  // Dos franjas de luz en diagonal, como las de una ventana: cruzan el cristal al girar el cuadro
+  float line = seen.x * 1.1 + seen.y * 1.5 + 0.62;
+  float band = smoothstep(-0.02, 0.1, line) * (1.0 - smoothstep(0.24, 0.3, line)) + 0.55 * smoothstep(0.36, 0.4, line) * (1.0 - smoothstep(0.45, 0.5, line));
+  vec3 color = mix(vec3(0.018, 0.026, 0.024), uSky + uKeyColor * 0.5, clamp(band * 0.42 + rim * 0.5, 0.0, 1.0));
+  gl_FragColor = vec4(color, clamp(0.42 + band * 0.1 + rim * 0.4, 0.0, 1.0) * uOpacity);
   #include <colorspace_fragment>
 }`,
   });
@@ -557,11 +560,11 @@ void main() {
 /** Aros de las bornas elegidas o señaladas: siempre de cara y por encima de todo. */
 export function ringMaterial(shared: SharedUniforms): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...shared, uFluor: { value: linear(BRAND.fluor) }, uInk: { value: linear(BRAND.ink) }, uView: { value: new THREE.Vector2(1, 1) } },
+    uniforms: { ...shared, uFluor: { value: linear(BRAND.fluor) }, uBad: { value: linear(BRAND.bad) }, uInk: { value: linear(BRAND.ink) }, uView: { value: new THREE.Vector2(1, 1) } },
     transparent: true,
     depthTest: false,
     depthWrite: false,
-    // xyz: centro; w: radio en el cuadro. aLook: radio mínimo en píxeles, relleno, latido y presencia
+    // xyz: centro; w: radio en el cuadro. aLook: radio mínimo en píxeles, relleno, latido y presencia (2: en rojo, un fallo)
     vertexShader: /* glsl */ `
 attribute vec4 aSpot;
 attribute vec4 aLook;
@@ -583,27 +586,29 @@ void main() {
 }`,
     fragmentShader: /* glsl */ `
 uniform vec3 uFluor;
+uniform vec3 uBad;
 uniform vec3 uInk;
 uniform float uTime;
 varying vec2 vAt;
 varying float vRadius;
 flat varying vec4 vLook;
 void main() {
+  vec3 tint = vLook.w > 1.5 ? uBad : uFluor;
   float far = length(vAt);
   float fill = 1.0 - smoothstep(vRadius - 1.0, vRadius, far);
   float outer = 1.0 - smoothstep(vRadius + 1.6, vRadius + 2.6, far);
   float edge = outer * smoothstep(vRadius - 0.8, vRadius, far);
   float core = fill * smoothstep(vRadius - 3.6, vRadius - 2.8, far);
-  vec3 color = mix(uFluor, uInk, edge);
+  vec3 color = mix(tint, uInk, edge);
   float alpha = max(max(edge, core), fill * vLook.y);
   if (vLook.z > 0.0) {
     float beat = fract(uTime / 1.2);
     float wave = vRadius * (0.8 + 0.8 * beat);
     float halo = (1.0 - smoothstep(1.0, 2.6, abs(far - wave))) * (1.0 - beat);
-    color = mix(color, uFluor, halo * (1.0 - alpha));
+    color = mix(color, tint, halo * (1.0 - alpha));
     alpha = max(alpha, halo * vLook.z);
   }
-  alpha *= vLook.w;
+  alpha *= min(vLook.w, 1.0);
   if (alpha < 0.01) discard;
   gl_FragColor = vec4(color, alpha);
   #include <colorspace_fragment>

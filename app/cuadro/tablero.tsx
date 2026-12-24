@@ -5,6 +5,7 @@ import { DEVICES, TIMER_CHOICES_S, WIRE_COLORS } from "@/lib/cuadro/aparatos";
 import { GEOMETRY, type FieldSlot, type Focus, type PanelLayout, type PlacedDevice } from "@/lib/cuadro/disposicion";
 import type { Panel } from "@/lib/cuadro/modelo";
 import { isOn, type DeviceStates, type Wire } from "@/lib/cuadro/red";
+import { deviceKindName, deviceLines } from "@/lib/cuadro/rotulo";
 import { isLive, isPowered, timerLeft, type Simulation } from "@/lib/cuadro/simular";
 import { cn } from "@/lib/utils";
 import styles from "./cuadro.module.css";
@@ -59,8 +60,6 @@ function pressable(label: string, action: () => void, className?: string) {
     },
   } as const;
 }
-
-const DEVICE_LABELS = { iga: "Interruptor general automático", id: "Interruptor diferencial", pia: "Interruptor automático (PIA)" } as const;
 
 const INK = "#0e1110";
 const PLASTIC_LINE = "#8d948e";
@@ -162,23 +161,10 @@ export function Board(props: BoardProps) {
     const on = isOn(d, state);
     const cx = x + w / 2;
     const counting = d.kind === "mint" ? timerLeft(states, d.id, now) : null;
-    const lines =
-      d.kind === "iga"
-        ? ["IGA", `${d.ratingA} A`]
-        : d.kind === "id"
-          ? [d.name, `${d.ratingA} A`, `30 mA${d.rcdClass ? ` ${d.rcdClass}` : ""}`]
-          : d.kind === "pia"
-            ? [d.name, `C${d.ratingA}`]
-            : d.kind === "tele"
-              ? [d.name, "telerr."]
-              : d.kind === "mint"
-                ? [d.name, counting !== null ? `${counting} s` : `${d.seconds} s`]
-                : d.kind === "rele"
-                  ? [d.name, "relé"]
-                  : [d.name, "contactor"];
+    const lines = deviceLines(d, counting);
     const leverY = y + (d.kind === "id" ? 96 : 84);
     const leverH = 40;
-    const kindName = d.kind === "iga" || d.kind === "id" || d.kind === "pia" ? DEVICE_LABELS[d.kind] : spec.name;
+    const kindName = deviceKindName(d);
     const active = d.kind === "mint" ? state?.run === true : d.kind === "tele" ? on : state?.coil === true;
     const dialIndex = Math.max(0, TIMER_CHOICES_S.indexOf(d.seconds as (typeof TIMER_CHOICES_S)[number]));
     return (

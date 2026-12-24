@@ -35,6 +35,8 @@ export interface PickInput {
   /** Eje de cada cable puesto; `null` si no se ha podido trazar. */
   wires: ReadonlyArray<{ points: readonly Point3[]; radius: number } | null>;
   view: PanelView;
+  /** Hay una borna cogida: lo que se busca es la otra. */
+  wiring: boolean;
   /** Posición de la cámara, en milímetros. */
   camera: Point3;
   project: (point: Point3) => Projected | null;
@@ -50,6 +52,9 @@ export interface Reach {
 export const MOUSE_REACH: Reach = { terminal: 11, control: 3, wire: 5 };
 export const TOUCH_REACH: Reach = { terminal: 24, control: 8, wire: 13 };
 
+/** Radio de una borna con su collar, y el de la punta de un conductor que sale de un tubo. */
+const SCREW_RADIUS = 4.4;
+const TIP_RADIUS = 2.4;
 /** Alto de la mitad del hueco de una palanca. */
 const LEVER_HALF_HEIGHT = 11;
 const TEST_HALF = 5;
@@ -123,13 +128,20 @@ const facePoints = (x0: number, x1: number, y0: number, y1: number, z: number): 
   [x0, y1, z],
 ];
 
+interface Control {
+  target: Target;
+  score: number;
+  /** Se ha tocado la pieza, no su alrededor. */
+  on: boolean;
+}
+
 /** Borna, palanca, botón o pulsador más cercano al dedo, o `null`. */
-function pickControl(input: PickInput, x: number, y: number, reach: Reach): Target | null {
+function pickControl(input: PickInput, x: number, y: number, reach: Reach): Control | null {
   const { scene, project, view, camera } = input;
-  let best: { target: Target; score: number } | null = null;
+  let best = null as Control | null;
   // Cada cosa se mide con su propio tamaño: 0 en su centro y 1 en el borde de lo que se admite
-  const offer = (target: Target, score: number) => {
-    if (score <= 1 && (!best || score < best.score)) best = { target, score };
+  const offer = (target: Target, score: number, on = true) => {
+    if (score <= 1 && (!best || score < best.score)) best = { target, score, on };
   };
   for (const lever of input.levers) {
     const at = project([lever.x, lever.y, MM.lever - 4]);
@@ -148,15 +160,17 @@ function pickControl(input: PickInput, x: number, y: number, reach: Reach): Targ
     for (const terminal of Object.values(scene.terminals)) {
       const at = project(terminal.face);
       if (!at) continue;
-      const score = Math.hypot(x - at.x, y - at.y) / Math.max(4.4 * at.scale, reach.terminal);
-      if (score <= 1 && (!best || score < (best as { score: number }).score) && !isHidden(scene, camera, terminal.face)) offer({ kind: "terminal", id: terminal.id }, score);
+      const far = Math.hypot(x - at.x, y - at.y);
+      const radius = (terminal.kind === "outlet" || terminal.kind === "arrival" ? TIP_RADIUS : SCREW_RADIUS) * at.scale;
+      const score = far / Math.max(radius, reach.terminal);
+      if (score <= 1 && (!best || score < best.score) && !isHidden(scene, camera, terminal.face)) offer({ kind: "terminal", id: terminal.id }, score, far <= radius);
     }
-  return best ? (best as { target: Target }).target : null;
+  return best;
 }
 
-/** Cable más cercano al dedo; entre dos igual de cerca, el de delante. */
-function pickWire(input: PickInput, x: number, y: number, reach: Reach): number {
-  let best = -1;
+/** Cable más cercano al dedo; entre dos igual de cerca, el de delante. `on`: se ha tocado el cable, no su alrededor. */
+function pickWire(input: PickInput, x: number, y: number, reach: Reach): { index: number; on: boolean } | null {
+  let best: { index: number; on: boolean } | null = null;
   let bestScore = Infinity;
   input.wires.forEach((wire, index) => {
     if (!wire) return;
@@ -174,7 +188,7 @@ function pickWire(input: PickInput, x: number, y: number, reach: Reach): number 
           const score = Math.max(0, over) * 10 - point[2] / 100;
           if (score < bestScore && !isHidden(input.scene, input.camera, point)) {
             bestScore = score;
-            best = index;
+            best = { index, on: over <= 0.5 };
           }
         }
       }
@@ -190,11 +204,11 @@ export function pickTarget(input: PickInput, x: number, y: number, reach: Reach)
   const { box } = scene;
   if (view === "puerta" && inside(box.left, box.right, box.bottom, box.top, MM.door)) return { kind: "door" };
   const control = pickControl(view === "puerta" ? { ...input, levers: [], tests: [] } : input, x, y, reach);
-  if (control) return control;
-  if (view === "abierto") {
-    const index = pickWire(input, x, y, reach);
-    if (index >= 0) return { kind: "wire", index };
-  }
+  if (control && (control.on || input.wiring)) return control.target;
+  // Al lado de una borna, pero justo encima de un cable: es el cable
+  const wire = view === "abierto" ? pickWire(input, x, y, reach) : null;
+  if (wire && (wire.on || !control)) return { kind: "wire", index: wire.index };
+  if (control) return control.target;
   for (const outlet of scene.outlets) {
     if (outlet.kind === "push" || !inside(outlet.x - plate.half, outlet.x + plate.half, plate.y - plate.half, plate.y + plate.half, plate.z)) continue;
     return outlet.circuit ? { kind: "outlet", id: outlet.circuit.id } : { kind: "lamp", id: outlet.id };
