@@ -285,7 +285,7 @@ function EarthForm({ initial }: { initial?: Fields }) {
                 suggestionsLabel="Sensibilidades habituales en miliamperios"
               />
               <ToggleField
-                label="Local mojado o a la intemperie"
+                label="Local húmedo, mojado, a la intemperie o de obra"
                 detail="Se calcula con 24 V en vez de 50 V"
                 checked={fields.conductive === "yes"}
                 onChange={(checked) => set("conductive")(checked ? "yes" : "no")}

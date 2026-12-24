@@ -36,7 +36,7 @@ const limit30 = (1000 * TOUCH_VOLTAGE_LIMIT_V.normal) / 30;
 export const earthFaqs: Faq[] = [
   {
     question: "¿Cuántos ohmios tiene que tener la toma de tierra?",
-    answer: `El REBT no da un número único para una vivienda: exige que una masa en defecto no pase de ${TOUCH_VOLTAGE_LIMIT_V.normal} V (${TOUCH_VOLTAGE_LIMIT_V.conductive} V en locales mojados). La guía técnica del Ministerio recomienda en edificios menos de ${building.ohm} Ω, o menos de ${lightningBuilding.ohm} Ω si hay pararrayos. Con telecomunicaciones (ICT), el máximo es de ${ict.ohm} Ω, y en alumbrado exterior con diferenciales de 300 mA, de ${outdoorLighting.ohm} Ω.`,
+    answer: `El REBT no da un número único para una vivienda: exige que una masa en defecto no pase de ${TOUCH_VOLTAGE_LIMIT_V.normal} V (${TOUCH_VOLTAGE_LIMIT_V.conductive} V en locales húmedos o mojados, a la intemperie y en obras). La guía técnica del Ministerio recomienda en edificios menos de ${building.ohm} Ω, o menos de ${lightningBuilding.ohm} Ω si hay pararrayos. Con telecomunicaciones (ICT), el máximo es de ${ict.ohm} Ω, y en alumbrado exterior con diferenciales de 300 mA, de ${outdoorLighting.ohm} Ω.`,
   },
   {
     question: "¿Por qué no basta con lo que admite el diferencial?",
