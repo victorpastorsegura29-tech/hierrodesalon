@@ -77,7 +77,7 @@ export const cableSectionFaqs: Faq[] = [
   },
   {
     question: "¿Y si la línea alimenta un motor o lámparas de descarga?",
-    answer: `Elige el tipo de carga y la calculadora aplica la regla del reglamento. El cable de un motor se elige para el ${formatCompact(MOTOR_CABLE_CURRENT_FACTOR * 100)} % de su intensidad (ITC-BT-47). Las lámparas de descarga, como los fluorescentes o el vapor de sodio, se cuentan por ${formatCompact(DISCHARGE_LAMP_VA_PER_W)} veces su potencia en voltamperios (ITC-BT-44).`,
+    answer: `Elige el tipo de carga y la calculadora aplica la regla del reglamento. El cable de un motor se elige para el ${formatCompact(MOTOR_CABLE_CURRENT_FACTOR * 100)} % de su intensidad a plena carga (ITC-BT-47); la caída de tensión se comprueba con su intensidad a plena carga, que es la que circula. Las lámparas de descarga, como los fluorescentes o el vapor de sodio, se cuentan por ${formatCompact(DISCHARGE_LAMP_VA_PER_W)} veces su potencia en voltamperios (ITC-BT-44).`,
   },
   {
     question: "¿De dónde salen las intensidades admisibles?",

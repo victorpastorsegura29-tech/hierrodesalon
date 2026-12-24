@@ -128,6 +128,11 @@ export function SelfConsumptionContent() {
           <strong>Con excedentes no acogida a compensación.</strong> Se vende la energía como productor, con sus
           obligaciones fiscales y de mercado.
         </li>
+        <li>
+          <strong>Con excedentes compartidos.</strong> Nueva desde el 28 de noviembre de 2026 (RD 1063/2026) y solo para
+          autoconsumo colectivo: un consumidor principal gasta primero lo que produce la instalación y el resto se reparte
+          entre los demás asociados. Esta calculadora es para un solo suministro y no la calcula.
+        </li>
       </ul>
 
       <h2>La línea del inversor</h2>

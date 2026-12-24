@@ -59,7 +59,7 @@ export const releaseNotes: ReadonlyArray<ReleaseNote> = [
     ],
   },
   {
-    date: "2026-12-23",
+    date: "2026-12-24",
     title: "Cuatro calculadoras nuevas, y la de sección de cable mucho más completa",
     href: "/calculadoras",
     items: [
@@ -70,12 +70,13 @@ export const releaseNotes: ReadonlyArray<ReleaseNote> = [
       "Sección de cable: ahora también enterrado, en aluminio, con calor, con varios circuitos juntos y para motores y lámparas de descarga.",
       "Línea general y derivación individual: solo salen las formas de instalación que admite el reglamento, y en las viviendas, solo cobre.",
       "Previsión de cargas: también para edificios de oficinas y naves, con tarifa nocturna y con la recarga de coches del garaje sumada.",
+      "Autoconsumo: si falta el precio de la batería o el de los excedentes, te lo dice, en vez de dar un retorno mejor de lo que es.",
       "Las memorias y los planos usan ese mismo cálculo: las derivaciones y la línea general se eligen también por intensidad, y la línea general comprueba su fusible.",
       "En las casillas que admiten números negativos, como los dBm, hay un botón para cambiar el signo desde el móvil.",
     ],
   },
   {
-    date: "2026-12-23",
+    date: "2026-12-24",
     title: "Más comprobaciones en el cuadro, las etiquetas, los presupuestos y las memorias",
     href: "/cuadro",
     items: [

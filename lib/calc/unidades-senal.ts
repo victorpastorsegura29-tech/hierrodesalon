@@ -25,6 +25,13 @@ export const DBUV_TO_DBMV_OFFSET = 60;
 /** Diferencia entre dBµV y dBm sobre la impedancia de la red: 90 + 10 · log10(Z). */
 export const DBUV_TO_DBM_OFFSET = 90 + 10 * Math.log10(RTV_IMPEDANCE_OHM);
 
+/**
+ * Niveles que se convierten (criterio de la herramienta, no de la norma). Fuera de
+ * aquí no hay ninguna señal real: por debajo de -40 dBµV todo es ruido y 200 dBµV
+ * son 10.000 V. Casi siempre es un número mal escrito o la unidad equivocada.
+ */
+export const LEVEL_RANGE_DBUV = { min: -40, max: 200 } as const;
+
 // ---------------------------------------------------------------------------
 // Datos de entrada
 // ---------------------------------------------------------------------------
@@ -33,6 +40,25 @@ export const SIGNAL_UNITS = ["dBµV", "dBmV", "dBm", "mW"] as const;
 export type SignalUnit = (typeof SIGNAL_UNITS)[number];
 
 const signalUnit = z.enum(SIGNAL_UNITS);
+
+function toDbuv(value: number, from: SignalUnit): number {
+  switch (from) {
+    case "dBµV":
+      return value;
+    case "dBmV":
+      return value + DBUV_TO_DBMV_OFFSET;
+    case "dBm":
+      return value + DBUV_TO_DBM_OFFSET;
+    case "mW":
+      return 10 * Math.log10(value) + DBUV_TO_DBM_OFFSET;
+  }
+}
+
+/** Si el nivel, escrito en su unidad, entra en `LEVEL_RANGE_DBUV`. */
+export function isLevelInRange(value: number, from: SignalUnit): boolean {
+  const dBuV = toDbuv(value, from);
+  return dBuV >= LEVEL_RANGE_DBUV.min && dBuV <= LEVEL_RANGE_DBUV.max;
+}
 
 export const signalUnitsInputSchema = z
   .object({
@@ -43,6 +69,11 @@ export const signalUnitsInputSchema = z
   })
   .refine((input) => input.from !== "mW" || input.value > 0, {
     message: "La potencia en mW tiene que ser mayor que cero.",
+    path: ["value"],
+    abort: true,
+  })
+  .refine((input) => isLevelInRange(input.value, input.from), {
+    message: "Un nivel así no existe en una instalación. Comprueba el número y la unidad.",
     path: ["value"],
   });
 
@@ -96,19 +127,6 @@ const UNUSUAL_DBUV = { min: 0, max: 130 } as const;
 // ---------------------------------------------------------------------------
 // Cálculo
 // ---------------------------------------------------------------------------
-
-function toDbuv(value: number, from: SignalUnit): number {
-  switch (from) {
-    case "dBµV":
-      return value;
-    case "dBmV":
-      return value + DBUV_TO_DBMV_OFFSET;
-    case "dBm":
-      return value + DBUV_TO_DBM_OFFSET;
-    case "mW":
-      return 10 * Math.log10(value) + DBUV_TO_DBM_OFFSET;
-  }
-}
 
 const signed = (value: number, decimals = 2) => (value < 0 ? `(${formatNumber(value, decimals)})` : formatNumber(value, decimals));
 

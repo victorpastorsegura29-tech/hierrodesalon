@@ -445,7 +445,9 @@ export const SHORT_CIRCUIT_SIMPLIFIED = {
 /**
  * Tensión de contacto límite convencional, en V. ITC-BT-24, apdo. 4.1 (50 V
  * en condiciones normales) e ITC-BT-18, apdo. 9 (24 V en local o
- * emplazamiento conductor y 50 V en los demás casos). Comprobado.
+ * emplazamiento conductor y 50 V en los demás casos). La GUÍA-BT-24 (jun-2019)
+ * concreta los 24 V: locales húmedos o mojados, intemperie, obras y alumbrado
+ * exterior. Comprobado.
  * En el esquema TT debe cumplirse RA · Ia ≤ U (ITC-BT-24, apdo. 4.1.2), donde
  * Ia es la corriente diferencial-residual asignada del diferencial.
  */
