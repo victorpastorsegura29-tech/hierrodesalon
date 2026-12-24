@@ -37,7 +37,7 @@ export const faqs: Faq[] = [
     id: "norma",
     question: "¿Están comprobados los datos de la norma?",
     answer:
-      "Los valores del REBT, de sus instrucciones técnicas y de la ICT que usan las calculadoras se han contrastado con el texto publicado en el BOE. Quedan por comprobar tres series que no salen del REBT, sino de normas UNE de pago: las secciones normalizadas de cable (UNE-EN 60228), los calibres normalizados de los magnetotérmicos (UNE-EN 60898) y el tiempo y la corriente de disparo de los diferenciales que usa el acta de pruebas (UNE-EN 61008-1 y 61009-1). Usamos los valores comerciales habituales y, en el acta, esas comprobaciones lo indican al lado. Cuando estén revisadas, el pie de la web lo dirá con la fecha.",
+      "Los valores del REBT, de sus instrucciones técnicas y de la ICT que usan las calculadoras se han contrastado con el texto publicado en el BOE. Quedan por comprobar cuatro series que no salen del REBT, sino de normas UNE de pago: las secciones normalizadas de cable (UNE-EN 60228), los calibres normalizados de los magnetotérmicos (UNE-EN 60898), los de los fusibles (UNE-EN 60269) y el tiempo y la corriente de disparo de los diferenciales que usa el acta de pruebas (UNE-EN 61008-1 y 61009-1). Usamos los valores comerciales habituales y, en el acta, esas comprobaciones lo indican al lado. Cuando estén revisadas, el pie de la web lo dirá con la fecha.",
   },
   {
     question: "¿Cuánto cuesta?",

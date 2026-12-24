@@ -8,6 +8,7 @@
 // su navegador). Todos los importes son sin IVA hasta el total.
 
 import { STANDARD_BREAKER_RATINGS_A, NOMINAL_VOLTAGE } from "@/lib/normativa/rebt";
+import { usualRcdRating } from "@/lib/calc/reparto-diferenciales";
 import type { PlanExtract } from "@/lib/planos/extracto";
 import { DWELLING_RCD } from "@/lib/normativa/rebt";
 import { parseWithdrawalDays, type WithdrawalDays } from "./desistimiento";
@@ -185,6 +186,8 @@ const LOW_SMOKE_CABLE_PRICE: Record<string, number> = { "1.5": 0.4, "2.5": 0.65,
 const CONDUIT_PRICE: Record<string, number> = { "16": 0.25, "20": 0.3, "25": 0.45, "32": 0.65, "40": 0.95, "50": 1.4, "63": 2 };
 /** € por automático (1P+N) según su intensidad (A). */
 const BREAKER_PRICE: Record<string, number> = { "6": 12, "10": 12, "16": 12, "20": 13, "25": 15, "32": 18, "40": 25, "50": 32, "63": 40 };
+/** € por diferencial de más de 40 A (el de 40 A es el de siempre: «rcd»). Los de más de 63 A no tienen precio de partida. */
+const RCD_PRICE: Record<string, number> = { "63": 95 };
 
 const FIXED_PRICE: Record<string, number> = {
   "mech-light": 3,
@@ -214,7 +217,9 @@ export function defaultPrice(id: string): number {
   if (kind === "di-control") return 0.4;
   if (kind === "conduit" || kind === "di-conduit") return CONDUIT_PRICE[size] ?? 0;
   if (kind === "breaker") return BREAKER_PRICE[size] ?? 0;
-  if (kind === "main") return (BREAKER_PRICE[size] ?? 30) + 10;
+  // Los de más de 63 A son interruptores de otra clase: sin precio de partida, para no dar uno que se quede muy corto
+  if (kind === "main") return BREAKER_PRICE[size] ? BREAKER_PRICE[size] + 10 : 0;
+  if (kind === "rcd" && size) return RCD_PRICE[size] ?? 0;
   if (kind === "board-box") return { "12": 20, "24": 30, "36": 45, "48": 60, "72": 90 }[size] ?? FIXED_PRICE["board-box"];
   return FIXED_PRICE[id] ?? 0;
 }
@@ -237,7 +242,7 @@ export function nextBreaker(current: number): number {
 }
 
 /** Módulos de carril que ocupa cada aparato (criterio: 2 por aparato de dos polos, 4 por el de cuatro). */
-const MODULES = { breaker: 2, rcd: 2, main: 2, main4: 4, rcd4: 4 };
+const MODULES = { breaker: 2, rcd: 2, main: 2, main4: 4 };
 /** Cajas de cuadro de empotrar que se ofrecen, en módulos, y reserva que se deja libre (criterio). */
 const BOARD_SIZES = [12, 24, 36, 48, 72];
 const BOARD_SPARE = 0.2;
@@ -305,13 +310,17 @@ export function budgetQuantities(extract: PlanExtract): Quantity[] {
       : 25);
   const rcds = Math.max(1, extract.dwelling?.rcdCount ?? Math.ceil(extract.circuits.length / DWELLING_RCD.circuitsPerRcd));
   lines.push({ id: `main:${mainA}`, chapter: "board", description: `Interruptor general automático ${threePhase ? "4P" : "2P"} de ${mainA} A`, unit: "ud", quantity: 1, origin: extract.dwelling ? "Grado de electrificación" : "Potencia prevista" });
-  lines.push({ id: "rcd", chapter: "board", description: "Interruptor diferencial 2P 40 A 30 mA", unit: "ud", quantity: rcds, origin: extract.dwelling ? "ITC-BT-25" : "Uno por cada cinco circuitos (criterio)" });
+  const rcdA = usualRcdRating(mainA);
+  lines.push({ id: rcdA === 40 ? "rcd" : `rcd:${rcdA}`, chapter: "board", description: `Interruptor diferencial 2P ${rcdA} A 30 mA`, unit: "ud", quantity: rcds, origin: extract.dwelling ? "ITC-BT-25" : "Uno por cada cinco circuitos (criterio)" });
   for (const [rating, quantity] of [...breakers].sort((a, b) => a[0] - b[0])) {
     lines.push({ id: `breaker:${rating}`, chapter: "board", description: `Interruptor automático 1P+N de ${rating} A`, unit: "ud", quantity, origin: "Uno por circuito" });
   }
   const modules = (threePhase ? MODULES.main4 : MODULES.main) + rcds * MODULES.rcd + extract.circuits.length * MODULES.breaker;
-  const size = BOARD_SIZES.find((option) => option >= modules * (1 + BOARD_SPARE)) ?? BOARD_SIZES[BOARD_SIZES.length - 1];
-  lines.push({ id: `board-box:${size}`, chapter: "board", description: `Caja de cuadro de empotrar de ${size} módulos`, unit: "ud", quantity: 1, origin: `${modules} módulos ocupados y un 20 % libre` });
+  const needed = modules * (1 + BOARD_SPARE);
+  const size = BOARD_SIZES.find((option) => option >= needed) ?? BOARD_SIZES[BOARD_SIZES.length - 1];
+  // Un cuadro que no cabe en la mayor va en varias
+  const boxes = Math.max(1, Math.ceil(needed / size));
+  lines.push({ id: `board-box:${size}`, chapter: "board", description: `Caja de cuadro de empotrar de ${size} módulos`, unit: "ud", quantity: boxes, origin: `${modules} módulos ocupados y un 20 % libre` });
 
   // ----- Mano de obra -----
   const points = count("light", "switch", "socket", "wetSocket", "washer", "dryer", "cooker", "heating", "airConditioning", "automation");
@@ -325,6 +334,19 @@ export function budgetQuantities(extract: PlanExtract): Quantity[] {
   lines.push({ id: "paperwork", chapter: "other", description: "Memoria técnica, certificado y tramitación", unit: "ud", quantity: 1, origin: "" });
 
   return lines;
+}
+
+/**
+ * Lo que está dibujado en el plano y no sale en las partidas, porque /planos no
+ * mide su cable: quien presupuesta tiene que añadirlo.
+ */
+export function budgetGaps(extract: PlanExtract): string[] {
+  const gaps: string[] = [];
+  const ev = extract.counts.ev ?? 0;
+  if (ev > 0) gaps.push(`${ev === 1 ? "el punto" : `los ${ev} puntos`} de recarga de vehículo eléctrico, con su circuito y su diferencial`);
+  if ((extract.counts.telecom ?? 0) > 0) gaps.push("el cable y el tubo de las tomas de telecomunicaciones (las tomas sí están)");
+  if (!extract.individualLine) gaps.push("la derivación individual");
+  return gaps;
 }
 
 /**

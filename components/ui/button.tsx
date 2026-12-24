@@ -3,9 +3,10 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 // Botón base (convención de shadcn/ui). Todos miden al menos 48 px de alto
-// para poder pulsarse con guantes, y al pulsarlos se encogen un poco.
+// para poder pulsarse con guantes, y al pulsarlos se encogen un poco. En móvil,
+// si el texto no cabe, pasa a dos renglones en vez de cortarse.
 const buttonStyles = cva(
-  "inline-flex min-h-12 select-none items-center justify-center gap-2 rounded-control border-[1.5px] border-transparent px-5 text-[0.9375rem] font-semibold whitespace-nowrap transition-[background-color,border-color,color,translate,scale,box-shadow] duration-[120ms] active:scale-[0.975] active:duration-[90ms] disabled:pointer-events-none disabled:opacity-55 aria-disabled:pointer-events-none aria-disabled:opacity-55 [&_svg]:size-[1.125rem] [&_svg]:shrink-0",
+  "inline-flex min-h-12 select-none items-center justify-center gap-2 rounded-control border-[1.5px] border-transparent px-5 text-[0.9375rem] font-semibold whitespace-nowrap max-sm:text-center max-sm:leading-tight max-sm:whitespace-normal transition-[background-color,border-color,color,translate,scale,box-shadow] duration-[120ms] active:scale-[0.975] active:duration-[90ms] disabled:pointer-events-none disabled:opacity-55 aria-disabled:pointer-events-none aria-disabled:opacity-55 [&_svg]:size-[1.125rem] [&_svg]:shrink-0",
   {
     variants: {
       variant: {

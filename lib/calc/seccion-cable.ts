@@ -1,27 +1,43 @@
-// E2 · Sección de cable (REBT, ITC-BT-19; intensidades admisibles de su tabla 1).
+// E2 · Sección de cable (REBT, ITC-BT-19 y, si va enterrado, ITC-BT-07).
 //
 // Pasos del cálculo:
 //   1. Intensidad de cálculo Ib a partir de la potencia (o la intensidad dada).
+//      Con lámparas de descarga, 1,8 veces su potencia (ITC-BT-44). Para elegir
+//      el cable de un motor, el 125 % de su intensidad (ITC-BT-47).
 //   2. Sección por intensidad admisible: la menor cuya Iz, corregida por
-//      temperatura ambiente y agrupamiento, es mayor o igual que Ib.
+//      temperatura, agrupamiento y terreno, es mayor o igual que esa intensidad.
 //   3. Sección por caída de tensión: la menor que no supera el límite del tramo.
-//   4. Se elige la mayor de las dos.
-//   5. Protección: el menor calibre normalizado que cumple Ib ≤ In ≤ Iz.
-//      Si no cabe ninguno, se sube de sección hasta que quepa.
-//   6. Sección mínima del conductor de protección (ITC-BT-18).
+//   4. Mínimo fijo del tramo: ITC-BT-14 en la LGA e ITC-BT-15 en la derivación
+//      individual.
+//   5. Se elige la mayor de las tres.
+//   6. Protección: el menor calibre normalizado que cumple Ib ≤ In ≤ Iz (en la
+//      LGA, un fusible, con 1,60 · In ≤ 1,45 · Iz). Si no cabe, se sube de sección.
+//   7. Sección mínima del conductor de protección (ITC-BT-18) y, en la LGA, del
+//      neutro y del tubo (ITC-BT-14, tabla 1).
 //
 // Las tablas de intensidades admisibles NO están en el código de cálculo: se
 // reciben como dato (`AmpacityData`). La web usa las de
-// /lib/normativa/intensidades.ts (tabla 1 de la ITC-BT-19); parte de los tests
-// usa unas inventadas.
+// /lib/normativa/intensidades.ts; parte de los tests usa unas inventadas.
 
 import { z } from "zod";
 import { formatCompact, formatNumber } from "@/lib/formato";
-import type { AmpacityData, AmpacityTable, InstallationMethod, LoadedConductors } from "@/lib/normativa/intensidades";
+import { generalLineRow, INDIVIDUAL_LINE, LGA_TABLE } from "@/lib/normativa/edificios";
+import {
+  conditionsFor,
+  type AmpacityData,
+  type AmpacityTable,
+  type BuriedCable,
+  type InstallationMethod,
+  type LoadedConductors,
+} from "@/lib/normativa/intensidades";
+import { BT07_MIN_SECTION_MM2 } from "@/lib/normativa/itc-bt-07";
+import { DISCHARGE_LAMP_VA_PER_W, MOTOR_CABLE_CURRENT_FACTOR } from "@/lib/normativa/receptores";
 import {
   NOMINAL_VOLTAGE,
+  OVERLOAD_PROTECTION,
   PROTECTIVE_CONDUCTOR,
   STANDARD_BREAKER_RATINGS_A,
+  STANDARD_GG_FUSE_RATINGS_A,
   STANDARD_SECTIONS_MM2,
   VOLTAGE_DROP_LIMITS,
   type InstallationStretch,
@@ -30,6 +46,7 @@ import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import { calculateVoltageDrop, type VoltageDropInput } from "./caida-tension";
 import { LIMIT_TOLERANCE, positiveNumber, powerFactorNumber, SQRT3 } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning } from "./tipos";
+import { isGeneralLine, isIndividualLine, stretchAllowsMaterial, stretchAllowsMethod, stretchMinimum } from "./tramos";
 
 // ---------------------------------------------------------------------------
 // Datos de entrada
@@ -54,10 +71,20 @@ export const cableSectionInputSchema = z.object({
   stretch: z.enum(stretchKeys),
   /** Método de instalación de referencia de la norma. */
   method: z.enum(INSTALLATION_METHODS),
-  /** Temperatura ambiente en °C. `null` = la de referencia de la tabla (factor 1). */
+  /** Temperatura del aire o del terreno en °C. `null` = la de referencia de la tabla (factor 1). */
   ambientC: z.number().finite().nullable(),
   /** Número de circuitos agrupados, contando este (1 = sin agrupamiento). */
   groupedCircuits: z.number().int().min(1),
+  /** Cómo van juntos los circuitos (`GroupingArrangement.id`). Sin él, la primera disposición del método. */
+  arrangement: z.string().max(24).optional(),
+  /** Regla de la norma según la carga: motor (125 % para el cable) o lámparas de descarga (1,8 veces su potencia). */
+  loadRule: z.enum(["motor", "discharge"]).optional(),
+  /** Enterrado directamente (D2): unipolares en contacto o un cable multiconductor. */
+  buriedCable: z.enum(["singleCore", "multiCore"]).optional(),
+  /** Enterrado directamente (D2): resistividad térmica del terreno, en K·m/W. Sin ella, la de la tabla. */
+  soilResistivityKmW: positiveNumber.optional(),
+  /** Enterrado directamente (D2): profundidad, en metros. Sin ella, la de la tabla. */
+  depthM: positiveNumber.optional(),
 });
 
 export type CableSectionInput = z.infer<typeof cableSectionInputSchema>;
@@ -67,26 +94,48 @@ export type CableSectionInput = z.infer<typeof cableSectionInputSchema>;
 // ---------------------------------------------------------------------------
 
 /** Qué criterio ha decidido la sección. */
-export type GoverningCriterion = "ampacity" | "voltageDrop" | "both" | "protection";
+export type GoverningCriterion = "ampacity" | "voltageDrop" | "both" | "protection" | "stretchMinimum";
 
 export const GOVERNING_NAMES: Record<GoverningCriterion, string> = {
   ampacity: "Intensidad admisible",
   voltageDrop: "Caída de tensión",
   both: "Los dos criterios coinciden",
   protection: "Protección (Ib ≤ In ≤ Iz)",
+  stretchMinimum: "Sección mínima del tramo",
 };
+
+/** Un factor de corrección aplicado, con su procedencia. */
+export interface CorrectionFactor {
+  kind: "temperature" | "grouping" | "soil" | "depth";
+  /** Símbolo en el paso a paso: "k temperatura". */
+  symbol: string;
+  value: number;
+  reference: string;
+}
+
+/** Sección del neutro y tubo de una línea general de alimentación. */
+export interface GeneralLineExtras {
+  neutralMm2: number;
+  conduitMm: number;
+}
 
 export interface CableSectionResult extends CalcResult {
   /** Intensidad de cálculo Ib, en amperios. */
   designCurrentA: number;
+  /** Intensidad con la que se elige el cable: Ib, o el 125 % en un motor (ITC-BT-47). */
+  cableCurrentA: number;
   /** Conductores cargados que se han considerado (2 en monofásica, 3 en trifásica). */
   loadedConductors: LoadedConductors;
   temperatureFactor: number;
   groupingFactor: number;
-  /** Producto de los dos factores de corrección. */
+  /** Producto de todos los factores de corrección. */
   correctionFactor: number;
+  /** Los factores aplicados, uno a uno. */
+  corrections: CorrectionFactor[];
   sectionByAmpacityMm2: number;
   sectionByVoltageDropMm2: number;
+  /** Sección mínima fija del tramo (ITC-BT-14 y 15), o `null` en la instalación interior. */
+  stretchMinimumMm2: number | null;
   /** Sección elegida, en mm² (igual que `value`). */
   sectionMm2: number;
   governing: GoverningCriterion;
@@ -94,10 +143,14 @@ export interface CableSectionResult extends CalcResult {
   tableAmpacityA: number;
   /** Intensidad admisible ya corregida (Iz), en amperios. */
   correctedAmpacityA: number;
-  /** Calibre del interruptor automático, en amperios. `null` si no hay ninguno normalizado que cumpla. */
+  /** Calibre del interruptor automático, en amperios. `null` si no hay ninguno normalizado que cumpla o si la línea lleva fusibles. */
   breakerA: number | null;
+  /** Calibre de los fusibles de la CGP, en una LGA. `null` en las demás líneas o si no hay ninguno que cumpla. */
+  fuseA: number | null;
   /** Sección mínima del conductor de protección, en mm². */
   protectiveConductorMm2: number;
+  /** Neutro y tubo de la LGA (ITC-BT-14, tabla 1). `null` en las demás líneas o si la sección pasa de la tabla. */
+  generalLine: GeneralLineExtras | null;
   /** Caída de tensión con la sección elegida, en %. */
   voltageDropPercent: number;
   voltageDropLimitPercent: number;
@@ -107,8 +160,10 @@ export interface CableSectionResult extends CalcResult {
 
 export type CableSectionFailure =
   | "missing-table"
+  | "not-allowed"
   | "missing-temperature-factor"
   | "missing-grouping-factor"
+  | "missing-ground-factor"
   | "no-section-by-ampacity"
   | "no-section-by-voltage-drop";
 
@@ -121,10 +176,15 @@ export type CableSectionOutcome =
 // Piezas del cálculo
 // ---------------------------------------------------------------------------
 
-/** Intensidad de cálculo: la dada, o la que sale de la potencia. */
-export function designCurrent(input: Pick<CableSectionInput, "lineType" | "load" | "powerFactor">): number {
+/**
+ * Intensidad de cálculo: la dada, o la que sale de la potencia. Con lámparas de
+ * descarga se cuentan 1,8 VA por cada vatio (ITC-BT-44), así que el cos φ ya no
+ * entra. Si se da la intensidad, se usa tal cual.
+ */
+export function designCurrent(input: Pick<CableSectionInput, "lineType" | "load" | "powerFactor" | "loadRule">): number {
   if (input.load.kind === "current") return input.load.currentA;
   const k = input.lineType === "singlePhase" ? 1 : SQRT3;
+  if (input.loadRule === "discharge") return (DISCHARGE_LAMP_VA_PER_W * input.load.powerW) / (k * NOMINAL_VOLTAGE[input.lineType]);
   return input.load.powerW / (k * NOMINAL_VOLTAGE[input.lineType] * input.powerFactor);
 }
 
@@ -144,12 +204,22 @@ export function selectBreaker(designCurrentA: number, ampacityA: number): number
   return rating;
 }
 
+/** Menor calibre de fusible gG con Ib ≤ In y 1,60 · In ≤ 1,45 · Iz, o `null` si no hay ninguno. */
+export function selectFuse(designCurrentA: number, ampacityA: number): number | null {
+  const rating = STANDARD_GG_FUSE_RATINGS_A.find((candidate) => candidate >= designCurrentA * (1 - LIMIT_TOLERANCE));
+  if (rating === undefined) return null;
+  const { tripLimitFactor, ggFuseTripFactor } = OVERLOAD_PROTECTION;
+  return ggFuseTripFactor * rating <= tripLimitFactor * ampacityA * (1 + LIMIT_TOLERANCE) ? rating : null;
+}
+
 const materialNames = { copper: "cobre", aluminium: "aluminio" } as const;
 
 function findTable(data: AmpacityData, input: CableSectionInput, loadedConductors: LoadedConductors): AmpacityTable | undefined {
+  const cable: BuriedCable = input.buriedCable ?? "singleCore";
   return data.tables.find(
     (table) =>
       table.method === input.method &&
+      (table.cable === undefined || table.cable === cable) &&
       table.material === input.material &&
       table.insulation === input.insulation &&
       table.loadedConductors === loadedConductors &&
@@ -172,6 +242,19 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   const voltageV = NOMINAL_VOLTAGE[input.lineType];
   const limit = VOLTAGE_DROP_LIMITS[input.stretch];
 
+  // ----- Lo que el reglamento admite en el tramo -----
+  if (!stretchAllowsMaterial(input.stretch, input.material)) {
+    return { ok: false, code: "not-allowed", message: "En una vivienda los conductores son de cobre (ITC-BT-25 e ITC-BT-26)." };
+  }
+  if (!stretchAllowsMethod(input.stretch, input.method)) {
+    const [subject, reference] = isGeneralLine(input.stretch) ? ["La línea general de alimentación", "ITC-BT-14"] : ["La derivación individual", "ITC-BT-15"];
+    return {
+      ok: false,
+      code: "not-allowed",
+      message: `${subject} no puede ir con el método ${input.method}: el reglamento la pide en tubo, en canal o en conducto de obra, y en tubo si va enterrada (${reference}).`,
+    };
+  }
+
   // ----- Tabla y factores de corrección -----
   const table = findTable(data, input, loadedConductors);
   if (!table) {
@@ -186,9 +269,12 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   }
   const rows = [...table.rows].sort((a, b) => a.sectionMm2 - b.sectionMm2);
 
+  const conditions = conditionsFor(data, input.method);
+  const corrections: CorrectionFactor[] = [];
+
   let temperatureFactor = 1;
-  if (input.ambientC !== null) {
-    const row = data.temperatureFactors[input.insulation].find((candidate) => candidate.ambientC === input.ambientC);
+  if (input.ambientC !== null && input.ambientC !== conditions?.referenceC) {
+    const row = conditions?.temperatureFactors[input.insulation].find((candidate) => candidate.ambientC === input.ambientC);
     if (!row) {
       return {
         ok: false,
@@ -198,32 +284,60 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
     }
     temperatureFactor = row.factor;
   }
+  corrections.push({ kind: "temperature", symbol: "k temperatura", value: temperatureFactor, reference: conditions?.temperatureReference ?? table.reference });
 
+  // Agrupamiento: la fila de la tabla con ese número de circuitos o, si no está, la siguiente (más desfavorable)
+  const arrangement = conditions?.groupings.find((candidate) => candidate.id === input.arrangement) ?? conditions?.groupings[0];
   let groupingFactor = 1;
-  if (input.groupedCircuits > 1) {
-    const row = data.groupingFactors.find((candidate) => candidate.circuits === input.groupedCircuits);
-    if (!row) {
+  if (arrangement) {
+    const row =
+      arrangement.rows.find((candidate) => candidate.circuits >= input.groupedCircuits) ??
+      (arrangement.openEnded ? arrangement.rows[arrangement.rows.length - 1] : undefined);
+    // Un circuito solo no lleva factor, salvo que la tabla dé uno para él (cables bajo el techo: 0,95)
+    if (input.groupedCircuits > 1 || row?.circuits === 1) groupingFactor = row?.factor ?? Number.NaN;
+  } else if (input.groupedCircuits > 1) {
+    groupingFactor = Number.NaN;
+  }
+  if (Number.isNaN(groupingFactor)) {
+    return {
+      ok: false,
+      code: "missing-grouping-factor",
+      message: `No hay factor de corrección cargado para ${input.groupedCircuits} circuitos agrupados.`,
+    };
+  }
+  corrections.push({ kind: "grouping", symbol: "k agrupamiento", value: groupingFactor, reference: arrangement?.reference ?? table.reference });
+
+  // Terreno: solo los cables enterrados directamente
+  if (conditions?.resistivity && conditions.depth) {
+    const cable: BuriedCable = input.buriedCable ?? "singleCore";
+    const soil = conditions.resistivity.factors[cable].find((row) => row.kmW === (input.soilResistivityKmW ?? conditions.resistivity!.referenceKmW));
+    const depth = conditions.depth.factors.find((row) => row.depthM === (input.depthM ?? conditions.depth!.referenceM));
+    if (!soil || !depth) {
       return {
         ok: false,
-        code: "missing-grouping-factor",
-        message: `No hay factor de corrección cargado para ${input.groupedCircuits} circuitos agrupados.`,
+        code: "missing-ground-factor",
+        message: "No hay factor de corrección cargado para ese terreno o esa profundidad.",
       };
     }
-    groupingFactor = row.factor;
+    corrections.push({ kind: "soil", symbol: "k terreno", value: soil.factor, reference: conditions.resistivity.reference });
+    corrections.push({ kind: "depth", symbol: "k profundidad", value: depth.factor, reference: conditions.depth.reference });
   }
-  const correctionFactor = temperatureFactor * groupingFactor;
+  const correctionFactor = corrections.reduce((product, factor) => product * factor.value, 1);
 
   // ----- 1. Intensidad de cálculo -----
   const designCurrentA = designCurrent(input);
+  // Los conductores de un solo motor se eligen para el 125 % de su intensidad (ITC-BT-47)
+  const isMotor = input.loadRule === "motor";
+  const cableCurrentA = isMotor ? MOTOR_CABLE_CURRENT_FACTOR * designCurrentA : designCurrentA;
 
   // ----- 2. Sección por intensidad admisible -----
-  const ampacityIndex = rows.findIndex((row) => row.ampacityA * correctionFactor >= designCurrentA * (1 - LIMIT_TOLERANCE));
+  const ampacityIndex = rows.findIndex((row) => row.ampacityA * correctionFactor >= cableCurrentA * (1 - LIMIT_TOLERANCE));
   if (ampacityIndex === -1) {
     const largest = rows[rows.length - 1];
     return {
       ok: false,
       code: "no-section-by-ampacity",
-      message: `Ninguna sección de la tabla admite ${formatNumber(designCurrentA, 1)} A: la mayor (${formatCompact(largest.sectionMm2)} mm²) admite ${formatNumber(largest.ampacityA * correctionFactor, 1)} A con los factores de corrección. Reparte la carga en varias líneas o cambia el método de instalación.`,
+      message: `Ninguna sección de la tabla admite ${formatNumber(cableCurrentA, 1)} A: la mayor (${formatCompact(largest.sectionMm2)} mm²) admite ${formatNumber(largest.ampacityA * correctionFactor, 1)} A con los factores de corrección. Reparte la carga en varias líneas o cambia el método de instalación.`,
     };
   }
 
@@ -232,7 +346,10 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
     lineType: input.lineType,
     load:
       input.load.kind === "power"
-        ? { kind: "power", powerW: input.load.powerW }
+        ? input.loadRule === "discharge"
+          ? // Con lámparas de descarga, la caída también con 1,8 veces su potencia
+            { kind: "power", powerW: DISCHARGE_LAMP_VA_PER_W * input.load.powerW, powerFactor: 1 }
+          : { kind: "power", powerW: input.load.powerW, powerFactor: input.powerFactor }
         : { kind: "current", currentA: input.load.currentA, powerFactor: input.powerFactor },
     lengthM: input.lengthM,
     sectionMm2,
@@ -251,17 +368,29 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
     };
   }
 
-  // ----- 4. La mayor de las dos -----
-  let chosenIndex = Math.max(ampacityIndex, dropIndex);
+  // ----- 4 y 5. Mínimo del tramo y la mayor de las tres -----
+  const buried = conditions?.medium === "ground";
+  const minimum = stretchMinimum(input.stretch, input.material, buried);
+  const minimumIndex = minimum ? rows.findIndex((row) => row.sectionMm2 >= minimum.sectionMm2) : 0;
+  let chosenIndex = Math.max(ampacityIndex, dropIndex, minimumIndex);
   let governing: GoverningCriterion =
-    ampacityIndex > dropIndex ? "ampacity" : dropIndex > ampacityIndex ? "voltageDrop" : "both";
+    minimumIndex > Math.max(ampacityIndex, dropIndex)
+      ? "stretchMinimum"
+      : ampacityIndex > dropIndex
+        ? "ampacity"
+        : dropIndex > ampacityIndex
+          ? "voltageDrop"
+          : "both";
 
-  // ----- 5. Protección: Ib ≤ In ≤ Iz (si no cabe, se sube de sección) -----
-  let breakerA: number | null = null;
+  // ----- 6. Protección (si no cabe ningún calibre, se sube de sección) -----
+  const withFuses = isGeneralLine(input.stretch);
+  const byCriteria = rows[chosenIndex];
+  let ratedA: number | null = null;
   for (let index = chosenIndex; index < rows.length; index += 1) {
-    const candidate = selectBreaker(designCurrentA, rows[index].ampacityA * correctionFactor);
+    const ampacityA = rows[index].ampacityA * correctionFactor;
+    const candidate = withFuses ? selectFuse(designCurrentA, ampacityA) : selectBreaker(designCurrentA, ampacityA);
     if (candidate !== null) {
-      breakerA = candidate;
+      ratedA = candidate;
       if (index > chosenIndex) {
         chosenIndex = index;
         governing = "protection";
@@ -278,6 +407,8 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   const protectiveConductorMm2 = protectiveConductorSection(sectionMm2);
   const byAmpacity = rows[ampacityIndex];
   const byDrop = rows[dropIndex];
+  const lgaRow = withFuses ? generalLineRow(sectionMm2, input.material) : undefined;
+  const generalLine: GeneralLineExtras | null = lgaRow ? { neutralMm2: lgaRow.neutralMm2, conduitMm: lgaRow.conduitMm } : null;
 
   // ----- Paso a paso -----
   const ib = formatNumber(designCurrentA, 2);
@@ -287,10 +418,19 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   if (input.load.kind === "power") {
     steps.push({
       title: `Intensidad de cálculo (${isSinglePhase ? "monofásica" : "trifásica"})`,
-      formula: isSinglePhase ? "Ib = P / (U · cos φ)" : "Ib = P / (√3 · U · cos φ)",
-      substitution: isSinglePhase
-        ? `Ib = ${formatCompact(input.load.powerW, 1)} / (${voltageV} · ${formatCompact(input.powerFactor)})`
-        : `Ib = ${formatCompact(input.load.powerW, 1)} / (1,732 · ${voltageV} · ${formatCompact(input.powerFactor)})`,
+      ...(input.loadRule === "discharge"
+        ? {
+            formula: isSinglePhase ? "Ib = 1,8 · P / U (ITC-BT-44)" : "Ib = 1,8 · P / (√3 · U) (ITC-BT-44)",
+            substitution: isSinglePhase
+              ? `Ib = 1,8 · ${formatCompact(input.load.powerW, 1)} / ${voltageV}`
+              : `Ib = 1,8 · ${formatCompact(input.load.powerW, 1)} / (1,732 · ${voltageV})`,
+          }
+        : {
+            formula: isSinglePhase ? "Ib = P / (U · cos φ)" : "Ib = P / (√3 · U · cos φ)",
+            substitution: isSinglePhase
+              ? `Ib = ${formatCompact(input.load.powerW, 1)} / (${voltageV} · ${formatCompact(input.powerFactor)})`
+              : `Ib = ${formatCompact(input.load.powerW, 1)} / (1,732 · ${voltageV} · ${formatCompact(input.powerFactor)})`,
+          }),
       result: `${ib} A`,
     });
   } else {
@@ -302,17 +442,28 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
     });
   }
 
+  const cableText = formatNumber(cableCurrentA, 2);
+  if (isMotor) {
+    steps.push({
+      title: "Intensidad para elegir el cable de un motor (ITC-BT-47)",
+      formula: "I cable = 1,25 · Ib",
+      substitution: `I cable = ${formatCompact(MOTOR_CABLE_CURRENT_FACTOR)} · ${ib}`,
+      result: `${cableText} A`,
+    });
+  }
+
+  const usedReferences = [...new Set(corrections.filter((factor) => factor.value !== 1).map((factor) => factor.reference))];
   steps.push({
-    title: "Factores de corrección",
-    formula: "k = k temperatura · k agrupamiento",
-    substitution: `k = ${formatCompact(temperatureFactor)} · ${formatCompact(groupingFactor)}`,
+    title: usedReferences.length > 0 ? `Factores de corrección (${usedReferences.join("; ")})` : "Factores de corrección",
+    formula: `k = ${corrections.map((factor) => factor.symbol).join(" · ")}`,
+    substitution: `k = ${corrections.map((factor) => formatCompact(factor.value)).join(" · ")}`,
     result: formatCompact(correctionFactor, 4),
   });
 
   steps.push({
     title: `Sección por intensidad admisible (método ${input.method}, ${loadedConductors} conductores cargados)`,
-    formula: "Menor sección con Iz = I tabla · k ≥ Ib",
-    substitution: `${mm2(byAmpacity.sectionMm2)}: Iz = ${formatCompact(byAmpacity.ampacityA, 1)} · ${formatCompact(correctionFactor, 4)} = ${formatNumber(byAmpacity.ampacityA * correctionFactor, 1)} A ≥ ${ib} A`,
+    formula: isMotor ? "Menor sección con Iz = I tabla · k ≥ I cable" : "Menor sección con Iz = I tabla · k ≥ Ib",
+    substitution: `${mm2(byAmpacity.sectionMm2)}: Iz = ${formatCompact(byAmpacity.ampacityA, 1)} · ${formatCompact(correctionFactor, 4)} = ${formatNumber(byAmpacity.ampacityA * correctionFactor, 1)} A ≥ ${cableText} A`,
     result: mm2(byAmpacity.sectionMm2),
   });
 
@@ -323,35 +474,103 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
     result: mm2(byDrop.sectionMm2),
   });
 
-  steps.push({
-    title: "Sección por los dos criterios",
-    formula: "La mayor de las dos",
-    substitution: `máx(${formatCompact(byAmpacity.sectionMm2)}; ${formatCompact(byDrop.sectionMm2)})`,
-    result: mm2(rows[Math.max(ampacityIndex, dropIndex)].sectionMm2),
-  });
-
-  if (breakerA !== null) {
+  if (minimum) {
     steps.push({
-      title:
-        governing === "protection"
-          ? "Protección: se sube de sección para que quepa un calibre normalizado"
-          : "Protección: interruptor automático",
-      formula: "Ib ≤ In ≤ Iz",
-      substitution: `${ib} A ≤ ${breakerA} A ≤ ${formatNumber(correctedAmpacityA, 1)} A (con ${mm2(sectionMm2)})`,
-      result: `${breakerA} A`,
+      title: `Sección mínima de ${minimum.subject} (${minimum.reference})`,
+      formula: "Mínimo fijo, aunque la intensidad y la caída permitan menos",
+      substitution: `S ≥ ${mm2(minimum.sectionMm2)} en ${materialNames[input.material]}`,
+      result: mm2(rows[minimumIndex].sectionMm2),
     });
   }
 
   steps.push({
-    title: "Conductor de protección (ITC-BT-18)",
-    formula: `S ≤ ${PROTECTIVE_CONDUCTOR.sameUpToMm2}: igual · hasta ${PROTECTIVE_CONDUCTOR.fixedUpToMm2}: ${PROTECTIVE_CONDUCTOR.fixedSectionMm2} mm² · mayor: S / 2`,
-    substitution: `Fase de ${mm2(sectionMm2)}`,
-    result: mm2(protectiveConductorMm2),
+    title: minimum ? "Sección por los tres criterios" : "Sección por los dos criterios",
+    formula: minimum ? "La mayor de las tres" : "La mayor de las dos",
+    substitution: `máx(${[byAmpacity.sectionMm2, byDrop.sectionMm2, ...(minimum ? [rows[minimumIndex].sectionMm2] : [])].map((value) => formatCompact(value)).join("; ")})`,
+    result: mm2(byCriteria.sectionMm2),
   });
 
+  if (ratedA !== null) {
+    const device = withFuses ? "fusibles gG de la CGP" : "interruptor automático";
+    const { tripLimitFactor, ggFuseTripFactor, reference } = OVERLOAD_PROTECTION;
+    steps.push({
+      title:
+        governing === "protection"
+          ? "Protección: se sube de sección para que quepa un calibre normalizado"
+          : `Protección: ${device}`,
+      formula: withFuses ? `Ib ≤ In y ${formatNumber(ggFuseTripFactor, 2)} · In ≤ ${formatCompact(tripLimitFactor)} · Iz (${reference})` : "Ib ≤ In ≤ Iz",
+      substitution: withFuses
+        ? `${ib} A ≤ ${ratedA} A y ${formatNumber(ggFuseTripFactor * ratedA, 0)} A ≤ ${formatNumber(tripLimitFactor * correctedAmpacityA, 1)} A (con ${mm2(sectionMm2)})`
+        : `${ib} A ≤ ${ratedA} A ≤ ${formatNumber(correctedAmpacityA, 1)} A (con ${mm2(sectionMm2)})`,
+      result: `${ratedA} A`,
+    });
+  }
+
+  if (withFuses) {
+    // La LGA lleva fases y neutro: el conductor de protección no forma parte de ella
+    if (generalLine) {
+      steps.push({
+        title: "Neutro y tubo de la LGA (ITC-BT-14, tabla 1)",
+        formula: "Según la sección de fase",
+        substitution: `Fase de ${mm2(sectionMm2)}`,
+        result: `Neutro de ${mm2(generalLine.neutralMm2)} y tubo de ${generalLine.conduitMm} mm`,
+      });
+    }
+  } else {
+    steps.push({
+      title: "Conductor de protección (ITC-BT-18)",
+      formula: `S ≤ ${PROTECTIVE_CONDUCTOR.sameUpToMm2}: igual · hasta ${PROTECTIVE_CONDUCTOR.fixedUpToMm2}: ${PROTECTIVE_CONDUCTOR.fixedSectionMm2} mm² · mayor: S / 2`,
+      substitution: `Fase de ${mm2(sectionMm2)}`,
+      result: mm2(protectiveConductorMm2),
+    });
+  }
+
   // ----- Avisos (no bloquean el cálculo) -----
+  const isLighting = input.stretch === "otherLighting" || input.stretch === "ownTransformerLighting";
   const warnings: CalcWarning[] = [];
-  if (breakerA === null) {
+  if (withFuses && isSinglePhase) {
+    warnings.push({
+      code: "general-line-single-phase",
+      message: "La línea general de alimentación es siempre trifásica (Guía Técnica del Ministerio, Anexo 2). Elige «Trifásica», salvo que sea una instalación antigua.",
+    });
+  }
+  if (withFuses && !generalLine) {
+    warnings.push({
+      code: "general-line-beyond-table",
+      message: `La tabla 1 de la ITC-BT-14 llega hasta ${LGA_TABLE[LGA_TABLE.length - 1].phaseMm2} mm²: el neutro y el tubo de esta LGA hay que justificarlos aparte.`,
+    });
+  }
+  if (isIndividualLine(input.stretch)) {
+    warnings.push({
+      code: "individual-line-extras",
+      message: `La derivación individual lleva además el hilo de mando de ${formatCompact(INDIVIDUAL_LINE.controlWireMm2)} mm² de color ${INDIVIDUAL_LINE.controlWireColor}, y el tubo mide ${INDIVIDUAL_LINE.minConduitMm} mm de diámetro exterior como mínimo (ITC-BT-15).`,
+    });
+  }
+  const buriedMinimumMm2 = BT07_MIN_SECTION_MM2[input.material];
+  if (buried && !minimum && sectionMm2 < buriedMinimumMm2) {
+    warnings.push({
+      code: "buried-minimum",
+      message:
+        `Para las líneas enterradas, la ITC-BT-07 pide ${formatCompact(buriedMinimumMm2)} mm² como mínimo en ${materialNames[input.material]}, y la ITC-BT-20 remite a ella en las instalaciones interiores: pon al menos esa sección.` +
+        (isLighting ? " En alumbrado exterior es obligatorio: 6 mm² y conductores de cobre (ITC-BT-09)." : ""),
+    });
+  } else if (buried && isLighting && input.material === "aluminium") {
+    warnings.push({ code: "outdoor-lighting-copper", message: "Si es alumbrado exterior, los conductores son de cobre (ITC-BT-09)." });
+  }
+  if (isMotor && ratedA !== null) {
+    warnings.push({
+      code: "motor-protection",
+      message: isSinglePhase
+        ? "Un motor pide protección contra cortocircuitos y sobrecargas (ITC-BT-47): añade un guardamotor o un relé térmico regulado a su intensidad."
+        : "Un motor trifásico pide protección contra sobrecargas en todas sus fases y contra la falta de una fase (ITC-BT-47): añade un guardamotor o un relé térmico regulado a su intensidad.",
+    });
+  }
+  if (ratedA === null && withFuses) {
+    warnings.push({
+      code: "no-standard-breaker",
+      message: "No hay un fusible normalizado que proteja esta línea con ninguna sección de la tabla. Reparte la carga en varias líneas.",
+    });
+  } else if (ratedA === null) {
     const largestBreaker = STANDARD_BREAKER_RATINGS_A[STANDARD_BREAKER_RATINGS_A.length - 1];
     warnings.push({
       code: "no-standard-breaker",
@@ -390,18 +609,23 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
       warnings,
       normativeVersion: NORMATIVE_VERSION,
       designCurrentA,
+      cableCurrentA,
       loadedConductors,
       temperatureFactor,
       groupingFactor,
       correctionFactor,
+      corrections,
       sectionByAmpacityMm2: byAmpacity.sectionMm2,
       sectionByVoltageDropMm2: byDrop.sectionMm2,
+      stretchMinimumMm2: minimum?.sectionMm2 ?? null,
       sectionMm2,
       governing,
       tableAmpacityA,
       correctedAmpacityA,
-      breakerA,
+      breakerA: withFuses ? null : ratedA,
+      fuseA: withFuses ? ratedA : null,
       protectiveConductorMm2,
+      generalLine,
       voltageDropPercent: chosenDrop.dropPercent,
       voltageDropLimitPercent: limit.percent,
       tableReference: table.reference,

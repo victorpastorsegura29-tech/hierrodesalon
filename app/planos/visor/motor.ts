@@ -8,7 +8,6 @@
 // se queda donde está salvo que se pida otra cosa.
 
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { formatNumber } from "@/lib/formato";
 import type { BuildingAnalysis, BuildingFloor } from "@/lib/planos/edificio";
 import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
@@ -17,39 +16,58 @@ import { TELECOM_CABLE_NAMES } from "@/lib/planos/teleco";
 import { UNIT_TYPE_COLORS } from "../colores";
 import { isMouseWheelNotch, watchWheelGestures, wheelPixels, wheelZoomFactor } from "../gesto-rueda";
 import type { ModelSelection, ViewMode } from "../visor-tipos";
+import type { FloorFurniture } from "./amueblar";
+import { onStreet, STREET_FRAME_M, type FloorFacade } from "./fachada";
 import { CameraRig, isFlatView, ORTHO_MAX_SHARE, VIEW_ANGLES, type Pose } from "./camara";
 import { InstanceBatch, MergedLayer } from "./capas";
-import { buildingFrame, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorData, type FloorInstall, type InstanceKind, type ModelKind } from "./datos";
-import { VIEW_ORDER, viewStore, type DisplayMode, type PlanLink, type ViewName, type ViewState } from "./estado";
+import { buildingFrame, POINT_OUT_M, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorData, type FloorInstall, type InstanceKind, type ModelKind, type PointPick } from "./datos";
+import { DISPLAY_NAMES, NO_MEASURE, VIEW_NAMES, VIEW_ORDER, viewStore, type DisplayMode, type PlanLink, type ViewName, type ViewState } from "./estado";
 import { requestFloorData } from "./fuente";
 import { drawSymbolAtlas, SYMBOL_KEYS } from "../simbolos-mecanismos";
-import { TOUCH_ORBIT_RAD_PER_PX, twistTurn, wrapAngle } from "./gestos";
+import { chooseRenderQuality, type RenderQuality } from "./calidad";
+import { eventTime, releaseSpeed, SAMPLE_WINDOW_MS, TOUCH_ORBIT_RAD_PER_PX, twistTurn, wrapAngle, type GestureSample } from "./gestos";
+import { bevelBox, bevelCylinder, GLOW, lampDome, socketFace } from "./geometrias";
+import { BuildingShell, createShellMaterials } from "./fachada-vista";
+import type { ViewerSnapshot } from "./imagen";
 import {
   applySurfaceTheme,
+  BAKE_INSIDE,
+  BAKE_OUTSIDE,
+  BEVEL_SEEN_PX,
   CHANNEL_TABLE_WIDTH,
   CONDUIT_MIN_RADIUS_PX,
   createChannelTable,
   createConduitMaterial,
   createDotsMaterial,
+  createFarConduitMaterial,
+  createFurnitureMaterials,
   createSymbolAtlas,
   createGlassMaterial,
-  createGroundShadowMaterial,
   createHaloMaterial,
   createInstanceMaterials,
   createLineMaterial,
   createSharedUniforms,
-  createSurfaceMaterial,
   createSurfaceTheme,
   createWallMaterials,
   createWireMaterial,
   DOOR_GHOST_OPACITY,
   FLOOR_TABLE_SIZE,
-  readPalette,
+  paletteAt,
+  setGlassInside,
+  SYMBOL_LIFT_M,
+  type FlowUniforms,
   type LineStyles,
-  type Palette,
-  type SurfaceFloor,
+  type SkyColors,
 } from "./materiales";
-import { floorLabelText, LabelLayer, roomLabelText, unitLabelRoom, unitLabelText, type LabelSpec } from "./rotulos";
+import { cornersOf, flatten, measureOf, MIN_MEASURE_M, MOUSE_REACH, snapAt, TOUCH_REACH, type Measure, type MeasurePoint, type NamedPoint, type SurfacePoint, type Vec3, type WallCorner } from "./medir";
+import { layoutMeasures, MARK_PX, MeasureLayer, metersText, type MeasureDrawing } from "./medir-vista";
+import { bestViewpoint, type Viewpoint } from "./mirador";
+import { FurnitureView } from "./muebles-vista";
+import { ROOM_TABLE_WIDTH, roomSlot, type FurnitureInstance } from "./piezas";
+import { floorPlanMap, SIGHT_CONE_M, type FloorPlanMap } from "./plano-situacion";
+import { hiddenByWalls, SymbolSight } from "./simbolos-vista";
+import { FloorSurface } from "./suelo-vista";
+import { floorLabelText, LabelLayer, roomLabelText, unitFloorAreaM2, unitLabelRoom, unitLabelText, type Box, type LabelSpec } from "./rotulos";
 
 // ---------------------------------------------------------------------------
 // Criterios del visor (solo dibujo)
@@ -66,57 +84,41 @@ const TURN_SPEED_RAD_S = 1.7;
 const WALK_PIVOT_M = 0.01;
 /** Desde dónde se mira al empezar: una vivienda desde arriba y un poco de lado; un edificio, más bajo. */
 const HOME = { dwelling: { direction: new THREE.Vector3(-0.32, 1, 0.8), fill: 0.86 }, building: { direction: new THREE.Vector3(-0.5, 0.72, 0.9), fill: 0.88 } };
-/** Intensidad de cada luz desde fuera (maqueta) o por dentro. */
+/**
+ * Luces que dan forma a las piezas, desde fuera (maqueta), por dentro y de
+ * noche: la claridad que da cada una a una cara blanca que le mira de frente.
+ * La claridad de cada sitio no sale de aquí: la trae calculada cada planta
+ * (`luz.ts`).
+ */
 const LIGHTING = {
-  outside: { sky: 1.6, sun: 1.75, bounce: 0.6, sunShadow: 0.42 },
-  inside: { sky: 1.75, sun: 1.3, bounce: 0.9, sunShadow: 0 },
-  environment: 0.12,
-  darkFactor: 0.86,
+  outside: { sky: 0.51, sun: 0.557, bounce: 0.191 },
+  inside: { sky: 0.812, sun: 0.191, bounce: 0.207 },
+  night: { sky: 0.732, sun: 0.239, bounce: 0.239 },
+  /** La que rebota en todas partes: la de base, lo que sube hacia arriba y lo que cambia hacia la derecha (x) y hacia delante (z). */
+  fill: { base: 0.124, up: 0.068, right: 0.01, front: 0.061 },
+  skyColor: new THREE.Color(0xf4f7ff),
+  groundColor: new THREE.Color(0xe9edf3),
+  sunColor: new THREE.Color(0xfff3e0),
+  sunTo: new THREE.Vector3(-0.38, 1, 0.3).normalize(),
+  bounceTo: new THREE.Vector3(0.3, -1, -0.25).normalize(),
+  /** Sombra del sol en la maqueta y mancha de sol de las ventanas por dentro. */
+  sunShadow: 0.36,
+  sunPatch: 0.42,
 };
+/** Lo que tarda la cámara en encuadrar el edificio al cerrarlo o abrirlo. */
+const RESHAPE_MS = 800;
+/** Lo que sube la cubierta por encima de la última planta, con su peto (para encuadrar el edificio cerrado). */
+const ROOF_TOP_M = 0.9;
+/** Lo que tardan en cambiar el día y la noche, el encendido de una lámpara y la luz al entrar en la casa. */
+const NIGHT_MS = 700;
+const LAMP_MS = 220;
+const BAKE_MS = 260;
 const CLOSE_UP_TUBE_PX = 92;
 /** Una imagen que tarda más que esto mientras se mueve es lenta (no da para ir suave). */
 const SLOW_FRAME_MS = 40;
+/** Tantas imágenes lentas seguidas que el equipo no da más: se dibuja con aún menos píxeles y se anima menos. */
+const SLOW_FRAMES_MANY = 4;
 
-/** Calidad de dibujo del visor, decidida una vez según el equipo. */
-interface RenderQuality {
-  /** Resolución máxima (píxeles del lienzo por píxel CSS). */
-  maxPixelRatio: number;
-  /** Suavizado de bordes (MSAA): solo cuando la resolución es baja y hace falta. */
-  antialias: boolean;
-  /** Reflejos de un entorno en tubos, conductores y mecanismos. */
-  environment: boolean;
-  /** Nombre para las pruebas (`data-quality` en el visor). */
-  name: "normal" | "movil" | "ligera";
-}
-
-/**
- * Elige la calidad según el equipo:
- * - Ordenador (ratón o panel táctil): como siempre (resolución hasta 2, MSAA y reflejos).
- * - Móvil o tableta: sin MSAA a partir de resolución 1,5 (los dientes casi no se
- *   ven y es lo que más le cuesta a su tarjeta gráfica).
- * - Móvil o tableta con pocos núcleos o poca memoria: además, resolución como
- *   mucho 1,5 y sin reflejos.
- */
-function chooseRenderQuality(): RenderQuality {
-  // Para probar en un equipo concreto: localStorage «instalacalc-visor-calidad» = normal, movil o ligera.
-  let forced: string | null = null;
-  try {
-    forced = window.localStorage.getItem("instalacalc-visor-calidad");
-  } catch {
-    forced = null;
-  }
-  if (forced === "ligera") return { maxPixelRatio: 1.5, antialias: window.devicePixelRatio < 1.5, environment: false, name: "ligera" };
-  if (forced === "movil") return { maxPixelRatio: 2, antialias: window.devicePixelRatio < 1.5, environment: true, name: "movil" };
-  if (forced === "normal") return { maxPixelRatio: 2, antialias: true, environment: true, name: "normal" };
-  const touchOnly = window.matchMedia("(pointer: coarse)").matches && !window.matchMedia("(any-pointer: fine)").matches;
-  if (!touchOnly) return { maxPixelRatio: 2, antialias: true, environment: true, name: "normal" };
-  const cores = navigator.hardwareConcurrency || 8;
-  const memoryGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
-  const weak = cores <= 4 || memoryGb <= 4;
-  const maxPixelRatio = weak ? 1.5 : 2;
-  const pixelRatio = Math.min(window.devicePixelRatio, maxPixelRatio);
-  return { maxPixelRatio, antialias: pixelRatio < 1.5, environment: !weak, name: weak ? "ligera" : "movil" };
-}
 /** Ancho del tubo en pantalla a partir del cual se aclara y se ven los conductores. */
 const WIRE_REVEAL_PX = 16;
 /** Ancho del tubo en pantalla a partir del cual se dibuja con todo su detalle. */
@@ -133,6 +135,22 @@ const MECHANISM_PART_PX = 3;
 /** Al cambiar de vista se sigue en la zona mirada si se ve menos de esta parte de lo que se vería entero. */
 const KEEP_FOCUS_SHARE = 0.6;
 const DOOR_GHOST_RANGE_M = 2.5;
+/** Al recorrer por dentro se mira un poco hacia abajo: así entran el suelo y los enchufes. */
+const WALK_PITCH = 0.07;
+/** Medio ángulo a lo ancho con el que se busca la mejor vista de una estancia: más allá, los bordes salen estirados. */
+const WALK_VIEW_HALF_MAX = 0.95;
+/** Lo que cuenta que en esa vista salga una ventana, el cuadro u otro mecanismo. */
+const SIGHT_WEIGHT = { window: 0.4, panel: 0.35, point: 0.06 };
+/** Un punto a menos de esto de lo que hay delante no está tapado. */
+const HIDDEN_BY_M = 0.04;
+/** Cada cuánto se mira un tubo para saber si algo suyo sale en la imagen. */
+const SIGHT_STEP_M = 0.25;
+/** Cotas que se guardan a la vez. */
+const MAX_MEASURES = 20;
+/** Lo que se aparta el ratón de un punto recién puesto para volver a enseñar la ficha del cursor. */
+const REST_PX = 10;
+/** Imagen que se guarda: ancho de la vista en la que se compone, aire alrededor del modelo y formas que puede tener. */
+const PICTURE = { viewPx: 760, airPx: 28, airShare: 0.06, minAspect: 0.8, maxAspect: 2.2 } as const;
 /** Altura del corte cuando no hay corte (más que cualquier edificio). */
 const NO_CUT = 1e6;
 const HOVER_TOLERANCE_PX = 7;
@@ -140,6 +158,10 @@ const TOUCH_TOLERANCE_PX = 20;
 const TAP_MOVE_PX = 7;
 const TAP_TIME_MS = 450;
 const DOUBLE_TAP_MS = 320;
+/** Pulso del circuito elegido: metros de tubo por segundo y cuánto dura (menos donde cada imagen cuesta, para que la página se pueda mover). */
+const FLOW_SPEED_M = 3.4;
+const FLOW_TIME_S = 7;
+const FLOW_SHORT_S = 2.5;
 /** Velocidad de giro al arrastrar con el ratón: una pantalla de alto son 0,9 vueltas. */
 const ORBIT_SPEED = 0.9;
 const KEY_ZOOM = 1.5;
@@ -147,38 +169,8 @@ const KEY_ZOOM = 1.5;
 const separationGap = (span: number, heightM: number) => THREE.MathUtils.clamp(span * 0.22, heightM * 0.9, heightM * 2.4);
 /** Cuánto del color de la unidad lleva el suelo en un edificio: normal, elegida y las demás si hay una elegida. */
 const UNIT_TINT = { normal: 0.5, chosen: 0.72, others: 0.08 };
-/** Muestras del gesto que cuentan para la velocidad al soltar. */
-const SAMPLE_WINDOW_MS = 100;
-/** Si el dedo lleva quieto más que esto al soltar, no hay inercia. */
-const STILL_BEFORE_RELEASE_MS = 60;
-
-interface GestureSample {
-  t: number;
-  x: number;
-  y: number;
-}
-
-/**
- * Hora del gesto en milisegundos (como `performance.now()`). Es la del
- * propio evento: con imágenes lentas, los movimientos llegan juntos y la hora
- * a la que se atienden no dice lo rápido que iba el dedo.
- */
-function eventTime(event: Event): number {
-  return event.timeStamp > 0 ? event.timeStamp : performance.now();
-}
-
-/** Velocidad al soltar (píxeles por segundo): de la última muestra a la más vieja de la última décima. */
-export function releaseSpeed(samples: GestureSample[], end: number): { vx: number; vy: number } | null {
-  if (samples.length < 2) return null;
-  const last = samples[samples.length - 1];
-  if (end - last.t > STILL_BEFORE_RELEASE_MS) return null;
-  let first = samples.length - 2;
-  while (first > 0 && last.t - samples[first - 1].t <= SAMPLE_WINDOW_MS) first--;
-  const from = samples[first];
-  const span = Math.max(16, last.t - from.t) / 1000;
-  return { vx: (last.x - from.x) / span, vy: (last.y - from.y) / span };
-}
-
+/** Al tocar la fachada, cuánto se entra para saber qué vivienda o local hay detrás del muro. */
+const BEHIND_FACADE_M = [0.4, 0.7, 1.1, 1.6];
 export interface VisorProps {
   preview?: boolean;
   building: BuildingAnalysis;
@@ -213,6 +205,8 @@ export interface VisorDom {
   scaleText: HTMLSpanElement | null;
   place: HTMLDivElement | null;
   tip: HTMLDivElement | null;
+  /** Aviso de que los muebles no salen del plano. */
+  furnitureNote: HTMLElement | null;
 }
 
 interface Pick {
@@ -225,13 +219,29 @@ interface Pick {
   depth: number;
 }
 
-interface SurfaceHit {
+interface SolidHit {
   at: THREE.Vector3;
   depth: number;
   floorIndex: number;
   onFloor: boolean;
+  /** Hacia dónde mira la pared, o `null` en el suelo y el techo. */
+  normal: { x: number; z: number } | null;
+}
+
+interface SurfaceHit extends SolidHit {
   pick: Pick | null;
 }
+
+const WHITE = new THREE.Color(0xffffff);
+
+/** Lo que no es un circuito: qué es y de dónde a dónde va. */
+const CHANNEL_NAMES: Record<string, [string, string]> = {
+  "link:individual": ["Derivación individual", "Del contador al cuadro de cada unidad"],
+  "link:shaft": ["Canaladura de las derivaciones", "Sube entre plantas"],
+  "link:general": ["Línea general de alimentación", "De la caja general a los contadores"],
+  "tel:secondary": ["Canalización secundaria", "Del registro secundario al PAU"],
+  "tel:principal": ["Canalización principal", "Une los recintos de telecomunicaciones"],
+};
 
 const easeInOut = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
@@ -250,10 +260,13 @@ interface FloorSlot {
   base: FloorBase | null;
   /** Caja de la planta (aproximada hasta que llega su base). */
   bounds: THREE.Box3;
-  surface: { mesh: THREE.Mesh; shadow: THREE.Mesh; uniforms: SurfaceFloor; tints: THREE.DataTexture } | null;
+  surface: FloorSurface | null;
   installs: Partial<Record<ModelKind, { segments: Float32Array; points: FloorInstall["points"] }>>;
   doors: number[];
   requested: Set<string>;
+  /** Esquinas de sus muros (para medir) y su plano de situación: se calculan la primera vez que hacen falta. */
+  corners: WallCorner[] | null;
+  planMap: FloorPlanMap | null;
 }
 
 interface DoorState {
@@ -264,24 +277,31 @@ interface DoorState {
   toM: number;
   floorIndex: number;
   opacity: number;
-  panel: number;
-  metals: number[];
+  /** Copias que forman la hoja (tableros, manetas y bisagras). */
+  pieces: number[];
 }
+
+/** Copias que se juntan en un solo lote para todo el edificio (los muebles van por plantas). */
+type BatchKind = Exclude<InstanceKind, FurnitureInstance>;
 
 /** Lo que se ha preparado de un edificio: piezas, tablas y datos para apuntar. */
 class Content {
   readonly group = new THREE.Group();
+  /** Lo que tapa la fachada cuando el edificio está cerrado: todo menos la envolvente y la sombra del suelo. */
+  readonly inside = new THREE.Group();
+  readonly shell: BuildingShell;
   readonly frame: BuildingFrame;
   readonly slots: FloorSlot[];
+  /** Símbolos que tapan las paredes. */
+  readonly symbols: SymbolSight;
   readonly layers: Record<"walls" | "lines" | "glass" | "conduits" | "conduitsFar" | "wires" | "dots" | "halos", MergedLayer>;
-  readonly batches: Record<InstanceKind, InstanceBatch>;
+  readonly batches: Record<BatchKind, InstanceBatch>;
+  readonly furniture: FurnitureView;
   readonly channels: ChannelInfo[] = [];
   readonly channelIndex = new Map<string, number>();
   readonly doors: DoorState[] = [];
   readonly labels: LabelSpec[] = [];
   readonly circuitCode = new Map<string, string>();
-  /** Copias que siguen al tema (cantos de forjado): lote y posición. */
-  readonly themed: Array<{ batch: InstanceKind; index: number }> = [];
   readonly span: number;
   readonly lowest: number;
   /** Radio del tubo más gordo que lleva conductores dibujados (para saber cuándo hace falta dibujarlos). */
@@ -296,12 +316,15 @@ class Content {
     this.frame = buildingFrame(building);
     for (const circuit of building.circuits) this.circuitCode.set(circuit.id, circuit.code);
     this.lowest = Math.min(...building.floors.map((floor) => floor.elevationM));
-    this.slots = building.floors.map((floor) => ({ floor, base: null, bounds: footprintOf(floor, this.frame), surface: null, installs: {}, doors: [], requested: new Set() }));
+    this.slots = building.floors.map((floor) => ({ floor, base: null, bounds: footprintOf(floor, this.frame), surface: null, installs: {}, doors: [], requested: new Set(), corners: null, planMap: null }));
     const whole = new THREE.Box3();
     for (const slot of this.slots) whole.union(slot.bounds);
     const size = whole.getSize(new THREE.Vector3());
     this.span = Math.max(size.x, size.z, 6);
     const m = engine.materials;
+    // Orden: lo macizo (muros y, encima, mecanismos), suelo, tubos (los resaltados
+    // primero), muebles, lo translúcido de delante y, al final, los símbolos.
+    // Quién tapa a quién lo deciden las marcas de `materiales.ts`.
     // Cada pieza lleva su material en una lista: así se dibuja por tramos (las plantas que se ven).
     const mesh = (material: THREE.Material, order: number) => {
       const object = new THREE.Mesh(new THREE.BufferGeometry(), [material]);
@@ -309,44 +332,54 @@ class Content {
       object.renderOrder = order;
       return object;
     };
-    const wallSolid = mesh(m.wallSolid, 0);
-    const wallVeil = mesh(m.wallVeil, 2);
     const lines = new THREE.LineSegments(new THREE.BufferGeometry(), [m.lines]);
     lines.frustumCulled = false;
     lines.renderOrder = 1;
     const conduitA = mesh(m.conduitA, 5);
-    const conduitB = mesh(m.conduitB, 7);
+    const conduitB = mesh(m.conduitB, 4.9);
     const conduitFarA = mesh(m.conduitFarA, 5);
-    const conduitFarB = mesh(m.conduitFarB, 7);
-    const dots = new THREE.Points(new THREE.BufferGeometry(), [m.dots]);
-    dots.frustumCulled = false;
-    dots.renderOrder = 6;
-    const halos = new THREE.Points(new THREE.BufferGeometry(), [m.halos]);
-    halos.frustumCulled = false;
-    halos.renderOrder = 4;
+    const conduitFarB = mesh(m.conduitFarB, 4.9);
+    const points = (material: THREE.Material, order: number) => {
+      const object = new THREE.Points(new THREE.BufferGeometry(), [material]);
+      object.frustumCulled = false;
+      object.renderOrder = order;
+      return object;
+    };
     this.layers = {
-      walls: new MergedLayer({ position: 3, normal: 3, aShade: 1, aKind: 1, aFloor: 1 }, true, [wallSolid, wallVeil]),
+      walls: new MergedLayer({ position: 3, normal: 3, aWall: 4, aLight: 4, aFloor: 1 }, true, [mesh(m.walls.outside, 0), mesh(m.walls.inside, 0), mesh(m.walls.veil, 5.65), mesh(m.walls.xray, 5.65)]),
       lines: new MergedLayer({ position: 3, aRole: 1, aFloor: 1 }, false, [lines]),
-      glass: new MergedLayer({ position: 3, aFloor: 1 }, true, [mesh(m.glass, 3)]),
+      glass: new MergedLayer({ position: 3, aPane: 1, aFloor: 1 }, true, [mesh(m.glass, 5.7)]),
       conduits: new MergedLayer({ position: 3, normal: 3, aAxis: 3, aAlong: 1, aChannel: 1, aFloors: 1 }, true, [conduitA, conduitB]),
       conduitsFar: new MergedLayer({ position: 3, normal: 3, aAxis: 3, aAlong: 1, aChannel: 1, aFloors: 1 }, true, [conduitFarA, conduitFarB]),
       wires: new MergedLayer({ position: 3, normal: 3, aChannel: 1, aFloors: 1, aWire: 1 }, true, [mesh(m.wire, 0)]),
-      dots: new MergedLayer({ position: 3, aSymbol: 1, aSize: 1, aChannel: 1, aFloor: 1 }, false, [dots]),
-      halos: new MergedLayer({ position: 3, aChannel: 1, aFloor: 1 }, false, [halos]),
+      dots: new MergedLayer({ position: 3, aSymbol: 1, aSize: 1, aSeen: 1, aChannel: 1, aFloor: 1 }, false, [points(m.dots.paint, 6), points(m.dots.hold, 5.3)]),
+      halos: new MergedLayer({ position: 3, aRoom: 1, aChannel: 1, aFloor: 1 }, false, [points(m.halos, 5.8)]),
     };
+    this.symbols = new SymbolSight(this.layers.dots);
     const g = engine.unitGeometries;
     this.batches = {
-      litBox: new InstanceBatch(g.box, [m.instances.lit], [0]),
-      litCylinder: new InstanceBatch(g.cylinder, [m.instances.lit], [0]),
-      unlitBox: new InstanceBatch(g.box, [m.instances.unlit], [0]),
-      unlitSphere: new InstanceBatch(g.sphere, [m.instances.unlit], [0]),
+      litBox: new InstanceBatch(g.box, [m.instances.lit], [0.5]),
+      litCylinder: new InstanceBatch(g.cylinder, [m.instances.lit], [0.5]),
+      socketFace: new InstanceBatch(g.socket, [m.instances.lit], [0.5]),
+      unlitBox: new InstanceBatch(g.ownBox, [m.instances.lit], [0.5]),
+      lampDome: new InstanceBatch(g.dome, [m.instances.lit], [0.5]),
       glassBox: new InstanceBatch(g.box, [m.instances.glass], [3]),
-      doorPanel: new InstanceBatch(g.box, [m.instances.door, m.instances.doorGhost], [0, 2]),
-      doorMetal: new InstanceBatch(g.box, [m.instances.door, m.instances.doorGhost], [0, 2]),
+      joinery: new InstanceBatch(g.box, [m.instances.joinery, m.instances.joineryGhost], [0, 5.66]),
     };
-    for (const layer of Object.values(this.layers)) for (const object of layer.objects) this.group.add(object);
-    for (const batch of Object.values(this.batches)) for (const item of batch.meshes) this.group.add(item);
+    this.furniture = new FurnitureView(g, m.furniture, engine.furnitureFade);
+    this.shell = new BuildingShell(m.shell);
+    this.inside.add(this.furniture.group);
+    for (const layer of Object.values(this.layers)) for (const object of layer.objects) this.inside.add(object);
+    for (const batch of Object.values(this.batches)) for (const item of batch.meshes) this.inside.add(item);
+    this.group.add(this.shell.group, this.inside);
     this.buildLabels();
+  }
+
+  /** Lo que siempre sale en la primera imagen, aún sin nada dentro: para ir preparando sus sombreadores. */
+  openingPieces(): THREE.Object3D[] {
+    const { walls, lines, glass, conduitsFar, dots, halos } = this.layers;
+    const { litBox, joinery } = this.batches;
+    return [walls.objects[0], walls.objects[2], ...[lines, glass, conduitsFar, dots, halos].map((layer) => layer.objects[0]), ...[litBox, joinery].map((batch) => batch.meshes[0])];
   }
 
   /** Índice de un canal en las tablas del visor (lo registra si es nuevo). */
@@ -368,47 +401,21 @@ class Content {
     this.layers.walls.append(base.walls, base.floorIndex, null);
     this.layers.lines.append(base.lines, base.floorIndex, null);
     this.layers.glass.append(base.glass, base.floorIndex, null);
-    // Puertas: cada hoja con sus copias (hoja y manetas) para poder aclararlas.
+    // Puertas: cada hoja con sus copias para poder aclararlas (los marcos y las ventanas no se aclaran).
     const doorStart = this.doors.length;
-    const panelStart = base.instances.doorPanel ? this.batches.doorPanel.append(base.instances.doorPanel) : 0;
-    const metalStart = base.instances.doorMetal ? this.batches.doorMetal.append(base.instances.doorMetal) : 0;
-    const metals = base.instances.doorMetal;
     for (let i = 0; i < base.doors.length / 5; i++) {
-      const state: DoorState = { ax: base.doors[i * 5], az: base.doors[i * 5 + 1], bx: base.doors[i * 5 + 2], bz: base.doors[i * 5 + 3], toM: base.doors[i * 5 + 4], floorIndex: base.floorIndex, opacity: 1, panel: panelStart + i, metals: [] };
-      if (metals) for (let j = 0; j < metals.count; j++) if (metals.channels[j] === i) state.metals.push(metalStart + j);
-      this.doors.push(state);
+      this.doors.push({ ax: base.doors[i * 5], az: base.doors[i * 5 + 1], bx: base.doors[i * 5 + 2], bz: base.doors[i * 5 + 3], toM: base.doors[i * 5 + 4], floorIndex: base.floorIndex, opacity: 1, pieces: [] });
       slot.doors.push(doorStart + i);
     }
-    for (const kind of ["litBox", "glassBox"] as const) {
-      const chunk = base.instances[kind];
-      if (!chunk) continue;
-      const start = this.batches[kind].append(chunk);
-      for (let j = 0; j < chunk.count; j++) if (chunk.channels[j] === -2) this.themed.push({ batch: kind, index: start + j });
+    const joinery = base.instances.joinery;
+    if (joinery) {
+      const start = this.batches.joinery.append(joinery);
+      for (let j = 0; j < joinery.count; j++) if (joinery.channels[j] >= 0) this.doors[doorStart + joinery.channels[j]]?.pieces.push(start + j);
     }
-    // Suelo, techo y remates de esta planta, con sus imágenes de datos.
-    const surface = base.surface;
-    const data = new THREE.DataTexture(surface.data, surface.width, surface.height, THREE.RGBAFormat);
-    const units = new THREE.DataTexture(surface.units, surface.width, surface.height, THREE.RedFormat);
-    const tints = new THREE.DataTexture(new Uint8Array(256 * 4), 256, 1, THREE.RGBAFormat);
-    for (const texture of [data, units, tints]) {
-      texture.magFilter = THREE.NearestFilter;
-      texture.minFilter = THREE.NearestFilter;
-      texture.generateMipmaps = false;
-      texture.needsUpdate = true;
-    }
-    const sizeX = surface.width * surface.texel;
-    const sizeZ = surface.height * surface.texel;
-    const uniforms: SurfaceFloor = { uSurface: { value: data }, uUnits: { value: units }, uUnitTints: { value: tints }, uSurfaceSize: { value: new THREE.Vector2(sizeX, sizeZ) }, uSectionY: { value: -1e6 } };
-    const geometry = surfaceGeometry(surface.x0, surface.z0, sizeX, sizeZ, base.elevation, base.ceilingM, base.floorIndex);
-    const meshObject = new THREE.Mesh(geometry, createSurfaceMaterial(this.engine.shared, this.engine.surfaceTheme, uniforms));
-    meshObject.frustumCulled = false;
-    const shadowGeometry = surfaceGeometry(surface.x0, surface.z0, sizeX, sizeZ, base.elevation - 0.03, 0, base.floorIndex, true);
-    const shadow = new THREE.Mesh(shadowGeometry, createGroundShadowMaterial(this.engine.shared, this.engine.surfaceTheme, uniforms));
-    shadow.frustumCulled = false;
-    shadow.renderOrder = -1;
-    shadow.visible = false;
-    this.group.add(meshObject, shadow);
-    slot.surface = { mesh: meshObject, shadow, uniforms, tints };
+    if (base.shell) this.shell.addSlab(base.floorIndex, base.shell);
+    slot.surface = new FloorSurface(base, this.engine.shared, this.engine.surfaceTheme);
+    this.inside.add(slot.surface.mesh);
+    this.group.add(slot.surface.shadow);
   }
 
   addInstall(install: FloorInstall) {
@@ -424,12 +431,12 @@ class Content {
       [this.layers.conduits, install.conduits],
       [this.layers.conduitsFar, install.conduitsFar],
       [this.layers.wires, install.wires],
-      [this.layers.dots, install.dots],
       [this.layers.halos, install.halos],
     ] as const) {
       layer.append(chunk, install.floorIndex, install.model, remap);
     }
-    for (const [kind, chunk] of Object.entries(install.instances) as Array<[InstanceKind, NonNullable<FloorInstall["instances"][InstanceKind]>]>) this.batches[kind].append(chunk, remap);
+    this.symbols.add(install.dots, install.floorIndex, install.model, remap);
+    for (const [kind, chunk] of Object.entries(install.instances) as Array<[BatchKind, NonNullable<FloorInstall["instances"][BatchKind]>]>) this.batches[kind].append(chunk, remap);
     // Datos para apuntar, ya con los canales del visor.
     const segments = install.segments;
     for (let i = 0; i < segments.length; i += SEGMENT_STRIDE) segments[i + 6] = remap(segments[i + 6]);
@@ -452,7 +459,8 @@ class Content {
         const unit = unitByKey.get(unitKey);
         const biggest = unit ? unitLabelRoom(unit, floor) : undefined;
         if (!unit || !biggest) continue;
-        this.labels.push({ id: `unit:${floor.key}:${unit.key}`, kind: "unit", ...unitLabelText(unit, floor), x: x(biggest.center.x), y: y + 0.12, z: z(biggest.center.y), floorIndex });
+        const shared = new Set(unit.parts.map((part) => part.floorKey)).size > 1 ? { unit: unit.key, areaM2: unitFloorAreaM2(unit, floor) } : undefined;
+        this.labels.push({ id: `unit:${floor.key}:${unit.key}`, kind: "unit", ...unitLabelText(unit, floor), shared, x: x(biggest.center.x), y: y + 0.12, z: z(biggest.center.y), floorIndex });
       }
       const slot = this.slots[floorIndex];
       this.labels.push({
@@ -488,16 +496,9 @@ class Content {
   dispose() {
     for (const layer of Object.values(this.layers)) layer.dispose();
     for (const batch of Object.values(this.batches)) batch.dispose();
-    for (const slot of this.slots) {
-      if (!slot.surface) continue;
-      slot.surface.mesh.geometry.dispose();
-      (slot.surface.mesh.material as THREE.Material).dispose();
-      slot.surface.shadow.geometry.dispose();
-      (slot.surface.shadow.material as THREE.Material).dispose();
-      slot.surface.uniforms.uSurface.value.dispose();
-      slot.surface.uniforms.uUnits.value.dispose();
-      slot.surface.tints.dispose();
-    }
+    this.furniture.dispose();
+    this.shell.dispose();
+    for (const slot of this.slots) slot.surface?.dispose();
     this.group.removeFromParent();
   }
 }
@@ -530,51 +531,20 @@ function footprintOf(floor: BuildingFloor, frame: BuildingFrame): THREE.Box3 {
   return new THREE.Box3(new THREE.Vector3(x(minX), y, z(maxY + 4)), new THREE.Vector3(x(maxX + 4), y + floor.clearHeightM, z(minY)));
 }
 
-/** Cuatro cuadrados sobre la imagen de la planta: suelo, techo (mira hacia abajo), remate y remate del corte. */
-function surfaceGeometry(x0: number, z0: number, sizeX: number, sizeZ: number, elevation: number, ceiling: number, floorIndex: number, single = false): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const kinds: number[] = [];
-  const index: number[] = [];
-  const quad = (y: number, kind: number, down: boolean) => {
-    const first = positions.length / 3;
-    // Esquinas: (x0, z0) es la esquina de la Y del plano más baja (la Z más alta).
-    const corners: Array<[number, number, number, number]> = [
-      [x0, z0, 0, 0],
-      [x0 + sizeX, z0, 1, 0],
-      [x0 + sizeX, z0 - sizeZ, 1, 1],
-      [x0, z0 - sizeZ, 0, 1],
-    ];
-    for (const [x, z, u, v] of corners) {
-      positions.push(x, y, z);
-      normals.push(0, down ? -1 : 1, 0);
-      uvs.push(u, v);
-      kinds.push(kind);
-    }
-    if (down) index.push(first, first + 2, first + 1, first, first + 3, first + 2);
-    else index.push(first, first + 1, first + 2, first, first + 2, first + 3);
-  };
-  quad(elevation, 0, false);
-  if (!single) {
-    quad(elevation + ceiling, 1, true);
-    quad(elevation + ceiling + 0.003, 2, false);
-    quad(elevation, 3, false);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setAttribute("aKind", new THREE.Float32BufferAttribute(kinds, 1));
-  geometry.setAttribute("aFloor", new THREE.Float32BufferAttribute(new Array(kinds.length).fill(floorIndex), 1));
-  geometry.setIndex(index);
-  return geometry;
-}
-
 // ---------------------------------------------------------------------------
 // Motor
 // ---------------------------------------------------------------------------
 
+/** Unas piezas que se recorren como si fueran una escena, sin sacarlas de la suya. */
+class PieceList extends THREE.Object3D {
+  constructor(private pieces: readonly THREE.Object3D[]) {
+    super();
+  }
+  override traverse(visit: (object: THREE.Object3D) => void) {
+    for (const piece of this.pieces) visit(piece);
+  }
+  override traverseVisible() {}
+}
 
 export class Engine {
   renderer: THREE.WebGLRenderer | null = null;
@@ -582,12 +552,18 @@ export class Engine {
   readonly scene = new THREE.Scene();
   readonly shared = createSharedUniforms();
   readonly surfaceTheme = createSurfaceTheme();
-  readonly lineStyles: LineStyles = { uEdgeStyle: { value: new THREE.Vector4() }, uFrameStyle: { value: new THREE.Vector4() }, uMarkStyle: { value: new THREE.Vector4() } };
+  readonly lineStyles: LineStyles = { uEdgeStyle: { value: new THREE.Vector4() }, uMarkStyle: { value: new THREE.Vector4() } };
+  readonly sky: SkyColors = { uSkyLow: { value: new THREE.Color() }, uSkyHigh: { value: new THREE.Color() } };
+  readonly flow: FlowUniforms = { uFlow: { value: 0 }, uFlowOn: { value: 0 } };
+  /** Cuánto se ven los muebles (0–1). */
+  readonly furnitureFade = { value: 0 };
   readonly materials;
   readonly unitGeometries = {
-    box: new THREE.BoxGeometry(1, 1, 1),
-    cylinder: new THREE.CylinderGeometry(1, 1, 1, 16),
-    sphere: new THREE.SphereGeometry(1, 12, 8),
+    box: bevelBox(),
+    ownBox: bevelBox(GLOW.own),
+    cylinder: bevelCylinder(24),
+    socket: socketFace(),
+    dome: lampDome(),
   };
   readonly rig = new CameraRig();
   private content: Content | null = null;
@@ -595,14 +571,24 @@ export class Engine {
   private events: VisorEvents | null = null;
   private dom: VisorDom | null = null;
   private labels = new LabelLayer();
-  private palette: Palette | null = null;
-  private lights = { sky: new THREE.HemisphereLight(0xf4f7ff, 0xe9edf3, 1), sun: new THREE.DirectionalLight(0xfff3e0, 1), bounce: new THREE.DirectionalLight(0xffffff, 1) };
   // Estado de la escena.
   private lifts: number[] = [];
   private liftGoal: number[] = [];
   private liftAnimation: { from: number[]; elapsed: number } | null = null;
   private visibleFloors = new Set<number>();
+  /** Con el edificio cerrado, la planta que pisa la calle: las de debajo no se ven (ver `stepFacade`). */
+  private groundFloor = 0;
+  /** El edificio está cerrado del todo: dentro no se pinta ni se toca nada. */
+  private sealed = false;
   private interior = false;
+  /** Cámara y plantas con las que se miró por última vez qué símbolos tapan las paredes. */
+  private sightKey = "";
+  /** 0 de día y 1 de noche; entre medias mientras cambia. */
+  private nightNow = 0;
+  /** Lámparas apagadas a mano: planta (clave) y estancia. */
+  private lampsOff = new Set<string>();
+  /** Circuito por el que corre (o ha corrido) el pulso. */
+  private flowChannel: string | null = null;
   private viewMode: ViewMode = "orbit";
   private walkFloor = 0;
   private moved = false;
@@ -616,6 +602,7 @@ export class Engine {
   // Sombreadores preparándose en segundo plano (ver `warmUp`).
   private warming = false;
   private warmAgain = false;
+  private restTimer = 0;
   private animations = new Set<(dt: number) => boolean>();
   private resizeObserver: ResizeObserver | null = null;
   private themeObserver: MutationObserver | null = null;
@@ -644,6 +631,13 @@ export class Engine {
   // Recorrido interior.
   private keys = new Set<string>();
   private walkGoal: THREE.Vector3 | null = null;
+  // Cotas.
+  private measureLayer = new MeasureLayer();
+  private measures: Measure[] = [];
+  private pendingMeasure: MeasurePoint | null = null;
+  private previewMeasure: MeasurePoint | null = null;
+  /** Dónde se ha puesto el último punto con el ratón, mientras siga encima. */
+  private justMeasured: { x: number; y: number } | null = null;
   // Gestos.
   private pointers = new Map<number, { x: number; y: number; type: string }>();
   private drag: {
@@ -683,23 +677,21 @@ export class Engine {
 
   constructor() {
     const instances = createInstanceMaterials(this.shared);
-    const walls = createWallMaterials(this.shared);
     this.materials = {
-      wallSolid: walls.solid,
-      wallVeil: walls.veil,
+      walls: createWallMaterials(this.shared, this.surfaceTheme),
       lines: createLineMaterial(this.shared, this.lineStyles),
-      glass: createGlassMaterial(this.shared),
+      glass: createGlassMaterial(this.shared, this.sky),
       instances,
-      conduitA: createConduitMaterial(this.shared, 0),
-      conduitB: createConduitMaterial(this.shared, 1),
-      conduitFarA: createConduitMaterial(this.shared, 0, true),
-      conduitFarB: createConduitMaterial(this.shared, 1, true),
+      conduitA: createConduitMaterial(this.shared, this.flow, 0),
+      conduitB: createConduitMaterial(this.shared, this.flow, 1),
+      conduitFarA: createFarConduitMaterial(this.shared, this.flow, 0),
+      conduitFarB: createFarConduitMaterial(this.shared, this.flow, 1),
       wire: createWireMaterial(this.shared),
       dots: createDotsMaterial(this.shared, createSymbolAtlas(drawSymbolAtlas)),
       halos: createHaloMaterial(this.shared),
+      furniture: createFurnitureMaterials(this.shared, this.furnitureFade),
+      shell: createShellMaterials(this.shared, this.sky),
     };
-    this.lights.bounce.position.set(0.3, -1, -0.25);
-    this.scene.add(this.lights.sky, this.lights.sun, this.lights.bounce);
     this.lifts = new Array(FLOOR_TABLE_SIZE).fill(0);
     this.liftGoal = new Array(FLOOR_TABLE_SIZE).fill(0);
   }
@@ -725,7 +717,7 @@ export class Engine {
     if (!this.renderer) {
       this.quality = chooseRenderQuality();
       try {
-        this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias, alpha: true });
+        this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias, alpha: true, stencil: true });
       } catch {
         this.available = false;
         return false;
@@ -737,21 +729,12 @@ export class Engine {
       this.renderer.domElement.style.touchAction = "none";
       this.renderer.domElement.style.width = "100%";
       this.renderer.domElement.style.height = "100%";
-      // Reflejos suaves para tubos, conductores y mecanismos (una sola vez). En
-      // equipos lentos no: cuesta al arrancar y en cada imagen, y casi no se nota.
-      if (this.quality.environment) {
-        const pmrem = new THREE.PMREMGenerator(this.renderer);
-        const room = new RoomEnvironment();
-        this.scene.environment = pmrem.fromScene(room, 0.04).texture;
-        room.dispose();
-        pmrem.dispose();
-      }
     }
     this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.dom = dom;
     this.events = events;
     dom.host.appendChild(this.renderer.domElement);
-    dom.root.appendChild(this.labels.element);
+    dom.root.append(this.labels.element, this.measureLayer.element);
     this.pixelRatio = Math.min(window.devicePixelRatio, this.quality?.maxPixelRatio ?? 2);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.lowRes = false;
@@ -760,17 +743,25 @@ export class Engine {
     this.hud.clear();
     dom.root.dataset.quality = this.quality?.name ?? "normal";
     dom.root.dataset.resolution = "normal";
-    this.applyTheme();
-    this.themeObserver = new MutationObserver(() => {
-      this.applyTheme();
-      this.invalidate();
-    });
+    this.followTheme(true);
+    this.themeObserver = new MutationObserver(() => this.followTheme(false));
     this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(dom.host);
     this.attachEvents();
-    viewStore.connect({ setView: (view) => this.setView(view), setDisplay: (display) => this.setDisplay(display), setCut: (height) => this.setCut(height) });
+    viewStore.connect({
+      setView: (view) => this.setView(view),
+      setDisplay: (display) => this.setDisplay(display),
+      setCut: (height) => this.setCut(height),
+      setNight: (night) => this.setNight(night),
+      setFurniture: (furniture) => this.setFurniture(furniture),
+      setFacade: (facade) => this.setFacade(facade),
+      setMeasuring: (measuring) => this.setMeasuring(measuring),
+      undoMeasure: () => this.undoMeasure(),
+    });
     this.update(props, events);
+    // Al volver de otra pestaña siguen las cotas que hubiera.
+    this.tellMeasure();
     // Al volver a montarse con lo mismo, `update` no pide nada: aquí se dice si ya está todo.
     this.requestVisible();
     this.applyDisplay();
@@ -793,6 +784,8 @@ export class Engine {
     if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
     if (this.settleTimer) window.clearTimeout(this.settleTimer);
     this.settleTimer = 0;
+    if (this.restTimer) window.clearTimeout(this.restTimer);
+    this.restTimer = 0;
     this.cancelPendingTap();
     this.frame = 0;
     this.keys.clear();
@@ -803,6 +796,7 @@ export class Engine {
     this.rig.stopInertia();
     this.renderer?.domElement.remove();
     this.labels.element.remove();
+    this.measureLayer.element.remove();
     dom.root.dataset.ready = "false";
     this.dom = null;
     this.events = null;
@@ -822,11 +816,14 @@ export class Engine {
       this.requestVisible();
     }
     this.refreshChannels();
+    this.updateFlow();
     if (!previous || previous.hiddenSymbols !== props.hiddenSymbols) this.refreshSymbols();
     if (!previous || previous.selectedUnit !== props.selectedUnit || previous.building !== props.building) this.refreshUnitTints();
     if (!previous || previous.coverLeft !== props.coverLeft) this.setCover(props.coverLeft);
     if (previous && previous.mode !== props.mode) this.setMode(props.mode);
     else if (!previous && props.mode === "walk") this.setMode("walk");
+    // Lo que se elige está dentro: el edificio se abre.
+    if (props.selection || props.selectedUnit || props.highlight !== null) this.openFacade();
     if (this.dom) {
       const selection = props.selection;
       this.dom.root.dataset.selected = selection ? (selection.kind === "circuit" ? selection.id : `punto-${selection.id}`) : (props.selectedUnit ?? "");
@@ -841,12 +838,19 @@ export class Engine {
     this.content?.dispose();
     this.content = new Content(building, this);
     this.scene.add(this.content.group);
+    // Mientras el trabajador prepara la primera planta, la tarjeta gráfica ya va por sus sombreadores.
+    this.compile(this.content.openingPieces()).catch(() => undefined);
     // Las capas nuevas empiezan con todo: el detalle se decide otra vez en la primera imagen.
     this.wiresShown = null;
     this.nearConduits = null;
     this.detailFloor = -1;
     this.mechanismParts = null;
     this.labels.setLabels(this.content.labels);
+    this.resetLamps();
+    this.flowChannel = null;
+    this.flow.uFlowOn.value = 0;
+    this.sealed = false;
+    this.groundFloor = 0;
     this.lifts.fill(0);
     this.liftGoal.fill(0);
     this.liftAnimation = null;
@@ -855,6 +859,7 @@ export class Engine {
     this.hover = null;
     this.cancelPendingTap();
     this.doorsChanged = true;
+    this.forgetMeasures();
     if (this.viewMode === "walk") this.leaveWalk(false);
     const sizes = this.content.slots.map((slot) => slot.bounds.getSize(new THREE.Vector3()).length());
     this.rig.sceneRadius = Math.max(4, ...sizes);
@@ -875,22 +880,21 @@ export class Engine {
       this.liftGoal[index] = props.separated ? below * gap : 0;
       if (this.visibleFloors.has(index)) below++;
     });
+    const lifting = content.slots.some((_slot, index) => this.lifts[index] !== this.liftGoal[index]);
     if (fresh || this.reducedMotion) {
       for (let i = 0; i < content.slots.length; i++) this.lifts[i] = this.liftGoal[i];
       this.liftAnimation = null;
-    } else if (content.slots.some((_slot, index) => this.lifts[index] !== this.liftGoal[index])) {
+    } else if (lifting) {
       this.liftAnimation = { from: this.lifts.slice(), elapsed: 0 };
       if (!this.moved) this.homePending = true;
     }
     this.writeFloorTable();
     this.refreshLayerFilter();
-    // Sombra de apoyo: solo bajo la planta visible más baja.
-    const lowest = Math.min(...this.visibleFloors);
-    content.slots.forEach((slot, index) => {
-      if (slot.surface) slot.surface.shadow.visible = index === lowest && this.viewState.display !== "install";
-    });
-    // Si lo que se ve queda del todo fuera de la pantalla, la cámara va a buscarlo.
-    if (!fresh && !this.homePending && this.dom && this.contentOffScreen()) this.goHome(650);
+    this.tellBlock();
+    // Separadas ocupan más: si nadie ha movido la cámara, se encuadran otra vez (con animación, al terminar: ver `stepLifts`).
+    // Y si lo que se ve queda del todo fuera de la pantalla, la cámara va a buscarlo.
+    if (fresh || this.homePending || !this.dom) return;
+    if ((lifting && this.reducedMotion && !this.moved) || this.contentOffScreen()) this.goHome(650);
   }
 
   /**
@@ -902,7 +906,7 @@ export class Engine {
     const content = this.content;
     const props = this.props;
     if (!content || !props) return;
-    const visible = [...this.visibleFloors];
+    const visible = this.shownFloors();
     const low = Math.min(...visible);
     const high = Math.max(...visible);
     const model = props.model;
@@ -919,10 +923,25 @@ export class Engine {
       content.layers.wires.setFilter(detailed);
       content.layers.conduitsFar.setFilter(simple);
     }
+    this.showStructure();
+  }
+
+  /** Plantas a la vista: las elegidas menos, con el edificio cerrado, las que quedan bajo la acera. */
+  private shownFloors(): number[] {
+    return [...this.visibleFloors].filter((index) => index >= this.groundFloor);
+  }
+
+  private showStructure() {
+    const content = this.content;
+    if (!content) return;
+    const structure = this.viewState.display !== "install";
+    const shown = this.shownFloors();
+    const lowest = Math.min(...shown);
     content.slots.forEach((slot, index) => {
       if (!slot.surface) return;
-      const structure = this.viewState.display !== "install";
-      slot.surface.mesh.visible = structure && this.visibleFloors.has(index);
+      slot.surface.mesh.visible = structure && shown.includes(index);
+      // Sombra de apoyo: solo bajo la más baja.
+      slot.surface.shadow.visible = structure && index === lowest;
     });
   }
 
@@ -932,13 +951,13 @@ export class Engine {
     const table = this.shared.uFloorTable.value;
     const data = table.image.data as Float32Array;
     data.fill(0);
-    const visible = [...this.visibleFloors];
+    const visible = this.shownFloors();
     const low = Math.min(...visible);
     const high = Math.max(...visible);
     content.slots.forEach((_slot, index) => {
       if (index >= FLOOR_TABLE_SIZE) return;
       data[index * 4] = this.lifts[index];
-      data[index * 4 + 1] = this.visibleFloors.has(index) ? 1 : 0;
+      data[index * 4 + 1] = visible.includes(index) ? 1 : 0;
       // Entre la más baja y la más alta que se ven: los montantes pasan por ellas.
       data[index * 4 + 2] = index >= low && index <= high ? 1 : 0;
       data[index * 4 + 3] = this.cutWorldAt(index);
@@ -946,7 +965,6 @@ export class Engine {
     table.needsUpdate = true;
   }
 
-  /** Pide las piezas que faltan de las plantas que se ven (primero las bases). */
   /**
    * Las piezas que llegan del trabajador entran de una en una, cada una en su
    * imagen: si llegan varias a la vez no se juntan en una sola tarea larga y la
@@ -962,23 +980,32 @@ export class Engine {
     const next = this.arrivals.shift();
     const content = this.content;
     if (next && content && next.content === content) {
-      const data = next.data;
-      if (data.part === "base") content.addBase(data.base);
-      else content.addInstall(data.install);
-      this.refreshChannels();
-      this.refreshUnitTints();
-      this.updateFloors(false);
-      this.updateCutState();
-      this.applyDisplay();
-      this.warmUp();
-      this.requestVisible();
-      this.invalidate();
+      if ("furniture" in next.data) this.furnish(content, next.data.furniture);
+      else if ("facade" in next.data) this.placeFacade(content, next.data.facade);
+      else this.place(content, next.data);
     }
     // Las de un edificio que ya no se ve se tiran.
     this.arrivals = this.arrivals.filter((item) => item.content === this.content);
     if (this.arrivals.length > 0) this.arrivalFrame = requestAnimationFrame(this.takeArrival);
   };
 
+  /** Mete en la escena la base de una planta o su instalación. */
+  private place(content: Content, data: Exclude<FloorData, { part: "furniture" | "facade" }>) {
+    if ("base" in data) {
+      content.addBase(data.base);
+      this.applyNight(this.nightNow);
+    } else content.addInstall(data.install);
+    this.refreshChannels();
+    this.refreshUnitTints();
+    this.updateFloors(false);
+    this.updateCutState();
+    this.applyDisplay();
+    this.warmUp();
+    this.requestVisible();
+    this.invalidate();
+  }
+
+  /** Pide las piezas que faltan de las plantas que se ven (primero las bases). */
   private requestVisible() {
     const content = this.content;
     const props = this.props;
@@ -1073,6 +1100,7 @@ export class Engine {
       data[row1] = hidden ? 1 : 0;
       data[row1 + 1] = strong ? 2 : soft ? 1 : 0;
       data[row1 + 2] = 1;
+      data[row1 + 3] = info.wireRadiusM;
     });
     // Atenuar los demás: más si hay uno elegido que si solo se pasa por encima.
     const anySoft = hoverKey !== null || highlight !== null;
@@ -1086,9 +1114,7 @@ export class Engine {
     table.needsUpdate = true;
     this.shared.uEmphasisActive.value = emphasis ? 1 : 0;
     this.shared.uChosenActive.value = chosen ? 1 : 0;
-    this.materials.conduitA.depthWrite = !emphasis;
-    this.materials.conduitFarA.depthWrite = !emphasis;
-    // La segunda pasada (lo resaltado por encima) solo hace falta si hay algo resaltado.
+    // La pasada de lo resaltado solo hace falta si hay algo resaltado.
     content.layers.conduits.setObjectWanted(1, emphasis);
     content.layers.conduitsFar.setObjectWanted(1, emphasis);
     this.invalidate();
@@ -1133,55 +1159,328 @@ export class Engine {
     this.invalidate();
   }
 
-  // ----- Tema -----
+  // ----- Día y noche -----
 
-  private applyTheme() {
-    const palette = readPalette();
-    this.palette = palette;
-    const dim = palette.dark ? LIGHTING.darkFactor : 1;
-    this.lights.sky.color.set(palette.dark ? 0xe6ecff : 0xf4f7ff);
-    this.lights.sky.groundColor.set(palette.dark ? 0x8793ad : 0xe9edf3);
-    this.lights.sun.color.set(palette.dark ? 0xffffff : 0xfff3e0);
-    this.scene.environmentIntensity = LIGHTING.environment * dim;
-    this.applyLighting();
-    applySurfaceTheme(this.surfaceTheme, palette);
-    this.materials.wallSolid.color.copy(palette.wall);
-    this.materials.wallVeil.color.copy(palette.dark ? palette.foreground : palette.mutedForeground);
-    this.materials.wallVeil.opacity = palette.dark ? 0.07 : 0.09;
-    this.materials.glass.color.copy(palette.glass);
-    const style = (target: THREE.Vector4, color: THREE.Color, alpha: number) => target.set(color.r, color.g, color.b, alpha);
-    style(this.lineStyles.uEdgeStyle.value, palette.foreground, palette.dark ? 0.32 : 0.42);
-    style(this.lineStyles.uFrameStyle.value, palette.glass, 0.85);
-    style(this.lineStyles.uMarkStyle.value, palette.mutedForeground, 0.55);
-    // Los símbolos llevan su propio borde claro y su sombra: valen para los dos temas.
-    this.materials.halos.uniforms.uOpacity.value = palette.dark ? 0.85 : 0.7;
-    const content = this.content;
-    if (content) for (const item of content.themed) content.batches[item.batch].setColor(item.index, palette.cap);
+  /** Mientras no se elija a mano, de noche con el tema oscuro y de día con el claro. */
+  private followTheme(now: boolean) {
+    if (viewStore.nightChosen()) {
+      if (now) this.applyNight(this.viewState.night ? 1 : 0);
+    } else this.setNight(document.documentElement.dataset.theme === "dark", now);
     this.labels.remeasure();
+    this.invalidate();
+  }
+
+  /** Cambia poco a poco entre el día y la noche. */
+  setNight(night: boolean, now = false) {
+    this.setViewState({ night });
+    const goal = night ? 1 : 0;
+    if (now || this.reducedMotion || !this.dom) {
+      this.applyNight(goal);
+      return;
+    }
+    const from = this.nightNow;
+    if (from === goal) return;
+    let elapsed = 0;
+    this.animations.add((dt) => {
+      if (this.viewState.night !== night) return false;
+      elapsed += dt * 1000;
+      const t = Math.min(1, elapsed / NIGHT_MS);
+      this.applyNight(from + (goal - from) * easeInOut(t));
+      this.needsRender = true;
+      return t < 1;
+    });
+    this.invalidate();
+  }
+
+  private applyNight(night: number) {
+    this.nightNow = night;
+    this.shared.uNight.value = night;
+    const palette = paletteAt(night);
+    applySurfaceTheme(this.surfaceTheme, palette);
+    const { outside, inside, veil, xray } = this.materials.walls;
+    for (const material of [outside, inside]) material.color.copy(palette.wall);
+    for (const material of [veil, xray]) material.color.copy(palette.veil);
+    veil.opacity = palette.veilAlpha;
+    this.materials.glass.color.copy(palette.glass);
+    this.sky.uSkyLow.value.copy(palette.skyLow);
+    this.sky.uSkyHigh.value.copy(palette.skyHigh);
+    this.lineStyles.uEdgeStyle.value.set(palette.edge.r, palette.edge.g, palette.edge.b, palette.edgeAlpha);
+    this.lineStyles.uMarkStyle.value.set(palette.mark.r, palette.mark.g, palette.mark.b, 0.5);
+    this.materials.halos.uniforms.uOpacity.value = palette.haloAlpha;
+    this.applyLighting();
+    // De noche el lienzo se oscurece aunque la página esté en claro (los rótulos de dentro toman los colores del tema oscuro).
+    const root = this.dom?.root;
+    if (root) {
+      root.dataset.night = this.viewState.night ? "true" : "false";
+      if (this.viewState.night) root.dataset.theme = "dark";
+      else delete root.dataset.theme;
+    }
   }
 
   private applyLighting() {
-    const palette = this.palette;
-    const mood = this.interior ? LIGHTING.inside : LIGHTING.outside;
-    const dim = palette?.dark ? LIGHTING.darkFactor : 1;
-    this.lights.sky.intensity = mood.sky * dim;
-    this.lights.sun.intensity = mood.sun * dim;
-    this.lights.bounce.intensity = mood.bounce * dim;
-    const sun = new THREE.Vector3(-0.38, 1, 0.3).normalize();
-    this.lights.sun.position.copy(sun);
-    this.surfaceTheme.uSunShadow.value = isFlatView(this.viewState.view) ? 0 : mood.sunShadow;
+    const night = this.nightNow;
+    const day = this.interior ? LIGHTING.inside : LIGHTING.outside;
+    const mix = (from: number, to: number) => from + (to - from) * night;
+    const sky = mix(day.sky, LIGHTING.night.sky);
+    const { fill, sunTo, bounceTo } = LIGHTING;
+    const { uSkyLight, uGroundLight, uSideLight, uSunLight, uSunTo, uBounceLight, uBounceTo } = this.shared;
+    uSkyLight.value.copy(LIGHTING.skyColor).multiplyScalar(sky).addScalar(fill.base + fill.up);
+    uGroundLight.value.copy(LIGHTING.groundColor).multiplyScalar(sky).addScalar(fill.base - fill.up);
+    uSideLight.value.set(fill.right, 0, fill.front);
+    uSunLight.value.copy(LIGHTING.sunColor).lerp(WHITE, night).multiplyScalar(mix(day.sun, LIGHTING.night.sun));
+    uSunTo.value.copy(sunTo);
+    uBounceLight.value.setScalar(mix(day.bounce, LIGHTING.night.bounce));
+    uBounceTo.value.copy(bounceTo);
+    const flat = isFlatView(this.viewState.view);
+    this.surfaceTheme.uSunShadow.value = this.interior || flat ? 0 : LIGHTING.sunShadow * (1 - night);
+    this.surfaceTheme.uSunPatch.value = this.interior ? LIGHTING.sunPatch * (1 - night) : 0;
+  }
+
+  // ----- Muebles -----
+
+  setFurniture(furniture: boolean) {
+    this.setViewState({ furniture });
+    this.invalidate();
+  }
+
+  /** Planta cuyos muebles se ven: la única que hay a la vista o, por dentro, la de la cámara. */
+  private furnishedFloor(): number {
+    if (!this.viewState.furniture || this.viewState.display !== "normal" || this.props?.preview) return -1;
+    if (this.visibleFloors.size === 1) return Math.min(...this.visibleFloors);
+    return this.interior || this.viewMode === "walk" ? this.cameraFloor : -1;
+  }
+
+  /** Enseña o quita los muebles, y los pide la primera vez que hacen falta (nunca antes que el resto del modelo). */
+  private stepFurniture(dt: number): boolean {
+    const content = this.content;
+    const dom = this.dom;
+    if (!content || !dom) return false;
+    const floorIndex = this.furnishedFloor();
+    const slot = content.slots[floorIndex];
+    if (slot?.base && !content.furniture.has(floorIndex) && !slot.requested.has("furniture") && dom.root.dataset.ready === "true") {
+      slot.requested.add("furniture");
+      requestFloorData(content.building, { floorIndex, part: "furniture" })
+        .then((data) => {
+          if (this.content === content) this.queueArrival(content, data);
+        })
+        // Sin muebles el modelo sigue valiendo: no se vuelve a intentar.
+        .catch(() => undefined);
+    }
+    const faint = this.props?.selection != null;
+    const changing = content.furniture.update(floorIndex, faint, dt, this.reducedMotion);
+    const shown = content.furniture.floorIndex >= 0 && floorIndex >= 0;
+    // Los símbolos solo tienen que guardar su sitio si hay muebles que los puedan tapar.
+    content.layers.dots.setObjectWanted(1, content.furniture.floorIndex >= 0);
+    this.setData(dom.root, "furniture", !shown ? "" : faint ? "faint" : "on");
+    const note = dom.furnitureNote;
+    if (note && this.changed("furniture-note", shown ? "" : "none")) note.style.display = shown ? "" : "none";
+    return changing;
+  }
+
+  /** Guarda los muebles que han llegado y los enseña en cuanto la tarjeta gráfica los tiene listos (sin parar lo demás). */
+  private furnish(content: Content, furniture: FloorFurniture) {
+    const surface = content.slots[furniture.floorIndex].surface;
+    if (!surface || !this.renderer || content.furniture.has(furniture.floorIndex)) return;
+    const group = content.furniture.add(furniture, surface.uniforms);
+    this.updateDetail();
+    const show = () => {
+      content.furniture.release(furniture.floorIndex);
+      this.invalidate();
+      if (this.content === content) this.prepareRest();
+    };
+    this.compile(group.children.filter((mesh) => mesh.visible)).then(show, show);
+  }
+
+  // ----- Fachada -----
+
+  /** Cierra el edificio con sus fachadas (y deja de elegir, medir o mirar por dentro) o lo abre. */
+  setFacade(facade: boolean) {
+    if (facade) {
+      if (this.measuring) this.setMeasuring(false);
+      if (this.viewMode === "walk") this.leaveWalk(true);
+      if (this.viewState.display !== "normal") this.setDisplay("normal");
+      if (this.props?.selection) this.events?.onSelect(null);
+      if (this.props?.selectedUnit) this.events?.onSelectUnit(null);
+      if (this.viewState.view === "top") this.setView("perspective");
+      this.setHover(null);
+    }
+    this.setViewState({ facade });
+    // El edificio cerrado es algo más alto: si nadie ha movido la cámara, se encuadra otra vez.
+    if (!this.moved && this.dom) this.goHome(RESHAPE_MS);
+    this.invalidate();
+  }
+
+  /** Lo que se pide ver está dentro: el edificio no puede seguir cerrado. */
+  private openFacade() {
+    if (this.viewState.facade) this.setFacade(false);
+  }
+
+  /** La barra enseña «Fachada» o «Muebles» según haya a la vista un edificio o una sola planta. */
+  private tellBlock() {
+    this.setViewState({ block: this.visibleFloors.size > 1 && this.viewMode === "orbit" });
+  }
+
+  /** Por arriba se cierra con la cubierta: están puestas todas las plantas hasta la última, sin separar ni cortar. */
+  private roofed(): boolean {
+    const visible = [...this.visibleFloors];
+    const [low, high] = [Math.min(...visible), Math.max(...visible)];
+    return this.content !== null && high === this.content.slots.length - 1 && visible.length === high - low + 1 && this.viewState.cut === null && this.props?.separated !== true;
+  }
+
+  private facadeWanted(): boolean {
+    return this.viewState.facade && this.visibleFloors.size > 1 && this.viewMode === "orbit" && !this.props?.preview;
+  }
+
+  /** Primera planta que se ve: con el edificio cerrado, la que pisa la calle. */
+  private lowestShown(): number {
+    if (!this.content || !this.facadeWanted() || !this.roofed()) return 0;
+    const street = this.content.slots.findIndex((slot) => onStreet(slot.floor));
+    return this.visibleFloors.has(street) ? street : 0;
+  }
+
+  /** Si una planta tiene otra apoyada encima. */
+  private coveredByNext(index: number): boolean {
+    return this.visibleFloors.has(index + 1) && Math.abs(this.lifts[index + 1] - this.lifts[index]) < 0.01;
+  }
+
+  /** Sube o baja la fachada, y la pide la primera vez que hace falta. Cerrado del todo, lo de dentro deja de pintarse. */
+  private stepFacade(dt: number): boolean {
+    const content = this.content;
+    const dom = this.dom;
+    if (!content || !dom || content.building.single) return false;
+    const wanted = this.facadeWanted();
+    const lowest = this.lowestShown();
+    if (lowest !== this.groundFloor) {
+      this.groundFloor = lowest;
+      this.writeFloorTable();
+      this.refreshLayerFilter();
+    }
+    const visible = this.shownFloors();
+    if (wanted && dom.root.dataset.ready === "true") {
+      for (const floorIndex of visible) {
+        const slot = content.slots[floorIndex];
+        if (content.shell.has(floorIndex) || slot.requested.has("facade")) continue;
+        slot.requested.add("facade");
+        requestFloorData(content.building, { floorIndex, part: "facade" })
+          .then((data) => {
+            if (this.content === content) this.queueArrival(content, data);
+          })
+          .catch(() => slot.requested.delete("facade"));
+      }
+    }
+    const roofed = this.roofed();
+    content.shell.setRange(Math.min(...visible), Math.max(...visible), roofed ? Math.max(...visible) : -1, visible.filter((index) => this.coveredByNext(index)));
+    const box = this.visibleBox();
+    const changing = content.shell.update(wanted && visible.every((index) => content.shell.has(index)), box.min.y - 0.35, box.max.y + 0.35, dt, this.reducedMotion);
+    const sealed = wanted && roofed && content.shell.raised;
+    if (sealed !== this.sealed) {
+      this.sealed = sealed;
+      content.inside.visible = !sealed;
+      content.shell.setSealed(sealed);
+      this.needsRender = true;
+    }
+    this.setData(dom.root, "facade", !wanted && !content.shell.shown ? "" : sealed ? "closed" : content.shell.raised && wanted ? "open" : "moving");
+    return changing;
+  }
+
+  private placeFacade(content: Content, facade: FloorFacade) {
+    content.shell.addFacade(facade);
+    this.warmUp();
+    this.invalidate();
+  }
+
+  // ----- Pulso del circuito elegido -----
+
+  /**
+   * Al elegir un circuito (o uno de sus puntos), unos pulsos salen del cuadro y
+   * lo recorren unos segundos: así se ve de dónde viene y hasta dónde llega. No
+   * se queda en marcha para no gastar batería, y no sale si en el dispositivo
+   * se ha pedido menos movimiento.
+   */
+  private updateFlow() {
+    const chosen = this.chosenChannel();
+    if (chosen === this.flowChannel) return;
+    this.flowChannel = chosen;
+    this.flow.uFlowOn.value = 0;
+    if (!chosen || this.reducedMotion || !this.dom) return;
+    let elapsed = 0;
+    let left = FLOW_TIME_S;
+    this.animations.add((dt) => {
+      if (this.flowChannel !== chosen) return false;
+      elapsed += dt;
+      left -= dt;
+      if (this.slowFrames >= SLOW_FRAMES_MANY) left = Math.min(left, FLOW_SHORT_S);
+      this.flow.uFlow.value = elapsed * FLOW_SPEED_M;
+      this.flow.uFlowOn.value = Math.min(1, elapsed / 0.3, Math.max(0, left / 0.8));
+      this.needsRender = true;
+      return left > 0;
+    });
+  }
+
+  // ----- Lámparas -----
+
+  /** Estancia a la que mira un mecanismo. */
+  private roomOf(point: PointPick): number {
+    const content = this.content;
+    const floor = content?.slots[point.floorIndex]?.floor;
+    if (!content || !floor) return 0;
+    const x = point.x + point.fx * 0.12 - floor.offset.x + content.frame.originX;
+    const y = -(point.z + point.fz * 0.12) - floor.offset.y + content.frame.originY;
+    return roomIdAt(floor.analysis.floor, x, y);
+  }
+
+  private lampKey(floorIndex: number, room: number): string {
+    return `${this.content?.slots[floorIndex]?.floor.key ?? floorIndex}|${room}`;
+  }
+
+  /** Enciende o apaga las lámparas de una estancia. */
+  private toggleLamps(floorIndex: number, room: number) {
+    if (room <= 0) return;
+    const key = this.lampKey(floorIndex, room);
+    const off = !this.lampsOff.has(key);
+    if (off) this.lampsOff.add(key);
+    else this.lampsOff.delete(key);
+    const table = this.shared.uRoomTable.value;
+    const data = table.image.data as Uint8Array;
+    const at = floorIndex * ROOM_TABLE_WIDTH + roomSlot(room);
+    const from = data[at];
+    const goal = off ? 0 : 255;
+    let elapsed = 0;
+    this.animations.add((dt) => {
+      if (this.lampsOff.has(key) !== off) return false;
+      elapsed += dt * 1000;
+      const t = this.reducedMotion ? 1 : Math.min(1, elapsed / LAMP_MS);
+      data[at] = Math.round(from + (goal - from) * t);
+      table.needsUpdate = true;
+      this.needsRender = true;
+      return t < 1;
+    });
+    if (this.dom) this.setData(this.dom.root, "apagadas", String(this.lampsOff.size));
+    this.invalidate();
+  }
+
+  /** Todas las lámparas encendidas (al abrir otro plano). */
+  private resetLamps() {
+    this.lampsOff.clear();
+    const table = this.shared.uRoomTable.value;
+    (table.image.data as Uint8Array).fill(255);
+    table.needsUpdate = true;
+    if (this.dom) this.setData(this.dom.root, "apagadas", "0");
   }
 
   // ----- Vistas, modos y corte -----
 
   setView(view: ViewName, animate = true) {
     if (this.viewMode === "walk") this.leaveWalk(true);
+    // En planta solo se vería la cubierta.
+    if (view === "top") this.openFacade();
     this.setViewState({ view });
     this.moved = true;
     this.flyToView(view, animate ? 750 : 0);
   }
 
   setDisplay(display: DisplayMode) {
+    if (display !== "normal") this.openFacade();
     this.setViewState({ display });
     this.applyDisplay();
     this.invalidate();
@@ -1197,15 +1496,26 @@ export class Engine {
     content.layers.walls.setWanted(structure);
     content.layers.lines.setWanted(structure);
     content.layers.glass.setWanted(structure);
-    content.batches.doorPanel.setWanted(structure);
-    content.batches.doorMetal.setWanted(structure);
-    const lowest = Math.min(...this.visibleFloors);
-    content.slots.forEach((slot, index) => {
-      if (!slot.surface) return;
-      slot.surface.mesh.visible = structure && this.visibleFloors.has(index);
-      slot.surface.shadow.visible = structure && index === lowest;
-    });
+    content.batches.joinery.setWanted(structure);
+    this.showStructure();
+    this.refreshGlass();
+    this.refreshWalls();
     this.doorsChanged = true;
+  }
+
+  /** Cómo se pintan los muros: macizos desde fuera (con el velo de los que quedan delante), macizos desde dentro o con rayos X. */
+  private refreshWalls() {
+    const walls = this.content?.layers.walls;
+    if (!walls) return;
+    const mode = this.viewState.display === "xray" ? "xray" : this.interior ? "inside" : "outside";
+    walls.setObjectWanted(0, mode === "outside");
+    walls.setObjectWanted(1, mode === "inside");
+    walls.setObjectWanted(2, mode === "outside");
+    walls.setObjectWanted(3, mode === "xray");
+  }
+
+  private refreshGlass() {
+    setGlassInside(this.materials.glass, this.interior && this.viewState.display !== "xray");
   }
 
   /** Planta que se está mirando: la única que se ve o la que tiene el centro de la cámara. */
@@ -1278,6 +1588,7 @@ export class Engine {
       if (!other.surface) continue;
       const cutsHere = cut !== null && (every ? this.visibleFloors.has(i) : i === index);
       other.surface.uniforms.uSectionY.value = cutsHere ? other.bounds.min.y + Math.min(cut, this.clearOf(other)) - 0.003 : -1e6;
+      other.surface.uniforms.uSectionH.value = cutsHere ? cut : 0;
     }
     this.writeFloorTable();
   }
@@ -1300,12 +1611,18 @@ export class Engine {
     const box = new THREE.Box3();
     const content = this.content;
     if (!content) return box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(8, 3, 8));
+    const lowest = this.lowestShown();
     for (const index of this.visibleFloors) {
+      if (index < lowest) continue;
       const slot = content.slots[index];
       const piece = slot.bounds.clone();
       piece.max.y += (slot.floor.repeat - 1) * slot.floor.heightM;
       piece.translate(new THREE.Vector3(0, this.liftGoal[index], 0));
       box.union(piece);
+    }
+    if (this.facadeWanted() && this.roofed()) {
+      const { bounds, floor } = content.slots[content.slots.length - 1];
+      box.max.y = bounds.min.y + floor.repeat * floor.heightM + ROOF_TOP_M;
     }
     if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(8, 3, 8));
     return box;
@@ -1317,10 +1634,20 @@ export class Engine {
     const home = single ? HOME.dwelling : HOME.building;
     if (view === "perspective") {
       const direction = home.direction.clone().normalize().negate();
-      return this.rig.frame(box, Math.atan2(-direction.x, -direction.z), Math.asin(-direction.y), false, home.fill, ORBIT_FOV);
+      return this.rig.frame(box, Math.atan2(-direction.x, -direction.z), Math.asin(-direction.y), false, home.fill, ORBIT_FOV, this.pavement(box));
     }
     const angles = VIEW_ANGLES[view];
     return this.rig.frame(box, angles.yaw, angles.pitch, true, 0.9);
+  }
+
+  /** Esquinas de la acera, si se ve: que tampoco se salga del encuadre. */
+  private pavement(box: THREE.Box3): THREE.Vector3[] {
+    const content = this.content;
+    if (!content || content.building.single) return [];
+    const lowest = Math.max(Math.min(...this.visibleFloors), this.lowestShown());
+    if (!onStreet(content.slots[lowest].floor)) return [];
+    const m = STREET_FRAME_M;
+    return [box.min.x - m, box.max.x + m].flatMap((x) => [box.min.z - m, box.max.z + m].map((z) => new THREE.Vector3(x, box.min.y, z)));
   }
 
   private goHome(duration: number, onDone?: () => void) {
@@ -1423,7 +1750,8 @@ export class Engine {
    * navegador los compila en paralelo (KHR_parallel_shader_compile, casi todos
    * los móviles y ordenadores con tarjeta gráfica) la página no se queda parada
    * mientras tanto; donde no, se compilan como siempre en la primera imagen.
-   * Mientras se preparan no se dibuja (el lienzo sigue con lo de antes).
+   * Mientras se preparan no se dibuja (el lienzo sigue con lo de antes). Solo se
+   * espera a los de lo que se va a ver; los demás, después (`prepareRest`).
    */
   private warmUp() {
     const renderer = this.renderer;
@@ -1434,7 +1762,10 @@ export class Engine {
     }
     this.warming = true;
     this.warmAgain = false;
+    if (this.homePending && this.rig.width > 1) this.goHome(0);
     this.rig.apply();
+    this.updateSurroundings();
+    this.fadeDoors(0);
     this.updateDetail();
     const done = () => {
       this.warming = false;
@@ -1444,8 +1775,50 @@ export class Engine {
       }
       this.requestVisible();
       this.invalidate();
+      if (this.allVisibleLoaded()) this.prepareRest();
     };
-    renderer.compileAsync(this.scene, this.rig.camera).then(done, done);
+    const seen: THREE.Object3D[] = [];
+    this.scene.traverseVisible((object) => {
+      const { geometry, material } = object as Partial<THREE.Mesh>;
+      // De un suelo, solo las caras que se ven.
+      seen.push(Array.isArray(material) ? new THREE.Mesh(geometry, material.filter((part) => part.visible)) : object);
+    });
+    const floors = this.content?.slots.flatMap(({ surface }) => (surface?.mesh.visible ? surface.prepare(renderer) : [])) ?? [];
+    Promise.all([this.compile(seen), ...floors]).then(done, done);
+  }
+
+  /** Prepara los sombreadores de unas piezas, sin sacarlas de su sitio en la escena. */
+  private compile(pieces: readonly THREE.Object3D[]): Promise<unknown> {
+    return this.renderer!.compileAsync(new PieceList(pieces), this.rig.camera, this.scene);
+  }
+
+  /**
+   * Lo que aún no se ve (el interior, los tubos de cerca, los rayos X) se prepara
+   * con el modelo ya en pantalla, de uno en uno y sin estorbar a ningún gesto:
+   * así se abre antes y tampoco hay un tirón la primera vez que se mira.
+   */
+  private prepareRest() {
+    const content = this.content;
+    if (!content) return;
+    const known = new Set<THREE.Material>();
+    const pending: THREE.Object3D[] = [];
+    this.scene.traverse((object) => {
+      const { material = [] } = object as Partial<THREE.Mesh>;
+      const fresh = [material].flat().filter((item) => !known.has(item));
+      if (fresh.length > 0) pending.push(object);
+      for (const item of fresh) known.add(item);
+    });
+    for (const { surface } of content.slots) if (surface) pending.push(...surface.pieces());
+    if (this.restTimer) window.clearTimeout(this.restTimer);
+    const step = () => {
+      this.restTimer = 0;
+      if (!this.dom || !this.renderer || this.content !== content) return;
+      const busy = this.warming || this.frame !== 0 || this.drag !== null || this.twoFinger !== null;
+      const next = busy ? undefined : pending.shift();
+      if (next) this.compile([next]).catch(() => undefined);
+      if (pending.length > 0) this.restTimer = window.setTimeout(step, busy ? 240 : 40);
+    };
+    this.restTimer = window.setTimeout(step, 240);
   }
 
   invalidate() {
@@ -1480,18 +1853,27 @@ export class Engine {
     this.keepAboveGround();
     this.updateSurroundings();
     if (this.fadeDoors(dt)) active = true;
+    if (this.fadeSymbols(dt)) active = true;
+    if (this.stepFurniture(dt)) active = true;
+    if (this.stepFacade(dt)) active = true;
     if ((this.needsRender || active) && !this.warming) {
       this.needsRender = false;
       this.adaptResolution(now, active || this.drag !== null || this.twoFinger !== null || this.keys.size > 0);
       this.rig.apply();
       this.updateDetail();
-      renderer.render(this.scene, this.rig.camera);
+      this.draw(renderer);
+      this.drawMeasures();
       this.layoutLabels();
       this.updateHud();
     }
     if (active && !this.frame) this.frame = requestAnimationFrame(this.tick);
     if (!active) this.lastTime = 0;
   };
+
+  private draw(renderer: THREE.WebGLRenderer) {
+    for (const { surface } of this.content?.slots ?? []) surface?.refresh(renderer);
+    renderer.render(this.scene, this.rig.camera);
+  }
 
   /**
    * En móviles se empieza el movimiento con menos píxeles para que el dedo
@@ -1517,7 +1899,7 @@ export class Engine {
     if (!this.lowRes) return;
     // Conserva al menos un píxel por píxel CSS para las líneas finas.
     // Si hay varios fotogramas lentos, baja un escalón más hasta soltar.
-    const scale = this.slowFrames >= 4 ? 0.6 : 0.75;
+    const scale = this.slowFrames >= SLOW_FRAMES_MANY ? 0.6 : 0.75;
     // En el lienzo pequeño de portada conservamos el muestreo de las líneas
     // finas. El visor grande mantiene su presupuesto de píxeles habitual.
     const compact = mobile && this.props?.preview && this.rig.width * this.rig.height <= 160_000;
@@ -1563,7 +1945,8 @@ export class Engine {
     if (!content) return;
     // En móviles, el detalle sigue la resolución del movimiento y se
     // recupera al volver a la imagen nítida. En escritorio se conserva.
-    const ratio = this.quality?.name === "normal" ? this.pixelRatio : (this.renderer?.getPixelRatio() ?? this.pixelRatio);
+    const drawn = this.renderer?.getPixelRatio() ?? this.pixelRatio;
+    const ratio = this.quality?.name === "normal" ? Math.max(this.pixelRatio, drawn) : drawn;
     const heightPx = Math.max(1, this.rig.height) * ratio;
     const tan = Math.tan(THREE.MathUtils.degToRad(this.rig.fov) / 2);
     const inside = this.viewMode === "walk" || this.interior;
@@ -1606,9 +1989,15 @@ export class Engine {
     if (parts !== this.mechanismParts) {
       this.mechanismParts = parts;
       content.batches.litCylinder.setWanted(parts);
+      content.batches.socketFace.setWanted(parts);
       content.batches.unlitBox.setWanted(parts);
-      content.batches.unlitSphere.setWanted(parts);
+      content.batches.lampDome.setWanted(parts);
     }
+    // Cantos matados y reflejos: solo donde llegan a verse.
+    const seen = (sizeM: number, px: number) => !movingBlock && reaches(sizeM / 2, px);
+    for (const batch of Object.values(content.batches)) batch.setDetail(seen(batch.maxBevel, BEVEL_SEEN_PX));
+    content.furniture.setDetail(seen);
+    for (const { surface } of content.slots) surface?.setDetail(seen);
     if (this.dom) this.setData(this.dom.root, "detalle", `${near ? "cerca" : "lejos"}${wires ? "+conductores" : ""}${parts ? "" : "+sin-piezas"}`);
   }
 
@@ -1671,9 +2060,41 @@ export class Engine {
       this.interior = inside;
       this.shared.uInterior.value = inside ? 1 : 0;
       this.applyLighting();
+      this.settleBake(inside);
+      this.refreshGlass();
+      this.refreshWalls();
       dom.root.dataset.interior = String(inside);
     }
     this.rig.walkNear = this.viewMode === "walk";
+    this.showSurfaceParts(content);
+  }
+
+  /** De cada planta, solo las caras que se pueden ver: desde arriba, el suelo y los remates de los muros; desde abajo, el techo. */
+  private showSurfaceParts(content: Content) {
+    const { ortho, position } = this.rig;
+    const above = (height: number) => ortho || position.y > height;
+    content.slots.forEach(({ base, surface }, index) => {
+      if (!base || !surface) return;
+      const bottom = base.elevation + this.lifts[index];
+      const top = bottom + base.ceilingM;
+      surface.showParts(above(bottom), !above(top), this.viewState.display !== "xray" && above(Math.min(top, this.cutWorldAt(index))));
+    });
+  }
+
+  /** Al entrar o salir de la casa, la luz de cada sitio pasa a notarse más o menos, sin saltos. */
+  private settleBake(inside: boolean) {
+    const from = this.shared.uBake.value;
+    const goal = inside ? BAKE_INSIDE : BAKE_OUTSIDE;
+    let elapsed = 0;
+    this.animations.add((dt) => {
+      if (this.interior !== inside) return false;
+      elapsed += dt * 1000;
+      const t = this.reducedMotion ? 1 : Math.min(1, elapsed / BAKE_MS);
+      this.shared.uBake.value = from + (goal - from) * t;
+      this.needsRender = true;
+      return t < 1;
+    });
+    this.invalidate();
   }
 
   private planX(floor: BuildingFloor, worldX: number): number {
@@ -1685,6 +2106,42 @@ export class Engine {
   }
 
   // ----- Rótulos y marcadores -----
+
+  /** Desde dónde se mira ese punto (en las vistas sin perspectiva, desde muy lejos). */
+  private eyeOn(point: THREE.Vector3): THREE.Vector3 {
+    return this.rig.ortho ? point.clone().addScaledVector(this.rig.forward(), -1000) : this.rig.position;
+  }
+
+  /** Si lo tapan los paños de la fachada, de su planta o de otra que quede delante. */
+  private behindFacade(point: THREE.Vector3): boolean {
+    const content = this.content;
+    if (!content?.shell.raised) return false;
+    const eye = this.eyeOn(point);
+    for (const index of this.visibleFloors) {
+      const front = content.shell.facesOf(index);
+      const base = content.slots[index].bounds.min.y + this.lifts[index];
+      if (front && hiddenByWalls(front, base, this.cutWorldAt(index), false, eye.x, eye.y, eye.z, point.x, point.y, point.z)) return true;
+    }
+    return false;
+  }
+
+  /** Si un forjado o la fachada tapan lo que señala un rótulo: puesto encima parecería de otra planta. */
+  private outOfSight(content: Content, { x, y, z, floorIndex }: LabelSpec): boolean {
+    if (this.viewState.display === "install") return false;
+    const height = y + this.lifts[floorIndex];
+    const point = new THREE.Vector3(x, height, z);
+    if (this.behindFacade(point)) return true;
+    const eye = this.eyeOn(point);
+    for (const index of this.visibleFloors) {
+      // Dónde cruza ese forjado lo que se mira, también desde abajo.
+      const { bounds } = content.slots[index];
+      const share = (bounds.min.y + this.lifts[index] - height) / (eye.y - height);
+      if (!(share > 0 && share < 1)) continue;
+      const [atX, atZ] = [x + (eye.x - x) * share, z + (eye.z - z) * share];
+      if (atX > bounds.min.x && atX < bounds.max.x && atZ > bounds.min.z && atZ < bounds.max.z) return true;
+    }
+    return false;
+  }
 
   private layoutLabels() {
     const content = this.content;
@@ -1702,6 +2159,14 @@ export class Engine {
     const topView = this.viewState.view === "top";
     // Apiladas y vistas desde arriba (o cortadas), solo se ve por dentro la de más arriba.
     const onlyFloor = !this.cutsEveryFloor() && !oneFloor && (topView || this.viewState.cut !== null) ? this.cutFloorIndex() : -1;
+    const chosen = (spec: LabelSpec) => spec.kind === "unit" && props.selectedUnit !== null && spec.id.endsWith(`:${props.selectedUnit}`);
+    // Una unidad en varias plantas (las zonas comunes están en todas) lleva un solo rótulo: donde sea más grande, de lo que se ve.
+    const largest = new Map<string, LabelSpec>();
+    for (const spec of content.labels) {
+      if (!spec.shared || oneFloor || !this.visibleFloors.has(spec.floorIndex) || (onlyFloor >= 0 && spec.floorIndex !== onlyFloor)) continue;
+      const best = largest.get(spec.shared.unit)?.shared;
+      if ((!best || spec.shared.areaM2 > best.areaM2) && !this.outOfSight(content, spec)) largest.set(spec.shared.unit, spec);
+    }
     this.labels.layout(
       {
         width: this.rig.width,
@@ -1712,7 +2177,7 @@ export class Engine {
         },
       },
       (spec) => {
-        if (!this.visibleFloors.has(spec.floorIndex)) return false;
+        if (!this.visibleFloors.has(spec.floorIndex) || spec.floorIndex < this.groundFloor || (this.sealed && spec.kind !== "floor")) return false;
         if (spec.y + this.lifts[spec.floorIndex] > this.cutWorldAt(spec.floorIndex) + 0.1) return false;
         // Desde arriba, los rótulos de las plantas caerían uno encima de otro.
         if (spec.kind === "floor") return !single && !oneFloor && !topView;
@@ -1720,9 +2185,10 @@ export class Engine {
         if (onlyFloor >= 0 && spec.floorIndex !== onlyFloor) return false;
         if (spec.kind === "room") return single || oneFloor;
         if (spec.kind === "enclosure") return props.model === "telecom";
-        return true;
+        if (chosen(spec) || oneFloor) return true;
+        return spec.shared ? largest.get(spec.shared.unit) === spec : !this.outOfSight(content, spec);
       },
-      (spec) => (spec.kind === "unit" && props.selectedUnit !== null && spec.id.endsWith(`:${props.selectedUnit}`) ? 200 : 0),
+      (spec) => (chosen(spec) ? 200 : 0),
     );
     // Aro del mecanismo elegido.
     const selection = props.selection;
@@ -1770,6 +2236,7 @@ export class Engine {
       // Si el cubo es otro (se ha vuelto a montar), se escribe aunque el giro sea el mismo.
       if (this.changed("cube", transform) || cube.style.transform === "") cube.style.transform = transform;
     }
+    this.moveHere();
     const bar = dom.scaleBar;
     const text = dom.scaleText;
     if (bar && text) {
@@ -1779,13 +2246,10 @@ export class Engine {
       if (walking) {
         label = `Zoom ×${formatNumber(Math.tan(THREE.MathUtils.degToRad(WALK_FOV) / 2) / Math.tan(THREE.MathUtils.degToRad(rig.fov) / 2), 1)}`;
       } else {
-        const scale = rig.metersPerPixel(rig.distance);
-        const limit = scale * 120;
-        const power = Math.pow(10, Math.floor(Math.log10(limit)));
-        const nice = [5, 2, 1].map((digit) => digit * power).find((value) => value <= limit) ?? power;
-        const width = `${Math.round(nice / scale)}px`;
+        const scale = this.scaleBar();
+        const width = `${scale.widthPx}px`;
         if (this.changed("bar-width", width)) bar.style.width = width;
-        label = lengthLabel(nice);
+        label = scale.text;
       }
       if (text.textContent !== label) text.textContent = label;
     }
@@ -1793,15 +2257,23 @@ export class Engine {
     if (where) {
       let name = "";
       if (this.viewMode === "walk" && this.content) {
-        const slot = this.content.slots[this.walkFloor];
-        const id = roomIdAt(slot.floor.analysis.floor, this.planX(slot.floor, rig.position.x), this.planY(slot.floor, rig.position.z));
-        const room = id > 0 ? slot.floor.analysis.rooms.find((item) => item.id === id) : undefined;
+        const room = this.roomHere();
+        // En el paso de una puerta sigue marcada la estancia de la que se sale.
+        if (room) this.setViewState({ walkRoom: room.id });
         name = room ? `${room.name} · ${formatNumber(room.areaM2, 1)} m²` : "";
         this.setData(root, "room", room ? room.name : "");
       }
       if (where.textContent !== name) where.textContent = name;
       if (this.changed("place-display", name ? "" : "none")) where.style.display = name ? "" : "none";
     }
+  }
+
+  /** Estancia en la que se está al recorrer por dentro. */
+  private roomHere() {
+    const slot = this.content?.slots[this.walkFloor];
+    if (!slot) return undefined;
+    const id = roomIdAt(slot.floor.analysis.floor, this.planX(slot.floor, this.rig.position.x), this.planY(slot.floor, this.rig.position.z));
+    return id > 0 ? slot.floor.analysis.rooms.find((item) => item.id === id) : undefined;
   }
 
   // ----- Datos para apuntar -----
@@ -1832,11 +2304,12 @@ export class Engine {
   private pickAt(x: number, y: number, tolerancePx: number): Pick | null {
     const content = this.content;
     const props = this.props;
-    if (!content || !props) return null;
+    if (!content || !props || this.sealed) return null;
     const ray = this.rig.ray(x, y);
     let best: (Pick & { gap: number }) | null = null;
     const consider = (candidate: Pick & { gap: number }) => {
-      if (!best || candidate.gap < best.gap - 0.5 || (Math.abs(candidate.gap - best.gap) <= 0.5 && candidate.depth < best.depth)) best = candidate;
+      const better = !best || candidate.gap < best.gap - 0.5 || (Math.abs(candidate.gap - best.gap) <= 0.5 && candidate.depth < best.depth);
+      if (better && !this.behindFacade(candidate.at)) best = candidate;
     };
     const scratch = new THREE.Vector3();
     const position = new THREE.Vector3();
@@ -1896,65 +2369,89 @@ export class Engine {
     return best;
   }
 
-  /** Lo que hay bajo el cursor: tubo, mecanismo, muro o suelo. */
-  private surfaceAt(x: number, y: number): SurfaceHit | null {
+  /** Lo primero que encuentra un rayo: muro, suelo o, si se pide, techo. */
+  private solidHit(ray: THREE.Ray, withCeiling = false): SolidHit | null {
     const content = this.content;
-    if (!content) return null;
-    const pick = this.pickAt(x, y, HOVER_TOLERANCE_PX);
-    const ray = this.rig.ray(x, y);
-    const structure = this.viewState.display !== "install";
+    if (!content || this.viewState.display === "install") return null;
     const xray = this.viewState.display === "xray";
-    let hit: { at: THREE.Vector3; depth: number; floorIndex: number; onFloor: boolean } | null = null;
+    // Con la fachada puesta, los muros de fuera también son macizos vistos desde la calle.
+    const closed = content.shell.shown;
+    let hit: SolidHit | null = null;
     const point = new THREE.Vector3();
     for (const index of this.visibleFloors) {
       const slot = content.slots[index];
+      const map = slot.floor.analysis.floor;
       const base = slot.bounds.min.y + this.lifts[index];
       const cutY = this.cutWorldAt(index);
-      // Suelo de la planta.
-      if (structure && Math.abs(ray.direction.y) > 1e-6) {
-        const t = (base - ray.origin.y) / ray.direction.y;
-        if (t > 0 && (!hit || t < hit.depth)) {
-          point.copy(ray.origin).addScaledVector(ray.direction, t);
-          const cell = cellIndexAt(slot.floor.analysis.floor, this.planX(slot.floor, point.x), this.planY(slot.floor, point.z));
-          if (cell >= 0 && slot.floor.analysis.floor.inside[cell] === 1 && point.y <= cutY) hit = { at: point.clone(), depth: t, floorIndex: index, onFloor: true };
-        }
-      }
+      // Suelo de la planta y, mirando hacia arriba desde dentro, su techo.
+      const level = (height: number, onFloor: boolean) => {
+        const t = (height - ray.origin.y) / ray.direction.y;
+        if (t <= 0 || (hit && t >= hit.depth)) return;
+        point.copy(ray.origin).addScaledVector(ray.direction, t);
+        const cell = cellIndexAt(map, this.planX(slot.floor, point.x), this.planY(slot.floor, point.z));
+        if (cell >= 0 && map.inside[cell] === 1 && point.y <= cutY) hit = { at: point.clone(), depth: t, floorIndex: index, onFloor, normal: null };
+      };
       // Muros: solo las caras macizas (desde fuera, la cara que da a su estancia).
-      const faces = slot.base?.faces;
-      if (!faces || !structure || xray) continue;
-      for (let i = 0; i < faces.length; i += 9) {
-        const kind = faces[i + 6];
-        const nx = faces[i + 7];
-        const nz = faces[i + 8];
-        if (!this.interior && kind > 1.5) continue;
-        if (!this.interior && kind < 0.5 && ray.direction.x * nx + ray.direction.z * nz > 0) continue;
-        const ax = faces[i];
-        const az = faces[i + 1];
-        const sx = faces[i + 2] - ax;
-        const sz = faces[i + 3] - az;
-        const denominator = ray.direction.x * sz - ray.direction.z * sx;
-        if (Math.abs(denominator) < 1e-12) continue;
-        const t = ((ax - ray.origin.x) * sz - (az - ray.origin.z) * sx) / denominator;
-        const u = ((ax - ray.origin.x) * ray.direction.z - (az - ray.origin.z) * ray.direction.x) / denominator;
-        if (t <= 0 || u < 0 || u > 1 || (hit && t >= hit.depth)) continue;
-        const h = ray.origin.y + ray.direction.y * t;
-        if (h < base + faces[i + 4] || h > base + faces[i + 5] || h > cutY) continue;
-        hit = { at: ray.origin.clone().addScaledVector(ray.direction, t), depth: t, floorIndex: index, onFloor: false };
+      const walls = (faces: Float32Array, tall: number | null) => {
+        for (let i = 0; i < faces.length; i += 9) {
+          const kind = faces[i + 6];
+          const nx = faces[i + 7];
+          const nz = faces[i + 8];
+          if (!this.interior && !closed && kind > 1.5) continue;
+          if (!this.interior && kind < 0.5 && ray.direction.x * nx + ray.direction.z * nz > 0) continue;
+          const ax = faces[i];
+          const az = faces[i + 1];
+          const sx = faces[i + 2] - ax;
+          const sz = faces[i + 3] - az;
+          const denominator = ray.direction.x * sz - ray.direction.z * sx;
+          if (Math.abs(denominator) < 1e-12) continue;
+          const t = ((ax - ray.origin.x) * sz - (az - ray.origin.z) * sx) / denominator;
+          const u = ((ax - ray.origin.x) * ray.direction.z - (az - ray.origin.z) * ray.direction.x) / denominator;
+          if (t <= 0 || u < 0 || u > 1 || (hit && t >= hit.depth)) continue;
+          const h = ray.origin.y + ray.direction.y * t;
+          if (h < base + faces[i + 4] || h > base + (tall ?? faces[i + 5]) || h > cutY) continue;
+          hit = { at: ray.origin.clone().addScaledVector(ray.direction, t), depth: t, floorIndex: index, onFloor: false, normal: { x: nx, z: nz } };
+        }
+      };
+      const sloped = Math.abs(ray.direction.y) > 1e-6;
+      // Los paños de la fachada tapan con sus ventanas y todo. Con el edificio cerrado no hay más que ellos y las cubiertas.
+      const front = content.shell.facesOf(index);
+      const storeys = slot.floor.repeat * slot.floor.heightM;
+      if (front) walls(front, this.sealed ? storeys : null);
+      if (this.sealed) {
+        if (sloped) level(base + storeys, false);
+        continue;
       }
+      if (sloped) {
+        level(base, true);
+        if (withCeiling && ray.direction.y > 0) level(base + this.clearOf(slot), false);
+      }
+      if (slot.base?.faces && !xray) walls(slot.base.faces, null);
     }
-    if (pick && (!hit || pick.depth <= hit.depth + 0.05)) return { at: pick.at, depth: pick.depth, floorIndex: pick.floorIndex, onFloor: false, pick };
-    if (hit) return { ...hit, pick: null };
-    return null;
+    return hit;
   }
 
+  /** Lo que hay bajo el cursor: tubo, mecanismo, muro o suelo. */
+  private surfaceAt(x: number, y: number): SurfaceHit | null {
+    if (!this.content) return null;
+    const pick = this.pickAt(x, y, HOVER_TOLERANCE_PX);
+    const hit = this.solidHit(this.rig.ray(x, y));
+    if (pick && (!hit || pick.depth <= hit.depth + 0.05)) return { at: pick.at, depth: pick.depth, floorIndex: pick.floorIndex, onFloor: false, normal: null, pick };
+    return hit ? { ...hit, pick: null } : null;
+  }
+
+  /** Vivienda, local o zona común de lo tocado: la de ese suelo o, en la fachada, la que hay detrás. */
   private unitAt(hit: SurfaceHit): string | null {
     const content = this.content;
-    if (!content || !hit.onFloor) return null;
-    const slot = content.slots[hit.floorIndex];
-    const map = slot.floor.analysis.floor;
-    const cell = cellIndexAt(map, this.planX(slot.floor, hit.at.x), this.planY(slot.floor, hit.at.z));
-    const room = cell >= 0 ? map.roomIds[cell] : 0;
-    return room > 0 ? (slot.floor.roomUnits[room] ?? null) : null;
+    if (!content || (!hit.onFloor && !(this.sealed && hit.normal))) return null;
+    const { floor } = content.slots[hit.floorIndex];
+    for (const depth of hit.onFloor || !hit.normal ? [0] : BEHIND_FACADE_M) {
+      const [x, z] = [hit.at.x - (hit.normal?.x ?? 0) * depth, hit.at.z - (hit.normal?.z ?? 0) * depth];
+      const cell = cellIndexAt(floor.analysis.floor, this.planX(floor, x), this.planY(floor, z));
+      const unit = cell >= 0 ? floor.roomUnits[floor.analysis.floor.roomIds[cell]] : undefined;
+      if (unit) return unit;
+    }
+    return null;
   }
 
   private describe(pick: Pick): [string, string] {
@@ -1969,14 +2466,7 @@ export class Engine {
       const circuit = content.building.circuits.find((item) => item.id === pick.circuitId) ?? slot.floor.analysis.circuits.find((item) => item.id === pick.circuitId);
       if (circuit) return [`${circuit.id} · ${circuit.name}`, `Tubo de ${circuit.conduitMm} mm · ${circuit.conductors} × ${formatNumber(circuit.sectionMm2, circuit.sectionMm2 % 1 === 0 ? 0 : 1)} mm²`];
     }
-    const names: Record<string, [string, string]> = {
-      "link:individual": ["Derivación individual", "Del contador al cuadro de cada unidad"],
-      "link:shaft": ["Canaladura de las derivaciones", "Sube entre plantas"],
-      "link:general": ["Línea general de alimentación", "De la caja general a los contadores"],
-      "tel:secondary": ["Canalización secundaria", "Del registro secundario al PAU"],
-      "tel:principal": ["Canalización principal", "Une los recintos de telecomunicaciones"],
-    };
-    if (names[key]) return names[key];
+    if (CHANNEL_NAMES[key]) return CHANNEL_NAMES[key];
     if (key.startsWith("tel:")) {
       const cable = key.slice(4) as keyof typeof TELECOM_CABLE_NAMES;
       return [TELECOM_CABLE_NAMES[cable] ?? "Red interior", "Red interior de la unidad"];
@@ -1990,24 +2480,228 @@ export class Engine {
     const before = this.hover;
     const same = before?.kind === pick?.kind && before?.channel === pick?.channel && before?.pointId === pick?.pointId;
     this.hover = pick;
-    if (this.renderer) this.renderer.domElement.style.cursor = pick ? "pointer" : "";
+    if (this.renderer) this.renderer.domElement.style.cursor = this.measuring ? "crosshair" : pick ? "pointer" : "";
     dom.root.dataset.hover = pick ? (pick.kind === "circuit" ? (pick.circuitId ?? this.content?.channels[pick.channel]?.key ?? "") : `punto-${pick.pointId}`) : "";
-    const tip = dom.tip;
-    if (tip) {
-      if (!pick) tip.style.display = "none";
-      else {
-        if (!same || tip.style.display === "none") {
-          const [title, detail] = this.describe(pick);
-          (tip.firstElementChild as HTMLElement).textContent = title;
-          (tip.lastElementChild as HTMLElement).textContent = detail;
-        }
-        tip.style.display = "";
-        const px = Math.min(this.rig.width - tip.offsetWidth - 8, Math.max(8, x + 14));
-        const py = Math.min(this.rig.height - tip.offsetHeight - 8, Math.max(8, y + 16));
-        tip.style.transform = `translate(${Math.round(px)}px, ${Math.round(py)}px)`;
+    this.showTip(pick ? this.describe(pick) : null, x, y);
+    if (!same) this.refreshChannels();
+  }
+
+  /** Ficha breve junto al cursor (`null`: quitarla). */
+  private showTip(lines: [string, string] | null, x: number, y: number) {
+    const tip = this.dom?.tip;
+    if (!tip) return;
+    if (!lines) {
+      tip.style.display = "none";
+      return;
+    }
+    [tip.firstElementChild, tip.lastElementChild].forEach((line, i) => {
+      if (line && line.textContent !== lines[i]) line.textContent = lines[i];
+    });
+    tip.style.display = "";
+    const px = Math.min(this.rig.width - tip.offsetWidth - 8, Math.max(8, x + 14));
+    const py = Math.min(this.rig.height - tip.offsetHeight - 8, Math.max(8, y + 16));
+    tip.style.transform = `translate(${Math.round(px)}px, ${Math.round(py)}px)`;
+  }
+
+  // ----- Medir -----
+
+  /** Si los toques ponen cotas (en la portada, nunca). */
+  private get measuring(): boolean {
+    return this.viewState.measuring && !this.props?.preview;
+  }
+
+  setMeasuring(measuring: boolean) {
+    if (measuring === this.viewState.measuring) return;
+    this.setHover(null);
+    if (measuring) this.openFacade();
+    this.setViewState({ measuring });
+    if (this.renderer) this.renderer.domElement.style.cursor = this.measuring ? "crosshair" : "";
+    if (measuring && this.props?.selection) this.events?.onSelect(null);
+    this.forgetMeasures();
+  }
+
+  /** Quita el punto que se acaba de poner o, si no hay, la última cota. */
+  undoMeasure() {
+    if (this.pendingMeasure) this.pendingMeasure = null;
+    else this.measures.pop();
+    this.tellMeasure();
+  }
+
+  private forgetMeasures() {
+    this.measures = [];
+    this.pendingMeasure = null;
+    this.tellMeasure();
+  }
+
+  /** Cuenta en la ficha (y en los atributos que leen las pruebas) cómo van las cotas. */
+  private tellMeasure() {
+    this.previewMeasure = null;
+    const pending = this.pendingMeasure;
+    const last = this.measures[this.measures.length - 1];
+    this.setViewState({
+      measure:
+        !pending && !last
+          ? NO_MEASURE
+          : {
+              pending: pending && { name: pending.name, heightM: this.heightOf(pending) },
+              last: last ? { from: last.a.name, to: last.b.name, ...measureOf(last) } : null,
+              count: this.measures.length,
+            },
+    });
+    const root = this.dom?.root;
+    if (root) {
+      this.setData(root, "measuring", !this.measuring ? "" : pending ? "second" : "first");
+      this.setData(root, "measures", this.measures.map((measure) => Object.values(measureOf(measure)).map((value) => value.toFixed(4)).join("/")).join(" "));
+    }
+    this.invalidate();
+  }
+
+  /** Altura de un punto sobre el suelo de su planta. */
+  private heightOf(point: MeasurePoint): number {
+    return Math.max(0, point.y - (this.content?.slots[point.floorIndex]?.bounds.min.y ?? 0));
+  }
+
+  /** A qué se pega un toque para medir. */
+  private snapAtCursor(x: number, y: number, touch: boolean): MeasurePoint | null {
+    const content = this.content;
+    const props = this.props;
+    if (!content || !props) return null;
+    const { display, view } = this.viewState;
+    const ray = this.rig.ray(x, y);
+    const solid = this.solidHit(ray, this.interior);
+    let hit: SurfacePoint | null = null;
+    if (solid) {
+      const [kind, name] = solid.normal ? (["wall", "Pared"] as const) : solid.onFloor ? (["floor", "Suelo"] as const) : (["ceiling", "Techo"] as const);
+      hit = { x: solid.at.x, y: solid.at.y - this.lifts[solid.floorIndex], z: solid.at.z, kind, name, floorIndex: solid.floorIndex, normal: solid.normal };
+    } else if (display === "install") {
+      // Sin paredes ni suelo se mide entre mecanismos y tubos.
+      const tube = this.pickAt(x, y, touch ? TOUCH_TOLERANCE_PX : HOVER_TOLERANCE_PX);
+      if (tube?.kind === "circuit") hit = { x: tube.at.x, y: tube.at.y - this.lifts[tube.floorIndex], z: tube.at.z, kind: "tube", name: tube.circuitId ? `Tubo de ${tube.circuitId}` : "Tubo", floorIndex: tube.floorIndex, normal: null };
+    }
+    const floors = [];
+    const mechanisms: NamedPoint[] = [];
+    const eye = new THREE.Vector3();
+    for (const index of this.visibleFloors) {
+      const slot = content.slots[index];
+      const base = slot.bounds.min.y;
+      const lift = this.lifts[index];
+      const cutY = this.cutWorldAt(index);
+      if (slot.base && display !== "install") {
+        slot.corners ??= cornersOf(slot.base.faces);
+        floors.push({ floorIndex: index, base, lift, cut: cutY - base - lift, ceiling: this.clearOf(slot), faces: slot.base.faces, corners: slot.corners });
+      }
+      for (const point of slot.installs[props.model]?.points ?? []) {
+        if (this.channelHidden(point.channel) || this.symbolHidden(point.symbol) || point.y + lift > cutY) continue;
+        // El sitio de la pared en el que va, no el de su tapa.
+        const at = { x: point.x - point.fx * POINT_OUT_M, y: point.y, z: point.z - point.fz * POINT_OUT_M };
+        const depth = eye.set(at.x, at.y + lift, at.z).distanceTo(ray.origin);
+        const radiusPx = Math.max(7, (point.kind === "panel" ? 0.2 : 0.05) / this.rig.metersPerPixel(depth));
+        mechanisms.push({ ...at, name: POINT_KIND_NAMES[point.kind as keyof typeof POINT_KIND_NAMES] ?? "Mecanismo", floorIndex: index, radiusPx });
       }
     }
-    if (!same) this.refreshChannels();
+    const found = snapAt(
+      {
+        origin: ray.origin,
+        direction: ray.direction,
+        project: (point, floorIndex) => this.projectOn(point, floorIndex),
+        visible: (point, floorIndex) => display !== "normal" || !this.hidden(point, floorIndex),
+      },
+      { x, y },
+      touch ? TOUCH_REACH : MOUSE_REACH,
+      hit,
+      floors,
+      mechanisms,
+      this.pendingMeasure,
+    );
+    if (!found || !this.rig.ortho || !isFlatView(view)) return found;
+    if (view !== "top") return flatten(found, this.pendingMeasure, { depth: this.rig.forward() });
+    // En planta, un canto de muro es la pared.
+    const name = found.name.replace(/^(Encuentro con el (suelo|techo)|Canto)/, "Pared");
+    return { ...flatten(found, this.pendingMeasure, { plan: content.slots[found.floorIndex].bounds.min.y }), name };
+  }
+
+  /** Punto de una planta en píxeles de la vista. */
+  private projectOn(point: Vec3, floorIndex: number): { x: number; y: number } | null {
+    return this.rig.project(new THREE.Vector3(point.x, point.y + this.lifts[floorIndex], point.z));
+  }
+
+  /** Tramo entre dos puntos en píxeles, sin lo que queda detrás de la cámara. */
+  private projectSegment(a: Vec3, b: Vec3, floorA: number, floorB: number): [{ x: number; y: number }, { x: number; y: number }] | null {
+    const camera = this.rig.camera;
+    const [p, q] = ([[a, floorA], [b, floorB]] as const).map(([point, floorIndex]) => new THREE.Vector3(point.x, point.y + this.lifts[floorIndex], point.z).applyMatrix4(camera.matrixWorldInverse));
+    const near = -camera.near - 0.001;
+    if (p.z > near && q.z > near) return null;
+    if (p.z > near) p.lerp(q, (p.z - near) / (p.z - q.z));
+    else if (q.z > near) q.lerp(p, (q.z - near) / (q.z - p.z));
+    const pixel = (point: THREE.Vector3) => {
+      point.applyMatrix4(camera.projectionMatrix);
+      return { x: ((point.x + 1) / 2) * this.rig.width, y: ((1 - point.y) / 2) * this.rig.height };
+    };
+    return [pixel(p), pixel(q)];
+  }
+
+  /** `true` si una pared, el suelo o el techo tapan ese punto. */
+  private hidden(point: Vec3, floorIndex: number): boolean {
+    const screen = this.projectOn(point, floorIndex);
+    if (!screen) return true;
+    const ray = this.rig.ray(screen.x, screen.y);
+    const depth = new THREE.Vector3(point.x, point.y + this.lifts[floorIndex], point.z).sub(ray.origin).dot(ray.direction);
+    const hit = this.solidHit(ray, this.interior);
+    return hit !== null && hit.depth < depth - HIDDEN_BY_M;
+  }
+
+  /** Con el ratón se ve dónde caería el punto antes de ponerlo. */
+  private previewAt(x: number, y: number) {
+    // Recién puesto un punto, la ficha del cursor no lo tapa hasta que el ratón se aparta.
+    if (this.justMeasured && Math.hypot(x - this.justMeasured.x, y - this.justMeasured.y) < REST_PX) return;
+    this.justMeasured = null;
+    const point = this.snapAtCursor(x, y, false);
+    this.previewMeasure = point;
+    const pending = this.pendingMeasure;
+    let lines: [string, string] | null = null;
+    if (point && pending) lines = [metersText(measureOf({ a: pending, b: point }).straight), point.name];
+    else if (point) {
+      const height = this.heightOf(point);
+      lines = [point.name, height >= MIN_MEASURE_M ? `A ${metersText(height)} del suelo` : ""];
+    }
+    this.showTip(lines, x, y);
+    this.invalidate();
+  }
+
+  private measureTap(x: number, y: number, touch: boolean) {
+    const point = this.snapAtCursor(x, y, touch);
+    if (!point) return;
+    if (!this.pendingMeasure) this.pendingMeasure = point;
+    else {
+      const measure = { a: this.pendingMeasure, b: point };
+      if (measureOf(measure).straight < MIN_MEASURE_M) return;
+      this.measures.push(measure);
+      if (this.measures.length > MAX_MEASURES) this.measures.shift();
+      this.pendingMeasure = null;
+    }
+    this.justMeasured = touch ? null : { x, y };
+    this.showTip(null, 0, 0);
+    this.tellMeasure();
+  }
+
+  /** Pinta las cotas encima del modelo (y aparta de ellas los rótulos). */
+  private drawMeasures(): MeasureDrawing {
+    const shown = (point: MeasurePoint | null) => (point && this.visibleFloors.has(point.floorIndex) ? point : null);
+    const drawing = layoutMeasures(
+      {
+        width: this.rig.width,
+        height: this.rig.height,
+        point: (point, floorIndex) => this.projectOn(point, floorIndex),
+        segment: (a, b, floorA, floorB) => this.projectSegment(a, b, floorA, floorB),
+      },
+      this.measuring ? { measures: this.measures.filter(({ a, b }) => shown(a) && shown(b)), pending: shown(this.pendingMeasure), preview: shown(this.previewMeasure) } : { measures: [], pending: null, preview: null },
+    );
+    this.measureLayer.draw(drawing);
+    this.labels.reserved = [
+      ...drawing.labels.map(({ x, y, width, height }) => ({ left: x - width / 2, top: y - height / 2, right: x + width / 2, bottom: y + height / 2 })),
+      ...drawing.marks.filter((mark) => !mark.ghost).map(({ x, y }) => ({ left: x - MARK_PX.set, top: y - MARK_PX.set, right: x + MARK_PX.set, bottom: y + MARK_PX.set })),
+    ];
+    return drawing;
   }
 
   private toSelection(pick: Pick): ModelSelection | null {
@@ -2050,27 +2744,55 @@ export class Engine {
       if (door.opacity === wanted && !this.doorsChanged) continue;
       const next = door.opacity + (wanted - door.opacity) * (this.reducedMotion ? 1 : Math.min(1, dt * 9));
       door.opacity = Math.abs(next - wanted) < 0.01 ? wanted : next;
-      content.batches.doorPanel.setOpacity(door.panel, door.opacity);
-      for (const metal of door.metals) content.batches.doorMetal.setOpacity(metal, door.opacity);
+      for (const piece of door.pieces) content.batches.joinery.setOpacity(piece, door.opacity);
       if (door.opacity !== wanted) changing = true;
     }
     // La pasada translúcida de las puertas solo se pinta si hay alguna aclarada.
     const anyGhost = this.viewState.display === "xray" || content.doors.some((door) => door.opacity <= 0.98);
     const structure = this.viewState.display !== "install";
-    for (const batch of [content.batches.doorPanel, content.batches.doorMetal]) {
-      batch.meshes[0].visible = structure && batch.count > 0 && this.viewState.display !== "xray";
-      batch.meshes[1].visible = structure && batch.count > 0 && anyGhost;
-    }
+    const { joinery } = content.batches;
+    joinery.setWanted(structure);
+    joinery.setPassWanted(0, this.viewState.display !== "xray");
+    joinery.setPassWanted(1, anyGhost);
     this.doorsChanged = false;
     return changing;
   }
 
-  // ----- Recorrido interior -----
-
-  private canStand(x: number, z: number): boolean {
+  /** Los símbolos que tapa una pared se apagan enteros. */
+  private fadeSymbols(dt: number): boolean {
     const content = this.content;
     if (!content) return false;
-    const slot = content.slots[this.walkFloor];
+    const rig = this.rig;
+    const walls = this.viewState.display === "normal";
+    const key = [rig.position.x, rig.position.y, rig.position.z, rig.yaw, rig.pitch, rig.ortho, this.interior, walls, content.shell.raised, this.viewState.cut, ...this.visibleFloors, ...content.slots.map((slot, index) => `${this.lifts[index]}${slot.base ? "b" : ""}`)].join();
+    const moved = key !== this.sightKey;
+    this.sightKey = key;
+    // Con una sola planta a la vista no hay forjado que tape: el símbolo puede adelantarse más y no lo muerde ningún canto.
+    this.materials.dots.paint.uniforms.uLift.value = this.visibleFloors.size > 1 ? SYMBOL_LIFT_M.building : SYMBOL_LIFT_M.floor;
+    return content.symbols.update(
+      {
+        eye: rig.position,
+        forward: rig.forward(),
+        ortho: rig.ortho,
+        interior: this.interior,
+        floors: content.slots.map((slot, index) => {
+          // Con la fachada puesta, una planta con otra encima no se ve por ningún lado.
+          const front = content.shell.facesOf(index);
+          return { faces: walls && slot.base && this.visibleFloors.has(index) ? slot.base.faces : null, base: slot.bounds.min.y + this.lifts[index], lift: this.lifts[index], cutY: this.cutWorldAt(index), front, closed: front !== null && this.coveredByNext(index) };
+        }),
+      },
+      moved,
+      dt,
+      this.reducedMotion,
+    );
+  }
+
+  // ----- Recorrido interior -----
+
+  private canStand(x: number, z: number, floorIndex = this.walkFloor): boolean {
+    const content = this.content;
+    if (!content) return false;
+    const slot = content.slots[floorIndex];
     const walkable = slot.base?.walkable;
     if (!walkable) return false;
     for (let i = 0; i < 9; i++) {
@@ -2082,85 +2804,137 @@ export class Engine {
     return true;
   }
 
-  private freeRun(x: number, z: number, angle: number): number {
-    const dx = Math.cos(angle);
-    const dz = Math.sin(angle);
-    let reach = 0;
-    while (reach < 14 && this.canStand(x + dx * (reach + 0.1), z + dz * (reach + 0.1))) reach += 0.1;
-    return reach;
+  private eyeHeight(floorIndex: number): number {
+    const slot = this.content!.slots[floorIndex];
+    return slot.bounds.min.y + this.lifts[floorIndex] + Math.min(EYE_HEIGHT_M, this.clearOf(slot) - 0.35);
   }
 
-  private eyeHeight(): number {
-    const slot = this.content!.slots[this.walkFloor];
-    return slot.bounds.min.y + this.lifts[this.walkFloor] + Math.min(EYE_HEIGHT_M, (slot.base?.ceilingM ?? slot.floor.clearHeightM) - 0.35);
+  /** Desde dónde se ve mejor una estancia (ver `mirador.ts`). */
+  private viewpointOf(floorIndex: number, roomId: number): Viewpoint | null {
+    const content = this.content;
+    const slot = content?.slots[floorIndex];
+    const room = slot?.floor.analysis.rooms.find((item) => item.id === roomId);
+    if (!content || !slot?.base || !room) return null;
+    const { floor, base } = slot;
+    const toX = floor.offset.x - content.frame.originX;
+    const toZ = content.frame.originY - floor.offset.y;
+    const sights: Array<{ x: number; z: number; weight: number }> = [];
+    for (let i = 0; i < base.windows.length; i += 3) if (base.windows[i + 2] === roomId) sights.push({ x: base.windows[i], z: base.windows[i + 1], weight: SIGHT_WEIGHT.window });
+    for (const point of slot.installs[this.props?.model ?? "electric"]?.points ?? []) {
+      if (this.roomOf(point) === roomId) sights.push({ x: point.x, z: point.z, weight: point.kind === "panel" ? SIGHT_WEIGHT.panel : SIGHT_WEIGHT.point });
+    }
+    return bestViewpoint({
+      minX: room.min.x + toX,
+      maxX: room.max.x + toX,
+      minZ: toZ - room.max.y,
+      maxZ: toZ - room.min.y,
+      areaM2: room.areaM2,
+      inRoom: (x, z) => roomIdAt(floor.analysis.floor, this.planX(floor, x), this.planY(floor, z)) === roomId,
+      canStand: (x, z) => this.canStand(x, z, floorIndex),
+      furniture: (x, z, margin, tall) => content.furniture.covers(floorIndex, x, z, margin, !tall),
+      leaves: content.doors.filter((door) => door.floorIndex === floorIndex).map(({ ax, az, bx, bz }) => [ax, az, bx, bz] as const),
+      sights,
+      halfAngle: Math.min(WALK_VIEW_HALF_MAX, Math.atan(Math.tan(THREE.MathUtils.degToRad(WALK_FOV) / 2) * (this.rig.width / Math.max(1, this.rig.height)))),
+    });
   }
 
-  /** Planta por la que se camina: la única que se ve o la que se está mirando. */
-  private chooseWalkFloor(): number {
-    return this.lookedFloorIndex();
+  /** De pie en ese sitio, mirando hacia ese lado. */
+  private standingPose(floorIndex: number, { x, z, angle }: Viewpoint): Pose {
+    const yaw = Math.atan2(-Math.cos(angle), -Math.sin(angle));
+    const flat = Math.cos(WALK_PITCH) * WALK_PIVOT_M;
+    const target = new THREE.Vector3(x + Math.cos(angle) * flat, this.eyeHeight(floorIndex) - Math.sin(WALK_PITCH) * WALK_PIVOT_M, z + Math.sin(angle) * flat);
+    return { target, yaw, pitch: WALK_PITCH, distance: WALK_PIVOT_M, fov: WALK_FOV, ortho: false, orthoHalf: 1 };
   }
 
-  private walkPose(): Pose | null {
+  /** Por dónde se empieza a recorrer: la estancia a la que se había acercado la vista o, si se veía todo, el salón más grande. */
+  private walkStart(): { floorIndex: number; pose: Pose } | null {
     const content = this.content;
     if (!content) return null;
-    this.walkFloor = this.chooseWalkFloor();
-    const slot = content.slots[this.walkFloor];
-    if (!slot.base) return null;
-    const floor = slot.floor;
-    const target = this.rig.target();
-    const looked = this.moved ? roomIdAt(floor.analysis.floor, this.planX(floor, target.x), this.planY(floor, target.z)) : 0;
-    const rooms = [...floor.analysis.rooms].sort((first, second) => (first.id === looked ? -1 : second.id === looked ? 1 : second.areaM2 - first.areaM2));
-    const eye = this.eyeHeight();
-    let start: THREE.Vector3 | null = null;
-    search: for (const room of rooms) {
-      const cx = room.center.x + floor.offset.x - content.frame.originX;
-      const cz = -(room.center.y + floor.offset.y - content.frame.originY);
-      for (const reach of [0, 0.3, 0.6, 1]) {
-        for (let i = 0; i < 8; i++) {
-          const angle = (i / 8) * Math.PI * 2;
-          const x = cx + Math.cos(angle) * reach;
-          const z = cz + Math.sin(angle) * reach;
-          if (this.canStand(x, z) && roomIdAt(floor.analysis.floor, this.planX(floor, x), this.planY(floor, z)) === room.id) {
-            start = new THREE.Vector3(x, eye, z);
-            break search;
-          }
-        }
-      }
+    const walking = this.viewMode === "walk";
+    // La única planta que se ve o la que se está mirando.
+    const floorIndex = walking ? this.walkFloor : this.lookedFloorIndex();
+    const { floor } = content.slots[floorIndex];
+    const at = walking ? this.rig.position : this.rig.target();
+    const home = this.homePose("perspective");
+    const close = walking || (this.moved && this.rig.visibleHalf() < home.distance * Math.tan(THREE.MathUtils.degToRad(home.fov) / 2) * KEEP_FOCUS_SHARE);
+    const looked = close ? roomIdAt(floor.analysis.floor, this.planX(floor, at.x), this.planY(floor, at.z)) : 0;
+    // Después, un salón: en un edificio, lo más grande suele ser el pasillo común.
+    const rank = (room: (typeof floor.analysis.rooms)[number]) => (room.id === looked ? 0 : room.type === "living" ? 1 : 2);
+    const rooms = [...floor.analysis.rooms].sort((first, second) => rank(first) - rank(second) || second.areaM2 - first.areaM2);
+    for (const room of rooms) {
+      const view = this.viewpointOf(floorIndex, room.id);
+      if (view) return { floorIndex, pose: this.standingPose(floorIndex, view) };
     }
-    if (!start) return null;
-    const forward = this.rig.forward();
-    let bestAngle = 0;
-    let bestScore = -Infinity;
-    for (let i = 0; i < 24; i++) {
-      const angle = (i / 24) * Math.PI * 2;
-      const score = this.freeRun(start.x, start.z, angle) + 0.4 * (Math.cos(angle) * forward.x + Math.sin(angle) * forward.z);
-      if (score > bestScore) {
-        bestScore = score;
-        bestAngle = angle;
-      }
-    }
-    const direction = new THREE.Vector3(Math.cos(bestAngle), 0, Math.sin(bestAngle));
-    return { target: start.clone().addScaledVector(direction, WALK_PIVOT_M), yaw: Math.atan2(-direction.x, -direction.z), pitch: 0, distance: WALK_PIVOT_M, fov: WALK_FOV, ortho: false, orthoHalf: 1 };
+    return null;
+  }
+
+  /** Recorriendo por dentro: lleva a una estancia de una de las plantas que se ven. */
+  goToRoom(floorKey: string, roomId: number): boolean {
+    const content = this.content;
+    const floorIndex = content?.slots.findIndex((slot) => slot.floor.key === floorKey) ?? -1;
+    if (!content || this.viewMode !== "walk" || !this.visibleFloors.has(floorIndex)) return false;
+    const view = this.viewpointOf(floorIndex, roomId);
+    if (!view) return false;
+    this.keys.clear();
+    this.walkGoal = null;
+    this.standOn(floorIndex);
+    this.rig.flyTo(this.standingPose(floorIndex, view), this.reducedMotion ? 0 : 900);
+    this.invalidate();
+    return true;
+  }
+
+  private standOn(floorIndex: number) {
+    this.walkFloor = floorIndex;
+    this.setViewState({ walkFloor: this.content?.slots[floorIndex]?.floor.key ?? null });
+  }
+
+  /** Plano de situación de una planta (`null` si todavía no han llegado sus piezas). */
+  planMapOf(floorKey: string): FloorPlanMap | null {
+    const slot = this.content?.slots.find((item) => item.floor.key === floorKey);
+    if (!slot?.base) return null;
+    slot.planMap ??= floorPlanMap(slot.floor.analysis.floor, slot.base.walkable);
+    return slot.planMap;
+  }
+
+  /** «Estás aquí»: dónde se está y hacia dónde se mira, en el plano de situación. */
+  private moveHere() {
+    const here = viewStore.here();
+    const slot = this.content?.slots[this.walkFloor];
+    if (!here || !slot || this.viewMode !== "walk") return;
+    const { position, yaw, fov, width, height } = this.rig;
+    const degrees = THREE.MathUtils.radToDeg(Math.atan2(-Math.cos(yaw), -Math.sin(yaw)));
+    const transform = `translate(${this.planX(slot.floor, position.x).toFixed(3)} ${(-this.planY(slot.floor, position.z)).toFixed(3)}) rotate(${degrees.toFixed(2)})`;
+    if (here.getAttribute("transform") !== transform) here.setAttribute("transform", transform);
+    const half = Math.min(1.3, Math.atan(Math.tan(THREE.MathUtils.degToRad(fov) / 2) * (width / Math.max(1, height))));
+    const [x, y] = [(Math.cos(half) * SIGHT_CONE_M).toFixed(2), (Math.sin(half) * SIGHT_CONE_M).toFixed(2)];
+    const cone = `M0 0L${x} -${y}A${SIGHT_CONE_M} ${SIGHT_CONE_M} 0 0 1 ${x} ${y}Z`;
+    const path = here.firstElementChild;
+    if (path && path.getAttribute("d") !== cone) path.setAttribute("d", cone);
   }
 
   private enterWalk() {
-    const pose = this.walkPose();
-    if (!pose) {
+    const start = this.walkStart();
+    if (!start) {
       this.events?.onModeChange("orbit");
       return;
     }
+    this.openFacade();
     this.viewMode = "walk";
+    this.tellBlock();
     this.setViewState({ view: "perspective" });
+    this.standOn(start.floorIndex);
     if (this.dom) this.dom.root.dataset.mode = "walk";
     this.moved = true;
     this.rig.minDistance = WALK_PIVOT_M;
-    this.rig.flyTo(pose, this.reducedMotion ? 0 : 950);
+    this.rig.flyTo(start.pose, this.reducedMotion ? 0 : 950);
     this.invalidate();
   }
 
   private leaveWalk(fly: boolean) {
     if (this.viewMode !== "walk") return;
     this.viewMode = "orbit";
+    this.tellBlock();
+    this.setViewState({ walkFloor: null });
     this.keys.clear();
     this.walkGoal = null;
     this.rig.minDistance = 0.045;
@@ -2173,13 +2947,22 @@ export class Engine {
     this.invalidate();
   }
 
+  /** Si ahí hay un armario, un frigorífico u otro mueble alto (de los que se ven). */
+  private furnitureAt(x: number, z: number): boolean {
+    return this.content?.furniture.covers(this.walkFloor, x, z, BODY_RADIUS_M) ?? false;
+  }
+
   private tryMove(dx: number, dz: number): boolean {
+    // Si los muebles aparecen con uno encima, se puede salir de él.
+    const stuck = this.furnitureAt(this.rig.position.x, this.rig.position.z);
     for (const [mx, mz] of [
       [dx, dz],
       [dx, 0],
       [0, dz],
     ]) {
-      if ((mx === 0 && mz === 0) || !this.canStand(this.rig.position.x + mx, this.rig.position.z + mz)) continue;
+      const x = this.rig.position.x + mx;
+      const z = this.rig.position.z + mz;
+      if ((mx === 0 && mz === 0) || !this.canStand(x, z) || (!stuck && this.furnitureAt(x, z))) continue;
       this.rig.position.x += mx;
       this.rig.position.z += mz;
       return true;
@@ -2244,6 +3027,7 @@ export class Engine {
   private leaveFlatViews() {
     if (this.viewMode === "walk") {
       this.viewMode = "orbit";
+      this.setViewState({ walkFloor: null });
       this.keys.clear();
       this.walkGoal = null;
       this.rig.minDistance = 0.045;
@@ -2374,10 +3158,9 @@ export class Engine {
 
   reset() {
     if (this.viewMode === "walk") {
-      this.moved = false;
-      const pose = this.walkPose();
-      this.moved = true;
-      if (pose) this.rig.flyTo(pose, this.reducedMotion ? 0 : 700);
+      // La mejor vista de la estancia en la que se está.
+      const start = this.walkStart();
+      if (start) this.rig.flyTo(start.pose, this.reducedMotion ? 0 : 700);
       this.invalidate();
       return;
     }
@@ -2448,6 +3231,188 @@ export class Engine {
     return this.labels.shownBoxes();
   }
 
+  // ----- Imagen para guardar -----
+
+  /**
+   * Lo que se ve ahora, para guardarlo: `longSide` píxeles de lado largo, sin
+   * el fondo vacío de alrededor. En una pantalla pequeña se dibuja como si
+   * fuera más grande: la misma vista, con símbolos y rótulos más finos.
+   */
+  snapshot(longSide: number): ViewerSnapshot | null {
+    const renderer = this.renderer;
+    const content = this.content;
+    const props = this.props;
+    const rig = this.rig;
+    if (!this.dom || !renderer || !content || !props || rig.width < 2) return null;
+    const { width, height, cover } = rig;
+    const before = renderer.getPixelRatio();
+    const picture = document.createElement("canvas");
+    // La cota que está a medias no sale en la imagen.
+    this.previewMeasure = null;
+    rig.apply();
+    const grow = Math.min(3, Math.max(1, PICTURE.viewPx / this.pictureArea([]).width));
+    const sized = (scale: number) => {
+      rig.width = width * scale;
+      rig.height = height * scale;
+      rig.cover = cover * scale;
+      rig.apply();
+    };
+    try {
+      sized(grow);
+      this.labels.underButtons = true;
+      const measures = this.drawMeasures();
+      this.layoutLabels();
+      const labels = this.labels.shownLabels();
+      const area = this.pictureArea([...labels.map(({ x, y, width: wide, height: tall }) => ({ left: x, top: y, right: x + wide, bottom: y + tall })), ...this.labels.reserved]);
+      const limit = Math.min(4096, renderer.capabilities.maxTextureSize) / Math.max(area.width, area.height);
+      const scale = Math.min(limit, Math.max(2, longSide / Math.max(area.width, area.height)));
+      renderer.setDrawingBufferSize(area.width, area.height, scale);
+      this.shared.uPixelRatio.value = scale;
+      this.shared.uViewportHeight.value = area.height;
+      this.updateDetail();
+      rig.window(area);
+      this.draw(renderer);
+      picture.width = Math.round(area.width * scale);
+      picture.height = Math.round(area.height * scale);
+      const context = picture.getContext("2d");
+      if (!context) return null;
+      context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
+      const moved = <T extends { x: number; y: number }>(item: T): T => ({ ...item, x: item.x - area.x, y: item.y - area.y });
+      const marker = this.labels.markerAt();
+      return {
+        picture,
+        scale,
+        width: area.width,
+        height: area.height,
+        night: this.viewState.night,
+        labels: labels.map(moved),
+        marker: marker && moved(marker),
+        measures: {
+          lines: measures.lines.map((line) => ({ ...line, x1: line.x1 - area.x, x2: line.x2 - area.x, y1: line.y1 - area.y, y2: line.y2 - area.y })),
+          marks: measures.marks.map(moved),
+          labels: measures.labels.map(moved),
+        },
+        scaleBar: rig.ortho ? this.scaleBar() : null,
+        caption: this.caption(),
+        furniture: this.dom.root.dataset.furniture === "on" || this.dom.root.dataset.furniture === "faint",
+        legend: this.legend(),
+      };
+    } finally {
+      this.labels.underButtons = false;
+      sized(1);
+      renderer.setDrawingBufferSize(width, height, before);
+      this.shared.uPixelRatio.value = before;
+      this.shared.uViewportHeight.value = height;
+      this.renderNow();
+    }
+  }
+
+  /** Zona de la vista con algo dibujado y un poco de aire alrededor. `boxes`: lo que va encima del modelo. */
+  private pictureArea(boxes: readonly Box[]): { x: number; y: number; width: number; height: number } {
+    const content = this.content!;
+    const { width, height } = this.rig;
+    const full = { x: 0, y: 0, width, height };
+    if (this.viewMode === "walk" || this.interior) return full;
+    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+    const reach = (x: number, y: number) => {
+      [left, right] = [Math.min(left, x), Math.max(right, x)];
+      [top, bottom] = [Math.min(top, y), Math.max(bottom, y)];
+    };
+    const whole = this.visibleBox();
+    const corners = this.pavement(whole);
+    const last = content.slots.length - 1;
+    for (const index of this.shownFloors()) {
+      const { bounds, floor } = content.slots[index];
+      const lift = this.lifts[index];
+      const roof = this.sealed && index === last ? whole.max.y : Math.min(bounds.max.y + lift + (floor.repeat - 1) * floor.heightM, this.cutWorldAt(index));
+      for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y + lift, roof]) for (const z of [bounds.min.z, bounds.max.z]) corners.push(new THREE.Vector3(x, y, z));
+    }
+    for (const corner of corners) {
+      const at = this.rig.project(corner);
+      if (!at) return full;
+      reach(at.x, at.y);
+    }
+    for (const box of boxes) {
+      reach(box.left, box.top);
+      reach(box.right, box.bottom);
+    }
+    const air = Math.max(PICTURE.airPx, PICTURE.airShare * Math.max(right - left, bottom - top));
+    // Ni una tira ni una columna: la forma se queda entre las de una foto apaisada y una de pie.
+    const wide = right - left + 2 * air;
+    const tall = bottom - top + 2 * air;
+    const [moreWide, moreTall] = [Math.max(0, tall * PICTURE.minAspect - wide) / 2, Math.max(0, wide / PICTURE.maxAspect - tall) / 2];
+    const x = Math.max(0, Math.floor(left - air - moreWide));
+    const y = Math.max(0, Math.floor(top - air - moreTall));
+    const area = { x, y, width: Math.min(width, Math.ceil(right + air + moreWide)) - x, height: Math.min(height, Math.ceil(bottom + air + moreTall)) - y };
+    return area.width > 40 && area.height > 40 ? area : full;
+  }
+
+  /** Regla redonda para lo que se ve: su medida y los píxeles que ocupa. */
+  private scaleBar(): { text: string; widthPx: number } {
+    const scale = this.rig.metersPerPixel(this.rig.distance);
+    const limit = scale * 120;
+    const power = Math.pow(10, Math.floor(Math.log10(limit)));
+    const nice = [5, 2, 1].map((digit) => digit * power).find((value) => value <= limit) ?? power;
+    return { text: lengthLabel(nice), widthPx: Math.round(nice / scale) };
+  }
+
+  /** Qué se está viendo, con palabras: la planta (en un edificio), la estancia o la vista, y el corte. */
+  private caption(): string {
+    const content = this.content!;
+    const parts: string[] = [];
+    if (!content.building.single) parts.push(this.viewMode === "walk" ? content.slots[this.walkFloor].floor.name : this.visibleFloors.size === 1 ? content.slots[Math.min(...this.visibleFloors)].floor.name : "Edificio");
+    if (this.viewMode === "walk") parts.push(this.roomHere()?.name ?? "Recorrido interior");
+    else parts.push(VIEW_NAMES[this.viewState.view]);
+    if (this.sealed) parts.push("Fachada");
+    if (this.viewState.cut !== null) parts.push(`Corte a ${metersText(this.viewState.cut)}`);
+    if (this.viewState.display !== "normal") parts.push(DISPLAY_NAMES[this.viewState.display]);
+    return parts.join(" · ");
+  }
+
+  /** Recorriendo por dentro, los canales con algún tramo a la vista desde donde se está. */
+  private channelsInSight(): Set<number> {
+    const content = this.content!;
+    const seen = new Set<number>();
+    for (const index of this.visibleFloors) {
+      const segments = content.slots[index].installs[this.props!.model]?.segments ?? [];
+      for (let i = 0; i < segments.length; i += SEGMENT_STRIDE) {
+        const channel = segments[i + 6];
+        if (seen.has(channel) || this.channelHidden(channel)) continue;
+        const [dx, dy, dz] = [segments[i + 3] - segments[i], segments[i + 4] - segments[i + 1], segments[i + 5] - segments[i + 2]];
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) / SIGHT_STEP_M));
+        for (let k = 0; k <= steps; k++) {
+          const at = { x: segments[i] + (dx * k) / steps, y: segments[i + 1] + (dy * k) / steps, z: segments[i + 2] + (dz * k) / steps };
+          const screen = this.projectOn(at, index);
+          if (!screen || screen.x < 0 || screen.y < 0 || screen.x > this.rig.width || screen.y > this.rig.height || this.hidden(at, index)) continue;
+          seen.add(channel);
+          break;
+        }
+      }
+    }
+    return seen;
+  }
+
+  /** Circuitos (o redes) que se ven, una vez cada uno y por orden. */
+  private legend(): ViewerSnapshot["legend"] {
+    if (this.sealed) return [];
+    const content = this.content!;
+    const { building, channels } = content;
+    const shown = new Set([...this.visibleFloors].map((index) => content.slots[index].floor.key));
+    const inSight = this.interior ? this.channelsInSight() : null;
+    const found = new Map<string, { label: string; color: string }>();
+    channels.forEach((info, index) => {
+      if (this.channelHidden(index) || (inSight && !inSight.has(index))) return;
+      if (info.key.startsWith("c:")) {
+        const circuit = building.circuits.find((item) => item.id === info.key.slice(2));
+        if (circuit?.floorKeys.some((key) => shown.has(key))) found.set(circuit.code, { label: `${circuit.code} ${circuit.name}`, color: info.color });
+        return;
+      }
+      const name = CHANNEL_NAMES[info.key]?.[0] ?? (info.key.startsWith("tel:") ? TELECOM_CABLE_NAMES[info.key.slice(4) as keyof typeof TELECOM_CABLE_NAMES] : undefined);
+      if (name && (building.single || shown.size > 0)) found.set(`~${name}`, { label: name, color: info.color });
+    });
+    return [...found].sort(([a], [b]) => a.localeCompare(b, "es", { numeric: true })).map(([, item]) => item);
+  }
+
   private maxDistance(): number {
     return Math.max(this.content ? this.content.span * 5 : 50, this.homePose("perspective").distance * 2);
   }
@@ -2507,6 +3472,8 @@ export class Engine {
     const dom = this.dom!;
     const root = dom.root;
     const wheelGestures = watchWheelGestures(root);
+    /** Botones, plano de situación y fichas que van encima del modelo: lo que pasa en ellos no es para la cámara. */
+    const ownsPointer = (event: Event) => event.target instanceof Element && event.target.closest("button, [data-visor-ui]") !== null;
     const onWheel = (event: WheelEvent) => {
       if (wheelGestures.belongsToPage()) {
         event.stopPropagation();
@@ -2545,14 +3512,15 @@ export class Engine {
     };
 
     const onPointerDown = (event: PointerEvent) => {
-      // Los rótulos que se pueden tocar (plantas) se encargan ellos.
-      if (event.target instanceof Element && event.target.closest("button")) return;
+      // Los rótulos que se pueden tocar (plantas) y lo que va encima del modelo se encargan ellos.
+      if (ownsPointer(event)) return;
       this.rig.stopFlight();
       this.rig.stopInertia();
       this.wheelZoom = null;
       this.moved = true;
       root.focus({ preventScroll: true });
       this.setHover(null);
+      this.previewMeasure = null;
       const { x, y } = this.local(event);
       this.pointers.set(event.pointerId, { x, y, type: event.pointerType });
       (event.target as Element).setPointerCapture?.(event.pointerId);
@@ -2600,9 +3568,15 @@ export class Engine {
         // Sin botón pulsado: lo que hay bajo el cursor (como mucho una búsqueda por imagen).
         if (event.pointerType === "touch" || event.buttons !== 0 || this.rig.flying) return;
         if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+        if (ownsPointer(event)) {
+          onPointerLeave();
+          return;
+        }
         this.hoverFrame = requestAnimationFrame(() => {
           this.hoverFrame = 0;
-          if (this.dom) this.setHover(this.pickAt(x, y, HOVER_TOLERANCE_PX), x, y);
+          if (!this.dom) return;
+          if (this.measuring) this.previewAt(x, y);
+          else this.setHover(this.pickAt(x, y, HOVER_TOLERANCE_PX), x, y);
         });
         return;
       }
@@ -2698,7 +3672,12 @@ export class Engine {
       this.invalidate();
     };
 
-    const onPointerLeave = () => this.setHover(null);
+    const onPointerLeave = () => {
+      this.setHover(null);
+      if (!this.previewMeasure) return;
+      this.previewMeasure = null;
+      this.invalidate();
+    };
     const onContextMenu = (event: Event) => event.preventDefault();
 
     const KEY_ACTIONS: Record<string, string> = { ArrowUp: "forward", ArrowDown: "back", ArrowLeft: "turnLeft", ArrowRight: "turnRight", w: "forward", s: "back", a: "left", d: "right", q: "turnLeft", e: "turnRight" };
@@ -2718,6 +3697,13 @@ export class Engine {
       if (/^[1-7]$/.test(key) && this.viewMode !== "walk") {
         event.preventDefault();
         this.setView(VIEW_ORDER[Number(key) - 1]);
+        return;
+      }
+      if (key === "Escape" && this.measuring) {
+        // Primero se suelta el punto a medias; sin él, se deja de medir.
+        event.stopPropagation();
+        if (this.pendingMeasure) this.undoMeasure();
+        else this.setMeasuring(false);
         return;
       }
       if (key === "Escape" && (this.props?.selection || this.props?.selectedUnit)) {
@@ -2790,7 +3776,16 @@ export class Engine {
     const props = this.props;
     const content = this.content;
     if (!events || !props || !content) return;
+    if (this.measuring) {
+      if (!double) this.measureTap(x, y, touch);
+      return;
+    }
     const pick = this.pickAt(x, y, touch ? TOUCH_TOLERANCE_PX : HOVER_TOLERANCE_PX);
+    // Un interruptor hace lo suyo: apaga o enciende las lámparas de su estancia (con un doble toque, las deja como estaban).
+    if (pick?.kind === "point" && pick.pointId !== null) {
+      const point = this.findPoint(pick.pointId, content.slots[pick.floorIndex].floor.key);
+      if (point?.kind === "switch") this.toggleLamps(point.floorIndex, this.roomOf(point));
+    }
     if (double && this.viewMode === "orbit") {
       // Doble toque: acercarse a lo tocado y centrarlo; en el vacío, volver al inicio.
       if (pick) {

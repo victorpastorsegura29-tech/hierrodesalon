@@ -4,7 +4,7 @@
 // tenga.
 
 import * as THREE from "three";
-import type { InstanceChunk, MeshChunk } from "./datos";
+import type { InstanceChunk, MeshChunk } from "./piezas";
 
 type Drawable = THREE.Mesh | THREE.LineSegments | THREE.Points;
 
@@ -207,25 +207,80 @@ export class MergedLayer {
   }
 }
 
-/** Copias de una pieza (caja, cilindro...) de todas las plantas, en una o dos pasadas. */
+/** Atributos de cada copia, además de su matriz y su color: nombre, números por copia y de dónde salen. */
+const INSTANCE_ATTRIBUTES: ReadonlyArray<[string, number, "channels" | "floors" | "opacity" | "symbols" | "lights"]> = [
+  ["aChannel", 1, "channels"],
+  ["aFloor", 1, "floors"],
+  ["aOpacity", 1, "opacity"],
+  ["aSymbol", 1, "symbols"],
+  ["aLight", 4, "lights"],
+];
+
+/**
+ * Copias de una pieza (caja, cilindro...) de todas las plantas, en una o varias
+ * pasadas. `far` son los materiales de lejos: uno por pasada, con una cuenta más
+ * corta. De lejos también se dibuja sin sus cantos (muchos menos triángulos) y,
+ * si las copias van por anchos, sin las que ya no se verían.
+ */
 export class InstanceBatch {
+  /** Las pasadas de cerca y, detrás, las de lejos. */
   readonly meshes: THREE.InstancedMesh[];
   count = 0;
+  /** El canto más ancho de sus copias, en metros. */
+  maxBevel = 0;
   private capacity = 0;
   private geometry: THREE.BufferGeometry;
+  /** Si se quiere la pieza entera y cada una de sus pasadas. */
   private wanted = true;
+  private wantedPass: boolean[];
+  private bevels: boolean | null = null;
+  private near = true;
+  /** Ancho de cada copia, si han llegado de más a menos (`widestFirst`). */
+  private widths: Float32Array | null = null;
 
-  constructor(base: THREE.BufferGeometry, materials: THREE.Material[], renderOrders: number[]) {
+  constructor(
+    base: THREE.BufferGeometry,
+    private materials: THREE.Material[],
+    renderOrders: number[],
+    private far: THREE.Material[] = [],
+  ) {
     this.geometry = base.clone();
-    this.meshes = materials.map((material, index) => {
+    this.wantedPass = materials.map(() => true);
+    this.meshes = [...materials, ...far].map((material, index) => {
       const mesh = new THREE.InstancedMesh(this.geometry, material, 1);
       mesh.frustumCulled = false;
-      mesh.renderOrder = renderOrders[index] ?? 0;
+      mesh.renderOrder = renderOrders[index % materials.length] ?? 0;
       mesh.count = 0;
       mesh.visible = false;
       return mesh;
     });
+    this.setDetail(true, true);
     this.grow(16);
+  }
+
+  /** Con sus cantos o sin ellos, con el material de cerca o el de lejos (si lo tiene) y solo con las copias lo bastante anchas (si van por anchos). */
+  setDetail(bevels: boolean, near = true, wideEnough: (widthM: number) => boolean = () => true) {
+    if (bevels !== this.bevels) {
+      this.bevels = bevels;
+      const range: { start: number; count: number } = bevels ? this.geometry.userData.whole : this.geometry.userData.plain;
+      this.geometry.setDrawRange(range.start, range.count);
+    }
+    this.near = near || this.far.length === 0;
+    if (this.widths) {
+      let [drawn, end] = [0, this.count];
+      while (drawn < end) {
+        const middle = (drawn + end) >> 1;
+        if (wideEnough(this.widths[middle])) drawn = middle + 1;
+        else end = middle;
+      }
+      for (const mesh of this.meshes) mesh.count = drawn;
+    }
+    this.show();
+  }
+
+  private show() {
+    const passes = this.materials.length;
+    this.meshes.forEach((mesh, index) => (mesh.visible = this.wanted && mesh.count > 0 && this.wantedPass[index % passes] && index < passes === this.near));
   }
 
   private grow(capacity: number) {
@@ -239,8 +294,8 @@ export class InstanceBatch {
     const first = this.meshes[0];
     const matrix = copy(this.capacity > 0 ? first.instanceMatrix : null, 16);
     const color = copy(this.capacity > 0 ? first.instanceColor : null, 3);
-    for (const name of ["aChannel", "aFloor", "aOpacity", "aSymbol"]) {
-      this.geometry.setAttribute(name, copy(this.capacity > 0 ? (this.geometry.getAttribute(name) as THREE.BufferAttribute) : null, 1));
+    for (const [name, size] of INSTANCE_ATTRIBUTES) {
+      this.geometry.setAttribute(name, copy(this.capacity > 0 ? (this.geometry.getAttribute(name) as THREE.BufferAttribute) : null, size));
     }
     for (const mesh of this.meshes) {
       mesh.instanceMatrix = matrix;
@@ -251,7 +306,12 @@ export class InstanceBatch {
 
   setWanted(wanted: boolean) {
     this.wanted = wanted;
-    for (const mesh of this.meshes) mesh.visible = wanted && this.count > 0;
+    this.show();
+  }
+
+  setPassWanted(pass: number, wanted: boolean) {
+    this.wantedPass[pass] = wanted;
+    this.show();
   }
 
   /** Añade las copias de un trozo y devuelve dónde empiezan. */
@@ -269,15 +329,15 @@ export class InstanceBatch {
     };
     write(first.instanceMatrix, chunk.matrices, 16);
     write(first.instanceColor!, chunk.colors, 3);
-    write(this.geometry.getAttribute("aChannel") as THREE.BufferAttribute, chunk.channels, 1, remap ? (value) => (value < 0 ? value : remap(value)) : undefined);
-    write(this.geometry.getAttribute("aFloor") as THREE.BufferAttribute, chunk.floors, 1);
-    write(this.geometry.getAttribute("aOpacity") as THREE.BufferAttribute, chunk.opacity, 1);
-    write(this.geometry.getAttribute("aSymbol") as THREE.BufferAttribute, chunk.symbols, 1);
-    this.count += chunk.count;
-    for (const mesh of this.meshes) {
-      mesh.count = this.count;
-      mesh.visible = this.wanted && this.count > 0;
+    for (const [name, size, source] of INSTANCE_ATTRIBUTES) {
+      const map = name === "aChannel" && remap ? (value: number) => (value < 0 ? value : remap(value)) : undefined;
+      write(this.geometry.getAttribute(name) as THREE.BufferAttribute, chunk[source], size, map);
     }
+    for (let i = 0; i < chunk.count; i++) this.maxBevel = Math.max(this.maxBevel, chunk.lights[i * 4 + 3]);
+    this.widths = start === 0 ? (chunk.widths ?? null) : null;
+    this.count += chunk.count;
+    for (const mesh of this.meshes) mesh.count = this.count;
+    this.show();
     return start;
   }
 

@@ -180,6 +180,7 @@ export function DishPointingCalculator() {
             unit="°"
             value={declination}
             onChange={setDeclination}
+            signed
             help="Diferencia entre el norte de la brújula y el norte geográfico en tu zona. Positiva si es hacia el este, negativa hacia el oeste. Consúltala en el Instituto Geográfico Nacional; si no la sabes, deja 0."
             warning={declinationWarning}
           />

@@ -5,7 +5,7 @@ import { EXAMPLE_BUILDINGS, exampleBuildingDxf } from "@/lib/planos/ejemplo-edif
 import { EXAMPLE_PLANS, exampleDxf } from "@/lib/planos/ejemplos";
 import { exportableUnits, extractUnit, type PlanExtract } from "@/lib/planos/extracto";
 import { budgetPdf } from "@/lib/presupuesto/pdf";
-import { budgetQuantities, buildBudget, DEFAULT_BUDGET_SETTINGS, defaultPrice, parseBudgetSettings, type BudgetSettings } from "@/lib/presupuesto/presupuesto";
+import { budgetGaps, budgetQuantities, buildBudget, DEFAULT_BUDGET_SETTINGS, defaultPrice, parseBudgetSettings, type BudgetSettings } from "@/lib/presupuesto/presupuesto";
 
 const NOW = new Date("2026-12-15T10:00:00Z");
 const flat = analyzeBuilding([{ name: "piso.dxf", source: exampleDxf(EXAMPLE_PLANS[0]) }]);
@@ -44,6 +44,30 @@ describe("cantidades del presupuesto", () => {
     const di = premises.individualLine!;
     const margin = 1 + premises.marginPercent / 100;
     expect(quantity(premises, `di-cable:${di.sectionMm2}`)).toBe(Math.ceil(di.lengthM * margin * (di.phases === 3 ? 4 : 2)));
+  });
+
+  it("los diferenciales no son menores que el interruptor general", () => {
+    const large: PlanExtract = { ...premises, dwelling: null, plannedPowerW: 13_000, individualLine: null };
+    expect(quantity(large, "main:63")).toBe(1);
+    const rcd = budgetQuantities(large).find((line) => line.id.startsWith("rcd"));
+    expect(rcd).toMatchObject({ id: "rcd:63", description: "Interruptor diferencial 2P 63 A 30 mA" });
+    expect(quantity(dwelling, "rcd")).toBeGreaterThan(0);
+  });
+
+  it("un cuadro que no cabe en la caja mayor va en varias", () => {
+    const circuits = Array.from({ length: 40 }, () => premises.circuits[0]);
+    const large = budgetQuantities({ ...premises, circuits, individualLine: null, plannedPowerW: 5_000 });
+    // 2 del general + 8 diferenciales · 2 + 40 circuitos · 2 = 98 módulos; con un 20 % más, 117,6: dos de 72
+    expect(large.find((line) => line.id.startsWith("board-box"))).toMatchObject({ id: "board-box:72", quantity: 2, origin: "98 módulos ocupados y un 20 % libre" });
+    expect(budgetQuantities(dwelling).find((line) => line.id.startsWith("board-box"))?.quantity).toBe(1);
+  });
+
+  it("dice lo que está en el plano y no en las partidas", () => {
+    expect(budgetGaps({ ...dwelling, counts: { light: 3 } })).toEqual(["la derivación individual"]);
+    expect(budgetGaps({ ...premises, counts: { ev: 2, telecom: 1 } })).toEqual([
+      "los 2 puntos de recarga de vehículo eléctrico, con su circuito y su diferencial",
+      "el cable y el tubo de las tomas de telecomunicaciones (las tomas sí están)",
+    ]);
   });
 
   it("todas las partidas tienen precio de partida", () => {

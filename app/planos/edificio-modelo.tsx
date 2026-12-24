@@ -19,12 +19,14 @@ import { TELECOM_SERVICE_NAMES } from "@/lib/planos/simbolos-edificio";
 import { TELECOM_CABLE_NAMES } from "@/lib/planos/teleco";
 import { UNIT_TYPE_NAMES, type UnitType } from "@/lib/planos/unidades";
 import { cn } from "@/lib/utils";
+import { useStageTheme } from "./visor/tema-lienzo";
 import { circuitColor, LINK_COLORS, TELECOM_COLORS, UNIT_TYPE_COLORS } from "./colores";
 import { BuildingPlan2D, buildingSymbolCounts, telecomSymbolOf } from "./edificio-planta-2d";
 import { BUTTON_ZOOM, CircuitSheet, PointSheet, Row, SHEET_GRID, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover } from "./fichas";
+import { PageArrows } from "./flechas-pagina";
 import { SymbolIcon, SymbolLegend, toggleSymbol } from "./leyenda-mecanismos";
 import { symbolOfPoint, type SymbolKey } from "./simbolos-mecanismos";
-import { OrientationCube, ViewToolbar } from "./visor/barra-vistas";
+import { OrientationCube, ToolsToggle, ViewToolbar } from "./visor/barra-vistas";
 import type { BuildingModelKind, ModelSelection, ViewerApi, ViewMode } from "./visor-tipos";
 
 // El visor 3D pesa (three.js) y solo funciona en el navegador: se carga aparte.
@@ -191,6 +193,8 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
   const [canUse3D, setCanUse3D] = useState(true);
   const [separated, setSeparated] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const extra = toolsOpen ? "contents" : "max-sm:hidden sm:contents";
   const [mode, setMode] = useState<ViewMode>("orbit");
   // Partes de la instalación apagadas (tipos de circuito, derivaciones o redes) y la que se resalta.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
@@ -206,6 +210,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
 
   const exitFullscreen = useCallback(() => setExpanded(false), []);
   useFullscreen(expanded, exitFullscreen);
+  useStageTheme(stageRef, showing3D);
 
   // Lo elegido solo vale si sigue existiendo en la medición y en las plantas de ahora.
   const unit = selectedUnit ? building.units.find((item) => item.key === selectedUnit) : undefined;
@@ -244,10 +249,10 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
   };
 
   return (
-    <Card id={id} className={cn("overflow-hidden", expanded && "fixed inset-0 z-[45] flex flex-col rounded-none border-0")} data-expanded={expanded}>
-      <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-4 sm:px-6", expanded && "max-sm:py-2")}>
-        <h2 className={cn("panel-title", expanded && "max-sm:sr-only")}>{title}</h2>
-        <div className="flex flex-wrap gap-2">
+    <Card id={id} className={cn("overflow-hidden max-sm:-order-1", expanded && "fixed inset-0 z-[45] flex flex-col rounded-none border-0")} data-expanded={expanded}>
+      <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-2 sm:px-6 sm:py-4", expanded && "max-sm:py-2")}>
+        <h2 className={cn("panel-title", !onLeaveIsolated || expanded ? "max-sm:sr-only" : "")}>{title}</h2>
+        <div className="flex flex-wrap gap-1.5 max-sm:w-full sm:gap-2">
           {onLeaveIsolated ? (
             <Button variant="outline" size="compact" onClick={onLeaveIsolated}>
               <ArrowLeft aria-hidden />
@@ -256,13 +261,14 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
           ) : null}
           {canUse3D ? (
             <>
-              <Button variant={showing3D ? "primary" : "outline"} size="compact" aria-pressed={showing3D} onClick={() => setView("3d")}>
+              <Button variant={showing3D ? "primary" : "outline"} size="compact" className="max-sm:px-2.5 max-sm:[&_svg]:hidden" aria-pressed={showing3D} onClick={() => setView("3d")}>
                 <Box aria-hidden />
                 3D
               </Button>
               <Button
                 variant={showing3D ? "outline" : "primary"}
                 size="compact"
+                className="max-sm:px-2.5 max-sm:[&_svg]:hidden"
                 aria-pressed={!showing3D}
                 onClick={() => {
                   setView("2d");
@@ -274,6 +280,8 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
               </Button>
             </>
           ) : null}
+          <ToolsToggle open={toolsOpen} onToggle={() => setToolsOpen((value) => !value)} xray={showing3D} />
+          <div className={extra}>
           {showing3D ? (
             <Button variant={walking ? "primary" : "outline"} size="compact" aria-pressed={walking} aria-label="Recorrer por dentro" onClick={() => setMode(walking ? "orbit" : "walk")}>
               <Footprints aria-hidden />
@@ -287,12 +295,13 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
               Separar plantas
             </Button>
           ) : null}
+          </div>
         </div>
       </div>
-      {showing3D ? <ViewToolbar className={cn("px-4 pb-3 sm:px-6", expanded && "max-sm:pb-2")} /> : null}
+      {showing3D ? <ViewToolbar className={cn("px-2 pb-2 sm:px-6 sm:pb-3", !toolsOpen && "max-sm:hidden")} /> : null}
 
       <div className={cn("relative", expanded && "flex min-h-0 flex-1 flex-col")}>
-        <div ref={stageRef} className={cn("relative border-y border-border", expanded ? "min-h-0 flex-1" : "h-[max(24rem,min(64svh,34rem))] sm:h-[34rem]")} style={{ background: STAGE_BACKGROUND }}>
+        <div ref={stageRef} className={cn("relative border-y border-border", expanded ? "min-h-0 flex-1" : "h-[max(22rem,min(57svh,34rem))] sm:h-[34rem]")} style={{ background: STAGE_BACKGROUND }}>
           {showing3D ? (
             <Visor3D
               building={building}
@@ -341,6 +350,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
               <RotateCcw aria-hidden />
             </StageButton>
           </div>
+          {expanded ? null : <PageArrows stageRef={stageRef} />}
           <div data-label-block className="absolute right-3 bottom-3 z-10 flex flex-col overflow-hidden rounded-control border border-border bg-card shadow-card">
             <StageButton label="Acercar" onClick={() => apiRef.current?.zoomBy(BUTTON_ZOOM)}>
               <Plus aria-hidden />
@@ -351,7 +361,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
             </StageButton>
           </div>
           {walking ? (
-            <div data-label-block className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-control border border-border bg-card py-1 pr-1 pl-3 text-sm font-medium whitespace-nowrap text-foreground shadow-card">
+            <div data-label-block className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-control border border-border bg-card py-1 pr-1 pl-3 text-sm font-medium whitespace-nowrap text-foreground shadow-card max-[359px]:left-3 max-[359px]:translate-x-0">
               Recorrido interior
               <button type="button" onClick={() => setMode("orbit")} className="min-h-9 rounded-thumb px-2.5 text-primary transition-colors hover:bg-muted">
                 Salir

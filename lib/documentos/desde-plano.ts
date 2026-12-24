@@ -9,6 +9,7 @@
 // tu empresa»). Devuelve también la lista de lo que ha cambiado, para
 // enseñarla.
 
+import { usualRcdRating } from "@/lib/calc/reparto-diferenciales";
 import { fillInstaller, type Brand } from "@/lib/marca/marca";
 import { DWELLING_RCD, NOMINAL_VOLTAGE } from "@/lib/normativa/rebt";
 import { nextBreaker } from "@/lib/presupuesto/presupuesto";
@@ -26,6 +27,9 @@ export interface PlanImport {
 
 /** Cable de partida de los circuitos de un local de pública concurrencia (ITC-BT-28, apdo. 4: no propagador del incendio y con baja emisión de humos). */
 const PUBLIC_PREMISES_CABLE = "ES07Z1-K (AS)";
+
+/** Cable con el que /planos dimensiona la derivación individual (ITC-BT-15, apdo. 3: no propagador del incendio y con baja emisión de humos). */
+const DEFAULT_DI_CABLE = "ES07Z1-K (AS)";
 
 const KIND_OF_UNIT: Record<PlanExtract["unitType"], InstallationKind> = {
   dwelling: "dwelling",
@@ -111,18 +115,26 @@ export function dossierFromPlan(extract: PlanExtract, base: Dossier = emptyDossi
     di.conduitMm = line.conduitMm;
     di.powerW = line.powerW !== null ? Math.round(line.powerW) : di.powerW;
     if (!di.system.trim()) di.system = "Tubo empotrado";
+    if (!di.cable.trim()) di.cable = DEFAULT_DI_CABLE;
     filled.push(`Derivación individual: ${number(line.lengthM, 1)} m, ${number(line.sectionMm2)} mm² y tubo de ${line.conduitMm} mm.`);
     if (di.protectionA === null) review.push("Pon el fusible de la derivación individual (en «Instalación de enlace»).");
   } else {
     review.push("En un plano de una sola vivienda o local no se mide la derivación individual: escribe su longitud y sección.");
   }
 
+  // ----- Interruptor general -----
+  // El del grado en viviendas; en locales, el normalizado que deja pasar la potencia prevista
+  const voltage = threePhase ? Math.sqrt(3) * NOMINAL_VOLTAGE.threePhase : NOMINAL_VOLTAGE.singlePhase;
+  const mainBreakerA = extract.dwelling?.mainBreakerA ?? (extract.plannedPowerW !== null ? nextBreaker(extract.plannedPowerW / voltage) : null);
+  if (mainBreakerA !== null) dossier.board.mainBreakerA = mainBreakerA;
+
   // ----- Diferenciales -----
   // Viviendas: los que pide la ITC-BT-25. Locales: el mismo criterio de un diferencial por cada cinco circuitos, como punto de partida
   const rcdCount = Math.max(1, extract.dwelling?.rcdCount ?? Math.ceil(extract.circuits.length / DWELLING_RCD.circuitsPerRcd));
+  const rcdRatingA = usualRcdRating(dossier.board.mainBreakerA);
   const keepType = dossier.board.rcds[0]?.type;
   const rcds: Rcd[] = Array.from({ length: rcdCount }, (_, index) => {
-    const rcd = newRcd(`id${index + 1}`, 40);
+    const rcd = newRcd(`id${index + 1}`, rcdRatingA);
     if (keepType) rcd.type = keepType;
     return rcd;
   });
@@ -133,11 +145,7 @@ export function dossierFromPlan(extract: PlanExtract, base: Dossier = emptyDossi
     dossier.board.location = `${roomText(extract.panelRoom)}${height}`;
     filled.push(`Situación del cuadro: ${dossier.board.location.charAt(0).toLowerCase()}${dossier.board.location.slice(1)}, donde está dibujado en el plano.`);
   }
-  // Interruptor general: el del grado en viviendas; en locales, el normalizado que deja pasar la potencia prevista
-  const voltage = threePhase ? Math.sqrt(3) * NOMINAL_VOLTAGE.threePhase : NOMINAL_VOLTAGE.singlePhase;
-  const mainBreakerA = extract.dwelling?.mainBreakerA ?? (extract.plannedPowerW !== null ? nextBreaker(extract.plannedPowerW / voltage) : null);
-  if (mainBreakerA !== null) dossier.board.mainBreakerA = mainBreakerA;
-  filled.push(`Cuadro: ${rcdCount} ${rcdCount === 1 ? "diferencial" : "diferenciales"} de 30 mA${mainBreakerA !== null ? ` e interruptor general de ${mainBreakerA} A` : ""}.`);
+  filled.push(`Cuadro: ${rcdCount} ${rcdCount === 1 ? "diferencial" : "diferenciales"} de ${rcdRatingA} A y 30 mA${mainBreakerA !== null ? ` e interruptor general de ${mainBreakerA} A` : ""}.`);
   if (!extract.dwelling) review.push("Revisa el interruptor general: en locales y oficinas se ha elegido el que deja pasar la potencia prevista, y depende de la potencia que se contrate.");
 
   // ----- Circuitos -----

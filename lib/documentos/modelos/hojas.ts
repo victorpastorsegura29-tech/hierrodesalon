@@ -4,10 +4,14 @@
 
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { CERTIFICATE_MINIMUM_CONTENT, INSTALLER_SPECIALITIES } from "@/lib/normativa/itc-bt-04";
-import { BT19_AMBIENT_TEMPERATURE_C, BT19_METHODS } from "@/lib/normativa/itc-bt-19";
+import { BT19_AMBIENT_TEMPERATURE_C } from "@/lib/normativa/itc-bt-19";
+import { CONDUCTIVITY, CONDUCTOR_REACTANCE, OVERLOAD_PROTECTION } from "@/lib/normativa/rebt";
+import { GUIDE_BURIED_CONDUIT_REFERENCE } from "@/lib/normativa/guia-bt-19";
+import { BT07_REFERENCE } from "@/lib/normativa/itc-bt-07";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import type { ComplianceStatus } from "@/lib/calc/tipos";
 import { isDwelling, type DossierResult, type LineResult } from "../calculo";
+import { isBuriedMethod, LINE_METHODS } from "../metodos";
 import { A4, BLACK, Flow, GREY, LIGHT, PALE, text, type DocFile, type DocPage, type PageItem, type Rgb } from "../pagina";
 import type { DocumentationResult } from "../requisitos";
 import { fitText, sanitizeText, textWidth, truncateText } from "../texto";
@@ -120,12 +124,12 @@ function lineRow(name: string, line: Line, calc: LineResult, lineType: Line["lin
 // Anexo: cálculos justificativos
 // ---------------------------------------------------------------------------
 
-/** Hoja de cálculos justificativos de todas las líneas, con las fórmulas y las comprobaciones. */
 /** `true` si la intensidad prevista de un circuito de vivienda supera el calibre que le fija la tabla 1 de la ITC-BT-25. */
 function overTable(line: LineResult): boolean {
   return line.checks.some((check) => check.code === "overload-load" && check.status === "informativo");
 }
 
+/** Hoja de cálculos justificativos de todas las líneas, con las fórmulas y las comprobaciones. */
 export function buildCalculationSheet(dossier: Dossier, result: DossierResult, documentation: DocumentationResult, options: SheetOptions = {}): DocFile {
   const flow = new Flow({
     width: A4.width,
@@ -155,11 +159,29 @@ export function buildCalculationSheet(dossier: Dossier, result: DossierResult, d
   );
 
   flow.heading("2. Fórmulas y criterios");
+  // Fórmulas que solo hacen falta con ciertos cables: se escriben cuando la memoria los lleva
+  const usedLines: Line[] = [dossier.link.di, ...(dossier.link.lga.present ? [dossier.link.lga] : []), ...dossier.circuits];
+  const withAluminium = usedLines.some((line) => line.material === "aluminium");
+  const withReactance = usedLines.some((line) => (line.sectionMm2 ?? 0) > CONDUCTOR_REACTANCE.negligibleUpToMm2);
+  const withFuse = dossier.link.lga.present && dossier.link.cgp.fuseA !== null;
+  const { copper, aluminium } = CONDUCTIVITY;
   const formulas = [
     "Intensidad de cálculo: Ib = P / (U · cos φ) en monofásica e Ib = P / (√3 · U · cos φ) en trifásica.",
     `Intensidad admisible Iz: tabla 1 de la ITC-BT-19 (cobre, al aire a ${BT19_AMBIENT_TEMPERATURE_C} °C), según la forma de instalación, el aislamiento y el número de conductores cargados, multiplicada por el factor de corrección indicado en cada línea.`,
-    "Protección contra sobrecargas (ITC-BT-22): Ib ≤ In ≤ Iz, siendo In la intensidad nominal del dispositivo de protección.",
-    "Caída de tensión: e = 2 · L · P / (γ · S · U) en monofásica y e = L · P / (γ · S · U) en trifásica, con la conductividad γ a la temperatura máxima del aislamiento (cobre: 48 m/Ω·mm² a 70 °C con PVC y 44 a 90 °C con XLPE o EPR).",
+    ...(usedLines.some((line) => line.method === "D1" && line.manualAmpacityA === null)
+      ? [`Cables enterrados bajo tubo: tabla D de la Guía Técnica de la ITC-BT-19 (terreno a ${GUIDE_BURIED_CONDUIT_REFERENCE.groundC} °C y ${formatCompact(GUIDE_BURIED_CONDUIT_REFERENCE.resistivityKmW)} K·m/W, tubos a ${formatNumber(GUIDE_BURIED_CONDUIT_REFERENCE.depthM, 2)} m).`]
+      : []),
+    ...(usedLines.some((line) => line.method === "D2" && line.manualAmpacityA === null)
+      ? [`Cables enterrados sin tubo: tablas 4 y 5 de la ITC-BT-07 (terreno a ${BT07_REFERENCE.groundC} °C y ${formatCompact(BT07_REFERENCE.resistivityKmW)} K·m/W, a ${formatNumber(BT07_REFERENCE.depthM, 2)} m).`]
+      : []),
+    ...(usedLines.some((line) => line.manualAmpacityA !== null)
+      ? ["En las líneas con la intensidad admisible escrita a mano, Iz es la que indica el instalador, ya corregida."]
+      : []),
+    `Protección contra sobrecargas (ITC-BT-22): Ib ≤ In ≤ Iz, siendo In la intensidad nominal del dispositivo de protección.${withFuse ? ` Con los fusibles gG de la CGP, además, ${formatNumber(OVERLOAD_PROTECTION.ggFuseTripFactor, 2)} · In ≤ ${formatCompact(OVERLOAD_PROTECTION.tripLimitFactor)} · Iz (${OVERLOAD_PROTECTION.reference}).` : ""}`,
+    `Caída de tensión: e = 2 · L · P / (γ · S · U) en monofásica y e = L · P / (γ · S · U) en trifásica, con la conductividad γ a la temperatura máxima del aislamiento (cobre: ${copper[70]} m/Ω·mm² a 70 °C con PVC y ${copper[90]} a 90 °C con XLPE o EPR${withAluminium ? `; aluminio: ${aluminium[70]} y ${aluminium[90]}` : ""}).`,
+    ...(withReactance
+      ? [`En secciones de más de ${CONDUCTOR_REACTANCE.negligibleUpToMm2} mm² la caída se multiplica por 1 + (X/R) · tan φ, con la reactancia X de la ${CONDUCTOR_REACTANCE.reference}.`]
+      : []),
     ...(dwelling
       ? ["Circuitos de la vivienda (ITC-BT-25, apdo. 3 y tabla 1): la intensidad prevista es I = n · Ia · Fs · Fu, con el número de tomas o receptores n, la intensidad por toma Ia y los factores de simultaneidad Fs y de utilización Fu de la tabla 1. La sección mínima y el calibre del interruptor automático son los de esa tabla."]
       : []),
@@ -197,7 +219,7 @@ export function buildCalculationSheet(dossier: Dossier, result: DossierResult, d
   flow.table(lineColumns, linkRows, { rowColor: (rowIndex, columnIndex) => (columnIndex === 9 ? STATUS_COLOR[linkStatus[rowIndex]] : undefined) });
   const di = dossier.link.di;
   flow.paragraph(
-    `Derivación individual: ${[di.cable.trim(), BT19_METHODS[di.method].name.toLowerCase(), di.conduitMm !== null ? `tubo de Ø ${formatCompact(di.conduitMm)} mm` : "", di.insulation === "PVC" ? "aislamiento termoplástico (70 °C)" : "aislamiento termoestable (90 °C)"].filter(Boolean).join(", ")}. Se calcula con la potencia prevista y la protege contra sobrecargas el interruptor general.`,
+    `Derivación individual: ${[di.cable.trim(), LINE_METHODS[di.method].name.toLowerCase(), di.conduitMm !== null ? `tubo de Ø ${formatCompact(di.conduitMm)} mm` : "", di.insulation === "PVC" ? "aislamiento termoplástico (70 °C)" : "aislamiento termoestable (90 °C)"].filter(Boolean).join(", ")}. Se calcula con la potencia prevista y la protege contra sobrecargas el interruptor general.`,
     7.5,
     { color: GREY },
   );
@@ -235,7 +257,7 @@ export function buildCalculationSheet(dossier: Dossier, result: DossierResult, d
       ]),
       { rowColor: (rowIndex, columnIndex) => (columnIndex === 10 ? STATUS_COLOR[result.circuits[rowIndex].line.status] : undefined) },
     );
-    const methods = [...new Set(dossier.circuits.map((circuit) => `${circuit.cable.trim() || "Conductores"}: ${BT19_METHODS[circuit.method].name.toLowerCase()} (fila ${circuit.method} de la tabla 1)`))];
+    const methods = [...new Set(dossier.circuits.map((circuit) => `${circuit.cable.trim() || "Conductores"}: ${LINE_METHODS[circuit.method].name.toLowerCase()}${isBuriedMethod(circuit.method) ? "" : ` (fila ${circuit.method} de la tabla 1)`}`))];
     flow.paragraph(`Forma de instalación. ${methods.join("; ")}. ΔU total = derivación individual + circuito.`, 7.5, { color: GREY });
     if (result.circuits.some(({ line }) => overTable(line))) {
       flow.paragraph(
@@ -714,7 +736,7 @@ export function buildGeneralMtd(dossier: Dossier, result: DossierResult, documen
       span: 4,
     },
   );
-  const conduits = [...new Set(dossier.circuits.map((circuit) => `${circuit.cable.trim() || "Conductores"} (${circuit.material === "copper" ? "Cu" : "Al"}), ${BT19_METHODS[circuit.method].name.toLowerCase()}`))];
+  const conduits = [...new Set(dossier.circuits.map((circuit) => `${circuit.cable.trim() || "Conductores"} (${circuit.material === "copper" ? "Cu" : "Al"}), ${LINE_METHODS[circuit.method].name.toLowerCase()}`))];
   if (conduits.length > 0) describe.push({ label: "Canalizaciones interiores", value: conduits.join("; "), span: 4 });
   if (dossier.bathroom.present) {
     describe.push({

@@ -11,6 +11,8 @@
 
 import { formatCompact } from "@/lib/formato";
 import type { CircuitRow } from "@/lib/calc/circuitos-vivienda";
+import { assignDwellingRcds, CONFLICTIVE_DWELLING_CODES } from "@/lib/calc/reparto-diferenciales";
+import { EV_MIN_SECTION_MM2, REFERENCE_STATION_BREAKER_A } from "@/lib/normativa/itc-bt-52";
 import { DWELLING_RCD, PANEL_MARKING } from "@/lib/normativa/rebt";
 import type { CalcWarning } from "@/lib/calc/tipos";
 
@@ -54,6 +56,7 @@ export const SHORT_CIRCUIT_NAMES: Record<string, string> = {
   C10: "Secadora",
   C11: "Domótica y seguridad",
   C12: "Tomas baño y cocina",
+  C13: "Recarga de coche",
 };
 
 // ---------------------------------------------------------------------------
@@ -155,6 +158,45 @@ export function circuitsFromDwellingTable(
   return result;
 }
 
+/**
+ * Circuitos de una vivienda en el orden del carril y cuántos lleva cada
+ * diferencial, con el mismo reparto que /cuadro y la memoria: los que más
+ * hacen saltar el diferencial (lavadora, calefacción, aire y secadora) juntos
+ * en el último. La recarga de coche (C13), si la hay, va sola en el suyo
+ * (ITC-BT-52), con el calibre y la sección de partida de /cuadro.
+ */
+export function dwellingLabelPanel(
+  rows: Parameters<typeof circuitsFromDwellingTable>[0],
+  evCharging: boolean,
+): { circuits: LabelCircuit[]; groupSizes: number[] } {
+  const list = circuitsFromDwellingTable(rows);
+  const ids = Array.from({ length: minimumRcdCount(list.length) }, (_, index) =>
+    String(index + 1),
+  );
+  // Solo cuenta si es de los conflictivos; los demás (también C6, C7 y C12) van por turnos
+  const codes = list.map(
+    (circuit) =>
+      CONFLICTIVE_DWELLING_CODES.find((code) => code === circuit.code) ?? null,
+  );
+  const rcdOf = assignDwellingRcds(codes, ids);
+  const groups = ids.map((id) => list.filter((_, index) => rcdOf[index] === id));
+  if (evCharging) {
+    groups.push([
+      {
+        id: "C13",
+        code: "C13",
+        label: SHORT_CIRCUIT_NAMES.C13,
+        breakerA: REFERENCE_STATION_BREAKER_A,
+        sectionMm2: EV_MIN_SECTION_MM2.copper,
+      },
+    ]);
+  }
+  return {
+    circuits: groups.flat(),
+    groupSizes: groups.map((group) => group.length),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Reparto entre diferenciales
 // ---------------------------------------------------------------------------
@@ -206,12 +248,56 @@ export function validGroupSizes(
   );
 }
 
-/** "C1 a C5", "C1, C2", "C3" o "Sin circuitos". */
-export function describeRange(circuits: ReadonlyArray<LabelCircuit>): string {
+/** Letras, número y subnúmero de un código: «C6-2» y «C6.2» son C, 6 y 2. */
+function parseCode(code: string): { prefix: string; order: number } | null {
+  const match = /^([A-Za-z]+)\s?(\d{1,4})(?:[.-](\d{1,3}))?$/.exec(code.trim());
+  if (!match) return null;
+  return {
+    prefix: match[1].toUpperCase(),
+    order: Number(match[2]) * 1000 + Number(match[3] ?? 0),
+  };
+}
+
+/**
+ * Qué circuitos cuelgan de un diferencial: "C1 a C5", "C1, C2", "C3" o "Sin
+ * circuitos". Solo se escribe «de X a Y» si en el cuadro no hay otro circuito
+ * por medio que cuelgue de otro diferencial: con C4 en el segundo, el primero
+ * es "C1 a C3, C5" y no "C1 a C5".
+ */
+export function describeRange(
+  circuits: ReadonlyArray<LabelCircuit>,
+  all: ReadonlyArray<LabelCircuit> = circuits,
+): string {
   if (circuits.length === 0) return "Sin circuitos";
   if (circuits.length <= 2)
     return circuits.map((circuit) => circuit.code).join(", ");
-  return `${circuits[0].code} a ${circuits[circuits.length - 1].code}`;
+  const own = new Set(circuits.map((circuit) => circuit.id));
+  const others = all.flatMap((circuit) =>
+    own.has(circuit.id) ? [] : (parseCode(circuit.code) ?? []),
+  );
+  const between = (from: LabelCircuit, to: LabelCircuit): boolean => {
+    const a = parseCode(from.code);
+    const b = parseCode(to.code);
+    // Con nombres sueltos («Cocina») no hay orden que seguir: se escriben uno a uno
+    if (!a || !b || a.prefix !== b.prefix || b.order <= a.order) return true;
+    return others.some(
+      (code) =>
+        code.prefix === a.prefix && code.order > a.order && code.order < b.order,
+    );
+  };
+  const runs: LabelCircuit[][] = [];
+  for (const circuit of circuits) {
+    const run = runs[runs.length - 1];
+    if (run && !between(run[run.length - 1], circuit)) run.push(circuit);
+    else runs.push([circuit]);
+  }
+  return runs
+    .map((run) =>
+      run.length <= 2
+        ? run.map((circuit) => circuit.code).join(", ")
+        : `${run[0].code} a ${run[run.length - 1].code}`,
+    )
+    .join(", ");
 }
 
 // ---------------------------------------------------------------------------
@@ -271,7 +357,7 @@ export function buildPanelLayout(input: PanelInput): PanelLayout {
       kind: "rcd",
       modules: input.modules.rcd,
       heading: rcdCount > 1 ? `ID ${group.number}` : "ID",
-      title: describeRange(group.circuits),
+      title: describeRange(group.circuits, input.circuits),
       detail: `${formatCompact(input.rcdRatingA)} A · ${formatCompact(input.rcdSensitivityMa)} mA`,
     });
     for (const circuit of group.circuits) {

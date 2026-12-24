@@ -16,7 +16,13 @@
 // 0.6.2: ITC-BT-52 (recarga de vehículo eléctrico) e ITC-BT-10 apdo. 5, leídas en boe.es el 15/12/2026.
 // 0.6.3: receptores.ts con la ITC-BT-44 (1,8 en lámparas de descarga), la ITC-BT-47 (125 % en motores)
 // y el factor de desplazamiento mínimo de los LED (Reglamento (UE) 2019/2020), leídos en boe.es el 16/12/2026.
-export const NORMATIVE_VERSION = "0.6.3-revision-parcial";
+// 0.7.0: leído el 23/12/2026 en boe.es y en las guías del Ministerio (industria.gob.es): cables enterrados y
+// factores de corrección (ITC-BT-07 y GUÍA-BT-19), reactancia por encima de 120 mm² (Guía, Anexo 2), regla de los
+// fusibles (GUÍA-BT-22) y límites con transformador propio (ITC-BT-19). El mismo día, para las calculadoras nuevas:
+// puesta a tierra (ITC-BT-18, GUÍA-BT-18 y GUÍA-BT-26), condensadores (ITC-BT-43 y 48) y precio de la reactiva en
+// 2026 (CNMC), y canalizaciones y fibra de la ICT (RD 346/2011, Anexos II y III).
+// Y el ancho del volumen 2 de los baños (ITC-BT-27), para colocar la bañera y la ducha del modelo 3D.
+export const NORMATIVE_VERSION = "0.7.0-revision-parcial";
 
 /**
  * Fecha (AAAA-MM-DD) de la última revisión de los valores contra el texto

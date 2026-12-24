@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import { analyzePlan, type PlanAnalysis } from "@/lib/planos/analizar";
+import { openAirRooms } from "@/lib/planos/carpinteria";
 import { EXAMPLE_PLANS, exampleDxf } from "@/lib/planos/ejemplos";
 import {
   buildPlanScene,
@@ -23,6 +24,7 @@ import {
 import { writeDxf } from "@/lib/planos/escribir-dxf";
 import { generatePlan } from "@/lib/planos/generador";
 import type { PlanOptions } from "@/lib/planos/parametros";
+import { openDrawnWindows } from "@/lib/planos/ventanas";
 import { randomPlanSpec } from "./aleatorio";
 
 /** Holgura al unir tramos: el trazado ajusta los puntos a su red con 1 mm de tolerancia. */
@@ -238,8 +240,9 @@ function checkScene(analysis: PlanAnalysis) {
     expect(front.some((id) => id > 0)).toBe(true);
   }
 
-  // Muros: las caras cubren toda la longitud dibujada, ni más ni menos.
-  const wallLength = analysis.geometry.walls.reduce((sum, wall) => sum + Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y), 0);
+  // Muros: las caras cubren toda la longitud dibujada (menos las ventanas que van encima del muro), ni más ni menos.
+  const { walls } = openDrawnWindows(analysis, openAirRooms(analysis.rooms));
+  const wallLength = walls.reduce((sum, wall) => sum + Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y), 0);
   const faceLength = scene.faces.filter((face) => face.fromM === 0).reduce((sum, face) => sum + Math.hypot(face.b.x - face.a.x, face.b.y - face.a.y), 0);
   expect(faceLength).toBeCloseTo(wallLength, 6);
   for (const face of scene.faces) {
@@ -280,12 +283,17 @@ describe("escena del modelo 3D", () => {
   it("el piso de ejemplo tiene sus puertas y ventanas como huecos de paso", () => {
     const analysis = analyzePlan(exampleDxf(EXAMPLE_PLANS[0]));
     const scene = buildPlanScene(analysis);
-    // Cada cierre de hueco queda sobre suelo de paso.
+    // Cada cierre de hueco queda sobre suelo de paso, salvo el de una ventana con antepecho, que no se atraviesa.
+    let walls = 0;
     for (const closure of analysis.geometry.closures) {
-      const index = cellIndexAt(analysis.floor, (closure.a.x + closure.b.x) / 2, (closure.a.y + closure.b.y) / 2);
+      const middle = { x: (closure.a.x + closure.b.x) / 2, y: (closure.a.y + closure.b.y) / 2 };
+      const window = scene.openings.some((opening) => opening.sillM > 0 && Math.hypot((opening.a.x + opening.b.x) / 2 - middle.x, (opening.a.y + opening.b.y) / 2 - middle.y) < 0.3);
+      const index = cellIndexAt(analysis.floor, middle.x, middle.y);
       expect(index).toBeGreaterThanOrEqual(0);
-      expect(scene.walkable[index]).toBe(1);
+      expect(scene.walkable[index]).toBe(window ? 0 : 1);
+      if (window) walls++;
     }
+    expect(walls).toBeGreaterThan(0);
     // Hay dinteles sobre los huecos, vidrio en las ventanas y una hoja por puerta.
     expect(scene.faces.some((face) => face.fromM > 0)).toBe(true);
     expect(scene.glass.length).toBeGreaterThan(0);

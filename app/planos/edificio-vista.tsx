@@ -555,7 +555,9 @@ function LinksCard({ building }: { building: BuildingAnalysis }) {
               <span key="section">
                 {line.polarConductors} × {section(line.sectionMm2)} mm²
                 <span className="block text-xs font-normal whitespace-normal text-muted-foreground">+ protección {section(line.protectionMm2)} mm²</span>
-                {line.sectionRaised ? <span className="block text-xs font-normal whitespace-normal text-warn-text">subida por caída</span> : null}
+                {line.raisedBy ? (
+                  <span className="block text-xs font-normal whitespace-normal text-warn-text">{line.raisedBy === "drop" ? "subida por caída" : "subida por intensidad"}</span>
+                ) : null}
               </span>,
               `${line.conduitMm} mm${line.conduits > 1 ? ` ×${line.conduits}` : ""}`,
               line.dropPercent !== null ? (
@@ -580,6 +582,9 @@ function LinksCard({ building }: { building: BuildingAnalysis }) {
               <SheetRow label="Sección de fase">{section(general.sectionMm2)} mm²</SheetRow>
               <SheetRow label="Neutro">{section(general.neutralMm2)} mm²</SheetRow>
               <SheetRow label="Tubo">{general.conduitMm} mm</SheetRow>
+              <SheetRow label={general.ampacityA !== null ? `Intensidad (el cable admite ${formatNumber(general.ampacityA, 0)} A)` : "Intensidad"}>
+                {formatNumber(general.currentA, 1)} A
+              </SheetRow>
               <div className="col-span-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <dt className="text-muted-foreground">Caída de tensión (límite {formatNumber(general.dropLimitPercent, 1)} %)</dt>
                 <dd className="inline-flex items-center gap-2 font-medium text-foreground">
@@ -981,13 +986,14 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
   return (
     <div className={cn("flex flex-col gap-6 transition-opacity", busy && "opacity-60")} aria-busy={busy}>
       {/* ----- Qué se ve ----- */}
-      <Card className="p-4 sm:p-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+      {/* En el móvil, el selector en poco alto y el modelo justo debajo: las cifras van después. */}
+      <Card className="p-2 max-sm:-order-2 sm:p-6">
+        <div className="flex flex-col gap-2 sm:gap-5 lg:flex-row lg:items-end lg:justify-between">
           {building.floors.length > 1 ? (
             <div className="min-w-0">
-              <h2 className="panel-title">Plantas</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Toca una planta para verla sola y añade otras para verlas juntas.</p>
-              <div role="group" aria-label="Plantas que se ven" className="mt-3 flex flex-wrap gap-2">
+              <h2 className="panel-title max-sm:sr-only">Plantas</h2>
+              <p className="mt-1 text-sm text-muted-foreground max-sm:sr-only">Toca una planta para verla sola y añade otras para verlas juntas.</p>
+              <div role="group" aria-label="Plantas que se ven" className="flex gap-2 max-sm:overflow-x-auto max-sm:p-1 max-sm:[&>button]:shrink-0 sm:mt-3 sm:flex-wrap">
                 <button
                   type="button"
                   aria-pressed={isAll}
@@ -1023,7 +1029,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
               </div>
             </div>
           ) : (
-            <h2 className="panel-title">{building.floors[0]?.name ?? "Planta"}</h2>
+            <h2 className="panel-title max-sm:sr-only">{building.floors[0]?.name ?? "Planta"}</h2>
           )}
           <SegmentedField
             label="Modelo"
@@ -1033,7 +1039,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
             ]}
             value={model}
             onChange={setModel}
-            className="w-full shrink-0 lg:w-96"
+            className="w-full shrink-0 max-sm:[&>legend]:sr-only max-[359px]:[&_label]:px-0.5 max-[359px]:[&_label]:text-[0.8125rem] lg:w-96"
           />
         </div>
       </Card>

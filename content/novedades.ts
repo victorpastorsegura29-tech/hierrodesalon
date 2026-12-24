@@ -13,6 +13,68 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
+    date: "2026-12-24",
+    title: "Más cómodo con el móvil en la mano",
+    href: "/planos",
+    items: [
+      "Planos: el modelo 3D sale antes, sin tener que bajar tanto, y dos flechas mueven la página sin girarlo.",
+      "Cuadro: si el dedo cae entre dos bornas, te pregunta cuál querías con dos botones grandes.",
+      "Calculadoras: los datos empiezan más arriba.",
+    ],
+  },
+  {
+    date: "2026-12-24",
+    title: "Tus planos en 3D, mucho más parecidos a la obra",
+    href: "/planos",
+    items: [
+      "Luz de día y de noche, muros con su grosor, puertas, ventanas, suelos y los mecanismos con su placa y su tecla.",
+      "Al elegir un circuito, la corriente sale del cuadro y llega a cada punto.",
+      "«Medir»: marca dos puntos del modelo y te da la distancia, la horizontal y la vertical.",
+      "Al recorrerlo por dentro, un plano pequeño te dice dónde estás. Toca una estancia y vas a ella.",
+      "En los edificios, «Fachada» lo cierra con sus ventanas, terrazas y cubierta. Toca una vivienda y se abre por ella.",
+      "«Guardar imagen», para enseñársela al cliente. Los muebles son de ejemplo, se quitan con un botón y no cambian ninguna medida.",
+    ],
+  },
+  {
+    date: "2026-12-24",
+    title: "El cuadro en 3D, y un esquema más claro",
+    href: "/cuadro",
+    items: [
+      "«En 3D»: el cuadro con su caja, su carril y sus aparatos a medida real. Lo cableas igual que en el esquema y lo ves con puerta, con tapa o sin tapa.",
+      "El esquema dibuja cada salida debajo de su automático, los cables ordenados sin que uno tape a otro y cada uno con el grosor de su sección.",
+      "Una línea debajo del dibujo dice qué está pasando y qué toca hacer.",
+    ],
+  },
+  {
+    date: "2026-12-24",
+    title: "Cuatro calculadoras nuevas, y la de sección de cable mucho más completa",
+    href: "/calculadoras",
+    items: [
+      "Puesta a tierra: elige el terreno o mete una pica de prueba, y te dice la resistencia que tendrás y cuántas picas faltan para llegar a la que buscas.",
+      "Factor de potencia: los kvar de la batería de condensadores con tus medidas o con la factura, y lo que dejas de pagar de reactiva.",
+      "Canalizaciones de la ICT: tubos de cada tramo, arquetas, recintos y registros según los usuarios del edificio.",
+      "Fibra óptica: atenuación del edificio, potencia que llega con divisores y cuántas fibras lleva el cable.",
+      "Sección de cable: ahora también enterrado, en aluminio, con calor, con varios circuitos juntos y para motores y lámparas de descarga.",
+      "Línea general y derivación individual: solo salen las formas de instalación que admite el reglamento, y en las viviendas, solo cobre.",
+      "Previsión de cargas: también para edificios de oficinas y naves, con tarifa nocturna y con la recarga de coches del garaje sumada.",
+      "Autoconsumo: si falta el precio de la batería o el de los excedentes, te lo dice, en vez de dar un retorno mejor de lo que es.",
+      "Las memorias y los planos usan ese mismo cálculo: las derivaciones y la línea general se eligen también por intensidad, y la línea general comprueba su fusible.",
+      "En las casillas que admiten números negativos, como los dBm, hay un botón para cambiar el signo desde el móvil.",
+    ],
+  },
+  {
+    date: "2026-12-24",
+    title: "Más comprobaciones en el cuadro, las etiquetas, los presupuestos y las memorias",
+    href: "/cuadro",
+    items: [
+      "El cuadro avisa si un automático es demasiado grande para su cable o mayor que el interruptor general.",
+      "Las etiquetas de los diferenciales dicen justo los circuitos que cuelgan de cada uno, con el mismo reparto que el cuadro y la memoria.",
+      "Del plano al presupuesto y a la memoria: los diferenciales salen del calibre que pide el interruptor general, y el presupuesto dice qué queda sin contar.",
+      "Memorias: el esquema unifilar se lee bien aunque haya muchos diferenciales, y avisa si un local no tiene ninguno o si hay dos seguidos con la misma sensibilidad.",
+      "Agenda: si una ficha guardada se estropea, las demás se recuperan.",
+    ],
+  },
+  {
     date: "2026-12-23",
     title: "Vuelve a una versión anterior, y menos que bajar en el móvil",
     href: "/presupuesto",

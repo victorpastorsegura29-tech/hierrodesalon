@@ -28,6 +28,10 @@ export function savedLineOptions(params: URLSearchParams) {
     method: params.get("met"),
     ambient: number("temp"),
     grouped: number("grupo"),
+    arrangement: params.get("disp")?.slice(0, 24),
+    buriedCable: params.get("cable") === "multiCore" ? "multiCore" : "singleCore",
+    soil: number("terreno"),
+    depth: number("prof"),
     length: number("l")?.replace(".", ","),
     section: number("s")?.replace(".", ","),
   } as const;

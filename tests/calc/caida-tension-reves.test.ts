@@ -61,4 +61,21 @@ describe("preguntas al revés de la caída de tensión", () => {
     const result = calculateMaxPower(input);
     expect(result.maxCurrentA).toBeCloseTo(result.maxPowerW / (Math.sqrt(3) * 400 * 0.9), 9);
   });
+
+  it("con 240 mm² cuenta la reactancia: a la longitud máxima la caída es justo el límite", () => {
+    const line = {
+      lineType: "threePhase",
+      load: { kind: "power", powerW: 200_000, powerFactor: 0.8 },
+      sectionMm2: 240,
+      material: "copper",
+      insulation: "XLPE",
+      stretch: "otherPower",
+    } as const;
+    // 5 % de 400 V = 20 V · L = 20 · 44 · 240 · 400 / (1,1875 · 200.000) = 355,7 m
+    const { maxLengthM } = calculateMaxLength(line);
+    expect(maxLengthM).toBeCloseTo(355.705, 2);
+    expect(calculateVoltageDrop({ ...line, lengthM: maxLengthM }).dropPercent).toBeCloseTo(5, 9);
+    const { maxPowerW } = calculateMaxPower({ lineType: "threePhase", powerFactor: 0.8, lengthM: maxLengthM, sectionMm2: 240, material: "copper", insulation: "XLPE", stretch: "otherPower" });
+    expect(maxPowerW).toBeCloseTo(200_000, 4);
+  });
 });

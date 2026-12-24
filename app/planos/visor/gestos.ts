@@ -1,5 +1,5 @@
-// Cuentas de los gestos del visor 3D que no dependen del dibujo (se prueban
-// sin navegador en tests/planos/gestos.test.ts).
+// Cuentas de los gestos de los modelos en 3D (planos y cuadro) que no dependen
+// del dibujo (se prueban sin navegador en tests/planos/gestos.test.ts).
 
 /**
  * Con el dedo el giro va por píxel y es más suave que con el ratón: el ancho
@@ -44,4 +44,36 @@ export function twistTurn(state: TwistState, turn: number): number {
   const applied = turn + Math.min(step, Math.max(-step, behind));
   state.turned += applied;
   return applied;
+}
+
+/** Muestras del gesto que cuentan para la velocidad al soltar. */
+export const SAMPLE_WINDOW_MS = 100;
+/** Si el dedo lleva quieto más que esto al soltar, no hay inercia. */
+const STILL_BEFORE_RELEASE_MS = 60;
+
+export interface GestureSample {
+  t: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * Hora del gesto en milisegundos (como `performance.now()`). Es la del
+ * propio evento: con imágenes lentas, los movimientos llegan juntos y la hora
+ * a la que se atienden no dice lo rápido que iba el dedo.
+ */
+export function eventTime(event: Event): number {
+  return event.timeStamp > 0 ? event.timeStamp : performance.now();
+}
+
+/** Velocidad al soltar (píxeles por segundo): de la última muestra a la más vieja de la última décima. */
+export function releaseSpeed(samples: GestureSample[], end: number): { vx: number; vy: number } | null {
+  if (samples.length < 2) return null;
+  const last = samples[samples.length - 1];
+  if (end - last.t > STILL_BEFORE_RELEASE_MS) return null;
+  let first = samples.length - 2;
+  while (first > 0 && last.t - samples[first - 1].t <= SAMPLE_WINDOW_MS) first--;
+  const from = samples[first];
+  const span = Math.max(16, last.t - from.t) / 1000;
+  return { vx: (last.x - from.x) / span, vy: (last.y - from.y) / span };
 }

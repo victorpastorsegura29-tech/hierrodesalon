@@ -9,7 +9,7 @@ import { CuadroApp } from "./cuadro-app";
 const path = "/cuadro";
 const title = "Monta y cablea el cuadro eléctrico";
 const description =
-  "Monta el cuadro de una vivienda, un local o tu plano con sus diferenciales y PIA según el REBT. Cablea borna a borna y saca el presupuesto y las etiquetas.";
+  "Monta el cuadro de una vivienda, un local o tu plano según el REBT. Cablea borna a borna, en esquema o en 3D, y saca el presupuesto y las etiquetas.";
 const norm = "REBT · ITC-BT-25 · ITC-BT-10 · ITC-BT-17 · ITC-BT-19 · ITC-BT-52";
 
 export const metadata: Metadata = {
@@ -31,7 +31,7 @@ export default function CuadroPage() {
     <>
       <p className="mt-3 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
         Elige una vivienda, un local o tu plano medido y salen el IGA, los diferenciales y los magnetotérmicos que pide la norma.
-        Cablea tocando las bornas, comprueba que funciona y llévate el presupuesto, las etiquetas y la hoja del cuadro.
+        Cablea tocando las bornas, en el esquema o en 3D, comprueba que funciona y llévate el presupuesto, las etiquetas y la hoja del cuadro.
       </p>
       <NormTag className="mt-4">{norm}</NormTag>
       <NormSources norm={norm} className="mt-2" />

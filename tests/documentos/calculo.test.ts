@@ -361,6 +361,25 @@ describe("casos que no cumplen", () => {
     expect(find(calculateDossier(local), "rcd-rated")?.status).toBe("limite");
   });
 
+  it("un local sin ningún diferencial se avisa; con uno general, no", () => {
+    const local = premises();
+    expect(find(calculateDossier(local), "rcd-none")).toBeUndefined();
+    local.board.rcds = [];
+    local.board.mainRcd = { present: false, ratedA: null, sensitivityMa: null };
+    expect(find(calculateDossier(local), "rcd-none")?.status).toBe("limite");
+    local.board.mainRcd = { present: true, ratedA: 63, sensitivityMa: 30 };
+    expect(find(calculateDossier(local), "rcd-none")).toBeUndefined();
+  });
+
+  it("dos diferenciales en serie con la misma sensibilidad no son selectivos (ITC-BT-17, apdo. 1.2)", () => {
+    const local = premises();
+    local.board.rcds = local.board.rcds.map((rcd) => ({ ...rcd, sensitivityMa: 30 }));
+    local.board.mainRcd = { present: true, ratedA: 63, sensitivityMa: 30 };
+    expect(find(calculateDossier(local), "rcd-series")?.status).toBe("limite");
+    local.board.mainRcd.sensitivityMa = 300;
+    expect(find(calculateDossier(local), "rcd-series")).toBeUndefined();
+  });
+
   it("tierra alta en emplazamiento conductor (24 V) y aislamiento bajo", () => {
     const dossier = dwelling();
     dossier.link.earth.conductiveLocation = true;
@@ -396,6 +415,32 @@ describe("datos incompletos o fuera de tabla", () => {
     const result = calculateDossier(dossier);
     expect(result.installedPowerW).toBeCloseTo(result.receiversPowerW, 6);
     expect(result.diPowerW).toBeCloseTo(9200, 6);
+  });
+
+  it("fusible de la LGA: no basta con In ≤ Iz, funde con 1,60 · In (GUÍA-BT-22)", () => {
+    // LGA de 25 mm² Cu XLPE bajo tubo (fila B, 3 conductores): Iz = 106 A
+    // Fusible de 100 A: 100 ≤ 106, pero 160 A > 1,45 · 106 = 153,7 A → como mucho 96 A
+    const dossier = premises();
+    dossier.link.lga = { ...dossier.link.lga, present: true, lineType: "threePhase", powerW: 30_000, lengthM: 5, sectionMm2: 25, material: "copper", insulation: "XLPE", method: "B", manualAmpacityA: null, correctionFactor: 1 };
+    dossier.link.cgp = { ...dossier.link.cgp, fuseA: 100 };
+    const failing = calculateDossier(dossier).lga!.checks.find((check) => check.code === "overload-cable")!;
+    expect(failing.status).toBe("no-cumple");
+    expect(failing.message).toContain("96 A como mucho");
+    dossier.link.cgp = { ...dossier.link.cgp, fuseA: 80 };
+    expect(calculateDossier(dossier).lga!.checks.find((check) => check.code === "overload-cable")!.status).toBe("cumple");
+  });
+
+  it("derivación individual enterrada: intensidad de la guía (bajo tubo) o de la ITC-BT-07 (sin tubo)", () => {
+    const dossier = dwelling();
+    dossier.link.di = { ...dossier.link.di, method: "D1", insulation: "XLPE", sectionMm2: 16, manualAmpacityA: null, correctionFactor: 1 };
+    const conduit = calculateDossier(dossier).di;
+    expect(conduit.ampacityA).toBe(100); // tabla D, 16 mm² Cu, dos conductores
+    expect(conduit.checks.find((check) => check.code === "overload-cable")?.reference).toBe("ITC-BT-22 y GUÍA-BT-19, tabla D");
+    dossier.link.di = { ...dossier.link.di, method: "D2" };
+    // Tablas 4 y 5: se toma la menor, la del cable multiconductor (115 A · 1,225)
+    expect(calculateDossier(dossier).di.ampacityA).toBeCloseTo(140.875, 6);
+    dossier.link.di = { ...dossier.link.di, method: "D2", material: "aluminium" };
+    expect(calculateDossier(dossier).di.ampacityA).toBeCloseTo(110.25, 6); // 90 A · 1,225
   });
 
   it("aluminio: la tabla no da valores y hay que escribir la intensidad admisible", () => {

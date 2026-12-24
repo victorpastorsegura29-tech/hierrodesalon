@@ -13,6 +13,7 @@ import { formatCompact } from "@/lib/formato";
 import { isDwelling, type DossierResult } from "@/lib/documentos/calculo";
 import { provinceFromPostalCode, provinceToFill } from "@/lib/documentos/codigo-postal";
 import { REGIONS } from "@/lib/documentos/documentos";
+import { usualRcdRating } from "@/lib/calc/reparto-diferenciales";
 import { gradeDefaults, newRcd } from "@/lib/documentos/expediente";
 import { KIND_NAMES, METER_NAMES, OTHER_INSTALLATION_NAMES, SPECIAL_PREMISES_NAMES, WORK_NAMES } from "@/lib/documentos/modelos/hojas";
 import type { DocumentationResult } from "@/lib/documentos/requisitos";
@@ -557,7 +558,7 @@ export function BoardSection({ dossier, update, result }: SectionProps & { resul
           </li>
         ))}
       </ul>
-      <Button variant="outline" size="compact" className="mt-3" onClick={() => update((draft) => void draft.board.rcds.push(newRcd(undefined, Math.max(40, draft.board.mainBreakerA ?? 40))))}>
+      <Button variant="outline" size="compact" className="mt-3" onClick={() => update((draft) => void draft.board.rcds.push(newRcd(undefined, usualRcdRating(draft.board.mainBreakerA))))}>
         <Plus aria-hidden />
         Añadir diferencial
       </Button>

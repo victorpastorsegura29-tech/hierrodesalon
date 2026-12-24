@@ -12,9 +12,11 @@
 
 import type { PlanAnalysis, PlanCircuit, PlanPoint } from "./analizar";
 import type { Segment } from "./aplanar";
+import { closestOnSegment, findOpenings, LEAF_NEAR_M, lintelHeight, lookBeyond, NARROW_OPENING_M, openAirRooms, segmentGap, type Opening, type StreetLevel } from "./carpinteria";
 import type { PointKind } from "./clasificar";
 import type { Point2 } from "./dxf";
 import { rasterizeSegments, type FloorMap } from "./estancias";
+import { openDrawnWindows } from "./ventanas";
 
 // ---------------------------------------------------------------------------
 // Criterios de dibujo
@@ -48,10 +50,6 @@ const NODE_M = 0.0015;
 const TELECOM_HEIGHT_M = 0.3;
 /** Altura a la que se dibuja un punto de recarga de vehículo (no se calcula aquí). */
 const EV_HEIGHT_M = 1.2;
-/** Altura del paso de una puerta o de una ventana dibujada. */
-export const LINTEL_HEIGHT_M = 2.05;
-/** Un hueco interior sin hoja más ancho que esto se deja abierto hasta el techo. */
-const NARROW_OPENING_M = 1.3;
 /** Grosor con el que se dibuja el aislamiento de un conductor, en milímetros (orientativo). */
 export const DRAWN_INSULATION_MM = 0.8;
 /** El radio de un conductor dibujado no pasa de esta parte del radio del tubo, para que quepan los tres. */
@@ -61,10 +59,6 @@ const WIRE_MAX_FRACTION = 0.24;
 const FACE_PIECE_M = 0.06;
 /** A qué distancias de la línea del muro se mira si hay estancia. */
 const FACE_PROBES_M = [0.05, 0.09];
-/** Hasta dónde se busca qué hay al otro lado de un hueco. */
-const OPENING_REACH_M = 0.7;
-/** Una hoja de puerta a menos de esto de un cierre de hueco es la de ese hueco. */
-const LEAF_NEAR_M = 0.14;
 /** Superficie máxima del suelo de un hueco, en m² (por encima es otra cosa). */
 const POCKET_MAX_AREA_M2 = 2.5;
 
@@ -159,9 +153,11 @@ export interface PlanScene {
   glass: UprightPanel[];
   /** Hojas de puerta. */
   leaves: UprightPanel[];
+  /** Huecos con su forma: puertas, ventanas, balconeras y pasos. */
+  openings: Opening[];
   /** 1 = la celda es el suelo de un hueco de puerta o de ventana. */
   threshold: Uint8Array;
-  /** 1 = por esa celda se puede caminar en el recorrido interior. */
+  /** 1 = por esa celda se puede caminar en el recorrido interior (una ventana con antepecho no se atraviesa). */
   walkable: Uint8Array;
   /** Rectángulo que ocupa la planta, en metros. */
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
@@ -186,26 +182,6 @@ export function roomIdAt(floor: FloorMap, x: number, y: number): number {
 }
 
 const distance = (p: Point2, q: Point2): number => Math.hypot(p.x - q.x, p.y - q.y);
-
-/** Punto del tramo más cercano a `p`. */
-function closestOnSegment(p: Point2, segment: Segment): Point2 {
-  const dx = segment.b.x - segment.a.x;
-  const dy = segment.b.y - segment.a.y;
-  const squared = dx * dx + dy * dy;
-  if (squared < 1e-12) return segment.a;
-  const t = Math.max(0, Math.min(1, ((p.x - segment.a.x) * dx + (p.y - segment.a.y) * dy) / squared));
-  return { x: segment.a.x + dx * t, y: segment.a.y + dy * t };
-}
-
-/** Distancia mínima aproximada entre dos tramos (de las puntas de cada uno al otro). */
-function segmentGap(first: Segment, second: Segment): number {
-  return Math.min(
-    distance(first.a, closestOnSegment(first.a, second)),
-    distance(first.b, closestOnSegment(first.b, second)),
-    distance(second.a, closestOnSegment(second.a, first)),
-    distance(second.b, closestOnSegment(second.b, first)),
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Caras de muro
@@ -265,17 +241,6 @@ function classifyFaces(floor: FloorMap, segments: Segment[], fromM: number, toM:
 // Huecos
 // ---------------------------------------------------------------------------
 
-/** Qué hay al otro lado de un cierre de hueco, avanzando en una dirección. */
-function lookBeyond(floor: FloorMap, from: Point2, nx: number, ny: number): { kind: "room" | "outside" | "unknown"; reachM: number } {
-  const step = Math.max(floor.grid.cell, 0.02);
-  for (let reach = 2 * step; reach <= OPENING_REACH_M; reach += step) {
-    const index = cellIndexAt(floor, from.x + nx * reach, from.y + ny * reach);
-    if (index < 0 || floor.inside[index] === 0) return { kind: "outside", reachM: reach };
-    if (floor.roomIds[index] > 0) return { kind: "room", reachM: reach };
-  }
-  return { kind: "unknown", reachM: OPENING_REACH_M };
-}
-
 /**
  * Suelo de los huecos: las zonas sin estancia que quedan encerradas entre los
  * cierres de un hueco y sus jambas, y las propias líneas de cierre. En el
@@ -294,7 +259,7 @@ function findThresholds(floor: FloorMap, walls: Segment[], closures: Segment[]):
   const seen = new Uint8Array(count);
   const stack: number[] = [];
   const maxCells = POCKET_MAX_AREA_M2 / (grid.cell * grid.cell);
-  const free = (i: number): boolean => inside[i] === 1 && roomIds[i] === 0 && blocked[i] === 0;
+  const free = (i: number): boolean => inside[i] === 1 && roomIds[i] === 0 && blocked[i] === 0 && wallCells[i] === 0;
   for (let seed = 0; seed < count; seed++) {
     if (seen[seed] === 1 || !free(seed)) continue;
     const cells: number[] = [];
@@ -312,7 +277,7 @@ function findThresholds(floor: FloorMap, walls: Segment[], closures: Segment[]):
         const y = iy + (direction === 2 ? -1 : direction === 3 ? 1 : 0);
         if (x < 0 || y < 0 || x >= grid.nx || y >= grid.ny) continue;
         const next = y * grid.nx + x;
-        if (blocked[next] === 1) {
+        if (blocked[next] === 1 || wallCells[next] === 1) {
           if (closureCells[next] === 1 && wallCells[next] === 0) closureContacts++;
           else wallContacts++;
           continue;
@@ -326,6 +291,47 @@ function findThresholds(floor: FloorMap, walls: Segment[], closures: Segment[]):
     if (cells.length <= maxCells && contacts > 0 && closureContacts >= 0.3 * contacts) for (const cell of cells) threshold[cell] = 1;
   }
   return threshold;
+}
+
+/** El suelo de un hueco de fachada es paso de una cara a otra del muro, también debajo de las líneas con las que se dibujó la ventana. */
+function openFloor(floor: FloorMap, opening: Opening, threshold: Uint8Array) {
+  const { grid, inside, roomIds } = floor;
+  const ux = (opening.b.x - opening.a.x) / opening.widthM;
+  const uy = (opening.b.y - opening.a.y) / opening.widthM;
+  const half = opening.thicknessM / 2;
+  const cell = (value: number, origin: number, count: number) => Math.max(0, Math.min(count - 1, Math.floor((value - origin) / grid.cell)));
+  for (let iy = cell(Math.min(opening.a.y, opening.b.y) - half, grid.originY, grid.ny); iy <= cell(Math.max(opening.a.y, opening.b.y) + half, grid.originY, grid.ny); iy++) {
+    for (let ix = cell(Math.min(opening.a.x, opening.b.x) - half, grid.originX, grid.nx); ix <= cell(Math.max(opening.a.x, opening.b.x) + half, grid.originX, grid.nx); ix++) {
+      const index = iy * grid.nx + ix;
+      if (inside[index] !== 1 || roomIds[index] > 0) continue;
+      const px = grid.originX + (ix + 0.5) * grid.cell - opening.a.x;
+      const py = grid.originY + (iy + 0.5) * grid.cell - opening.a.y;
+      const along = px * ux + py * uy;
+      // A una celda de cada jamba, para no comerse el muro.
+      if (along > grid.cell && along < opening.widthM - grid.cell && Math.abs(px * uy - py * ux) <= half) threshold[index] = 1;
+    }
+  }
+}
+
+/** Quita del suelo de paso el de una ventana con antepecho. */
+function closeSill(floor: FloorMap, opening: Opening, walkable: Uint8Array) {
+  const { grid, roomIds } = floor;
+  const ux = (opening.b.x - opening.a.x) / opening.widthM;
+  const uy = (opening.b.y - opening.a.y) / opening.widthM;
+  const half = opening.thicknessM / 2 + 2 * grid.cell;
+  const xs = [opening.a.x, opening.b.x].sort((p, q) => p - q);
+  const ys = [opening.a.y, opening.b.y].sort((p, q) => p - q);
+  const cell = (value: number, origin: number, count: number) => Math.max(0, Math.min(count - 1, Math.floor((value - origin) / grid.cell)));
+  for (let iy = cell(ys[0] - half, grid.originY, grid.ny); iy <= cell(ys[1] + half, grid.originY, grid.ny); iy++) {
+    for (let ix = cell(xs[0] - half, grid.originX, grid.nx); ix <= cell(xs[1] + half, grid.originX, grid.nx); ix++) {
+      const index = iy * grid.nx + ix;
+      if (roomIds[index] > 0) continue;
+      const px = grid.originX + (ix + 0.5) * grid.cell - opening.a.x;
+      const py = grid.originY + (iy + 0.5) * grid.cell - opening.a.y;
+      const along = px * ux + py * uy;
+      if (along >= -grid.cell && along <= opening.widthM + grid.cell && Math.abs(px * uy - py * ux) <= half) walkable[index] = 0;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -606,14 +612,19 @@ function joinRuns(original: Segment[], shifted: Segment[], taps: Tap[]): Array<{
 // ---------------------------------------------------------------------------
 
 /** Prepara todo lo que se dibuja en el modelo 3D a partir de una medición. */
-export function buildPlanScene(analysis: PlanAnalysis): PlanScene {
+export function buildPlanScene(analysis: PlanAnalysis, street?: StreetLevel): PlanScene {
   const { floor, options } = analysis;
-  const { walls, closures, doorLeaves } = analysis.geometry;
+  const { walls, doorLeaves } = analysis.geometry;
   const ceilingM = options.ceilingHeightM;
-  const lintelM = Math.min(LINTEL_HEIGHT_M, ceilingM - 0.25);
+  const lintelM = lintelHeight(ceilingM);
+  const outdoors = openAirRooms(analysis.rooms);
+  // El muro, cortado también en las ventanas que se dibujaron encima de él.
+  const drawing = openDrawnWindows(analysis, outdoors);
+  const { closures } = drawing;
 
   // ----- Muros, dinteles, vidrios y hojas -----
-  const faces = classifyFaces(floor, walls, 0, ceilingM);
+  const faces = classifyFaces(floor, drawing.walls, 0, ceilingM);
+  const lintels: WallFace[] = [];
   const glass: UprightPanel[] = [];
   for (const closure of closures) {
     const dx = closure.b.x - closure.a.x;
@@ -624,15 +635,16 @@ export function buildPlanScene(analysis: PlanAnalysis): PlanScene {
     const left = lookBeyond(floor, middle, -dy / length, dx / length);
     const right = lookBeyond(floor, middle, dy / length, -dx / length);
     if (left.kind !== "room" && right.kind !== "room") continue;
-    const facade = left.kind !== "room" || right.kind !== "room";
-    const hasLeaf = doorLeaves.some((leaf) => segmentGap(leaf, closure) <= LEAF_NEAR_M);
-    if (facade || hasLeaf || length <= NARROW_OPENING_M) faces.push(...classifyFaces(floor, [closure], lintelM, ceilingM));
+    const facade = left.kind !== "room" || right.kind !== "room" || outdoors.has(left.room) !== outdoors.has(right.room);
+    const hasLeaf = !drawing.windows.has(closure) && doorLeaves.some((leaf) => segmentGap(leaf, closure) <= LEAF_NEAR_M);
+    if (facade || hasLeaf || length <= NARROW_OPENING_M) lintels.push(...classifyFaces(floor, [closure], lintelM, ceilingM));
     // El vidrio va en un hueco de fachada que no sea una puerta, y solo en la
     // cara más cercana a la estancia: si entre este cierre y la estancia hay
     // otro cierre del mismo hueco, el vidrio va en aquel.
     if (!facade || hasLeaf) continue;
-    const sign = left.kind === "room" ? 1 : -1;
-    const reach = left.kind === "room" ? left.reachM : right.reachM;
+    const toLeft = left.kind === "room" && !(right.kind === "room" && outdoors.has(left.room));
+    const sign = toLeft ? 1 : -1;
+    const reach = toLeft ? left.reachM : right.reachM;
     const behindAnother = closures.some((other) => {
       if (other === closure) return false;
       const ox = (other.a.x + other.b.x) / 2 - middle.x;
@@ -645,9 +657,16 @@ export function buildPlanScene(analysis: PlanAnalysis): PlanScene {
   }
   const leaves: UprightPanel[] = doorLeaves.map((leaf) => ({ a: leaf.a, b: leaf.b, toM: lintelM - 0.02 }));
 
-  const threshold = findThresholds(floor, walls, closures);
+  // Un tubo que pasa por delante de una ventana sigue el plano de su pared.
+  const planes = [...(drawing.windows.size === 0 ? faces : classifyFaces(floor, walls, 0, ceilingM)), ...lintels];
+  faces.push(...lintels);
+
+  const openings = findOpenings(analysis, drawing, street);
+  const threshold = findThresholds(floor, drawing.walls, closures);
+  for (const opening of openings) if (opening.facade) openFloor(floor, opening, threshold);
   const walkable = new Uint8Array(threshold.length);
   for (let i = 0; i < walkable.length; i++) walkable[i] = floor.roomIds[i] > 0 || threshold[i] === 1 ? 1 : 0;
+  for (const opening of openings) if (opening.sillM > 0) closeSill(floor, opening, walkable);
 
   // ----- Circuitos de cada cuadro -----
   const circuitsByPanel = new Map<number, PlanCircuit[]>();
@@ -743,7 +762,7 @@ export function buildPlanScene(analysis: PlanAnalysis): PlanScene {
 
     // Recorrido en planta: cada tramo medido, trasladado a la cara de su pared.
     const shifted: Segment[] = circuit.segments.map((segment) => {
-      const move = wallShift(segment, faces, levelM, conduitRadiusM, pickSide(segment));
+      const move = wallShift(segment, planes, levelM, conduitRadiusM, pickSide(segment));
       return { a: { x: segment.a.x + move.x, y: segment.a.y + move.y }, b: { x: segment.b.x + move.x, y: segment.b.y + move.y } };
     });
 
@@ -779,5 +798,5 @@ export function buildPlanScene(analysis: PlanAnalysis): PlanScene {
   for (const point of analysis.points) grow(point.position);
   if (!Number.isFinite(bounds.minX)) grow({ x: 0, y: 0 });
 
-  return { ceilingM, routeLevel: options.routeLevel, circuits, points, faces, glass, leaves, threshold, walkable, bounds };
+  return { ceilingM, routeLevel: options.routeLevel, circuits, points, faces, glass, leaves, openings, threshold, walkable, bounds };
 }

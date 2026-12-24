@@ -4,9 +4,20 @@
 import { longDate } from "./fechas";
 import type { Client, Installation } from "./tipos";
 
+/** Palabras que dicen que el cliente no es una persona, sino una comunidad o un negocio. */
+const NOT_A_PERSON =
+  /\b(comunidad|cdad|propietarios|vecinos|bar|cafeter[ií]a|restaurante|hotel|hostal|tienda|taller|talleres|cl[ií]nica|farmacia|colegio|escuela|instituto|ayuntamiento|asociaci[oó]n|fundaci[oó]n|club|gimnasio|supermercado|panader[ií]a|peluquer[ií]a|garaje|parking|edificio|residencia|academia|grupo|hermanos|hnos|hijos|construcciones|promociones|inmobiliaria|industrias|cooperativa)\b|\b(s\.?\s?l\.?\s?(u|l|p)?|s\.?\s?a\.?(\s?u)?|c\.?\s?[bp]|s\.?\s?coop)\.?\s*$|^c\.?\s?p\.?\s|\d/i;
+
+/** «Hola, Ana.» si el cliente es una persona; «Hola.» si es una comunidad, un negocio o una empresa. */
+export function greetingFor(name: string): string {
+  const clean = name.trim();
+  const first = clean.split(/\s+/)[0] ?? "";
+  return first.length < 2 || first.includes(".") || NOT_A_PERSON.test(clean) ? "Hola." : `Hola, ${first}.`;
+}
+
 /** Texto para ofrecer la inspección periódica antes de que venza. */
 export function inspectionOfferText(client: Client, installation: Installation, due: string, overdue: boolean): string {
-  const greeting = `Hola, ${client.name.split(" ")[0]}.`;
+  const greeting = greetingFor(client.name);
   const when = overdue
     ? `La inspección periódica de la instalación eléctrica de ${installation.address} venció el ${longDate(due)}.`
     : `La inspección periódica de la instalación eléctrica de ${installation.address} vence el ${longDate(due)}.`;

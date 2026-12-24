@@ -5,8 +5,8 @@
 
 import { formatCompact, formatNumber } from "@/lib/formato";
 import type { Check, LineResult } from "@/lib/documentos/calculo";
-import type { Line } from "@/lib/documentos/tipos";
-import { BT19_METHODS, type Bt19Method } from "@/lib/normativa/itc-bt-19";
+import { LINE_METHOD_IDS, LINE_METHODS } from "@/lib/documentos/metodos";
+import type { Line, LineMethod } from "@/lib/documentos/tipos";
 import { STANDARD_SECTIONS_MM2, type ConductorMaterial, type Insulation } from "@/lib/normativa/rebt";
 import { cn } from "@/lib/utils";
 import { NumberInput, SelectInput, StatusDot, TextInput } from "./campos";
@@ -35,9 +35,9 @@ export const INSULATION_OPTIONS: ReadonlyArray<{ value: Insulation; label: strin
   { value: "XLPE", label: "XLPE o EPR (90 °C)" },
 ];
 
-export const METHOD_OPTIONS: ReadonlyArray<{ value: Bt19Method; label: string }> = (Object.keys(BT19_METHODS) as Bt19Method[]).map((method) => ({
+export const METHOD_OPTIONS: ReadonlyArray<{ value: LineMethod; label: string }> = LINE_METHOD_IDS.map((method) => ({
   value: method,
-  label: `${method} · ${BT19_METHODS[method].short}`,
+  label: `${method} · ${LINE_METHODS[method].short}`,
 }));
 
 interface LineAdvancedProps {
@@ -59,7 +59,7 @@ export function LineAdvancedFields({ line, onChange }: LineAdvancedProps) {
       <SelectInput label="Material" value={line.material} onChange={(value) => onChange((draft) => void (draft.material = value))} options={MATERIAL_OPTIONS} />
       <SelectInput label="Aislamiento" value={line.insulation} onChange={(value) => onChange((draft) => void (draft.insulation = value))} options={INSULATION_OPTIONS} />
       <SelectInput
-        label="Forma de instalación (ITC-BT-19, tabla 1)"
+        label="Forma de instalación"
         value={line.method}
         onChange={(value) => onChange((draft) => void (draft.method = value))}
         options={METHOD_OPTIONS}

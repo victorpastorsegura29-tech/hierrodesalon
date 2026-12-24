@@ -24,7 +24,7 @@ export const panelLabelsFaqs: Faq[] = [
   },
   {
     question: "¿Cómo se reparten los circuitos entre los diferenciales?",
-    answer: `En orden y lo más igualados posible, con un diferencial como mínimo por cada ${DWELLING_RCD.circuitsPerRcd} circuitos. Si quieres otro reparto, cambia el orden de los circuitos o el número de diferenciales.`,
+    answer: `Con un diferencial como mínimo por cada ${DWELLING_RCD.circuitsPerRcd} circuitos. De partida, los que más lo hacen saltar (lavadora, calefacción, aire acondicionado y secadora) van juntos en el último, igual que en Cuadro y en Memorias: así, si salta ese, no se va la luz. Si añades o quitas circuitos o cambias el número de diferenciales, se reparten en orden, lo más igualados posible.`,
   },
 ];
 

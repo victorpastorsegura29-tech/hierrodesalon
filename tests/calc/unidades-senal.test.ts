@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 import {
   convertSignalUnits,
   DBUV_TO_DBM_OFFSET,
+  isLevelInRange,
+  LEVEL_RANGE_DBUV,
   scalePower,
   signalUnitsInputSchema,
   SIGNAL_UNITS,
@@ -114,5 +116,35 @@ describe("convertSignalUnits · casos límite y avisos", () => {
     expect(signalUnitsInputSchema.safeParse({ value: -20, from: "dBm", to: "mW" }).success).toBe(true);
     expect(signalUnitsInputSchema.safeParse({ value: null, from: "dBm", to: "mW" }).success).toBe(false);
     expect(signalUnitsInputSchema.safeParse({ value: 60, from: "dB", to: "mW" }).success).toBe(false);
+  });
+
+  it("no convierte niveles imposibles, que salían como ∞ W, y explica por qué", () => {
+    // 999.999 dBµV darían 10 ^ 99.989 mW: ni cabe en un número ni existe
+    const messageFor = (value: number, from: (typeof SIGNAL_UNITS)[number]) =>
+      signalUnitsInputSchema.safeParse({ value, from, to: "mW" }).error?.issues.map((issue) => issue.message);
+    const impossible = ["Un nivel así no existe en una instalación. Comprueba el número y la unidad."];
+    expect(messageFor(999_999, "dBµV")).toEqual(impossible);
+    expect(messageFor(-999, "dBm")).toEqual(impossible);
+    expect(messageFor(1e12, "mW")).toEqual(impossible);
+    // Con 0 mW solo sale el aviso de siempre, no los dos
+    expect(messageFor(0, "mW")).toEqual(["La potencia en mW tiene que ser mayor que cero."]);
+  });
+
+  it("en los extremos de lo admitido todas las cifras siguen siendo legibles", () => {
+    const { min, max } = LEVEL_RANGE_DBUV;
+    // El mismo límite escrito en cada unidad: dBmV = dBµV − 60, dBm = dBµV − 108,75
+    const inUnit = { "dBµV": 0, dBmV: 60, dBm: DBUV_TO_DBM_OFFSET } as const;
+    for (const [unit, offset] of Object.entries(inUnit) as Array<[keyof typeof inUnit, number]>) {
+      expect(isLevelInRange(min - offset + 0.01, unit)).toBe(true);
+      expect(isLevelInRange(max - offset - 0.01, unit)).toBe(true);
+      expect(isLevelInRange(min - offset - 0.01, unit)).toBe(false);
+      expect(isLevelInRange(max - offset + 0.01, unit)).toBe(false);
+    }
+    for (const value of [min, max]) {
+      const { mW, microvolts } = convertSignalUnits({ value, from: "dBµV", to: "mW" });
+      expect(Number.isFinite(mW) && Number.isFinite(microvolts)).toBe(true);
+      // Tres decimales bastan para que la potencia no salga como 0,000
+      expect(scalePower(mW).value).toBeGreaterThanOrEqual(0.001);
+    }
   });
 });

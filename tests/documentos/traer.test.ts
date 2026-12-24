@@ -6,15 +6,16 @@ import { calculateCableSection, type CableSectionInput } from "@/lib/calc/seccio
 import { defaultDesign } from "@/lib/cuadro/diseno";
 import { buildPanel } from "@/lib/cuadro/modelo";
 import { setupFromDwelling } from "@/lib/cuadro/origen";
+import { calculateDossier } from "@/lib/documentos/calculo";
 import { emptyDossier, exampleDossier } from "@/lib/documentos/expediente";
 import {
   applyHandoff,
   applyLineHandoff,
   applyPanelHandoff,
-  bt19Method,
   cableSectionHandoff,
   evChargingHandoff,
   HANDOFF_MAX_AGE_MS,
+  memoriaMethod,
   panelHandoff,
   parseHandoff,
   serializeHandoff,
@@ -38,11 +39,12 @@ describe("de la calculadora a la memoria", () => {
     expect(targetForStretch("otherLighting")).toBe("circuito");
     expect(targetForStretch("diSingleUser")).toBe("di");
     expect(targetForStretch("lgaPartial")).toBe("lga");
-    expect(bt19Method("B1")).toBe("B");
-    expect(bt19Method("A1")).toBe("A");
-    expect(bt19Method("E")).toBe("E");
-    // Enterrados: la tabla 1 no los tiene
-    expect(bt19Method("D1")).toBeNull();
+    expect(memoriaMethod("B1")).toBe("B");
+    expect(memoriaMethod("A1")).toBe("A");
+    expect(memoriaMethod("E")).toBe("E");
+    expect(memoriaMethod("D1")).toBe("D1");
+    expect(memoriaMethod("D2")).toBe("D2");
+    expect(memoriaMethod("X")).toBeNull();
   });
 
   it("E1 con intensidad: la potencia sale de I, la tensión y el cos φ", () => {
@@ -131,6 +133,79 @@ describe("de la calculadora a la memoria", () => {
     expect(applied.dossier.circuits).toEqual(dossier.circuits);
     expect(applied.dossier.link.di).toMatchObject({ lengthM: 15, sectionMm2: outcome.result.sectionMm2, insulation: "XLPE", powerW: 9200 });
     expect(applied.sections).toEqual(["enlace"]);
+  });
+
+  it("E2 de una línea general: los fusibles van a la CGP y no a la línea", () => {
+    const input: CableSectionInput = {
+      lineType: "threePhase",
+      load: { kind: "power", powerW: 50_000 },
+      powerFactor: 0.9,
+      lengthM: 10,
+      material: "copper",
+      insulation: "XLPE",
+      stretch: "lgaConcentrated",
+      method: "B1",
+      ambientC: null,
+      groupedCircuits: 1,
+    };
+    const outcome = calculateCableSection(input, NORMATIVE_AMPACITY_DATA);
+    if (!outcome.ok) throw new Error(outcome.message);
+    const applied = applyLineHandoff(emptyDossier("2026-12-22"), cableSectionHandoff(input, outcome.result), makeId);
+    expect(applied.dossier.link.cgp.fuseA).toBe(100);
+    expect(applied.dossier.link.lga).toMatchObject({ present: true, sectionMm2: 35, method: "B", protectionA: null });
+    expect(applied.filled[0]).toContain("fusibles de la CGP de 100 A");
+  });
+
+  it("E2 enterrado: bajo tubo usa la tabla de la memoria; unipolares sin tubo llevan su intensidad hecha", () => {
+    const input: CableSectionInput = {
+      lineType: "singlePhase",
+      load: { kind: "power", powerW: 9200 },
+      powerFactor: 1,
+      lengthM: 20,
+      material: "copper",
+      insulation: "XLPE",
+      stretch: "diSingleUser",
+      method: "D1",
+      ambientC: null,
+      groupedCircuits: 1,
+    };
+    const carry = (data: CableSectionInput) => {
+      const outcome = calculateCableSection(data, NORMATIVE_AMPACITY_DATA);
+      if (!outcome.ok) throw new Error(outcome.message);
+      const applied = applyLineHandoff(emptyDossier("2026-12-22"), cableSectionHandoff(data, outcome.result), makeId);
+      return { result: outcome.result, applied, memoria: calculateDossier(applied.dossier) };
+    };
+    const conduit = carry(input);
+    expect(conduit.applied.dossier.link.di).toMatchObject({ method: "D1", manualAmpacityA: null });
+    expect(conduit.applied.dossier.board.mainBreakerA).toBe(conduit.result.breakerA);
+    expect(conduit.memoria.di.ampacityA).toBeCloseTo(conduit.result.correctedAmpacityA, 6);
+
+    // Sin tubo no puede ir la derivación individual (ITC-BT-15): se prueba con un circuito interior
+    const direct = carry({ ...input, stretch: "otherPower", method: "D2", buriedCable: "singleCore", ambientC: 30, soilResistivityKmW: 1.2 });
+    expect(direct.applied.dossier.circuits.at(-1)!.method).toBe("D2");
+    expect(direct.memoria.circuits.at(-1)!.line.ampacityA).toBeCloseTo(direct.result.correctedAmpacityA, 0);
+    const multi = carry({ ...input, stretch: "otherPower", method: "D2", buriedCable: "multiCore", ambientC: 30 });
+    expect(multi.applied.dossier.circuits.at(-1)!.manualAmpacityA).toBeNull();
+    expect(multi.memoria.circuits.at(-1)!.line.ampacityA).toBeCloseTo(multi.result.correctedAmpacityA, 1);
+  });
+
+  it("E2 con lámparas de descarga: lleva los 1,8 VA por vatio y no baja el cos φ otra vez", () => {
+    const input: CableSectionInput = {
+      lineType: "singlePhase",
+      load: { kind: "power", powerW: 1000 },
+      powerFactor: 0.9,
+      lengthM: 20,
+      material: "copper",
+      insulation: "PVC",
+      stretch: "otherLighting",
+      method: "B1",
+      ambientC: null,
+      groupedCircuits: 1,
+      loadRule: "discharge",
+    };
+    const outcome = calculateCableSection(input, NORMATIVE_AMPACITY_DATA);
+    if (!outcome.ok) throw new Error(outcome.message);
+    expect(cableSectionHandoff(input, outcome.result).line).toMatchObject({ powerW: 1800, powerFactor: 1 });
   });
 
   it("E10: el C13 con su potencia, y la recarga marcada en la memoria", () => {

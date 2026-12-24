@@ -7,12 +7,15 @@
 //   sección; un diferencial de 30 mA por cada cinco circuitos.
 // - ITC-BT-10, apdo. 2.2: electrificación elevada, 9.200 W (40 A a 230 V).
 // - ITC-BT-19, apdo. 2.2.4: colores de los conductores.
+// - ITC-BT-22, apdo. 1.1: la protección no deja pasar más intensidad de la que
+//   admite el cable (la de la ITC-BT-19, tabla 1).
 // - ITC-BT-52: la recarga de coche con diferencial propio de clase A.
 // - ITC-BT-25, tabla 2: puntos mínimos de cada estancia.
 
 import { DEVICES, ROLE_NAMES, WIRE_COLORS, type Role } from "./aparatos";
 import { SOURCE_TERMINALS, type Device, type Leaf, type Panel } from "./modelo";
 import { buildNets, culprits, type Wire } from "./red";
+import { bt19Ampacity } from "@/lib/normativa/itc-bt-19";
 import { ELECTRIFICATION_MIN_POWER_W, DWELLING_MAIN_BREAKER_MIN_A, DWELLING_RCD } from "@/lib/normativa/rebt";
 import { HIGH_MAIN_BREAKER_A } from "./origen";
 
@@ -31,6 +34,22 @@ export interface Check {
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const formatW = (watts: number) => watts.toLocaleString("es-ES");
+const decimal = (value: number) => String(value).replace(".", ",");
+
+/**
+ * Si el PIA no protege el cable de su circuito, por qué. El cuadro no pregunta
+ * cómo va la canalización: se cuenta con lo habitual, cables unipolares en tubo
+ * (método B) con fase y neutro. Lo que ni con XLPE se admite es un fallo; lo
+ * que solo pasa con PVC, un aviso.
+ */
+function cableOverload(breakerA: number, sectionMm2: number): { level: "err" | "warn"; text: string } | null {
+  const pvc = bt19Ampacity("B", "PVC", 2, sectionMm2);
+  const xlpe = bt19Ampacity("B", "XLPE", 2, sectionMm2);
+  if (pvc === null || xlpe === null || breakerA <= pvc) return null;
+  const cable = `un cable de ${decimal(sectionMm2)} mm² en tubo aguanta ${decimal(pvc)} A`;
+  if (breakerA > xlpe) return { level: "err", text: `el PIA de ${breakerA} A no protege el cable: ${cable} con PVC y ${decimal(xlpe)} A con XLPE (ITC-BT-19, tabla 1)` };
+  return { level: "warn", text: `PIA de ${breakerA} A: ${cable} con aislamiento de PVC; solo vale con XLPE, que aguanta ${decimal(xlpe)} A (ITC-BT-19, tabla 1)` };
+}
 
 export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
   const checks: Check[] = [];
@@ -172,8 +191,13 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
     if (setup.kind === "dwelling" && circuit && own && circuit.tableBreakerA !== null && circuit.tableSectionMm2 !== null) {
       if (own.ratingA > circuit.tableBreakerA) errors.push(`PIA de ${own.ratingA} A: la tabla 1 pide ${circuit.tableBreakerA} A`);
       else if (own.ratingA < circuit.tableBreakerA) warnings.push(`PIA de ${own.ratingA} A, menos que los ${circuit.tableBreakerA} A de la tabla 1`);
-      if (circuit.sectionMm2 < circuit.tableSectionMm2) (circuit.base === "C4d" ? warnings : errors).push(`cable de ${String(circuit.sectionMm2).replace(".", ",")} mm², el mínimo es ${String(circuit.tableSectionMm2).replace(".", ",")} mm²`);
+      if (circuit.sectionMm2 < circuit.tableSectionMm2) (circuit.base === "C4d" ? warnings : errors).push(`cable de ${decimal(circuit.sectionMm2)} mm², el mínimo es ${decimal(circuit.tableSectionMm2)} mm²`);
+    } else if (circuit && own) {
+      // Fuera de la tabla 1 no hay calibre obligado, pero el PIA tiene que proteger el cable
+      const overload = cableOverload(own.ratingA, circuit.sectionMm2);
+      if (overload) (overload.level === "err" ? errors : warnings).push(overload.text);
     }
+    if (own && own.ratingA > main.ratingA) warnings.push(`PIA de ${own.ratingA} A, más que el IGA de ${main.ratingA} A: con carga saltaría antes el IGA`);
     const level: CheckLevel = errors.length ? "err" : warnings.length ? "warn" : "ok";
     const okText = circuit
       ? `Por su PIA de ${own?.ratingA ?? circuit.breakerA} A y su diferencial, con tierra.${circuit.base === "C13" ? " El calibre del PIA lo fija la ITC-BT-52 según el punto de recarga." : ""}`

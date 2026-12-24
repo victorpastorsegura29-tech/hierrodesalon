@@ -28,6 +28,8 @@ interface NumberFieldProps {
   /** Si el dato admite varias unidades (W / kW), las opciones para cambiar entre ellas. */
   unitOptions?: ReadonlyArray<string>;
   onUnitChange?: (unit: string) => void;
+  /** El dato puede ser negativo: botón para cambiar el signo, que el teclado de números del iPhone no tiene. */
+  signed?: boolean;
 }
 
 /**
@@ -47,6 +49,7 @@ export function NumberField({
   suggestionsLabel,
   unitOptions,
   onUnitChange,
+  signed = false,
 }: NumberFieldProps) {
   const id = useId();
   const [helpOpen, setHelpOpen] = useState(false);
@@ -58,7 +61,7 @@ export function NumberField({
   const inputRef = useRef<HTMLInputElement>(null);
   // Justo al entrar en el campo, la primera cifra sustituye lo que había
   const replaceNext = useRef(false);
-  const invalid = value.trim() !== "" && parseDecimal(value) === null;
+  const invalid = value.trim() !== "" && !(signed && value.trim() === "-") && parseDecimal(value) === null;
   const describedBy =
     [helpOpen ? `${id}-help` : null, invalid ? `${id}-error` : null, warning ? `${id}-warning` : null]
       .filter(Boolean)
@@ -99,13 +102,30 @@ export function NumberField({
             }}
             onBlur={() => setKeypadOpen(false)}
             className={cn(
-              "h-[3.25rem] w-full rounded-control border-[1.5px] border-input bg-card pl-3.5 font-mono text-lg font-medium text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/60",
+              "h-[3.25rem] w-full rounded-control border-[1.5px] border-input bg-card font-mono text-lg font-medium text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/60",
+              signed ? "pl-15" : "pl-3.5",
               // Las unidades largas (dB/100 m) necesitan más sitio a la derecha
               unitOptions ? "pr-[6.75rem]" : unit.length > 4 ? "pr-[6.25rem]" : unit ? "pr-16" : "pr-3.5",
               "focus:border-primary focus:outline-none focus:ring-3 focus:ring-accent",
               invalid && "border-bad focus:border-bad focus:ring-bad/25",
             )}
           />
+          {signed ? (
+            <button
+              type="button"
+              aria-label={`Cambiar el signo de ${label.toLowerCase()}`}
+              // Sin quitarle el foco al campo, para seguir escribiendo
+              onPointerDown={(event) => event.preventDefault()}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                replaceNext.current = false;
+                onChange(value.trim().startsWith("-") ? value.trim().slice(1) : `-${value.trim()}`);
+              }}
+              className="absolute inset-y-1 left-1 flex w-11 items-center justify-center rounded-[6px] bg-muted font-mono text-lg font-semibold text-foreground transition-colors duration-150 before:absolute before:-inset-1 before:content-[''] active:bg-border"
+            >
+              ±
+            </button>
+          ) : null}
           {unitOptions && onUnitChange ? (
             // Cambio de unidad dentro del propio campo
             <div

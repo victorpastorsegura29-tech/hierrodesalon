@@ -29,12 +29,12 @@ import {
 import {
   buildInstallerPlate,
   buildPanelLayout,
-  circuitsFromDwellingTable,
   DEFAULT_DEVICE_MODULES,
   DEFAULT_LABEL_HEIGHT_MM,
   DEFAULT_MODULE_WIDTH_MM,
   DEFAULT_RCD_RATING_A,
   DEFAULT_ROW_MODULES,
+  dwellingLabelPanel,
   type LabelCircuit,
 } from "@/lib/etiquetas/cuadro";
 import {
@@ -137,30 +137,28 @@ function PanelLabelsGenerator({
     [dwelling],
   );
   // De partida: el cuadro del simulador o, si no, los circuitos de la vivienda
-  const source = useMemo(
+  // con el reparto por diferencial de /cuadro y de la memoria
+  const initial = useMemo(
     () =>
       panel
-        ? {
-            ...calculated,
-            mainBreakerA: panel.mainBreakerA,
-            rcdCount: panel.groupSizes.length,
-          }
-        : calculated,
-    [calculated, panel],
+        ? { circuits: panel.circuits, groupSizes: panel.groupSizes }
+        : dwellingLabelPanel(calculated.circuits, dwelling.evCharging),
+    [calculated, dwelling, panel],
   );
-  const initialCircuits = useMemo(
-    () => panel?.circuits ?? circuitsFromDwellingTable(calculated.circuits),
-    [calculated, panel],
-  );
+  const source = {
+    mainBreakerA: panel?.mainBreakerA ?? calculated.mainBreakerA,
+    rcdCount: initial.groupSizes.length,
+    rcdSensitivityMa: calculated.rcdSensitivityMa,
+  };
   const isClient = useIsClient();
   const nextId = useRef(1);
 
-  const [circuits, setCircuits] = useState<LabelCircuit[]>(initialCircuits);
+  const [circuits, setCircuits] = useState<LabelCircuit[]>(initial.circuits);
   const [mainBreaker, setMainBreaker] = useState(String(source.mainBreakerA));
   const [rcdCount, setRcdCountText] = useState(String(source.rcdCount));
-  // Reparto por diferencial que trae el simulador: vale mientras no se cambien los circuitos ni el número de diferenciales
+  // Reparto por diferencial de partida: vale mientras no se añadan o quiten circuitos ni cambie el número de diferenciales
   const [linkedSplit, setLinkedSplit] = useState<number[] | null>(
-    panel?.groupSizes ?? null,
+    initial.groupSizes,
   );
   const setRcdCount = (value: string) => {
     setRcdCountText(value);
@@ -256,9 +254,9 @@ function PanelLabelsGenerator({
     ]);
   };
   const resetCircuits = () => {
-    setCircuits(initialCircuits);
+    setCircuits(initial.circuits);
     setRcdCountText(String(source.rcdCount));
-    setLinkedSplit(panel?.groupSizes ?? null);
+    setLinkedSplit(initial.groupSizes);
     setMainBreaker(String(source.mainBreakerA));
   };
 
@@ -401,7 +399,7 @@ function PanelLabelsGenerator({
                 unit="uds"
                 value={rcdCount}
                 onChange={setRcdCount}
-                help="Cuántos diferenciales lleva el cuadro. Como mínimo uno por cada cinco circuitos (ITC-BT-25); si pones menos, se usa el mínimo. Los circuitos se reparten en orden, lo más igualados posible."
+                help="Cuántos diferenciales lleva el cuadro. Como mínimo uno por cada cinco circuitos (ITC-BT-25); si pones menos, se usa el mínimo. De partida, lavadora, calefacción, aire y secadora van juntos en el último, como en Cuadro y en Memorias. Si cambias este número o añades o quitas circuitos, se reparten en orden, lo más igualados posible."
                 warning={
                   rcdCountValue !== null && !wholePositive(rcdCountValue)
                     ? MUST_BE_COUNT

@@ -195,6 +195,79 @@ describe("calculateVoltageDrop · casos límite", () => {
   });
 });
 
+describe("calculateVoltageDrop · reactancia en secciones grandes (Guía Técnica, Anexo 2)", () => {
+  /** Trifásica de 200 kW a 100 m, cobre con XLPE. */
+  const big: VoltageDropInput = {
+    lineType: "threePhase",
+    load: { kind: "power", powerW: 200_000, powerFactor: 0.8 },
+    lengthM: 100,
+    sectionMm2: 240,
+    material: "copper",
+    insulation: "XLPE",
+    stretch: "otherPower",
+  };
+
+  it("240 mm² y cos φ 0,8: la caída sube un 18,75 %", () => {
+    // Sin reactancia: e = 100 · 200.000 / (44 · 240 · 400) = 4,7348 V
+    // X/R = 0,25 y tan φ = 0,75 → kx = 1,1875 → 5,6226 V = 1,4057 %
+    const result = calculateVoltageDrop(big);
+    expect(result.reactanceFactor).toBeCloseTo(1.1875, 9);
+    expect(result.dropV).toBeCloseTo(5.6226, 4);
+    expect(result.dropPercent).toBeCloseTo(1.4057, 4);
+    expect(result.steps.some((step) => step.formula.includes("tan φ"))).toBe(true);
+    expect(result.warnings.map((warning) => warning.code)).not.toContain("reactance-not-included");
+  });
+
+  it("hasta 120 mm² no cuenta, y con cos φ 1 tampoco", () => {
+    expect(calculateVoltageDrop({ ...big, sectionMm2: 120 }).reactanceFactor).toBe(1);
+    expect(calculateVoltageDrop({ ...big, load: { kind: "power", powerW: 200_000, powerFactor: 1 } }).reactanceFactor).toBe(1);
+  });
+
+  it("150 → 0,15 y 185 → 0,20; por encima de 240 se mantiene la reactancia de 240", () => {
+    const factor = (sectionMm2: number) => calculateVoltageDrop({ ...big, sectionMm2 }).reactanceFactor;
+    expect(factor(150)).toBeCloseTo(1 + 0.15 * 0.75, 9);
+    expect(factor(185)).toBeCloseTo(1 + 0.2 * 0.75, 9);
+    expect(factor(300)).toBeCloseTo(1 + 0.3125 * 0.75, 9);
+  });
+
+  it("sin cos φ lo avisa y da la caída sin reactancia", () => {
+    const result = calculateVoltageDrop({ ...big, load: { kind: "power", powerW: 200_000 } });
+    expect(result.dropV).toBeCloseTo(4.7348, 4);
+    expect(result.warnings.map((warning) => warning.code)).toContain("reactance-not-included");
+    expect(voltageDropInputSchema.safeParse({ ...big, load: { kind: "power", powerW: 200_000 } }).success).toBe(true);
+  });
+
+  it("por potencia y por intensidad sale lo mismo", () => {
+    const currentA = 200_000 / (Math.sqrt(3) * 400 * 0.8);
+    const byCurrent = calculateVoltageDrop({ ...big, load: { kind: "current", currentA, powerFactor: 0.8 } });
+    expect(byCurrent.dropPercent).toBeCloseTo(calculateVoltageDrop(big).dropPercent, 9);
+  });
+});
+
+describe("calculateVoltageDrop · sección mínima del tramo", () => {
+  it("derivación individual de 4 mm²: la caída cumple, pero avisa de los 6 mm² de la ITC-BT-15", () => {
+    // e = 2 · 2 · 3000 / (48 · 4 · 230) = 0,2717 V = 0,118 %
+    const result = calculateVoltageDrop({ ...base, lengthM: 2, sectionMm2: 4, stretch: "diSingleUser" });
+    expect(result.compliant).toBe(true);
+    expect(result.belowStretchMinimum?.sectionMm2).toBe(6);
+    expect(result.warnings[0].code).toBe("below-stretch-minimum");
+  });
+
+  it("línea general: 10 mm² en cobre y 16 mm² en aluminio", () => {
+    const lga: VoltageDropInput = { ...base, lineType: "threePhase", lengthM: 1, sectionMm2: 6, stretch: "lgaConcentrated" };
+    expect(calculateVoltageDrop(lga).belowStretchMinimum?.sectionMm2).toBe(10);
+    expect(calculateVoltageDrop({ ...lga, material: "aluminium", sectionMm2: 10 }).belowStretchMinimum?.sectionMm2).toBe(16);
+    expect(calculateVoltageDrop({ ...lga, sectionMm2: 10 }).belowStretchMinimum).toBeNull();
+  });
+
+  it("la sección que propone nunca baja del mínimo del tramo", () => {
+    // 1.000 W a 40 m con 1,5 mm² en una DI del 1,5 %: por caída bastaría 4 mm² (e = 0,788 %), pero el mínimo es 6
+    const result = calculateVoltageDrop({ ...base, load: { kind: "power", powerW: 1000 }, lengthM: 40, sectionMm2: 1.5, stretch: "diSingleUser" });
+    expect(result.compliant).toBe(false);
+    expect(result.minimumSection?.sectionMm2).toBe(6);
+  });
+});
+
 describe("calculateVoltageDrop · avisos y paso a paso", () => {
   it("avisa sin bloquear de datos fuera de lo razonable", () => {
     const codes = (input: VoltageDropInput) => calculateVoltageDrop(input).warnings.map((warning) => warning.code);

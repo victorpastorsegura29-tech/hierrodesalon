@@ -26,9 +26,10 @@ import {
   type StoreProblem,
 } from "@/lib/cuadro/almacen";
 import { WIRE_COLORS, type WireColor } from "@/lib/cuadro/aparatos";
+import { helpLine } from "@/lib/cuadro/ayuda";
 import { runChecks, sortChecks } from "@/lib/cuadro/comprobar";
 import { CUADRO_STORAGE_KEY, defaultDesign, isStarterWiring, setupOf, switchSource, withPlan, type CuadroDesign } from "@/lib/cuadro/diseno";
-import { focusWires, GEOMETRY, layoutPanel, roundedPath, routeWires, type Focus } from "@/lib/cuadro/disposicion";
+import { focusWires, layoutPanel, type Focus } from "@/lib/cuadro/disposicion";
 import { editorReducer, hintText, initialEditor, timersRunning, type EditorAction, type EditorMessage } from "@/lib/cuadro/editor";
 import { planGuide } from "@/lib/cuadro/guia";
 import { buildPanel } from "@/lib/cuadro/modelo";
@@ -42,6 +43,7 @@ import { browserStorage } from "@/lib/obras/agenda-obras";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY, type PlanExtract } from "@/lib/planos/extracto";
 import { cn } from "@/lib/utils";
 import { AddTray } from "./anadir";
+import { HelpBar } from "./ayuda";
 import { CuadroBar } from "./barra-cuadros";
 import { Configuration } from "./configuracion";
 import { Delivery } from "./entrega";
@@ -49,7 +51,9 @@ import { ChecksCard, StatusDisplay } from "./estado";
 import { toolButton, toolButtonPrimary } from "./estilos";
 import { Board } from "./tablero";
 import { SingleLine } from "./unifilar";
+import { TerminalChooser } from "./selector-borna";
 import { useElementWidth } from "./use-ancho";
+import { LazyPanel3D, readBoardView, rememberBoardView, ViewSwitch, type BoardView } from "./vista";
 
 const subscribeNothing = () => () => {};
 
@@ -152,9 +156,6 @@ const VERDICT_DOT: Record<Verdict, string> = {
 
 /** Escalas que recorren los botones de más y menos. */
 const ZOOM_STEPS = [0.5, 0.65, 0.8, 1, 1.25, 1.5, 2] as const;
-/** Ancho de carril en una pantalla estrecha: cada diferencial con sus cinco PIA cabe en una fila. */
-const NARROW_RAIL = 460;
-const NARROW_BOARD = 640;
 
 const decimal = (value: number) => String(value).replace(".", ",");
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
@@ -165,9 +166,14 @@ function CuadroEditor() {
   const [state, dispatch] = useReducer(editorReducer, start, (loaded) => ({ ...initialEditor(currentCuadro(loaded.store).design, Date.now()), message: loaded.message }));
   const [step, setStep] = useState<Step>("cuadro");
   const [adding, setAdding] = useState(false);
+  /** Las dos bornas entre las que ha caído el dedo. */
+  const [doubt, setDoubt] = useState<[string, string] | null>(null);
   /** Escala elegida a mano; «auto» es tamaño real en el móvil y ajustado al ancho en el ordenador. */
   const [zoomChoice, setZoomChoice] = useState<number | null | "auto">("auto");
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
+  /** Esquema o 3D: se recuerda en el dispositivo. */
+  const [boardView, setBoardView] = useState(readBoardView);
+  const [no3D, setNo3D] = useState(false);
   const [unsavable, setUnsavable] = useState(false);
   const backupPending = useRef(start.backup);
   const boardRef = useRef<HTMLDivElement>(null);
@@ -177,15 +183,19 @@ function CuadroEditor() {
   const sheetWidth = useElementWidth(sheetRef, firstWidth);
   const { design, now } = state;
 
-  const narrow = boardWidth < NARROW_BOARD;
-  const setup = useMemo(() => setupOf(design), [design]);
+  // Al cablear no cambian los circuitos: el dibujo solo se vuelve a colocar si cambian
+  const { source, dwelling, premises, plan, planMainBreakerA, planRcdRatingA, overrides } = design;
+  const setup = useMemo(
+    () => setupOf({ source, dwelling, premises, plan, planMainBreakerA, planRcdRatingA, overrides }),
+    [source, dwelling, premises, plan, planMainBreakerA, planRcdRatingA, overrides],
+  );
   const panel = useMemo(() => buildPanel(setup, design.extras), [setup, design.extras]);
-  const layout = useMemo(() => layoutPanel(panel, narrow ? NARROW_RAIL : GEOMETRY.maxWidth), [panel, narrow]);
+  const layout = useMemo(() => layoutPanel(panel, design.extras, boardWidth), [panel, design.extras, boardWidth]);
   const guideWire = state.guide?.wire ?? null;
   // El cable que propone la guía se traza como si ya estuviera puesto, detrás de los demás
-  const routed = useMemo(() => routeWires(layout, guideWire ? [...design.wires, guideWire] : design.wires).map((d) => roundedPath(d)), [layout, design.wires, guideWire]);
-  const paths = guideWire ? routed.slice(0, -1) : routed;
-  const guide = guideWire ? { wire: guideWire, d: routed[routed.length - 1] ?? "" } : null;
+  const routed = useMemo(() => layout.route(guideWire ? [...design.wires, guideWire] : design.wires), [layout, design.wires, guideWire]);
+  const traces = guideWire ? routed.slice(0, -1) : routed;
+  const guide = guideWire ? { wire: guideWire, d: routed[routed.length - 1]?.d ?? "" } : null;
   const tree = useMemo(() => buildFeedTree(panel, design.wires), [panel, design.wires]);
   const result = useMemo(() => settle(panel, design.wires, design.states, now), [panel, design.wires, design.states, now]);
   const checks = useMemo(() => sortChecks(runChecks(panel, design.wires)), [panel, design.wires]);
@@ -257,6 +267,8 @@ function CuadroEditor() {
   // Teclado: Supr quita el cable elegido, Esc suelta lo cogido, Ctrl+Z deshace y Ctrl+Y o Ctrl+Mayús+Z rehace
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // Con un diálogo abierto, las teclas son suyas.
+      if ((event.target as HTMLElement | null)?.closest?.("dialog")) return;
       const typing = /INPUT|SELECT|TEXTAREA/.test((event.target as HTMLElement | null)?.tagName ?? "");
       if ((event.key === "Delete" || event.key === "Backspace") && !typing && state.selectedWire >= 0) {
         event.preventDefault();
@@ -275,10 +287,10 @@ function CuadroEditor() {
     return () => window.removeEventListener("keydown", onKey);
   }, [state.selectedWire]);
 
-  // El cable que propone la guía se trae a la vista si el cuadro está movido a un lado
+  // El cable que propone la guía se trae a la vista, sin que lo tapen la cabecera ni la barra de abajo
   useEffect(() => {
     if (!guideWire) return;
-    document.querySelector("[data-guide-end]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: scrollBehavior() });
+    document.querySelector("[data-guide-wire]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: scrollBehavior() });
   }, [guideWire]);
 
   const act: (action: EditorAction) => void = dispatch;
@@ -286,6 +298,17 @@ function CuadroEditor() {
     dispatch({ type: "press", id, pressed: true, now: Date.now() });
     window.setTimeout(() => dispatch({ type: "press", id, pressed: false, now: Date.now() }), 420);
   };
+  const chooseBoardView = (view: BoardView) => {
+    setBoardView(view);
+    setNo3D(false);
+    rememberBoardView(view);
+  };
+  /** Sin 3D en este navegador, o sin poder descargarlo: se sigue en el esquema. */
+  const leave3D = useCallback(() => {
+    setBoardView("esquema");
+    setNo3D(true);
+  }, []);
+  const in3D = boardView === "3d";
   const powered = setup.circuits.filter((circuit) => isPowered(sim, { L: `O-${circuit.id}.L`, N: `O-${circuit.id}.N` })).length;
 
   /** Cambia de paso en el móvil y deja el principio del paso a la vista. */
@@ -297,7 +320,7 @@ function CuadroEditor() {
   const showOnBoard = (focus: Focus) => {
     act({ type: "focus", focus });
     setStep("cuadro");
-    window.requestAnimationFrame(() => document.getElementById("cuadro-tablero")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" }));
+    window.requestAnimationFrame(() => document.getElementById(in3D ? "cuadro-3d" : "cuadro-tablero")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" }));
   };
 
   // ----- Los cuadros guardados -----
@@ -318,9 +341,8 @@ function CuadroEditor() {
   };
 
   // ----- Tamaño del dibujo -----
-  const zoom = zoomChoice === "auto" ? (narrow ? 1 : null) : zoomChoice;
-  const fitScale = boardWidth / layout.width;
-  const scale = zoom ?? fitScale;
+  const fitted = typeof zoomChoice !== "number";
+  const scale = fitted ? layout.scale : zoomChoice;
   const zoomIn = ZOOM_STEPS.find((value) => value > scale + 0.01);
   const zoomOut = [...ZOOM_STEPS].reverse().find((value) => value < scale - 0.01);
 
@@ -341,13 +363,13 @@ function CuadroEditor() {
       </button>
       <button
         type="button"
-        aria-pressed={zoom === null}
+        aria-pressed={fitted}
         aria-label={compact ? "Ajustar" : undefined}
         title="Ajustar el dibujo al ancho"
         className={cn(
           "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] text-sm font-medium whitespace-nowrap pointer-fine:min-h-[2.375rem]",
           compact ? "w-11 pointer-fine:w-[2.375rem]" : "px-2.5",
-          zoom === null ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
+          fitted ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
         )}
         onClick={() => setZoomChoice(null)}
       >
@@ -457,7 +479,7 @@ function CuadroEditor() {
                 </div>
                 <div className="-mx-1 mt-2 flex items-center gap-2 overflow-x-auto px-1 pb-1 lg:flex-wrap lg:overflow-visible">
                   {/* En el móvil van primero el tamaño y «Añadir aparato»: lo demás se alcanza deslizando. En pantallas anchas van sobre la esquina del dibujo */}
-                  <div className="order-1 shrink-0 lg:hidden">{zoomControl(true)}</div>
+                  {in3D ? null : <div className="order-1 shrink-0 lg:hidden">{zoomControl(true)}</div>}
                   <div className="order-2 shrink-0 lg:hidden">{addButton}</div>
                   <button type="button" className={cn(toolButton, "max-lg:order-4")} disabled={state.selectedWire < 0} onClick={() => act({ type: "removeWire", now: Date.now() })}>
                     <Trash2 aria-hidden />
@@ -499,16 +521,59 @@ function CuadroEditor() {
                     <AddTray design={design} panel={panel} dispatch={act} />
                   </div>
                 ) : null}
-                <div className="relative mt-3">
-                  <div className="absolute top-2 right-2 z-10 flex items-center gap-2 max-lg:hidden">
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                  <ViewSwitch value={boardView} onChange={chooseBoardView} />
+                  <div className="ml-auto flex items-center gap-2 max-lg:hidden">
                     {addButton}
-                    {zoomControl(false)}
+                    {in3D ? null : zoomControl(false)}
                   </div>
-                  <div id="cuadro-tablero" ref={boardRef} className="scroll-mt-32 overflow-auto">
+                </div>
+                {no3D ? (
+                  <div className="mt-3">
+                    <Notice tone="warn" title="No se ha podido abrir el cuadro en 3D">
+                      Puede ser la conexión o que este navegador no dibuje en 3D. Mientras tanto, el esquema hace lo mismo.
+                    </Notice>
+                  </div>
+                ) : null}
+                <div className="mt-3">
+                  {in3D ? (
+                    <LazyPanel3D
+                      panel={panel}
+                      extras={design.extras}
+                      breakerModules={design.breakerModules}
+                      name={name}
+                      caption={setup.title}
+                      wires={design.wires}
+                      sim={sim}
+                      states={result.states}
+                      now={now}
+                      selected={state.selected}
+                      selectedWire={state.selectedWire}
+                      lit={lit}
+                      flash={flash}
+                      burst={state.burst}
+                      guide={guideWire}
+                      left={state.guide?.left ?? 0}
+                      missing={missing}
+                      message={state.message}
+                      onTerminal={(id) => act({ type: "terminal", id, now: Date.now() })}
+                      onWire={(index) => act({ type: "wire", index, now: Date.now() })}
+                      onFocus={(focus) => act({ type: "focus", focus })}
+                      onLever={(id) => act({ type: "lever", id, now: Date.now() })}
+                      onTest={(id) => act({ type: "test", id, now: Date.now() })}
+                      onPush={press}
+                      onBackground={() => act({ type: "background" })}
+                      onNext={() => act({ type: "nextWire", now: Date.now() })}
+                      onRemoveWire={() => act({ type: "removeWire", now: Date.now() })}
+                      onUnavailable={leave3D}
+                    />
+                  ) : null}
+                  <div id="cuadro-tablero" ref={boardRef} className={cn("scroll-mt-32 overflow-auto", in3D && "hidden")}>
+                  {in3D ? null : (
                   <Board
                     panel={panel}
                     layout={layout}
-                    paths={paths}
+                    traces={traces}
                     wires={design.wires}
                     sim={sim}
                     states={result.states}
@@ -517,10 +582,11 @@ function CuadroEditor() {
                     selectedWire={state.selectedWire}
                     lit={lit}
                     flash={flash}
-                    zoom={zoom}
+                    zoom={scale}
                     burst={state.burst}
                     guide={guide}
                     onTerminal={(id) => act({ type: "terminal", id, now: Date.now() })}
+                    onDoubt={setDoubt}
                     onWire={(index) => act({ type: "wire", index, now: Date.now() })}
                     onFocus={(focus) => act({ type: "focus", focus })}
                     onLever={(id) => act({ type: "lever", id, now: Date.now() })}
@@ -528,7 +594,16 @@ function CuadroEditor() {
                     onPush={press}
                     onBackground={() => act({ type: "background" })}
                   />
+                  )}
                   </div>
+                  {in3D ? null : (
+                    <HelpBar
+                      help={helpLine({ panel, wires: design.wires, sim, selected: state.selected, selectedWire: state.selectedWire, focused: lit !== null, guide: guideWire, left: state.guide?.left ?? 0, missing, message: state.message })}
+                      onNext={() => act({ type: "nextWire", now: Date.now() })}
+                      onRemoveWire={() => act({ type: "removeWire", now: Date.now() })}
+                      className="sticky bottom-2 z-20 mt-2 rounded-[8px] border-[1.5px] border-foreground bg-card shadow-raised"
+                    />
+                  )}
                 </div>
               </Card>
               <ChecksCard checks={checks} tally={tally} />
@@ -603,6 +678,16 @@ function CuadroEditor() {
           </div>
         </div>
       </div>
+      {doubt ? (
+        <TerminalChooser
+          options={doubt.map((id) => ({ id, label: panel.terminals[id]?.long ?? id }))}
+          onClose={() => setDoubt(null)}
+          onChoose={(id) => {
+            setDoubt(null);
+            act({ type: "terminal", id, now: Date.now() });
+          }}
+        />
+      ) : null}
     </>
   );
 }

@@ -15,7 +15,9 @@ import {
   DWELLING_SIMULTANEITY_TABLE,
   ELECTRIFICATION_MIN_POWER_W,
   GARAGE_LOAD,
+  INDUSTRIAL_LOAD,
 } from "@/lib/normativa/rebt";
+import { BUILDING_EV_FORECAST, EV_SIMULTANEITY } from "@/lib/normativa/itc-bt-52";
 
 const basic = ELECTRIFICATION_MIN_POWER_W.basic;
 const high = ELECTRIFICATION_MIN_POWER_W.high;
@@ -63,8 +65,16 @@ export const loadForecastFaqs: Faq[] = [
   },
   {
     question: "¿Incluye la recarga de vehículos eléctricos?",
+    answer: `Sí. En una vivienda unifamiliar, prever un punto de recarga obliga a electrificación elevada. En un edificio con aparcamiento se suman ${w(BUILDING_EV_FORECAST.powerPerSpaceW)} por el ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas construidas. Si el esquema es colectivo y lleva sistema de protección de la línea general (SPL), la recarga cuenta solo un ${formatCompact(EV_SIMULTANEITY.collectiveWithSpl * 100)} %. Para diseñar los circuitos de recarga está la calculadora de recarga de vehículo eléctrico.`,
+  },
+  {
+    question: "¿Y si el edificio es de oficinas, comercial o de naves?",
+    answer: `Se prevé como mínimo ${COMMERCIAL_LOAD.wPerM2} W por metro cuadrado y planta en edificios comerciales o de oficinas (${w(COMMERCIAL_LOAD.minPerPremisesW)} por local como mínimo) y ${INDUSTRIAL_LOAD.wPerM2} W en los de concentración de industrias (${w(INDUSTRIAL_LOAD.minPerPremisesW)} por local como mínimo), siempre sin reducción por simultaneidad. Si la maquinaria que se va a poner pide más potencia, manda la real.`,
+  },
+  {
+    question: "¿Qué cambia con la tarifa nocturna?",
     answer:
-      "Solo en parte. En una vivienda unifamiliar, prever un punto de recarga obliga a electrificación elevada, y la calculadora lo tiene en cuenta. Pero la potencia de la propia recarga se regula en la ITC-BT-52 y depende del esquema de instalación y de si hay sistema de protección de la línea general: hay que añadirla aparte.",
+      "Si el edificio está previsto para tarifa nocturna, todas las viviendas pueden consumir a la vez y no hay reducción: el coeficiente de simultaneidad es igual al número de viviendas.",
   },
 ];
 
@@ -103,8 +113,8 @@ export function LoadForecastContent() {
       </p>
 
       <h2>Cómo se calcula la carga de un edificio</h2>
-      <p>La potencia total del edificio es la suma de cuatro partes:</p>
-      <pre tabIndex={0}>{`P total = P viviendas + P servicios generales + P locales + P garaje
+      <p>La potencia total del edificio es la suma de estas partes:</p>
+      <pre tabIndex={0}>{`P total = P viviendas + P servicios generales + P locales + P garaje + P recarga
 
 P viviendas = potencia media por vivienda · coeficiente de simultaneidad`}</pre>
       <ul>
@@ -124,6 +134,28 @@ P viviendas = potencia media por vivienda · coeficiente de simultaneidad`}</pre
         <li>
           <strong>Garaje.</strong> {GARAGE_LOAD.naturalVentilationWPerM2} W/m² con ventilación natural y{" "}
           {GARAGE_LOAD.forcedVentilationWPerM2} W/m² con ventilación forzada, con un mínimo de {w(GARAGE_LOAD.minW)}.
+        </li>
+        <li>
+          <strong>Recarga de vehículos.</strong> {w(BUILDING_EV_FORECAST.powerPerSpaceW)} por el{" "}
+          {formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas construidas, por el factor de
+          simultaneidad de la ITC-BT-52: {formatCompact(EV_SIMULTANEITY.collectiveWithSpl)} en los esquemas colectivos
+          con SPL y {formatCompact(EV_SIMULTANEITY.collectiveWithoutSpl)} en los demás casos.
+        </li>
+      </ul>
+
+      <h3>Edificios comerciales, de oficinas o industriales</h3>
+      <p>
+        El apartado 4 de la ITC-BT-10 pide prever la potencia que se vaya a demandar y nunca menos de estos mínimos,
+        sin reducción por simultaneidad:
+      </p>
+      <ul>
+        <li>
+          <strong>Comerciales o de oficinas:</strong> {COMMERCIAL_LOAD.wPerM2} W por metro cuadrado y planta, con{" "}
+          {w(COMMERCIAL_LOAD.minPerPremisesW)} por local como mínimo.
+        </li>
+        <li>
+          <strong>Concentración de industrias:</strong> {INDUSTRIAL_LOAD.wPerM2} W por metro cuadrado y planta, con{" "}
+          {w(INDUSTRIAL_LOAD.minPerPremisesW)} por local como mínimo.
         </li>
       </ul>
 
@@ -196,8 +228,8 @@ Total = ${w(example.totalW)} = ${formatNumber(example.totalW / 1000, 2)} kW`}</p
           las condiciones de la lista la convierte en elevada.
         </li>
         <li>
-          <strong>Dejar fuera la recarga de vehículos.</strong> No forma parte de este cálculo y hay que sumarla
-          según la ITC-BT-52.
+          <strong>Dejar fuera la recarga de vehículos.</strong> Si el edificio tiene aparcamiento, escribe sus plazas
+          para que se sume.
         </li>
       </ul>
     </>

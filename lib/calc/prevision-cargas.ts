@@ -1,11 +1,14 @@
 // E4 · Previsión de cargas (REBT, ITC-BT-10).
 //
-// Dos modos:
+// Tres modos:
 //   · Vivienda: grado de electrificación (básica o elevada) y potencia mínima a prever.
-//   · Edificio: carga de las viviendas (potencia media × coeficiente de
-//     simultaneidad) + servicios generales + locales y oficinas + garaje.
+//   · Edificio de viviendas: carga de las viviendas (potencia media × coeficiente
+//     de simultaneidad) + servicios generales + locales y oficinas + garaje +
+//     recarga de vehículos (apdo. 5.2, con la simultaneidad de la ITC-BT-52).
+//   · Edificio comercial, de oficinas o de concentración de industrias (apdo. 4):
+//     potencia por superficie, con un mínimo por local, sin simultaneidad.
 //
-// Todos los valores normativos salen de /lib/normativa/rebt.ts.
+// Todos los valores normativos salen de /lib/normativa (rebt.ts e itc-bt-52.ts).
 
 import { z } from "zod";
 import { formatCompact, formatNumber } from "@/lib/formato";
@@ -15,8 +18,10 @@ import {
   DWELLING_SIMULTANEITY_TABLE,
   ELECTRIFICATION_MIN_POWER_W,
   GARAGE_LOAD,
+  INDUSTRIAL_LOAD,
   type ElectrificationGrade,
 } from "@/lib/normativa/rebt";
+import { BUILDING_EV_FORECAST, EV_SIMULTANEITY } from "@/lib/normativa/itc-bt-52";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import { countNumber, nonNegativeNumber, positiveNumber } from "./comun";
 import { determineGrade, GRADE_CONDITION_LABELS, GRADE_NAMES, type GradeCondition } from "./grado-electrificacion";
@@ -61,21 +66,41 @@ export const buildingForecastSchema = z
     /** Superficie del garaje en m² (0 = sin garaje) y tipo de ventilación. */
     garageSurfaceM2: nonNegativeNumber,
     garageVentilation: z.enum(["natural", "forced"]),
+    /** Edificio previsto para tarifa nocturna: las viviendas se suman sin reducción. */
+    nightTariff: z.boolean().optional(),
+    /** Plazas de aparcamiento construidas con previsión de recarga (0 o sin indicar = no se suma la recarga). */
+    evSpaces: countNumber.optional(),
+    /** Esquema colectivo con sistema de protección de la línea general de alimentación (SPL). */
+    evSpl: z.boolean().optional(),
   })
   .refine(
     (input) =>
       input.basicDwellings + input.highDwellings > 0 ||
       input.commonServicesW > 0 ||
       input.premisesSurfacesM2.length > 0 ||
-      input.garageSurfaceM2 > 0,
+      input.garageSurfaceM2 > 0 ||
+      (input.evSpaces ?? 0) > 0,
     { message: "Indica al menos una vivienda, un local, un garaje o los servicios generales." },
   );
 
-export const loadForecastInputSchema = z.union([dwellingForecastSchema, buildingForecastSchema]);
+/** Clase de edificio sin viviendas: comercial o de oficinas, o de concentración de industrias. */
+export type WorkplaceKind = "offices" | "industrial";
+
+export const workplaceForecastSchema = z.object({
+  mode: z.literal("workplace"),
+  kind: z.enum(["offices", "industrial"]),
+  /** Superficie de cada local, oficina o nave, sumando sus plantas, en m². */
+  surfacesM2: z.array(positiveNumber).min(1, { message: "Indica al menos un local." }).max(200),
+  /** Servicios comunes del edificio, en vatios. */
+  commonServicesW: nonNegativeNumber,
+});
+
+export const loadForecastInputSchema = z.union([dwellingForecastSchema, buildingForecastSchema, workplaceForecastSchema]);
 
 export type DwellingForecastInput = z.infer<typeof dwellingForecastSchema>;
 export type BuildingForecastInput = z.infer<typeof buildingForecastSchema>;
-export type LoadForecastInput = DwellingForecastInput | BuildingForecastInput;
+export type WorkplaceForecastInput = z.infer<typeof workplaceForecastSchema>;
+export type LoadForecastInput = DwellingForecastInput | BuildingForecastInput | WorkplaceForecastInput;
 
 // ---------------------------------------------------------------------------
 // Resultado
@@ -106,10 +131,20 @@ export interface BuildingForecastResult extends CalcResult {
   commonServicesW: number;
   premisesLoadW: number;
   garageLoadW: number;
+  /** Recarga de vehículos que se suma, ya con su simultaneidad, en vatios (0 si no se ha indicado). */
+  evLoadW: number;
   totalW: number;
 }
 
-export type LoadForecastResult = DwellingForecastResult | BuildingForecastResult;
+export interface WorkplaceForecastResult extends CalcResult {
+  mode: "workplace";
+  premises: number;
+  premisesLoadW: number;
+  commonServicesW: number;
+  totalW: number;
+}
+
+export type LoadForecastResult = DwellingForecastResult | BuildingForecastResult | WorkplaceForecastResult;
 
 // ---------------------------------------------------------------------------
 // Cálculo
@@ -124,6 +159,20 @@ export function simultaneityCoefficient(dwellings: number): number {
 }
 
 const watts = (value: number) => `${formatCompact(value, 1)} W`;
+
+/** Carga por superficie con un mínimo por local, y su paso del desglose. */
+function surfaceLoad(surfaces: ReadonlyArray<number>, load: { wPerM2: number; minPerPremisesW: number }, title: string): { loadW: number; step: CalcStep } {
+  const loadW = surfaces.reduce((sum, surface) => sum + Math.max(surface * load.wPerM2, load.minPerPremisesW), 0);
+  return {
+    loadW,
+    step: {
+      title: `${title} (${surfaces.length})`,
+      formula: `Por cada local: máx(${load.wPerM2} W/m² · S; ${formatCompact(load.minPerPremisesW)} W)`,
+      substitution: surfaces.map((surface) => `máx(${load.wPerM2} · ${formatCompact(surface, 1)}; ${formatCompact(load.minPerPremisesW)})`).join(" + "),
+      result: watts(loadW),
+    },
+  };
+}
 
 function calculateDwelling(input: DwellingForecastInput): DwellingForecastResult {
   const outcome = determineGrade(input.checklist);
@@ -203,7 +252,7 @@ function calculateBuilding(input: BuildingForecastInput): BuildingForecastResult
   let dwellingsLoadW = 0;
   if (dwellings > 0) {
     meanDwellingPowerW = (input.basicDwellings * input.basicPowerW + input.highDwellings * input.highPowerW) / dwellings;
-    simultaneity = simultaneityCoefficient(dwellings);
+    simultaneity = input.nightTariff ? dwellings : simultaneityCoefficient(dwellings);
     dwellingsLoadW = meanDwellingPowerW * simultaneity;
 
     steps.push({
@@ -215,12 +264,13 @@ function calculateBuilding(input: BuildingForecastInput): BuildingForecastResult
     const tableSize = DWELLING_SIMULTANEITY_TABLE.length;
     steps.push({
       title: `Coeficiente de simultaneidad para ${dwellings} ${dwellings === 1 ? "vivienda" : "viviendas"} (ITC-BT-10, tabla 1)`,
-      formula:
-        dwellings <= tableSize
+      formula: input.nightTariff
+        ? "Con tarifa nocturna, c = n (sin reducción)"
+        : dwellings <= tableSize
           ? "Valor de la tabla según el número de viviendas"
           : `c = ${formatCompact(DWELLING_SIMULTANEITY_OVER_21.base)} + (n − ${tableSize}) · ${formatCompact(DWELLING_SIMULTANEITY_OVER_21.perExtraDwelling)}`,
       substitution:
-        dwellings <= tableSize
+        input.nightTariff || dwellings <= tableSize
           ? `n = ${dwellings}`
           : `c = ${formatCompact(DWELLING_SIMULTANEITY_OVER_21.base)} + (${dwellings} − ${tableSize}) · ${formatCompact(DWELLING_SIMULTANEITY_OVER_21.perExtraDwelling)}`,
       result: formatCompact(simultaneity),
@@ -245,19 +295,11 @@ function calculateBuilding(input: BuildingForecastInput): BuildingForecastResult
   }
 
   // ----- Locales comerciales y oficinas -----
-  const premisesLoads = input.premisesSurfacesM2.map((surface) =>
-    Math.max(surface * COMMERCIAL_LOAD.wPerM2, COMMERCIAL_LOAD.minPerPremisesW),
-  );
-  const premisesLoadW = premisesLoads.reduce((sum, load) => sum + load, 0);
-  if (premisesLoads.length > 0) {
-    steps.push({
-      title: `Locales comerciales y oficinas (${premisesLoads.length})`,
-      formula: `Por cada local: máx(${COMMERCIAL_LOAD.wPerM2} W/m² · S; ${formatCompact(COMMERCIAL_LOAD.minPerPremisesW)} W)`,
-      substitution: input.premisesSurfacesM2
-        .map((surface) => `máx(${COMMERCIAL_LOAD.wPerM2} · ${formatCompact(surface, 1)}; ${formatCompact(COMMERCIAL_LOAD.minPerPremisesW)})`)
-        .join(" + "),
-      result: watts(premisesLoadW),
-    });
+  let premisesLoadW = 0;
+  if (input.premisesSurfacesM2.length > 0) {
+    const premises = surfaceLoad(input.premisesSurfacesM2, COMMERCIAL_LOAD, "Locales comerciales y oficinas");
+    premisesLoadW = premises.loadW;
+    steps.push(premises.step);
   }
 
   // ----- Garaje -----
@@ -274,11 +316,26 @@ function calculateBuilding(input: BuildingForecastInput): BuildingForecastResult
     });
   }
 
-  const totalW = dwellingsLoadW + commonServicesW + premisesLoadW + garageLoadW;
+  // ----- Recarga de vehículos (ITC-BT-10, apdo. 5.2) -----
+  const evSpaces = input.evSpaces ?? 0;
+  let evLoadW = 0;
+  if (evSpaces > 0) {
+    const { powerPerSpaceW, shareOfSpaces } = BUILDING_EV_FORECAST;
+    const factor = input.evSpl ? EV_SIMULTANEITY.collectiveWithSpl : EV_SIMULTANEITY.collectiveWithoutSpl;
+    evLoadW = powerPerSpaceW * shareOfSpaces * evSpaces * factor;
+    steps.push({
+      title: `Recarga de vehículos eléctricos ${input.evSpl ? "con" : "sin"} SPL (ITC-BT-10, apdo. 5.2, e ITC-BT-52, apdo. 4)`,
+      formula: `P = ${formatCompact(powerPerSpaceW)} W · ${formatCompact(shareOfSpaces * 100)} % de las plazas · factor de simultaneidad`,
+      substitution: `P = ${formatCompact(powerPerSpaceW)} · ${formatCompact(shareOfSpaces)} · ${evSpaces} · ${formatCompact(factor)}`,
+      result: watts(evLoadW),
+    });
+  }
+
+  const totalW = dwellingsLoadW + commonServicesW + premisesLoadW + garageLoadW + evLoadW;
   steps.push({
     title: "Potencia total prevista del edificio",
-    formula: "P = viviendas + servicios generales + locales + garaje",
-    substitution: `P = ${formatCompact(dwellingsLoadW, 1)} + ${formatCompact(commonServicesW, 1)} + ${formatCompact(premisesLoadW, 1)} + ${formatCompact(garageLoadW, 1)}`,
+    formula: `P = viviendas + servicios generales + locales + garaje${evSpaces > 0 ? " + recarga" : ""}`,
+    substitution: `P = ${[dwellingsLoadW, commonServicesW, premisesLoadW, garageLoadW, ...(evSpaces > 0 ? [evLoadW] : [])].map((value) => formatCompact(value, 1)).join(" + ")}`,
     result: `${watts(totalW)} = ${formatNumber(totalW / 1000, 2)} kW`,
   });
 
@@ -302,11 +359,13 @@ function calculateBuilding(input: BuildingForecastInput): BuildingForecastResult
       message: "Más de 500 viviendas en un mismo edificio es muy poco habitual. Revisa el dato.",
     });
   }
-  warnings.push({
-    code: "ev-charging-not-included",
-    message:
-      "No incluye la previsión para la recarga de vehículos eléctricos (ITC-BT-52). Si el edificio la necesita, súmala con la calculadora de recarga de vehículo eléctrico.",
-  });
+  if (evSpaces === 0) {
+    warnings.push({
+      code: "ev-charging-not-included",
+      message:
+        "No incluye la recarga de vehículos eléctricos. Si el edificio tiene aparcamiento, escribe sus plazas para sumarla (ITC-BT-10, apdo. 5.2).",
+    });
+  }
 
   return {
     mode: "building",
@@ -325,17 +384,65 @@ function calculateBuilding(input: BuildingForecastInput): BuildingForecastResult
     commonServicesW,
     premisesLoadW,
     garageLoadW,
+    evLoadW,
+    totalW,
+  };
+}
+
+/** Edificio comercial, de oficinas o de concentración de industrias (ITC-BT-10, apdo. 4). */
+function calculateWorkplace(input: WorkplaceForecastInput): WorkplaceForecastResult {
+  const industrial = input.kind === "industrial";
+  const load = industrial ? INDUSTRIAL_LOAD : COMMERCIAL_LOAD;
+  const premises = surfaceLoad(input.surfacesM2, load, industrial ? "Naves y locales industriales" : "Locales y oficinas");
+  const { commonServicesW } = input;
+  const totalW = premises.loadW + commonServicesW;
+  const steps: CalcStep[] = [premises.step];
+  if (commonServicesW > 0) {
+    steps.push({
+      title: "Servicios comunes del edificio",
+      formula: "Suma de las potencias de los servicios, con simultaneidad 1",
+      substitution: "Dato introducido",
+      result: watts(commonServicesW),
+    });
+  }
+  steps.push({
+    title: "Potencia total prevista",
+    formula: "P = locales + servicios comunes, con simultaneidad 1",
+    substitution: `P = ${formatCompact(premises.loadW, 1)} + ${formatCompact(commonServicesW, 1)}`,
+    result: `${watts(totalW)} = ${formatNumber(totalW / 1000, 2)} kW`,
+  });
+  return {
+    mode: "workplace",
+    label: "Potencia mínima a prever",
+    value: totalW / 1000,
+    unit: "kW",
+    decimals: 2,
+    status: "informativo",
+    steps,
+    warnings: [
+      {
+        code: "workplace-demand-first",
+        message:
+          "Es el mínimo por superficie. Si la potencia de la maquinaria y los equipos que se van a poner es mayor, manda esa (ITC-BT-10, apdo. 4).",
+      },
+    ],
+    normativeVersion: NORMATIVE_VERSION,
+    premises: input.surfacesM2.length,
+    premisesLoadW: premises.loadW,
+    commonServicesW,
     totalW,
   };
 }
 
 /**
- * Previsión de cargas de una vivienda o de un edificio.
+ * Previsión de cargas de una vivienda, de un edificio de viviendas o de uno de oficinas o naves.
  * Los datos deben haber pasado antes por `loadForecastInputSchema`.
  */
 export function calculateLoadForecast(input: DwellingForecastInput): DwellingForecastResult;
 export function calculateLoadForecast(input: BuildingForecastInput): BuildingForecastResult;
+export function calculateLoadForecast(input: WorkplaceForecastInput): WorkplaceForecastResult;
 export function calculateLoadForecast(input: LoadForecastInput): LoadForecastResult;
 export function calculateLoadForecast(input: LoadForecastInput): LoadForecastResult {
-  return input.mode === "dwelling" ? calculateDwelling(input) : calculateBuilding(input);
+  if (input.mode === "dwelling") return calculateDwelling(input);
+  return input.mode === "building" ? calculateBuilding(input) : calculateWorkplace(input);
 }

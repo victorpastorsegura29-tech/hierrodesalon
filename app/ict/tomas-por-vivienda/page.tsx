@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export default function OutletsPage() {
-  const related = calculators.filter((calculator) => ["T1", "T6", "E5"].includes(calculator.code));
+  const related = calculators.filter((calculator) => ["T3", "T1", "T4"].includes(calculator.code));
 
   return (
     <CalculatorPage

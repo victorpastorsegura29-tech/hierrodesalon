@@ -8,7 +8,7 @@ const entry = calculators.find((calculator) => calculator.code === "E4")!;
 const path = calculatorPath(entry);
 
 const description =
-  "Calcula la potencia a prever en una vivienda según su grado de electrificación, o la de un edificio completo con su coeficiente de simultaneidad.";
+  "Calcula la potencia a prever en una vivienda, en un edificio con locales, garaje y recarga de coches, o en uno de oficinas o naves, según la ITC-BT-10.";
 
 export const metadata: Metadata = {
   // Menos de 60 caracteres con el nombre del sitio

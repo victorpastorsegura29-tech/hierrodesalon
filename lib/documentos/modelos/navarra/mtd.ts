@@ -18,7 +18,7 @@ import { isDwelling, type CircuitResult, type DossierResult, type LineResult } f
 import { fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
 import type { Dossier, InstallationKind, Line, LinkLine } from "../../tipos";
 import { conduitColumn } from "../cataluna/mtd";
-import { circuitWithPoints, circuitsByNumber, conductorsText, electrodeKind, kw, material, mostSignificant, num } from "../comunes";
+import { circuitWithPoints, circuitsByNumber, conductorsText, electrodeKind, kw, material, mostSignificant, num, TRUNKING } from "../comunes";
 import { descriptionSheet, descriptiveText } from "../descripcion";
 import { KIND_NAMES } from "../hojas";
 import { P1, P2, P3, P4, P5, type CalcRow } from "./casillas";
@@ -44,7 +44,7 @@ function usesDwellingSheet(kind: InstallationKind): boolean {
 function systemOption(line: Pick<Line, "method"> & { system?: string }, surfaceHint: boolean): string {
   const system = (line.system ?? "").toLowerCase();
   if (/prefabricad/.test(system)) return "Canalizaciones prefabricadas UNE-EN 60.439-2";
-  if (/canal/.test(system)) return "Cond. aisl. en canales con tapa abrir útil";
+  if (TRUNKING.test(system)) return "Cond. aisl. en canales con tapa abrir útil";
   if (/conducto/.test(system)) return "Cond. aisl. en conductos cerrados de obra exclusiv.";
   const where = conduitColumn(line, surfaceHint);
   if (where === "embedded") return "Cond. aisl. inter. tubos empotr.";

@@ -9,11 +9,14 @@
 //   Monofásica:  e = 2 · L · P / (γ · S · U)    o   e = 2 · L · I · cos φ / (γ · S)
 //   Trifásica:   e = L · P / (γ · S · U)        o   e = √3 · L · I · cos φ / (γ · S)
 //   e (%) = 100 · e / U
+// Por encima de 120 mm² cuenta también la reactancia del cable y la caída se
+// multiplica por 1 + (X / R) · tan φ (Guía Técnica del REBT, Anexo 2, tabla 1).
 
 import { z } from "zod";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import {
   CONDUCTIVITY,
+  CONDUCTOR_REACTANCE,
   INSULATION_MAX_TEMPERATURE,
   NOMINAL_VOLTAGE,
   STANDARD_SECTIONS_MM2,
@@ -21,13 +24,13 @@ import {
   type InstallationStretch,
 } from "@/lib/normativa/rebt";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
+import { LIMIT_TOLERANCE, positiveNumber, powerFactorNumber, reactanceFactor, reactanceStep } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning, ComplianceStatus } from "./tipos";
+import { isIndividualLine, stretchAllowsMaterial, stretchMinimum, type StretchMinimum } from "./tramos";
 
 // ---------------------------------------------------------------------------
 // Datos de entrada
 // ---------------------------------------------------------------------------
-
-const positiveNumber = z.number().positive().finite();
 
 const stretchKeys = Object.keys(VOLTAGE_DROP_LIMITS) as [InstallationStretch, ...InstallationStretch[]];
 
@@ -36,11 +39,16 @@ export const voltageDropInputSchema = z.object({
   lineType: z.enum(["singlePhase", "threePhase"]),
   /** La carga se da como potencia activa o como intensidad con su cos φ. */
   load: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("power"), powerW: positiveNumber }),
+    z.object({
+      kind: z.literal("power"),
+      powerW: positiveNumber,
+      /** Solo hace falta por encima de 120 mm², donde cuenta la reactancia. */
+      powerFactor: powerFactorNumber.optional(),
+    }),
     z.object({
       kind: z.literal("current"),
       currentA: positiveNumber,
-      powerFactor: z.number().gt(0).lte(1),
+      powerFactor: powerFactorNumber,
     }),
   ]),
   /** Longitud de la línea en metros (solo ida). */
@@ -84,6 +92,10 @@ export interface VoltageDropResult extends CalcResult {
    * `null` si cumple o si no cumple ninguna sección normalizada.
    */
   minimumSection: MinimumSection | null;
+  /** Mínimo fijo del tramo (ITC-BT-14 y 15) cuando la sección escrita no llega; si no, `null`. */
+  belowStretchMinimum: StretchMinimum | null;
+  /** Lo que multiplica la caída por la reactancia del cable: 1 hasta 120 mm². */
+  reactanceFactor: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -95,9 +107,6 @@ export interface VoltageDropResult extends CalcResult {
  * límite"): sigue cumpliendo, pero casi sin margen.
  */
 export const NEAR_LIMIT_RATIO = 0.95;
-
-/** Tolerancia para que un resultado justo en el límite no falle por redondeos internos. */
-const LIMIT_TOLERANCE = 1e-9;
 
 /** Umbrales a partir de los cuales se avisa (sin bloquear) de un dato poco habitual. */
 const UNUSUAL = {
@@ -113,22 +122,46 @@ const UNUSUAL = {
 // Cálculo
 // ---------------------------------------------------------------------------
 
+/** Lo que aumenta la caída la reactancia del cable. Sin cos φ no se puede contar: vale 1. */
+function inductiveFactor(load: { powerFactor?: number }, sectionMm2: number): number {
+  return load.powerFactor === undefined ? 1 : reactanceFactor(sectionMm2, load.powerFactor);
+}
+
 /** Caída de tensión en voltios para una sección dada. */
 function dropVolts(input: VoltageDropInput, sectionMm2: number, conductivity: number, voltageV: number): number {
   const { lineType, load, lengthM } = input;
+  const inductive = inductiveFactor(load, sectionMm2);
   if (load.kind === "power") {
     const factor = lineType === "singlePhase" ? 2 : 1;
-    return (factor * lengthM * load.powerW) / (conductivity * sectionMm2 * voltageV);
+    return (inductive * factor * lengthM * load.powerW) / (conductivity * sectionMm2 * voltageV);
   }
   const factor = lineType === "singlePhase" ? 2 : Math.sqrt(3);
-  return (factor * lengthM * load.currentA * load.powerFactor) / (conductivity * sectionMm2);
+  return (inductive * factor * lengthM * load.currentA * load.powerFactor) / (conductivity * sectionMm2);
 }
+
+/** `true` si con esa sección hay que saber el cos φ para contar la reactancia. */
+export function needsPowerFactorForDrop(sectionMm2: number): boolean {
+  return sectionMm2 > CONDUCTOR_REACTANCE.negligibleUpToMm2;
+}
+
+const REACTANCE_WITHOUT_POWER_FACTOR: CalcWarning = {
+  code: "reactance-not-included",
+  message: `Por encima de ${CONDUCTOR_REACTANCE.negligibleUpToMm2} mm² la caída depende también del cos φ de la carga. Sin ese dato, el resultado sale algo menor que el real.`,
+};
 
 function withinLimit(dropPercent: number, limitPercent: number): boolean {
   return dropPercent <= limitPercent * (1 + LIMIT_TOLERANCE);
 }
 
 const materialNames = { copper: "Cobre", aluminium: "Aluminio" } as const;
+
+/** Aviso de que la sección escrita no llega al mínimo fijo del tramo. */
+function belowMinimumWarning(sectionMm2: number, minimum: StretchMinimum): CalcWarning {
+  return {
+    code: "below-stretch-minimum",
+    message: `${formatCompact(sectionMm2)} mm² no vale para ${minimum.subject}: la ${minimum.reference} pide ${formatCompact(minimum.sectionMm2)} mm² como mínimo, aunque la caída de tensión salga bien.`,
+  };
+}
 
 /**
  * Calcula la caída de tensión de una línea.
@@ -149,11 +182,15 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
   let status: ComplianceStatus = "no-cumple";
   if (compliant) status = dropPercent >= limit.percent * NEAR_LIMIT_RATIO ? "limite" : "cumple";
 
-  // Si no cumple: la menor sección normalizada (mayor que la actual) que sí cumple.
+  const required = stretchMinimum(stretch, material);
+  const belowStretchMinimum = required && sectionMm2 < required.sectionMm2 ? required : null;
+  const inductive = inductiveFactor(load, sectionMm2);
+
+  // Si no cumple: la menor sección normalizada (mayor que la actual y que el mínimo del tramo) que sí cumple.
   let minimumSection: MinimumSection | null = null;
   if (!compliant) {
     for (const candidate of STANDARD_SECTIONS_MM2) {
-      if (candidate <= sectionMm2) continue;
+      if (candidate <= sectionMm2 || (required && candidate < required.sectionMm2)) continue;
       const candidatePercent = (100 * dropVolts(input, candidate, conductivity, voltageV)) / voltageV;
       if (withinLimit(candidatePercent, limit.percent)) {
         minimumSection = { sectionMm2: candidate, dropPercent: candidatePercent };
@@ -182,14 +219,19 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
     },
   ];
 
+  // Con reactancia, la fórmula lleva un factor más (kx)
+  if (inductive !== 1 && load.powerFactor !== undefined) steps.push(reactanceStep(sectionMm2, load.powerFactor));
+  const kxFormula = inductive !== 1 ? "kx · " : "";
+  const kxValue = inductive !== 1 ? `${formatNumber(inductive, 4)} · ` : "";
+
   if (load.kind === "power") {
     const P = formatCompact(load.powerW);
     steps.push({
       title: `Caída de tensión en voltios (${isSinglePhase ? "monofásica" : "trifásica"}, a partir de la potencia)`,
-      formula: isSinglePhase ? "e = 2 · L · P / (γ · S · U)" : "e = L · P / (γ · S · U)",
+      formula: isSinglePhase ? `e = ${kxFormula}2 · L · P / (γ · S · U)` : `e = ${kxFormula}L · P / (γ · S · U)`,
       substitution: isSinglePhase
-        ? `e = 2 · ${L} · ${P} / (${gamma} · ${S} · ${voltageV})`
-        : `e = ${L} · ${P} / (${gamma} · ${S} · ${voltageV})`,
+        ? `e = ${kxValue}2 · ${L} · ${P} / (${gamma} · ${S} · ${voltageV})`
+        : `e = ${kxValue}${L} · ${P} / (${gamma} · ${S} · ${voltageV})`,
       result: `${dropText} V`,
     });
   } else {
@@ -197,10 +239,10 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
     const cos = formatCompact(load.powerFactor);
     steps.push({
       title: `Caída de tensión en voltios (${isSinglePhase ? "monofásica" : "trifásica"}, a partir de la intensidad)`,
-      formula: isSinglePhase ? "e = 2 · L · I · cos φ / (γ · S)" : "e = √3 · L · I · cos φ / (γ · S)",
+      formula: isSinglePhase ? `e = ${kxFormula}2 · L · I · cos φ / (γ · S)` : `e = ${kxFormula}√3 · L · I · cos φ / (γ · S)`,
       substitution: isSinglePhase
-        ? `e = 2 · ${L} · ${I} · ${cos} / (${gamma} · ${S})`
-        : `e = 1,732 · ${L} · ${I} · ${cos} / (${gamma} · ${S})`,
+        ? `e = ${kxValue}2 · ${L} · ${I} · ${cos} / (${gamma} · ${S})`
+        : `e = ${kxValue}1,732 · ${L} · ${I} · ${cos} / (${gamma} · ${S})`,
       result: `${dropText} V`,
     });
   }
@@ -230,6 +272,11 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
 
   // ----- Avisos (no bloquean el cálculo) -----
   const warnings: CalcWarning[] = [];
+  if (belowStretchMinimum) warnings.push(belowMinimumWarning(sectionMm2, belowStretchMinimum));
+  warnings.push(...aluminiumWarnings(stretch, material, sectionMm2));
+  if (load.powerFactor === undefined && needsPowerFactorForDrop(Math.max(sectionMm2, minimumSection?.sectionMm2 ?? 0))) {
+    warnings.push(REACTANCE_WITHOUT_POWER_FACTOR);
+  }
   if (lengthM > UNUSUAL.lengthM) {
     warnings.push({
       code: "length-very-long",
@@ -308,6 +355,8 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
     temperatureC,
     compliant,
     minimumSection,
+    belowStretchMinimum,
+    reactanceFactor: inductive,
   };
 }
 
@@ -320,6 +369,7 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
 //   L máx = e máx · γ · S · U / (k · P)          (k = 2 monofásica, 1 trifásica)
 //   L máx = e máx · γ · S / (k' · I · cos φ)     (k' = 2 monofásica, √3 trifásica)
 //   P máx = e máx · γ · S · U / (k · L)
+// Por encima de 120 mm², el divisor lleva además el factor de la reactancia (kx).
 // Solo tienen en cuenta la caída de tensión: la intensidad admisible del cable
 // y la protección se comprueban aparte (E2).
 
@@ -328,7 +378,7 @@ export type MaxLengthInput = z.infer<typeof maxLengthInputSchema>;
 
 export const maxPowerInputSchema = voltageDropInputSchema.omit({ load: true }).extend({
   /** Factor de potencia para dar también la intensidad máxima. */
-  powerFactor: z.number().gt(0).lte(1),
+  powerFactor: powerFactorNumber,
 });
 export type MaxPowerInput = z.infer<typeof maxPowerInputSchema>;
 
@@ -375,11 +425,30 @@ function reverseBase(input: { lineType: VoltageDropInput["lineType"]; material: 
   return { voltageV, temperatureC, conductivity, limit, maxDropV, steps };
 }
 
+/** Aluminio donde no se admite, o por debajo del mínimo si va enterrado (esta calculadora no sabe cómo va el cable). */
+function aluminiumWarnings(stretch: InstallationStretch, material: VoltageDropInput["material"], sectionMm2: number): CalcWarning[] {
+  if (!stretchAllowsMaterial(stretch, material)) {
+    return [{ code: "dwelling-aluminium", message: "En una vivienda los conductores son de cobre (ITC-BT-25 e ITC-BT-26): el aluminio no se admite." }];
+  }
+  const buried = isIndividualLine(stretch) ? stretchMinimum(stretch, material, true) : null;
+  const usual = stretchMinimum(stretch, material);
+  if (buried && usual && sectionMm2 >= usual.sectionMm2 && sectionMm2 < buried.sectionMm2) {
+    return [{ code: "buried-aluminium-minimum", message: `Si va enterrada bajo tubo, la ITC-BT-07 pide ${formatCompact(buried.sectionMm2)} mm² como mínimo en aluminio.` }];
+  }
+  return [];
+}
+
 const ONLY_VOLTAGE_DROP: CalcWarning = {
   code: "only-voltage-drop",
   message:
     "Este resultado solo cuenta la caída de tensión. Comprueba también que el cable aguanta la intensidad y que la protección es la adecuada (calculadora de sección de cable).",
 };
+
+/** Avisos del tramo en los cálculos al revés: mínimo fijo y material. */
+function minimumWarnings(stretch: InstallationStretch, material: VoltageDropInput["material"], sectionMm2: number): CalcWarning[] {
+  const minimum = stretchMinimum(stretch, material);
+  return [...(minimum && sectionMm2 < minimum.sectionMm2 ? [belowMinimumWarning(sectionMm2, minimum)] : []), ...aluminiumWarnings(stretch, material, sectionMm2)];
+}
 
 /** Longitud máxima de la línea para no pasar del límite de caída de su tramo. */
 export function calculateMaxLength(input: MaxLengthInput): MaxLengthResult {
@@ -391,25 +460,36 @@ export function calculateMaxLength(input: MaxLengthInput): MaxLengthResult {
   const S = formatCompact(sectionMm2);
   const eMax = formatNumber(maxDropV, 2);
 
+  const inductive = inductiveFactor(load, sectionMm2);
+  if (inductive !== 1 && load.powerFactor !== undefined) base.steps.push(reactanceStep(sectionMm2, load.powerFactor));
+  const kxFormula = inductive !== 1 ? "kx · " : "";
+  const kxValue = inductive !== 1 ? `${formatNumber(inductive, 4)} · ` : "";
+
   let maxLengthM: number;
   if (load.kind === "power") {
     const k = isSinglePhase ? 2 : 1;
-    maxLengthM = (maxDropV * conductivity * sectionMm2 * voltageV) / (k * load.powerW);
+    maxLengthM = (maxDropV * conductivity * sectionMm2 * voltageV) / (inductive * k * load.powerW);
     base.steps.push({
       title: `Longitud máxima (${isSinglePhase ? "monofásica" : "trifásica"}, a partir de la potencia)`,
-      formula: isSinglePhase ? "L máx = e máx · γ · S · U / (2 · P)" : "L máx = e máx · γ · S · U / P",
+      formula: isSinglePhase
+        ? `L máx = e máx · γ · S · U / (${kxFormula}2 · P)`
+        : inductive !== 1
+          ? "L máx = e máx · γ · S · U / (kx · P)"
+          : "L máx = e máx · γ · S · U / P",
       substitution: isSinglePhase
-        ? `L máx = ${eMax} · ${gamma} · ${S} · ${voltageV} / (2 · ${formatCompact(load.powerW)})`
-        : `L máx = ${eMax} · ${gamma} · ${S} · ${voltageV} / ${formatCompact(load.powerW)}`,
+        ? `L máx = ${eMax} · ${gamma} · ${S} · ${voltageV} / (${kxValue}2 · ${formatCompact(load.powerW)})`
+        : inductive !== 1
+          ? `L máx = ${eMax} · ${gamma} · ${S} · ${voltageV} / (${kxValue}${formatCompact(load.powerW)})`
+          : `L máx = ${eMax} · ${gamma} · ${S} · ${voltageV} / ${formatCompact(load.powerW)}`,
       result: `${formatNumber(maxLengthM, 1)} m`,
     });
   } else {
     const k = isSinglePhase ? 2 : Math.sqrt(3);
-    maxLengthM = (maxDropV * conductivity * sectionMm2) / (k * load.currentA * load.powerFactor);
+    maxLengthM = (maxDropV * conductivity * sectionMm2) / (inductive * k * load.currentA * load.powerFactor);
     base.steps.push({
       title: `Longitud máxima (${isSinglePhase ? "monofásica" : "trifásica"}, a partir de la intensidad)`,
-      formula: isSinglePhase ? "L máx = e máx · γ · S / (2 · I · cos φ)" : "L máx = e máx · γ · S / (√3 · I · cos φ)",
-      substitution: `L máx = ${eMax} · ${gamma} · ${S} / (${isSinglePhase ? "2" : "1,732"} · ${formatCompact(load.currentA)} · ${formatCompact(load.powerFactor)})`,
+      formula: isSinglePhase ? `L máx = e máx · γ · S / (${kxFormula}2 · I · cos φ)` : `L máx = e máx · γ · S / (${kxFormula}√3 · I · cos φ)`,
+      substitution: `L máx = ${eMax} · ${gamma} · ${S} / (${kxValue}${isSinglePhase ? "2" : "1,732"} · ${formatCompact(load.currentA)} · ${formatCompact(load.powerFactor)})`,
       result: `${formatNumber(maxLengthM, 1)} m`,
     });
   }
@@ -421,7 +501,11 @@ export function calculateMaxLength(input: MaxLengthInput): MaxLengthResult {
     decimals: 1,
     status: "informativo",
     steps: base.steps,
-    warnings: [ONLY_VOLTAGE_DROP],
+    warnings: [
+      ...minimumWarnings(input.stretch, input.material, sectionMm2),
+      ...(load.powerFactor === undefined && needsPowerFactorForDrop(sectionMm2) ? [REACTANCE_WITHOUT_POWER_FACTOR] : []),
+      ONLY_VOLTAGE_DROP,
+    ],
     normativeVersion: NORMATIVE_VERSION,
     maxDropV,
     voltageV,
@@ -439,17 +523,27 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
   const { voltageV, conductivity, maxDropV } = base;
   const isSinglePhase = lineType === "singlePhase";
   const k = isSinglePhase ? 2 : 1;
-  const maxPowerW = (maxDropV * conductivity * sectionMm2 * voltageV) / (k * lengthM);
+  const inductive = reactanceFactor(sectionMm2, powerFactor);
+  if (inductive !== 1) base.steps.push(reactanceStep(sectionMm2, powerFactor));
+  const kxFormula = inductive !== 1 ? "kx · " : "";
+  const kxValue = inductive !== 1 ? `${formatNumber(inductive, 4)} · ` : "";
+  const maxPowerW = (maxDropV * conductivity * sectionMm2 * voltageV) / (inductive * k * lengthM);
   // Intensidad de esa potencia: I = P / (U · cos φ) en monofásica y P / (√3 · U · cos φ) en trifásica
   const maxCurrentA = maxPowerW / ((isSinglePhase ? 1 : Math.sqrt(3)) * voltageV * powerFactor);
 
   base.steps.push(
     {
       title: `Potencia máxima (${isSinglePhase ? "monofásica" : "trifásica"})`,
-      formula: isSinglePhase ? "P máx = e máx · γ · S · U / (2 · L)" : "P máx = e máx · γ · S · U / L",
+      formula: isSinglePhase
+        ? `P máx = e máx · γ · S · U / (${kxFormula}2 · L)`
+        : inductive !== 1
+          ? "P máx = e máx · γ · S · U / (kx · L)"
+          : "P máx = e máx · γ · S · U / L",
       substitution: isSinglePhase
-        ? `P máx = ${formatNumber(maxDropV, 2)} · ${formatCompact(conductivity)} · ${formatCompact(sectionMm2)} · ${voltageV} / (2 · ${formatCompact(lengthM)})`
-        : `P máx = ${formatNumber(maxDropV, 2)} · ${formatCompact(conductivity)} · ${formatCompact(sectionMm2)} · ${voltageV} / ${formatCompact(lengthM)}`,
+        ? `P máx = ${formatNumber(maxDropV, 2)} · ${formatCompact(conductivity)} · ${formatCompact(sectionMm2)} · ${voltageV} / (${kxValue}2 · ${formatCompact(lengthM)})`
+        : inductive !== 1
+          ? `P máx = ${formatNumber(maxDropV, 2)} · ${formatCompact(conductivity)} · ${formatCompact(sectionMm2)} · ${voltageV} / (${kxValue}${formatCompact(lengthM)})`
+          : `P máx = ${formatNumber(maxDropV, 2)} · ${formatCompact(conductivity)} · ${formatCompact(sectionMm2)} · ${voltageV} / ${formatCompact(lengthM)}`,
       result: `${formatNumber(maxPowerW, 0)} W`,
     },
     {
@@ -469,7 +563,7 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
     decimals: 0,
     status: "informativo",
     steps: base.steps,
-    warnings: [ONLY_VOLTAGE_DROP],
+    warnings: [...minimumWarnings(input.stretch, input.material, sectionMm2), ONLY_VOLTAGE_DROP],
     normativeVersion: NORMATIVE_VERSION,
     maxDropV,
     voltageV,

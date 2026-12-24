@@ -80,7 +80,7 @@ export function longDate(value: string): string {
   return `${d} de ${MONTHS[m - 1]} de ${y}`;
 }
 
-/** "mar 3 mar" → "lunes 3 de marzo" (sin año, para listas cercanas). */
+/** "lunes 3 de marzo" (sin año, para listas cercanas). */
 export function dayLabel(value: string): string {
   const [, m, d] = parts(value);
   return `${WEEKDAYS[weekdayMondayFirst(value)]} ${d} de ${MONTHS[m - 1]}`;
@@ -100,9 +100,10 @@ export function relativeLabel(value: string, today: string): string {
   if (days === -1) return "ayer";
   const abs = Math.abs(days);
   let text: string;
-  if (abs < 45) text = `${abs} días`;
+  // Los cortes evitan «1 meses» y «1 años»: hasta mes y medio, en días; hasta dos años, en meses
+  if (abs <= 45) text = `${abs} días`;
   else if (abs < 365 * 2) text = `${Math.round(abs / 30.44)} meses`;
-  else text = `${Math.floor(abs / 365.25)} años`;
+  else text = `${Math.floor(abs / 365)} años`;
   return days > 0 ? `en ${text}` : `hace ${text}`;
 }
 
