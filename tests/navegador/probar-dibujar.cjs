@@ -5,11 +5,12 @@
 // puertas y los mecanismos que pide la ITC-BT-25, retoca uno, descarga el plano
 // en PDF y en DXF y lo abre en 3D con sus metros de cable. También lo que no se
 // puede perder: deshacer, recargar, salir con el botón de atrás, duplicar y
-// borrar. Y calcar: una hoja escaneada con una escala, trazando encima.
+// borrar. Y calcar: una hoja escaneada con una escala, trazando encima. Con la
+// versión de producción, también sin cobertura.
 //
 // No entra en `npx vitest run`. Se lanza a mano con la web en marcha:
 //
-//   node tests/navegador/probar-dibujar.cjs --url http://localhost:3000 [--capturas /carpeta] [--movil] [--oscuro] [--solo dibujar|resultado|calcar|cuenta]
+//   node tests/navegador/probar-dibujar.cjs --url http://localhost:3000 [--capturas /carpeta] [--movil] [--oscuro] [--solo dibujar|resultado|calcar|cuenta|sin-red]
 //
 // Escribe «bien» o «FALLO» en cada comprobación y termina con error si alguna falla.
 
@@ -561,9 +562,44 @@ async function tracing(browser) {
   await context.close();
 }
 
+// ---------------------------------------------------------------------------
+// Sin cobertura
+// ---------------------------------------------------------------------------
+
+/** Con la web ya abierta una vez en el dispositivo, en la obra se dibuja, se calca y se sacan el PDF y el DXF sin conexión. */
+async function offline(browser) {
+  const { context, page, errors } = await newPage(browser);
+  await page.goto(`${BASE}/`, { waitUntil: "load" });
+  const kept = await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 30000 }).then(
+    () => true,
+    () => false,
+  );
+  if (!kept) {
+    console.log("(sin cobertura no se prueba: esta web no guarda sus páginas; hace falta la versión de producción)");
+    return context.close();
+  }
+  await context.setOffline(true);
+  await fromTemplate(page);
+  const [dxf] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /DXF para CAD/ }).click()]);
+  check("Sin cobertura se dibuja y sale el DXF", fs.statSync(await dxf.path()).size > 10000);
+  await page.getByRole("button", { name: /Plano en PDF/ }).click();
+  const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("dialog", { name: "Plano en PDF" }).getByRole("button", { name: "Descargar PDF" }).click()]);
+  check("... y el PDF", fs.readFileSync(await pdf.path()).subarray(0, 5).toString() === "%PDF-");
+  await toStart(page);
+  const image = Buffer.from(await scannedSheet(page));
+  await page.getByRole("button", { name: /^Calcar un plano/ }).first().click();
+  await page.getByRole("dialog", { name: "Calcar un plano" }).waitFor();
+  await page.locator("input[type=file]:not([capture])").last().setInputFiles({ name: "plano.png", mimeType: "image/png", buffer: image });
+  await page.getByText(/^(Dale la medida|Endereza la foto)/).first().waitFor({ timeout: 25000 });
+  check("... y se calca una imagen", true);
+  const real = errors.filter((text) => !/ERR_INTERNET_DISCONNECTED|Failed to load resource|Failed to fetch RSC/.test(text));
+  check("Sin cobertura: sin errores en la consola", real.length === 0, real.slice(0, 3).join(" | "));
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const parts = { dibujar: drawing, resultado: result, calcar: tracing, cuenta: account };
+  const parts = { dibujar: drawing, resultado: result, calcar: tracing, cuenta: account, "sin-red": offline };
   for (const [name, run] of Object.entries(parts)) {
     if (ONLY && ONLY !== name) continue;
     try {

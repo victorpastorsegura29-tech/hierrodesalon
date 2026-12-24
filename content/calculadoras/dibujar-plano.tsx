@@ -43,6 +43,11 @@ export const drawPlanFaqs: Faq[] = [
       "Sí. La ITC-BT-04 pide que la memoria técnica de diseño lleve un croquis del trazado. Al pasar el plano medido a la memoria, sale dibujado a escala con el recorrido de cada circuito: dentro del impreso oficial, si tiene sitio para él, o en una hoja adjunta. Va con Pro con planos.",
   },
   {
+    question: "¿Funciona sin cobertura?",
+    answer:
+      "Sí. Con la web ya abierta alguna vez en ese dispositivo, puedes dibujar, calcar una foto y sacar el PDF y el DXF sin conexión. Para ver tu plano en 3D sí hace falta, porque se comprueba tu cuenta.",
+  },
+  {
     question: "¿Dónde se guardan mis planos?",
     answer:
       "En tu dispositivo, en el navegador con el que los haces, y no se envían a ningún servidor. Van también en la copia de seguridad, menos la imagen que calques. Si borras los datos del navegador, se borran.",
