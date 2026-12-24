@@ -146,6 +146,9 @@ export function ResultPanel({
 
   const sheetOpen = expanded && !isDesktop;
   const detailsHidden = !isDesktop && !expanded;
+  // Con la barra plegada, el iPhone deja ver un trozo de lo que hay debajo, junto
+  // al borde de la pantalla: sin esto asomaba cortada la primera línea del detalle.
+  const detailFade = cn("max-lg:transition-opacity max-lg:duration-200", !expanded && "max-lg:opacity-0");
 
   // Con el panel desplegado en el móvil: Escape lo cierra y el fondo no se desplaza.
   useEffect(() => {
@@ -292,17 +295,11 @@ export function ResultPanel({
               )}
             >
               <div className="min-w-0 flex-1">
-                {/* Un título largo («Potencia instalada del circuito C13») se lee entero en
-                    hasta dos líneas; solo en la barra plegada del móvil va en una línea. */}
-                <p
-                  className={cn(
-                    "label-instrument leading-snug break-words text-on-display-muted lg:line-clamp-2 lg:whitespace-normal",
-                    expanded ? "line-clamp-2" : "max-lg:truncate",
-                  )}
-                >
+                {/* Un título largo («Potencia instalada del circuito C13») se lee entero, en hasta dos líneas. */}
+                <p className="label-instrument line-clamp-2 leading-snug break-words text-on-display-muted max-lg:leading-[1.15]">
                   {result ? result.label : "Resultado"}
                 </p>
-                <p className="mt-0.5 flex min-w-0 items-baseline gap-1.5 font-display font-extrabold text-on-display tabular-nums lg:mt-3" aria-live="off">
+                <p className="mt-0.5 flex min-w-0 items-baseline gap-1.5 font-display font-extrabold text-on-display tabular-nums max-lg:leading-none lg:mt-3" aria-live="off">
                   <span className={cn("truncate leading-[0.95]", valueSizeClass(finalValueText))} aria-hidden>
                     {valueText}
                   </span>
@@ -353,7 +350,7 @@ export function ResultPanel({
                 : emptyMessage}
             </p>
 
-            <div id={screenId} inert={detailsHidden} className="px-4 pt-2 pb-6 lg:px-6 lg:pt-0">
+            <div id={screenId} inert={detailsHidden} className={cn("px-4 pt-2 pb-6 lg:px-6 lg:pt-0", detailFade)}>
               {result ? (
                 <>
                   {result.limit ? (
@@ -402,7 +399,7 @@ export function ResultPanel({
           </div>
 
           {/* Tarjeta clara: recomendación, avisos, paso a paso y acciones */}
-          <div id={actionsId} inert={detailsHidden} className="divide-y divide-border">
+          <div id={actionsId} inert={detailsHidden} className={cn("divide-y divide-border", detailFade)}>
             {result && recommendation ? (
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 bg-muted px-4 py-3.5 lg:px-6">
                 <p className="flex min-w-0 flex-1 basis-48 items-start gap-2 text-sm leading-snug font-medium text-foreground">
