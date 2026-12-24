@@ -151,7 +151,8 @@ export function Canvas({ ref, state, dispatch, draft, onDraft, onMeasure, measur
   const settleFixture = (result: DragResult | null, fixture: Fixture, fresh: boolean) => {
     if (!result) return say(missed(fixture), "bad");
     dispatch({ type: "commit", drawing: result.drawing, ...(fresh ? { tool: null } : {}) });
-    if (fixture.type === "opening") say(`${OPENING_KINDS[fixture.kind].name}: puesta. Tócala para cambiarla.`);
+    // Con la primera basta para saberlo; con las demás solo taparía el plano.
+    if (fixture.type === "opening" && present.openings.length === 0) say("Toca encima para cambiar el ancho.");
   };
 
   /** Deja puesto lo que se ha dibujado o movido, a la vista, y avisa si pisa a otra. `before`: cómo estaba todo al empezar. */
@@ -273,7 +274,7 @@ export function Canvas({ ref, state, dispatch, draft, onDraft, onMeasure, measur
       const next = vertex && notchCorner(present, room.id, vertex, NOTCH_M, NOTCH_M);
       if (next) {
         dispatch({ type: "commit", drawing: next, tool: null });
-        say("Esquina quitada. Toca sus medidas para ajustarla.");
+        say("Esquina quitada. Toca sus medidas.");
       } else say(vertex ? "La estancia es muy pequeña para quitarle esa esquina." : "Toca cerca de una esquina de la estancia.", "bad");
       return;
     }
@@ -281,7 +282,7 @@ export function Canvas({ ref, state, dispatch, draft, onDraft, onMeasure, measur
       const next = target.type === "wall" ? pillarAt(present, room, target.edgeId, p) : null;
       if (next) {
         dispatch({ type: "commit", drawing: next, tool: null });
-        say("Pilar puesto. Toca sus medidas para ajustarlo.");
+        say("Pilar puesto. Toca sus medidas.");
       } else say(target.type === "wall" ? "Ahí no cabe un pilar." : "Toca la pared en la que va el pilar.", "bad");
       return;
     }
