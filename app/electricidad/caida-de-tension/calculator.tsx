@@ -425,7 +425,7 @@ export function VoltageDropCalculator({
             warning={notPositive(sectionMm2)}
             suggestions={sectionSuggestions}
             suggestionsLabel="Secciones habituales en mm²"
-            className="max-sm:[&_[role=group]]:grid max-sm:[&_[role=group]]:grid-cols-7 max-sm:[&_[role=group]]:gap-1 max-sm:[&_[role=group]>button]:min-w-0 max-sm:[&_[role=group]>button]:px-0"
+            className="max-sm:[&_[role=group]]:grid max-sm:[&_[role=group]]:grid-cols-4 min-[24.375rem]:max-sm:[&_[role=group]]:grid-cols-7 max-sm:[&_[role=group]]:gap-[3px] max-sm:[&_[role=group]>button]:min-w-0 max-sm:[&_[role=group]>button]:px-0"
           />
 
           <SegmentedField

@@ -143,6 +143,7 @@ export function ResultPanel({
   const [sharing, setSharing] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
+  const scrollBeforeDetail = useRef(0);
   const closeReport = useCallback(() => setReportOpen(false), []);
   const pathname = usePathname();
   const animatedValue = useCountUp(result?.value ?? 0);
@@ -176,8 +177,15 @@ export function ResultPanel({
 
   /** Con la pantalla arriba, el detalle se abre en su sitio de la página: hay que ir hasta allí. */
   const showDetail = () => {
+    scrollBeforeDetail.current = window.scrollY;
     flushSync(() => setExpanded(true));
     sectionRef.current?.scrollIntoView({ behavior: "instant", block: "start" });
+  };
+
+  /** Al plegarlo se vuelve al campo en el que se estaba. */
+  const hideDetail = () => {
+    flushSync(() => setExpanded(false));
+    window.scrollTo({ top: scrollBeforeDetail.current, behavior: "instant" });
   };
 
   const meta = result ? statusMeta[result.status] : null;
@@ -288,7 +296,8 @@ export function ResultPanel({
           dockTop
             ? "max-lg:order-1 max-lg:-mx-4 max-lg:scroll-mt-14 sm:max-lg:-mx-6"
             : "fixed inset-x-0 bottom-0 z-30 transition-transform duration-[320ms] ease-out",
-          dockTop && !expanded && "max-lg:sticky max-lg:top-14 max-lg:z-20",
+          // En pantallas muy bajas no se queda pegada: taparía el campo
+          dockTop && !expanded && "max-lg:[@media(min-height:30rem)]:sticky max-lg:top-14 max-lg:z-20",
           !dockTop && !expanded && "max-lg:translate-y-[calc(100%-5.25rem-env(safe-area-inset-bottom))]",
         )}
       >
@@ -355,7 +364,7 @@ export function ResultPanel({
                 type="button"
                 aria-expanded={expanded}
                 aria-controls={`${screenId} ${actionsId}`}
-                onClick={() => (dockTop && !expanded ? showDetail() : setExpanded(!expanded))}
+                onClick={() => (dockTop ? (expanded ? hideDetail() : showDetail()) : setExpanded(!expanded))}
                 className={cn("absolute inset-0 lg:hidden", dockTop ? "focus-visible:outline-offset-[-3px]" : "rounded-t-xl")}
               >
                 <span className="sr-only">{expanded ? "Ocultar el detalle del resultado" : "Ver el detalle del resultado"}</span>
