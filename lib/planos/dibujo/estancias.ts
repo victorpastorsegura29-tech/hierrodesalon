@@ -72,8 +72,8 @@ export function addRoom(drawing: PlanDrawing, kind: DrawnRoomKind, outline: Read
 
 /**
  * Sitio para una estancia nueva de ese tamaño: pegada a la elegida (o a la
- * última) por el primer lado que esté libre, dejando el muro en medio. Si no
- * cabe en ninguno, a la derecha de todo.
+ * última), con el muro en medio, por el lado libre que deje el plano más
+ * recogido. Si no cabe en ninguno, a la derecha de todo.
  */
 export function placeForRoom(drawing: PlanDrawing, kind: DrawnRoomKind, width: number, height: number, nextTo?: string): Vec {
   if (drawing.rooms.length === 0) return { x: 0, y: 0 };
@@ -86,6 +86,11 @@ export function placeForRoom(drawing: PlanDrawing, kind: DrawnRoomKind, width: n
       const grown = rectangleOutline(x - wall, y - wall, width + 2 * wall, height + 2 * wall);
       return overlapDepth(grown, room.vertices) < EPS && overlapDepth(outline, room.vertices) < EPS;
     });
+  };
+  const all = boxOf(drawing.rooms.flatMap((room) => room.vertices));
+  const spread = ({ x, y }: Vec): number => {
+    const sides = [Math.max(all.maxX, x + width) - Math.min(all.minX, x), Math.max(all.maxY, y + height) - Math.min(all.minY, y)];
+    return Math.max(...sides) + Math.min(...sides) * 0.35;
   };
   for (const room of order) {
     const box = boxOf(room.vertices);
@@ -101,10 +106,9 @@ export function placeForRoom(drawing: PlanDrawing, kind: DrawnRoomKind, width: n
       { x: box.minX, y: box.minY - wall - height },
       { x: box.maxX - width, y: box.minY - wall - height },
     ];
-    const spot = spots.find(({ x, y }) => free(x, y));
+    const spot = spots.filter(({ x, y }) => free(x, y)).sort((a, b) => spread(a) - spread(b))[0];
     if (spot) return { x: toMm(spot.x), y: toMm(spot.y) };
   }
-  const all = boxOf(drawing.rooms.flatMap((room) => room.vertices));
   return { x: toMm(all.maxX + drawing.walls.inner), y: toMm(all.minY) };
 }
 
