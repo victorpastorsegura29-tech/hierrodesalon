@@ -219,7 +219,7 @@ export const featureGroups: FeatureGroup[] = [
         values: { free: true, packs: true, pro: true, proPlanos: true },
       },
       {
-        label: "Abrir un plano DXF o PDF y verlo en 3D",
+        label: "Abrir un plano tuyo (DXF, PDF o dibujado) y verlo en 3D",
         values: { free: "1 plano", packs: "1 plano", pro: "1 plano", proPlanos: "Sin límite" },
       },
       {
