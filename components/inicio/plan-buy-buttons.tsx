@@ -60,6 +60,23 @@ export function PlanBuyButtons({ plan }: { plan: Plan }) {
     );
   }
 
+  // Lo que ya tiene no se le vuelve a vender: ni su plan, ni Pro con Pro con planos, ni documentos sueltos con un plan que los incluye
+  if (account?.pro) {
+    const current = account.plan === plan.id;
+    return (
+      <div className="grid gap-2">
+        <Link href="/cuenta" className={cn(buttonVariants({ variant: "outline", block: true }))}>
+          {current ? "Es tu plan: ver mi cuenta" : "Ver mi cuenta"}
+        </Link>
+        {current ? null : (
+          <p className="text-sm leading-snug text-muted-foreground">
+            {plan.id === "packs" ? "Tu plan ya incluye los boletines y las memorias: no te hacen falta documentos sueltos." : plan.id === "pro" ? "Tu plan ya incluye todo lo de Pro." : "Tu Pro es un regalo: para pasar a este plan, escríbenos."}
+          </p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="grid gap-2">
       {options.map((option, index) => (

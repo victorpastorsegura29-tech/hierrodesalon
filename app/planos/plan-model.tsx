@@ -46,6 +46,8 @@ interface PlanModelProps {
   id?: string;
   /** Para corregir a mano los puntos (si no se da, solo se mira). */
   editor?: PlanEditor;
+  /** `false`: el plan no incluye los metros ni la caída de tensión, y no se enseñan. */
+  measures?: boolean;
 }
 
 /** Punto que se está colocando a mano: uno nuevo o uno que se mueve. */
@@ -54,7 +56,7 @@ type Placing = { mode: "add"; kind: PointKind } | { mode: "move"; key: string; n
 const NO_UNIT = () => {};
 const VIEWER_LABEL = "Modelo 3D de la planta con el recorrido de los circuitos. Flechas para girar o caminar, más y menos para acercar o alejar, 1 a 7 para cambiar de vista.";
 
-export function PlanModel({ building, hidden, onToggleCircuit, selection, onSelect, id, editor }: PlanModelProps) {
+export function PlanModel({ building, hidden, onToggleCircuit, selection, onSelect, id, editor, measures = true }: PlanModelProps) {
   const analysis = building.floors[0].analysis;
   // Una vivienda suelta es un edificio de una planta.
   const floorKeys = useMemo(() => building.floors.map((floor) => floor.key), [building]);
@@ -307,8 +309,8 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
                 <X aria-hidden className="size-5" />
               </button>
             </div>
-            {chosenCircuit ? <CircuitSheet circuit={chosenCircuit} marginPercent={analysis.options.marginPercent} /> : null}
-            {chosenPoint ? <PointSheet point={chosenPoint} circuits={analysis.circuits.filter((circuit) => circuit.panelId === chosenPoint.id).length} /> : null}
+            {chosenCircuit ? <CircuitSheet circuit={chosenCircuit} marginPercent={analysis.options.marginPercent} measures={measures} /> : null}
+            {chosenPoint ? <PointSheet point={chosenPoint} circuits={analysis.circuits.filter((circuit) => circuit.panelId === chosenPoint.id).length} measures={measures} /> : null}
             {chosenPoint && editor ? (
               <PointEditor
                 point={chosenPoint}
@@ -390,7 +392,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
                   >
                     <span aria-hidden className="size-3 rounded-full" style={{ backgroundColor: shown ? circuitColor(circuit.code) : "transparent", border: `2px solid ${circuitColor(circuit.code)}` }} />
                     {circuit.id}
-                    <span className="font-mono text-xs text-muted-foreground">{formatNumber(circuit.conduitM, 1)} m</span>
+                    {measures ? <span className="font-mono text-xs text-muted-foreground">{formatNumber(circuit.conduitM, 1)} m</span> : null}
                   </button>
                 </li>
               );

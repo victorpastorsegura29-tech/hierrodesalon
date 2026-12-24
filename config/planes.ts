@@ -166,6 +166,10 @@ export const featureGroups: FeatureGroup[] = [
         values: { free: true, packs: true, pro: true, proPlanos: true },
       },
       {
+        label: "Montar y comprobar el cuadro, con su esquema y en 3D",
+        values: { free: true, packs: true, pro: true, proPlanos: true },
+      },
+      {
         label: "Informe PDF del cálculo",
         values: { free: "Con marca", packs: "Con tu logo", pro: "Con tu logo", proPlanos: "Con tu logo" },
         upcoming: !features.reports,
@@ -189,8 +193,12 @@ export const featureGroups: FeatureGroup[] = [
         values: { free: "En este dispositivo", packs: "En tu cuenta, los de esas obras", pro: "En tu cuenta", proPlanos: "En tu cuenta" },
       },
       {
-        label: "Sin marca de InstalaCalc",
-        values: { free: false, packs: true, pro: true, proPlanos: true },
+        label: "Catálogo de material, tarifas y margen",
+        values: { free: "En este dispositivo", packs: "En este dispositivo", pro: "En tu cuenta", proPlanos: "En tu cuenta" },
+      },
+      {
+        label: "Tu logo y sin marca de InstalaCalc",
+        values: { free: false, packs: "En las obras pagadas", pro: true, proPlanos: true },
       },
     ],
   },
@@ -223,7 +231,7 @@ export const featureGroups: FeatureGroup[] = [
         values: { free: "1 plano", packs: "1 plano", pro: "1 plano", proPlanos: "Sin límite" },
       },
       {
-        label: "Metros de cable, edificios por plantas y teleco",
+        label: "Metros de tubo y cable, caída de tensión, edificios por plantas y teleco",
         values: { free: false, packs: false, pro: false, proPlanos: true },
       },
       {
@@ -236,7 +244,7 @@ export const featureGroups: FeatureGroup[] = [
         values: { free: false, packs: false, pro: false, proPlanos: true },
       },
       {
-        label: "Pasar lo medido a la memoria, el boletín y el presupuesto",
+        label: "Pasar lo medido y el croquis a la memoria, el boletín y el presupuesto",
         values: { free: false, packs: false, pro: false, proPlanos: true },
       },
     ],

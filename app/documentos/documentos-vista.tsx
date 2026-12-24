@@ -18,7 +18,7 @@ import { pdfFile, shareFile } from "@/lib/compartir/archivo";
 import { dossierShareText } from "@/lib/compartir/textos";
 import { limitsActive, type LimitResult } from "@/lib/cuentas/limites";
 import { storedUser } from "@/lib/cuentas/sesion-local";
-import { costText, identityFields, type DocumentBalance } from "@/lib/documentos/descargas";
+import { canChoose, costText, identityFields, spendsCredit, type DocumentBalance } from "@/lib/documentos/descargas";
 import { buildDocuments, memoryFiles, templateFiles, type DocumentSet } from "@/lib/documentos/documentos";
 import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
 import type { DocFile } from "@/lib/documentos/pagina";
@@ -46,6 +46,7 @@ function slug(text: string): string {
 
 /** Lo que queda del plan tras una descarga, en una frase. */
 function allowanceText(result: Extract<LimitResult, { ok: true }>): string | null {
+  if (result.source === "pack" && result.again) return "Esta obra ya está pagada: volver a descargarla no gasta nada.";
   if (result.source === "free" && result.freeLeft !== undefined) {
     return result.freeLeft === 0
       ? "Has usado los 2 documentos gratis de este mes. Este expediente lo puedes volver a descargar cuando quieras."
@@ -62,6 +63,8 @@ interface Request {
   what: "complete" | TabId;
   fileName: string;
   which: "all" | "one" | "share";
+  /** Gastar un documento suelto, para que salga con su logo. */
+  credit?: boolean;
 }
 
 /** Una obra nueva a la espera de que se confirme antes de gastar un documento. */
@@ -142,6 +145,23 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
     setShareReady(null);
   };
 
+  // Obra ya hecha gratis de quien tiene documentos sueltos: se puede pasar a su logo
+  const [upgrade, setUpgrade] = useState<{ identity: string; credits: number } | null>(null);
+  const workIdentity = useMemo(() => dossierIdentity(dossier), [dossier]);
+  useEffect(() => {
+    if (!limitsActive() || ownBranding || !account || account.credits === 0) return;
+    let cancelled = false;
+    void downloadCost(dossier, account).then((cost) => {
+      if (!cancelled) setUpgrade({ identity: workIdentity, credits: cost.kind === "libre" ? (cost.credits ?? 0) : 0 });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Al terminar una descarga (`busy`) la obra puede haber pasado a estar hecha.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuenta la obra, no cada cambio del expediente
+  }, [workIdentity, account, ownBranding, busy]);
+  const upgradeCredits = !ownBranding && account && account.credits > 0 && upgrade?.identity === workIdentity ? upgrade.credits : 0;
+
   const shareText = dossierShareText("la memoria técnica", dossier.site.address);
 
   /** Obra (por su huella) de la que se acaba de descargar o enviar algo: se ofrece apuntarla en la agenda. */
@@ -168,14 +188,14 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
       setBusy(null);
       // Sin nada que gastar no se pregunta: la base dirá que no y se enseña cómo seguir
       if (cost.kind === "gasta") {
-        setPending({ ...request, freeLeft: cost.freeLeft, credits: cost.credits });
+        setPending({ ...request, freeLeft: cost.freeLeft, credits: cost.credits, credit: spendsCredit(cost) });
         return;
       }
     }
     await run(request);
   };
 
-  const run = async ({ what, fileName, which }: Request) => {
+  const run = async ({ what, fileName, which, credit = false }: Request) => {
     setPending(null);
     resetMessages();
     setBusy(which);
@@ -187,7 +207,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
       // lo que ya enseña la vista previa, salvo que esta descarga diga otra cosa.
       let own = ownBranding;
       if (limitsActive() && !isExampleDossier(dossier)) {
-        const claim = await claimDocument(dossier, ownBranding);
+        const claim = await claimDocument(dossier, ownBranding, credit);
         if (!claim.ok) {
           setBlocked(claim.reason);
           return;
@@ -386,10 +406,21 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
               </p>
             ) : null}
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="accent" size="compact" onClick={() => run(pending)} className="flex-1">
-                {pending.which === "share" ? <Send aria-hidden /> : <Download aria-hidden />}
-                {pending.which === "share" ? "Sí, enviar" : "Sí, descargar"}
-              </Button>
+              {canChoose(pending) ? (
+                <>
+                  <Button variant="accent" size="compact" onClick={() => run({ ...pending, credit: true })} className="flex-1 basis-full">
+                    Con mi logo: gasta 1 suelto
+                  </Button>
+                  <Button variant="outline" size="compact" onClick={() => run(pending)} className="flex-1 basis-full">
+                    Gratis, con la marca de InstalaCalc
+                  </Button>
+                </>
+              ) : (
+                <Button variant="accent" size="compact" onClick={() => run(pending)} className="flex-1">
+                  {pending.which === "share" ? <Send aria-hidden /> : <Download aria-hidden />}
+                  {pending.which === "share" ? "Sí, enviar" : "Sí, descargar"}
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="compact"
@@ -414,6 +445,15 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             <p role="status" className="mt-1.5 text-sm text-muted-foreground">
               El PDF ya está hecho: pulsa otra vez para elegir dónde enviarlo.
             </p>
+          </div>
+        ) : null}
+        {upgradeCredits > 0 && !pending ? (
+          <div className="mb-3 rounded-control border border-border bg-muted p-3 text-sm leading-relaxed text-foreground">
+            <p>Esta obra se hizo gratis y lleva la marca de InstalaCalc. Con un documento suelto (te {upgradeCredits === 1 ? "queda 1" : `quedan ${upgradeCredits}`}) sale con tu logo.</p>
+            <Button variant="outline" size="compact" className="mt-2" disabled={busy !== null} onClick={() => run({ ...fullRequest, credit: true })}>
+              <Download aria-hidden />
+              Gastar 1 y descargar con mi logo
+            </Button>
           </div>
         ) : null}
         {/* Mientras se confirma, los botones de la pregunta son los únicos */}

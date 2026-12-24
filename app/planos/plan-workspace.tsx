@@ -23,7 +23,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { LimitNotice, UpgradeCard, useEntitlement } from "@/components/cuentas/limites";
 import { DISCLAIMER } from "@/config/sitio";
-import { limitsActive, loadEntitlement, requestPlan, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
+import { firstPlanUnused, limitsActive, loadEntitlement, requestPlan, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
 import { formatNumber, parseDecimal } from "@/lib/formato";
 import type { LayerInfo, PlanAnalysis } from "@/lib/planos/analizar";
 import { POINT_KIND_NAMES, type LayerRole, type PointKind } from "@/lib/planos/clasificar";
@@ -369,8 +369,13 @@ export function PlanWorkspace() {
   const { options, invalid } = useMemo(() => toOptions(settings), [settings]);
   const set = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => setSettings((current) => ({ ...current, [key]: value })), []);
 
-  const { building, failure, busy: computing } = useBuildingAnalysis(files, options);
-  const busy = reading || computing;
+  const { building: measured, failure, busy: computing } = useBuildingAnalysis(files, options);
+  // Primer plano propio de quien solo tiene uno: no se gasta hasta saber que es
+  // de una planta y se le puede enseñar. Mientras tanto, no se ve.
+  const [unspentPlan, setUnspentPlan] = useState<string | null>(null);
+  const building = unspentPlan !== null && measured?.single ? null : measured;
+  const planToSpend = unspentPlan !== null && !computing && measured?.single ? unspentPlan : null;
+  const busy = reading || computing || planToSpend !== null;
   // Con los pagos encendidos, los metros de cable, los edificios, las
   // correcciones y el paso a la memoria son de Pro con planos (los ejemplos se ven enteros).
   const fullPlans = fromExample || entitlement?.fullPlans === true;
@@ -407,6 +412,21 @@ export function PlanWorkspace() {
     // Los PDF que ya no se usan se olvidan (pueden pesar mucho).
     for (const source of [...pdfSources.current.keys()]) if (!next.some((file) => file.pdf?.source === source)) pdfSources.current.delete(source);
   }, []);
+
+  useEffect(() => {
+    if (planToSpend === null) return;
+    let cancelled = false;
+    void requestPlan(planToSpend).then((allowance) => {
+      if (cancelled) return;
+      setUnspentPlan(null);
+      if (allowance.ok) return;
+      applyFiles([], false);
+      setPlanBlocked(allowance.reason);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [planToSpend, applyFiles]);
 
   /** Lee archivos elegidos o soltados y los pone en lugar de los de ahora o detrás de ellos. */
   const openFiles = useCallback(
@@ -476,7 +496,8 @@ export function PlanWorkspace() {
         // El plano propio se gasta solo cuando el archivo se ha podido leer: un
         // archivo equivocado o dañado no se come el único plano del plan Gratis.
         // Va por su contenido: el mismo plano guardado otra vez no cuenta como otro.
-        if (limitsActive() && planKey) {
+        const unspent = limitsActive() && planKey !== null && (await firstPlanUnused()) ? planKey : null;
+        if (limitsActive() && planKey && unspent === null) {
           const allowance = await requestPlan(planKey);
           if (!allowance.ok) {
             for (const source of addedSources) pdfSources.current.delete(source);
@@ -492,6 +513,7 @@ export function PlanWorkspace() {
         } else {
           applyFiles(read, false);
         }
+        setUnspentPlan(unspent);
       } catch (problem) {
         setReadError(problem instanceof DxfError || problem instanceof PdfError ? problem.message : "No se ha podido leer el archivo.");
         if (problem instanceof PdfError && (problem.code === "scanned" || problem.code === "no-drawing") && chosen.length === 1) setTraceable(chosen[0]);
@@ -579,6 +601,7 @@ export function PlanWorkspace() {
     (name: string, content: string) => {
       setOpening(value => value + 1);
       setPlanBlocked(null);
+      setUnspentPlan(null);
       applyFiles([{ id: nextId.current++, name, text: content, size: content.length }], true);
     },
     [applyFiles],
@@ -601,6 +624,7 @@ export function PlanWorkspace() {
           return;
         }
         const id = nextId.current++;
+        setUnspentPlan(null);
         applyFiles([{ id, name: chosen.name.trim() || "Plano sin nombre", text: plan.text, size: plan.text.length, print: plan.print }], false, "nothing", text(chosen.ceilingM));
         setDrawn({ file: id, drawing: chosen });
       } catch {
@@ -970,7 +994,7 @@ export function PlanWorkspace() {
           ) : null}
 
           {/* ----- Modelo ----- */}
-          <PlanModel id={MODEL_CARD_ID} building={building} hidden={hidden} onToggleCircuit={toggleCircuit} selection={selection} onSelect={setSelection} editor={fullPlans ? (editor ?? undefined) : undefined} />
+          <PlanModel id={MODEL_CARD_ID} building={building} hidden={hidden} onToggleCircuit={toggleCircuit} selection={selection} onSelect={setSelection} editor={fullPlans ? (editor ?? undefined) : undefined} measures={fullPlans} />
           {/* En el móvil el aviso del papeleo va debajo del modelo. */}
           {fullPlans && exportableUnits(building).length > 0 ? (
             <p className="-mt-3 text-sm leading-snug text-muted-foreground sm:hidden">
@@ -1154,7 +1178,7 @@ export function PlanWorkspace() {
       {building && !building.single && !fullPlans ? (
         <UpgradeCard
           title="Edificios por plantas: Pro con planos"
-          text="Este plano es de un edificio (varias plantas, locales u oficinas). Verlo por plantas, con la parte eléctrica y la de teleco, va en Pro con planos."
+          text={"Este plano es de un edificio (varias plantas, locales u oficinas). Verlo por plantas, con la parte eléctrica y la de teleco, va en Pro con planos." + (unspentPlan !== null ? " Este no ha gastado tu plano gratis: puedes abrir otro de una sola planta." : "")}
         />
       ) : null}
       {building && !building.single && fullPlans ? (

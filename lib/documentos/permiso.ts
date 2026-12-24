@@ -13,8 +13,8 @@ import { dossierIdentity, isExampleDossier } from "./huella";
 import type { Dossier } from "./tipos";
 
 export type DownloadCost =
-  /** No gasta nada: Pro, un ejemplo o una obra ya descargada. */
-  | { kind: "libre" }
+  /** No gasta nada: Pro, un ejemplo o una obra ya descargada. `credits`: se hizo gratis y se puede pasar a su logo con uno de esos documentos sueltos. */
+  | { kind: "libre"; credits?: number }
   | { kind: "invitado" }
   /** No le quedan documentos de ninguna clase. */
   | { kind: "agotado" }
@@ -26,8 +26,11 @@ export async function downloadCost(dossier: Dossier, account: AccountInfo | null
   if (user === null) return { kind: "invitado" };
   try {
     const key = await sha256Hex(dossierIdentity(dossier));
-    const known = wasDownloaded(window.localStorage, user.id, key) || (account?.paidKeys.includes(key) ?? false);
-    if (!needsConfirmation({ limitsOn: true, example: false, signedIn: true, pro: account?.pro ?? false, known })) return { kind: "libre" };
+    const paid = account?.paidKeys.includes(key) ?? false;
+    const known = paid || wasDownloaded(window.localStorage, user.id, key);
+    if (!needsConfirmation({ limitsOn: true, example: false, signedIn: true, pro: account?.pro ?? false, known })) {
+      return account && !account.pro && !paid && account.credits > 0 ? { kind: "libre", credits: account.credits } : { kind: "libre" };
+    }
     const used = await loadFreeDocumentsUsed();
     const freeLeft = used === null ? null : Math.max(0, FREE_MONTHLY_DOCUMENTS - used);
     const credits = account ? account.credits : null;
@@ -50,13 +53,15 @@ export type DocumentClaim =
 /**
  * Pide permiso para descargar el expediente: uno nuevo gasta un documento del
  * plan; volver a descargarlo, no. `ownBranding`: el plan ya incluye el logo.
+ * `credit`: gastar un documento suelto, para que salga con el logo.
  */
-export async function claimDocument(dossier: Dossier, ownBranding: boolean): Promise<DocumentClaim> {
+export async function claimDocument(dossier: Dossier, ownBranding: boolean, credit = false): Promise<DocumentClaim> {
   const key = await sha256Hex(dossierIdentity(dossier));
-  const allowance = await requestDocument(key);
+  const allowance = await requestDocument(key, { credit });
   if (!allowance.ok) return allowance;
   const user = storedUser();
-  if (user) rememberDownload(window.localStorage, user.id, key);
+  // Lo dado sin conexión no está apuntado en la cuenta: si algún día deja Pro, se le preguntará antes de gastar
+  if (user && !allowance.unrecorded) rememberDownload(window.localStorage, user.id, key);
   // Lo pagado cambia lo que enseña la cuenta (documentos que quedan,
   // expedientes con logo) y si su proyecto queda «pagado» (sus actas,
   // partes y presupuestos ya se pueden guardar en la cuenta)

@@ -18,7 +18,7 @@ import { Card } from "@/components/ui/card";
 import type { TestReport } from "@/lib/acta/acta";
 import { hasOwnBranding } from "@/lib/cuentas/cuenta";
 import { limitsActive, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
-import { costText, identityFields } from "@/lib/documentos/descargas";
+import { canChoose, costText, identityFields, spendsCredit } from "@/lib/documentos/descargas";
 import { buildDocuments, memoryFiles } from "@/lib/documentos/documentos";
 import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
@@ -95,6 +95,8 @@ function ZipPanel({ ficha, items, paid, onClose }: { ficha: ObraFicha; items: De
   const [error, setError] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<Extract<LimitResult, { ok: false }>["reason"] | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  /** Pudiendo elegir, gastar un documento suelto (con su logo) en vez de uno gratis. */
+  const [withLogo, setWithLogo] = useState(true);
 
   useEffect(() => {
     if (!dossier) return;
@@ -123,7 +125,7 @@ function ZipPanel({ ficha, items, paid, onClose }: { ficha: ObraFicha; items: De
     const included = hasOwnBranding(account, key);
     let own = included;
     if (limitsActive() && !isExampleDossier(source)) {
-      const claim = await claimDocument(source, included);
+      const claim = await claimDocument(source, included, cost?.kind === "gasta" && (canChoose(cost) ? withLogo : spendsCredit(cost)));
       if (!claim.ok) return claim;
       own = claim.own;
     }
@@ -251,6 +253,12 @@ function ZipPanel({ ficha, items, paid, onClose }: { ficha: ObraFicha; items: De
                   <p className="text-foreground">{costText(cost)}</p>
                   {withMemoria ? (
                     <>
+                      {canChoose(cost) ? (
+                        <label className="mt-1 flex min-h-11 items-center gap-2.5 font-medium text-foreground">
+                          <input type="checkbox" checked={withLogo} onChange={(event) => setWithLogo(event.target.checked)} className="size-5 shrink-0 accent-primary" />
+                          Con mi logo: gasta 1 documento suelto
+                        </label>
+                      ) : null}
                       <p className="mt-1 text-muted-foreground">Compruébalo antes: si después cambias uno de estos datos, cuenta como otra obra.</p>
                       <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
                         {identity.fields.map((field) => (

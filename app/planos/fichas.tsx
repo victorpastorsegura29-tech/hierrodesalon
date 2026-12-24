@@ -46,33 +46,38 @@ export function Row({ label, children }: { label: string; children: ReactNode })
 }
 
 /** Ficha del circuito elegido: lo que lleva su tubo y lo que mide. */
-export function CircuitSheet({ circuit, marginPercent }: { circuit: PlanCircuit; marginPercent: number }) {
+/** Datos de un circuito. Sin `measures` (el plan no incluye la medición) no salen los metros ni la caída de tensión. */
+export function CircuitSheet({ circuit, marginPercent, measures = true }: { circuit: PlanCircuit; marginPercent: number; measures?: boolean }) {
   const margin = formatNumber(marginPercent, 0);
   return (
     <>
       <dl className={SHEET_GRID}>
         <Row label="Tubo">
-          Ø {circuit.conduitMm} mm · {formatNumber(circuit.conduitM, 1)} m
+          Ø {circuit.conduitMm} mm{measures ? ` · ${formatNumber(circuit.conduitM, 1)} m` : ""}
         </Row>
         <Row label="Conductores">
           {circuit.conductors} × {section(circuit.sectionMm2)} mm²
         </Row>
         <Row label="Automático">{circuit.breakerA} A</Row>
         <Row label="Puntos">{circuit.pointIds.length}</Row>
-        <Row label="Tubo con margen">
-          {formatNumber(circuit.conduitOrderM, 1)} m <span className="font-normal text-muted-foreground">(+{margin} %)</span>
-        </Row>
-        <Row label="Conductor con margen">
-          {formatNumber(circuit.cableOrderM, 1)} m <span className="font-normal text-muted-foreground">(+{margin} %)</span>
-        </Row>
-        {/* Ocupa las dos columnas para que el semáforo no estreche la de los nombres. */}
-        <div className="col-span-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <dt className="text-muted-foreground">Caída de tensión</dt>
-          <dd className="inline-flex items-center gap-2 font-medium whitespace-nowrap text-foreground">
-            {formatNumber(circuit.dropPercent, 2)} %
-            <StatusLight status={circuit.status} size="sm" />
-          </dd>
-        </div>
+        {measures ? (
+          <>
+            <Row label="Tubo con margen">
+              {formatNumber(circuit.conduitOrderM, 1)} m <span className="font-normal text-muted-foreground">(+{margin} %)</span>
+            </Row>
+            <Row label="Conductor con margen">
+              {formatNumber(circuit.cableOrderM, 1)} m <span className="font-normal text-muted-foreground">(+{margin} %)</span>
+            </Row>
+            {/* Ocupa las dos columnas para que el semáforo no estreche la de los nombres. */}
+            <div className="col-span-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <dt className="text-muted-foreground">Caída de tensión</dt>
+              <dd className="inline-flex items-center gap-2 font-medium whitespace-nowrap text-foreground">
+                {formatNumber(circuit.dropPercent, 2)} %
+                <StatusLight status={circuit.status} size="sm" />
+              </dd>
+            </div>
+          </>
+        ) : null}
       </dl>
       <ul className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-2.5 text-xs text-muted-foreground" aria-label="Conductores que lleva el tubo">
         {SINGLE_PHASE_CONDUCTOR_IDENTIFICATION.map((conductor) => (
@@ -96,7 +101,7 @@ export function CircuitSheet({ circuit, marginPercent }: { circuit: PlanCircuit;
 }
 
 /** Ficha del punto elegido: qué es, dónde está y de qué circuito cuelga. */
-export function PointSheet({ point, circuits }: { point: PlanPoint; circuits: number }) {
+export function PointSheet({ point, circuits, measures = true }: { point: PlanPoint; circuits: number; measures?: boolean }) {
   return (
     <dl className={SHEET_GRID}>
       <Row label="Estancia">{point.roomName || "Fuera de las estancias"}</Row>
@@ -106,7 +111,7 @@ export function PointSheet({ point, circuits }: { point: PlanPoint; circuits: nu
       ) : point.kind === "telecom" ? null : (
         <>
           <Row label="Circuito">{point.circuitId ?? "No se cablea"}</Row>
-          {point.lengthM !== null ? <Row label="Tubo desde el cuadro">{formatNumber(point.lengthM, 1)} m</Row> : null}
+          {measures && point.lengthM !== null ? <Row label="Tubo desde el cuadro">{formatNumber(point.lengthM, 1)} m</Row> : null}
         </>
       )}
     </dl>

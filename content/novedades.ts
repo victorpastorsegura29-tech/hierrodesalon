@@ -14,6 +14,17 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-24",
+    title: "Tu plan, más claro y sin sorpresas",
+    href: "/precios",
+    items: [
+      "Con documentos sueltos eliges en cada obra: con tu logo o con uno de los gratis del mes. Una obra que hiciste gratis también se puede pasar a tu logo.",
+      "Si abres un edificio con el plan Gratis o Pro, ya no gasta tu plano: puedes abrir después uno de una sola planta.",
+      "Pro descarga las memorias y Pro con planos abre sus planos también sin cobertura.",
+      "La tabla de Precios incluye el cuadro en 3D, el catálogo de material y el croquis.",
+    ],
+  },
+  {
+    date: "2026-12-24",
     title: "Dibuja tu plano, aunque no tengas ninguno",
     href: "/planos/dibujar",
     items: [
