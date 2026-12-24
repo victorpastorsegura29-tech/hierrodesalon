@@ -447,7 +447,7 @@ export function VoltageDropCalculator({
             warning={notPositive(sectionMm2)}
             suggestions={sectionSuggestions}
             suggestionsLabel="Secciones habituales en mm²"
-            className={cn(bigNumber, "max-sm:[&_[role=group]]:grid max-sm:[&_[role=group]]:grid-cols-7 max-sm:[&_[role=group]]:gap-1 max-sm:[&_[role=group]>button]:min-w-0 max-sm:[&_[role=group]>button]:px-0")}
+            className={cn(bigNumber, "max-sm:[&_[role=group]]:grid max-sm:[&_[role=group]]:grid-cols-4 min-[22.5rem]:max-sm:[&_[role=group]]:grid-cols-7 max-sm:[&_[role=group]]:gap-[3px] max-sm:[&_[role=group]>button]:min-w-0 max-sm:[&_[role=group]>button]:px-0")}
           />
 
           {/* Resumen de lo que casi nunca cambia, solo en el móvil */}
