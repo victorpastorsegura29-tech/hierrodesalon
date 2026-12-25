@@ -131,7 +131,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
   const canShare = useCanShareFiles();
   const [pending, setPending] = useState<Pending | null>(null);
   // PDF ya hecho cuando el navegador pidió un segundo toque para abrir el menú de enviar
-  const [shareReady, setShareReady] = useState<{ file: File; dossier: Dossier } | null>(null);
+  const [shareReady, setShareReady] = useState<{ file: File; text: string; dossier: Dossier } | null>(null);
   const confirmRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -168,13 +168,13 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
   }, [workIdentity, account, ownBranding, busy]);
   const upgradeCredits = !ownBranding && account && account.credits > 0 && upgrade?.identity === workIdentity ? upgrade.credits : 0;
 
-  const shareText = dossierShareText("la memoria técnica", dossier.site.address);
+  const shareText = (what: Request["what"]) => dossierShareText(what === "instrucciones" ? "las instrucciones de uso de la instalación eléctrica" : "la memoria técnica", dossier.site.address);
 
   /** Obra (por su huella) de la que se acaba de descargar o enviar algo: se ofrece apuntarla en la agenda. */
   const [deliveredFor, setDeliveredFor] = useState<string | null>(null);
-  const share = async (file: File) => {
-    const outcome = await shareFile(file, shareText);
-    if (outcome === "needs-tap") setShareReady({ file, dossier });
+  const share = async (file: File, text: string) => {
+    const outcome = await shareFile(file, text);
+    if (outcome === "needs-tap") setShareReady({ file, text, dossier });
     else {
       setShareReady(null);
       if (outcome === "failed") setError("No se ha podido abrir el menú para enviar. Descarga el PDF y adjúntalo.");
@@ -237,7 +237,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
         },
         { author: dossier.installer.company || dossier.installer.installerName || undefined, subject: "Instalación eléctrica en baja tensión", unbranded: own },
       );
-      if (which === "share") await share(pdfFile(bytes, fileName));
+      if (which === "share") await share(pdfFile(bytes, fileName), shareText(what));
       else {
         const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
         await saveFile(fileName, new Blob([buffer], { type: "application/pdf" }));
@@ -253,9 +253,12 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
   };
 
   const fullRequest: Request = { what: "complete", fileName: `memoria-tecnica-${holder}.pdf`, which: "all" };
+  const activeRequest: Request = { what: active.id, fileName: `${activeFile.fileName}-${holder}.pdf`, which: "one" };
+  /** Las instrucciones son para el cliente: desde su pestaña se envían ellas y no la memoria. */
+  const sendsInstructions = active.id === "instrucciones";
   const identity = identityFields(dossier);
   const missingIdentity = identity.fields.filter((field) => field.value === "");
-  const readyToShare = shareReady !== null && shareReady.dossier === dossier ? shareReady.file : null;
+  const readyToShare = shareReady !== null && shareReady.dossier === dossier ? shareReady : null;
 
   // A pantalla completa: la página de debajo no se mueve y Escape la cierra
   useEffect(() => {
@@ -456,7 +459,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
         ) : null}
         {readyToShare ? (
           <div className="mb-3">
-            <Button variant="primary" size="compact" block onClick={() => share(readyToShare)}>
+            <Button variant="primary" size="compact" block onClick={() => share(readyToShare.file, readyToShare.text)}>
               <Send aria-hidden />
               Enviar ahora
             </Button>
@@ -485,16 +488,16 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             size="compact"
             loading={busy === "one"}
             disabled={busy !== null}
-            onClick={() => start({ what: active.id, fileName: `${activeFile.fileName}-${holder}.pdf`, which: "one" })}
+            onClick={() => start(activeRequest)}
             className="flex-1"
           >
             <Download aria-hidden />
             Solo {active.label.toLowerCase()}
           </Button>
           {canShare ? (
-            <Button variant="outline" size="compact" loading={busy === "share"} disabled={busy !== null} onClick={() => start({ ...fullRequest, which: "share" })} className="flex-1">
+            <Button variant="outline" size="compact" loading={busy === "share"} disabled={busy !== null} onClick={() => start({ ...(sendsInstructions ? activeRequest : fullRequest), which: "share" })} className="flex-1">
               <Send aria-hidden />
-              Enviar
+              {sendsInstructions ? "Enviar instrucciones" : "Enviar"}
             </Button>
           ) : null}
         </div>

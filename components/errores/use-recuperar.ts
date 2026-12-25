@@ -20,11 +20,14 @@ export function useRecovery(error: unknown): { loadError: boolean; state: Recove
     let cancelled = false;
     const recover = async () => {
       const path = window.location.pathname;
-      if ((await serverAnswers(path)) && !cancelled && takeReload(window.sessionStorage, path, Date.now())) {
+      const answers = await serverAnswers(path);
+      if (cancelled) return;
+      if (answers && takeReload(window.sessionStorage, path, Date.now())) {
         window.location.reload();
         return;
       }
-      if (!cancelled) setState((current) => (current === "mirando" ? "parada" : current));
+      // Si ya contesta, deja de decir que no hay conexión
+      setState((current) => (answers || current === "mirando" ? "parada" : current));
     };
     void recover();
     // Al volver la cobertura se intenta otra vez sin tener que tocar nada

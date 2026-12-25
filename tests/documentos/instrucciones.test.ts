@@ -65,6 +65,11 @@ describe("instrucciones de uso para el titular (REBT, art. 19)", () => {
     expect(set.instructions()).toBe(set.instructions());
   });
 
+  it("si el protector corta por sobretensión permanente, dicen por qué baja solo el interruptor general", () => {
+    expect(textOf(guideOf(exampleDossier("dwelling", DATE)))).not.toContain("la red da demasiada tensión");
+    expect(textOf(guideOf(change((dossier) => void (dossier.board.surge = "Combinada, permanente y transitoria tipo 2"))))).toContain("También baja solo si la red da demasiada tensión");
+  });
+
   it("en una ampliación completan las que ya había", () => {
     expect(textOf(guideOf(change((dossier) => void (dossier.work = "extension"))))).toContain("después de su ampliación. Estas hojas completan las instrucciones que ya tenía");
     expect(textOf(guideOf(exampleDossier("dwelling", DATE)))).not.toContain("completan las instrucciones");
@@ -128,7 +133,7 @@ describe("mantenimiento de las instrucciones", () => {
 
   it("reconoce cuándo se ha escrito que no hay protector de sobretensiones", () => {
     const surge = (value: string) => surgeProtector(change((dossier) => void (dossier.board.surge = value)));
-    for (const none of ["", "No", "no se instala", "Sin protección", "Ninguna"]) expect(surge(none), none).toBe("");
+    for (const none of ["", "No", "no se instala", "Sin protección", "Ninguna", "-", "N/A"]) expect(surge(none), none).toBe("");
     for (const some of ["Tipo 2, In 20 kA", "Combinado tipo 1 + 2", "Normalizado tipo 2"]) expect(surge(some), some).toBe(some);
   });
 });

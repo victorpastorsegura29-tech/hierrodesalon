@@ -36,10 +36,10 @@ const ANNEX = "Anexo a las instrucciones de uso";
 const amps = (value: number | null): string => (value === null ? "—" : `${formatCompact(value)} A`);
 const kilowatts = (watts: number): string => `${formatCompact(watts / 1000, 2)} kW`;
 
-/** Protector contra sobretensiones del cuadro, o vacío si no hay (también si se ha escrito «No» o «No se instala»). */
+/** Protector contra sobretensiones del cuadro, o vacío si no hay (también si se ha escrito «No», «No se instala» o «-»). */
 export function surgeProtector(dossier: Dossier): string {
   const surge = dossier.board.surge.trim();
-  return /^(no\b|sin\b|ningun)/i.test(surge) ? "" : surge;
+  return /^(no\b|sin\b|ningun|n\/a$|[^\p{L}\d]*$)/iu.test(surge) ? "" : surge;
 }
 
 /** Renglones con un número o un punto delante y el texto sangrado. `lead` va en negrita al empezar. */
@@ -127,7 +127,7 @@ function outageSection(flow: Flow, dossier: Dossier, result: DossierResult): voi
       },
       {
         lead: "Ha bajado un automático",
-        body: "Ese circuito lleva demasiados aparatos a la vez o tiene un cortocircuito. Desenchufe lo que tenga conectado y suba el automático una vez. Si se queda subido, vuelva a enchufar los aparatos uno a uno para saber cuál lo hace saltar. Si salta sin nada enchufado, déjelo bajado y llame a la empresa instaladora: el resto puede seguir funcionando.",
+        body: "Ese circuito lleva demasiados aparatos a la vez o tiene un cortocircuito. Desenchufe o apague lo que tenga conectado y suba el automático una vez. Si se queda subido, vuelva a enchufar los aparatos uno a uno para saber cuál lo hace saltar. Si salta sin nada enchufado, déjelo bajado y llame a la empresa instaladora: el resto puede seguir funcionando.",
       },
       ...(hasRcd
         ? [
@@ -139,7 +139,7 @@ function outageSection(flow: Flow, dossier: Dossier, result: DossierResult): voi
         : []),
       {
         lead: "Ha bajado el interruptor general",
-        body: `Hay demasiados aparatos a la vez${result.maxAdmissiblePowerW !== null ? ` (más de ${kilowatts(result.maxAdmissiblePowerW)})` : ""} o un cortocircuito. Apague los que más gastan y súbalo una vez. Si vuelve a bajar, llame a la empresa instaladora.`,
+        body: `Hay demasiados aparatos a la vez${result.maxAdmissiblePowerW !== null ? ` (más de ${kilowatts(result.maxAdmissiblePowerW)})` : ""} o un cortocircuito. Apague los que más gastan y súbalo una vez.${/permanente/i.test(surgeProtector(dossier)) ? " También baja solo si la red da demasiada tensión: entonces espere unos minutos antes de subirlo." : ""} Si vuelve a bajar, llame a la empresa instaladora.`,
       },
     ],
     true,

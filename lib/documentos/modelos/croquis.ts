@@ -14,7 +14,7 @@ import { overallDimensions, roomSize } from "@/lib/planos/lamina/medidas";
 import { areaText, OUTSIDE_GAP, paintSketch } from "@/lib/planos/lamina/pintar";
 import { insidePolygon } from "@/lib/planos/dibujo/geometria";
 import { A4, GREY, LIGHT, text, type Box, type DocFile, type FormField, type PageItem, type Rgb } from "../pagina";
-import { fitText, sanitizeText, textWidth, wrapText } from "../texto";
+import { fitText, sanitizeText, textWidth, truncateText, wrapText } from "../texto";
 import type { Dossier } from "../tipos";
 import { MEMORY_ANNEX, siteLine, type SheetOptions } from "./hojas";
 
@@ -327,13 +327,18 @@ export function buildSketchSheets(dossier: Dossier, options: SheetOptions = {}):
 /** Lado de la cuadrícula de la hoja en blanco: 5 mm. */
 const GRID = (5 * 72) / 25.4;
 
+/** Renglones que caben de las notas del trazado encima de la cuadrícula: unos 2.000 caracteres. */
+const NOTE_LINES = 10;
+
 /** Hoja cuadriculada con su cajetín para hacer el croquis a mano, cuando el expediente no trae dibujo. */
 export function buildBlankSketch(dossier: Dossier, options: SheetOptions = {}): DocFile {
   const [width, height] = [A4.height, A4.width];
   const frame = insideFrame(width, height);
   const items: PageItem[] = [];
   const guide = "Croquis a mano, sin escala: la planta, el cuadro, los puntos de luz, las tomas y el recorrido de cada circuito.";
-  const lines = [guide, ...(dossier.layoutNote.trim() ? wrapText(sanitizeText(dossier.layoutNote), frame.w - 2 * PAD, 8).slice(0, 3) : [])];
+  const note = dossier.layoutNote.trim() ? wrapText(sanitizeText(dossier.layoutNote), frame.w - 2 * PAD, 8) : [];
+  const lines = [guide, ...note.slice(0, NOTE_LINES)];
+  if (note.length > NOTE_LINES) lines[NOTE_LINES] = truncateText(`${lines[NOTE_LINES]} …`, frame.w - 2 * PAD, 8);
   lines.forEach((line, index) => items.push(text(frame.x + PAD, frame.y + 15 + index * 10.5, line, 8, { color: index === 0 ? GREY : DARK })));
   // La cuadrícula, centrada en lo que queda debajo de las notas
   const top = frame.y + 15 + lines.length * 10.5;
