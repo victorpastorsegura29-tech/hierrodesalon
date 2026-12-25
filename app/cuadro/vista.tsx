@@ -43,7 +43,7 @@ export function ViewSwitch({ value, onChange }: { value: BoardView; onChange: (v
           type="button"
           role="radio"
           aria-checked={value === choice.value}
-          className={cn("inline-flex min-h-[2.375rem] items-center rounded-[6px] px-3.5 text-sm font-semibold whitespace-nowrap", value === choice.value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}
+          className={cn("inline-flex min-h-[2.375rem] items-center rounded-[6px] px-3.5 text-sm max-sm:min-h-11 max-sm:px-3 max-[24.25rem]:px-2 font-semibold whitespace-nowrap", value === choice.value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}
           onClick={() => onChange(choice.value)}
         >
           {choice.label}

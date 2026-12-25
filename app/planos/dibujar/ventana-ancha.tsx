@@ -40,7 +40,7 @@ export function WideWindow({ title, onClose, closeOutside = true, children }: Wi
       <div aria-hidden className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]" onClick={closeOutside ? onClose : undefined} />
       <div ref={panelRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="relative flex h-full w-full flex-col bg-background text-foreground shadow-raised outline-none lg:h-[min(54rem,100%)] lg:max-w-7xl lg:overflow-hidden lg:rounded-card lg:border lg:border-border">
         <div className="flex items-center justify-between gap-3 border-b border-border py-1.5 pr-1.5 pl-4 lg:pl-5">
-          <h2 className="text-lg font-bold tracking-tight">{title}</h2>
+          <h2 className="panel-title">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="inline-flex size-11 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground">
             <X aria-hidden className="size-5" />
           </button>

@@ -31,7 +31,7 @@ import { budgetFromLegacy, parseSavedBudgets, SAVED_BUDGETS_KEY, upsertBudget, t
 import { BUDGET_STORAGE_KEY } from "@/lib/presupuesto/presupuesto";
 import { readTariffData } from "@/lib/presupuesto/tarifa";
 import { cn } from "@/lib/utils";
-import { toolButton } from "./estilos";
+import { flatOnMobile, toolButton } from "./estilos";
 
 interface DeliveryProps {
   /** Nombre del cuadro, como sale en la lista. */
@@ -145,8 +145,8 @@ export function Delivery({ name, ownName, panel, wires, checks, tally, breakerMo
   };
 
   return (
-    <Card className={cn("min-w-0 p-4 sm:p-5", className)}>
-      <h2 className="text-xl font-bold text-foreground">Entrega</h2>
+    <Card className={cn(flatOnMobile, "min-w-0 p-4 sm:p-5", className)}>
+      <h2 className="panel-title">Entrega</h2>
       <p className="mt-1 text-[0.9375rem] text-muted-foreground">Lo que sale de este cuadro, sin volver a teclearlo.</p>
       {tally.verdict === "por-empezar" ? (
         <p className="mt-3 rounded-control bg-muted px-3.5 py-3 text-[0.9375rem] leading-relaxed text-foreground">El presupuesto, las etiquetas y la lista de material ya salen. La hoja del cuadro, mejor cuando lo tengas cableado.</p>
@@ -212,7 +212,7 @@ export function Delivery({ name, ownName, panel, wires, checks, tally, breakerMo
       ) : null}
 
       <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
-        <h3 className="text-base font-bold text-foreground">Material del cuadro</h3>
+        <h3 className="text-lg font-bold text-foreground">Material del cuadro</h3>
         <button type="button" className={toolButton} onClick={copyList}>
           <Copy aria-hidden />
           {copied ?? "Copiar lista"}

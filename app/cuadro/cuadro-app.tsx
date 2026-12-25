@@ -5,6 +5,7 @@ import { ListChecks, Maximize2, Minus, Plug, Plus, Redo2, Route, Trash2, Undo2, 
 import { Notice } from "@/components/calculadora/notice";
 import { DeviceSaveStatus } from "@/components/nube/device-save-status";
 import { LocalSaveNotice } from "@/components/nube/local-save-notice";
+import { StepTerminal } from "@/components/esquemas/step-terminal";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -48,7 +49,7 @@ import { CuadroBar } from "./barra-cuadros";
 import { Configuration } from "./configuracion";
 import { Delivery } from "./entrega";
 import { ChecksCard, StatusDisplay } from "./estado";
-import { toolButton, toolButtonPrimary } from "./estilos";
+import { flatOnMobile, toolButton, toolButtonPrimary } from "./estilos";
 import { Board } from "./tablero";
 import { SingleLine } from "./unifilar";
 import { TerminalChooser } from "./selector-borna";
@@ -357,7 +358,7 @@ function CuadroEditor() {
       <button type="button" aria-label="Más pequeño" title="Más pequeño" className={zoomButton} disabled={zoomOut === undefined} onClick={() => zoomOut !== undefined && setZoomChoice(zoomOut)}>
         <Minus aria-hidden className="size-4" />
       </button>
-      <span className="min-w-[3.25rem] text-center font-mono text-[0.8125rem] text-foreground">{Math.round(scale * 100)} %</span>
+      <span className={cn("min-w-[3.25rem] text-center font-mono text-[0.8125rem] text-foreground", compact && "max-[24.25rem]:hidden")}>{Math.round(scale * 100)} %</span>
       <button type="button" aria-label="Más grande" title="Más grande" className={zoomButton} disabled={zoomIn === undefined} onClick={() => zoomIn !== undefined && setZoomChoice(zoomIn)}>
         <Plus aria-hidden className="size-4" />
       </button>
@@ -401,7 +402,8 @@ function CuadroEditor() {
 
       {/* En el móvil, la tableta y las pantallas estrechas cada paso ocupa la pantalla: el cuadro queda arriba, a todo el ancho, y nada lo tapa */}
       <nav aria-label="Pasos del cuadro" className="sticky top-14 z-30 -mx-4 mt-4 border-b border-border bg-background/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:top-16 xl:hidden">
-        <ol className="grid grid-cols-4 gap-1.5">
+        <ol className="relative grid grid-cols-4">
+          <li aria-hidden className="feeder-across absolute inset-x-[12.5%] top-[0.6875rem]" />
           {STEPS.map((item, index) => {
             const current = step === item.id;
             return (
@@ -410,16 +412,16 @@ function CuadroEditor() {
                   type="button"
                   aria-current={current ? "step" : undefined}
                   className={cn(
-                    "flex min-h-12 w-full flex-col items-center justify-center rounded-control border-[1.5px] px-1 text-[0.8125rem] leading-tight font-semibold transition-colors duration-[120ms]",
-                    current ? "border-foreground bg-primary text-primary-foreground" : "border-transparent text-foreground hover:bg-muted",
+                    "flex min-h-12 w-full flex-col items-center gap-1 rounded-control px-1 pt-0.5 text-[0.8125rem] leading-tight transition-colors duration-150",
+                    current ? "font-bold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
                   )}
                   onClick={() => goTo(item.id, "cuadro-pasos")}
                 >
-                  <span className={cn("flex items-center gap-1 font-mono text-[0.625rem] tracking-[0.1em]", current ? "text-primary-foreground/75" : "text-muted-foreground")}>
-                    {index + 1}
+                  <StepTerminal number={index + 1} current={current} />
+                  <span className="flex items-center gap-1">
+                    {item.label}
                     {item.id === "cuadro" ? <span aria-hidden className={cn("size-2 rounded-full", VERDICT_DOT[tally.verdict])} /> : null}
                   </span>
-                  {item.label}
                 </button>
               </li>
             );
@@ -443,14 +445,14 @@ function CuadroEditor() {
         </div>
 
         <div className="mt-3 grid items-start gap-5 xl:grid-cols-[24rem_minmax(0,1fr)]">
-          <Card id="cuadro-instalacion" className={cn("w-full p-4 sm:p-5 max-xl:max-w-2xl max-xl:justify-self-center xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto", hidden("instalacion"))}>
+          <Card id="cuadro-instalacion" className={cn(flatOnMobile, "w-full p-4 sm:p-5 max-xl:max-w-2xl max-xl:justify-self-center xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto", hidden("instalacion"))}>
             <Configuration design={design} setup={setup} panel={panel} extract={start.extract} dispatch={act} />
           </Card>
 
           <div className="grid min-w-0 gap-5">
             <section aria-label="Cuadro" className={cn("grid min-w-0 gap-3", hidden("cuadro"))}>
               <StatusDisplay name={name} title={setup.title} wireCount={design.wires.length} powered={powered} circuits={setup.circuits.length} missing={missing} tally={tally} hint={hintText(panel, state, sim, tally.verdict === "por-empezar")} message={state.message} />
-              <Card className="min-w-0 p-3 sm:p-4">
+              <Card className={cn(flatOnMobile, "min-w-0 p-3 sm:p-4")}>
                 <div role="toolbar" aria-label="Cablear" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:flex-wrap lg:overflow-visible">
                   <button type="button" className={cn(toolButton, toolButtonPrimary)} onClick={() => act({ type: "autoWire", now: Date.now() })}>
                     <Plug aria-hidden />
@@ -478,8 +480,7 @@ function CuadroEditor() {
                   </button>
                 </div>
                 <div className="-mx-1 mt-2 flex items-center gap-2 overflow-x-auto px-1 pb-1 lg:flex-wrap lg:overflow-visible">
-                  {/* En el móvil van primero el tamaño y «Añadir aparato»: lo demás se alcanza deslizando. En pantallas anchas van sobre la esquina del dibujo */}
-                  {in3D ? null : <div className="order-1 shrink-0 lg:hidden">{zoomControl(true)}</div>}
+                  {/* En el móvil va primero «Añadir aparato»: lo demás se alcanza deslizando. En pantallas anchas va sobre la esquina del dibujo */}
                   <div className="order-2 shrink-0 lg:hidden">{addButton}</div>
                   <button type="button" className={cn(toolButton, "max-lg:order-4")} disabled={state.selectedWire < 0} onClick={() => act({ type: "removeWire", now: Date.now() })}>
                     <Trash2 aria-hidden />
@@ -523,6 +524,7 @@ function CuadroEditor() {
                 ) : null}
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
                   <ViewSwitch value={boardView} onChange={chooseBoardView} />
+                  {in3D ? null : <div className="ml-auto shrink-0 lg:hidden">{zoomControl(true)}</div>}
                   <div className="ml-auto flex items-center gap-2 max-lg:hidden">
                     {addButton}
                     {in3D ? null : zoomControl(false)}
@@ -609,9 +611,9 @@ function CuadroEditor() {
               <ChecksCard checks={checks} tally={tally} />
             </section>
 
-            <Card id="cuadro-esquema" className={cn("min-w-0 scroll-mt-32 p-4 sm:p-5", hidden("esquema"))}>
+            <Card id="cuadro-esquema" className={cn(flatOnMobile, "min-w-0 scroll-mt-32 p-4 sm:p-5", hidden("esquema"))}>
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <h2 className="text-xl font-bold text-foreground">Esquema unifilar</h2>
+                <h2 className="panel-title">Esquema unifilar</h2>
                 <p className="text-sm text-muted-foreground">Se dibuja con tus cables. En tinta, lo que tiene tensión. Toca un circuito para verlo en el cuadro.</p>
               </div>
               {/* La hoja: marco de tinta, papel cuadriculado y cajetín */}

@@ -99,7 +99,7 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="border-t border-border pt-4">
-      <h3 className="mb-3 text-base font-bold text-foreground">{title}</h3>
+      <h3 className="mb-3 text-lg font-bold text-foreground">{title}</h3>
       {children}
     </section>
   );
@@ -146,7 +146,7 @@ export function Configuration({ design, setup, panel, extract, dispatch }: Confi
   return (
     <div className="grid gap-4">
       <div>
-        <h2 className="text-lg font-bold text-foreground">Tu instalación</h2>
+        <h2 className="panel-title">Tu instalación</h2>
         <p className="mt-1 text-sm text-muted-foreground">Cada origen guarda sus cables: puedes pasar de uno a otro sin perder nada.</p>
         <div role="radiogroup" aria-label="De dónde salen los circuitos" className="mt-2 grid grid-cols-3 rounded-control border-[1.5px] border-input bg-card p-[3px]">
           {SOURCES.map((option) => (

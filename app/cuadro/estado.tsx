@@ -7,6 +7,7 @@ import type { Check } from "@/lib/cuadro/comprobar";
 import type { EditorMessage } from "@/lib/cuadro/editor";
 import { VERDICT_LABELS, type Tally, type Verdict } from "@/lib/cuadro/veredicto";
 import { cn } from "@/lib/utils";
+import { flatOnMobile } from "./estilos";
 
 const STAMP_CLASS: Record<Verdict, string> = {
   "por-empezar": "border-dashed border-on-display-muted/60 text-on-display-muted",
@@ -83,11 +84,12 @@ export function StatusDisplay({ name, title, wireCount, powered, circuits, missi
   return (
     <div data-theme="dark" className="screen-corners relative overflow-hidden rounded-card bg-display px-4 py-3.5 text-on-display sm:px-5 sm:py-4">
       <span key={gesture.trace} aria-hidden className={cn("display-trace", gesture.trace > 0 && "is-running")} />
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 pr-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 pr-4 max-sm:items-center max-sm:min-[24rem]:flex-nowrap">
         <div className="min-w-0">
-          <p className="label-instrument text-on-display-muted">Cuadro</p>
-          <h2 className="mt-0.5 text-xl leading-tight font-bold text-on-display">{name}</h2>
-          {title !== name ? <p className="mt-0.5 text-sm text-on-display-muted">{title}</p> : null}
+          {/* En el móvil el nombre ya se lee encima, en «Cuadro abierto» */}
+          <p className="label-instrument text-on-display-muted max-sm:hidden">Cuadro</p>
+          <h2 className="panel-title mt-0.5 text-on-display max-sm:sr-only">{name}</h2>
+          <p className={cn("mt-0.5 text-sm leading-snug text-on-display-muted max-sm:mt-0", title === name && "sm:hidden")}>{title}</p>
         </div>
         <span
           key={gesture.stamp}
@@ -152,6 +154,9 @@ function CheckItem({ check }: { check: Check }) {
   );
 }
 
+/** En el móvil, sin caja: una línea de tinta la separa del cuadro. */
+const checksCard = cn(flatOnMobile, "min-w-0 p-4 sm:p-5 max-sm:mt-3 max-sm:border-t-2 max-sm:border-foreground max-sm:pt-4");
+
 /** Lo que dice la comprobación: primero lo que hay que arreglar o cablear; lo que está bien, recogido. */
 export function ChecksCard({ checks, tally }: { checks: readonly Check[]; tally: Tally }) {
   const open = checks.filter((check) => check.level !== "ok" || check.pending);
@@ -159,8 +164,8 @@ export function ChecksCard({ checks, tally }: { checks: readonly Check[]; tally:
   // Sin empezar no hay nada que comprobar: una lista de lo que falta parecería un cuadro mal hecho
   if (tally.verdict === "por-empezar") {
     return (
-      <Card className="min-w-0 p-4 sm:p-5">
-        <h2 className="text-xl font-bold text-foreground">Comprobación</h2>
+      <Card className={checksCard}>
+        <h2 className="panel-title">Comprobación</h2>
         <p className="mt-1 text-[0.9375rem] leading-relaxed text-muted-foreground">
           Empieza a cablear y aquí sale lo que falta y lo que esté mal puesto: el cableado, el reparto en diferenciales, los calibres de la tabla 1 de la ITC-BT-25 y los colores.
         </p>
@@ -168,8 +173,8 @@ export function ChecksCard({ checks, tally }: { checks: readonly Check[]; tally:
     );
   }
   return (
-    <Card className="min-w-0 p-4 sm:p-5">
-      <h2 className="text-xl font-bold text-foreground">Comprobación</h2>
+    <Card className={checksCard}>
+      <h2 className="panel-title">Comprobación</h2>
       <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[0.9375rem]">
         <span className="text-bad-text">
           <b className="text-lg">{tally.failures}</b> {tally.failures === 1 ? "fallo" : "fallos"}

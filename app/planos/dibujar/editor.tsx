@@ -4,9 +4,10 @@
 // y la barra de pasos. En el móvil el panel va debajo; en el ordenador, al lado.
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState, type Dispatch } from "react";
+import { Fragment, useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState, type Dispatch } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { ArrowLeft, Check, DoorOpen, LayoutDashboard, LayoutGrid, Minus, MousePointer2, Plus, Plug, Pointer, Redo2, Undo2 } from "lucide-react";
+import { StepTerminal } from "@/components/esquemas/step-terminal";
 import { Button } from "@/components/ui/button";
 import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import type { LocalSaveProblem } from "@/lib/dispositivo/guardar";
@@ -277,19 +278,24 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
             {problem === "lleno" ? "Sin sitio para guardar" : problem ? "Este navegador no deja guardar" : present === saved ? "Guardado en este dispositivo" : "Guardando…"}
           </span>
         </div>
-        <nav aria-label="Pasos" className="hidden flex-1 justify-center gap-1 lg:flex sideways:flex sideways:flex-none">
+        <nav aria-label="Pasos" className="hidden flex-1 justify-center lg:flex sideways:flex sideways:flex-none sideways:gap-1">
           {STEPS.map((step, index) => (
-            <button
-              key={step.id}
-              type="button"
-              aria-current={step.id === state.step ? "step" : undefined}
-              onClick={() => goTo(step.id)}
-              className={cn("inline-flex min-h-11 items-center gap-2 rounded-control px-3.5 text-sm font-semibold transition-colors sideways:px-2.5", step.id === state.step ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}
-            >
-              <span className="font-mono text-xs opacity-70 sideways:hidden">{index + 1}</span>
-              <span className="sideways:hidden">{step.name}</span>
-              <span className="hidden sideways:inline">{step.short}</span>
-            </button>
+            <Fragment key={step.id}>
+              {index > 0 ? <span aria-hidden className="feeder-across w-6 self-center xl:w-10 sideways:hidden" /> : null}
+              <button
+                type="button"
+                aria-current={step.id === state.step ? "step" : undefined}
+                onClick={() => goTo(step.id)}
+                className={cn(
+                    "inline-flex min-h-11 items-center gap-2 rounded-control pr-2 text-sm transition-colors sideways:px-2.5",
+                    step.id === state.step ? "font-bold text-foreground sideways:bg-primary sideways:text-primary-foreground" : "font-medium text-muted-foreground hover:text-foreground",
+                  )}
+              >
+                <StepTerminal number={index + 1} current={step.id === state.step} className="sideways:hidden" />
+                <span className="sideways:hidden">{step.name}</span>
+                <span className="hidden sideways:inline">{step.short}</span>
+              </button>
+            </Fragment>
           ))}
         </nav>
         <div className="flex shrink-0 items-center">
