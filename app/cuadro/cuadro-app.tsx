@@ -94,7 +94,8 @@ export function CuadroApp() {
           <Skeleton className="mt-8 hidden h-[40rem] rounded-card in-data-cuadro-propio:block" />
         </>
       )}
-      <div inert={!isClient} className={isClient ? undefined : "in-data-cuadro-propio:hidden"}>
+      {/* Los botones salen atenuados hasta que responden */}
+      <div inert={!isClient} className={isClient ? undefined : "in-data-cuadro-propio:hidden [&_button:not(nav_button)]:opacity-60"}>
         <CuadroEditor key={first ? "ejemplo" : "propio"} load={first ? exampleStart : loadStart} ready={isClient} />
       </div>
     </>
