@@ -155,7 +155,7 @@ function SavedRow({ drawing, onOpen }: { drawing: PlanDrawing; onOpen: () => voi
           </span>
         </span>
       </button>
-      <div className="flex min-h-11 items-center gap-1 pl-[6.5rem]">
+      <div className="flex min-h-11 items-center gap-1 pl-[6.5rem] max-[22.4rem]:pl-0">
         {asking ? (
           <>
             <span className="px-2 text-sm font-medium text-foreground">¿Borrarlo?</span>

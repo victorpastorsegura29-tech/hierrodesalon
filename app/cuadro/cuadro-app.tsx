@@ -358,7 +358,7 @@ function CuadroEditor() {
       <button type="button" aria-label="Más pequeño" title="Más pequeño" className={zoomButton} disabled={zoomOut === undefined} onClick={() => zoomOut !== undefined && setZoomChoice(zoomOut)}>
         <Minus aria-hidden className="size-4" />
       </button>
-      <span className={cn("min-w-[3.25rem] text-center font-mono text-[0.8125rem] text-foreground", compact && "max-[24.25rem]:hidden")}>{Math.round(scale * 100)} %</span>
+      <span className={cn("min-w-[3.25rem] text-center font-mono text-[0.8125rem] text-foreground", compact && "max-[24.25rem]:hidden max-sm:in-data-obra:hidden")}>{Math.round(scale * 100)} %</span>
       <button type="button" aria-label="Más grande" title="Más grande" className={zoomButton} disabled={zoomIn === undefined} onClick={() => zoomIn !== undefined && setZoomChoice(zoomIn)}>
         <Plus aria-hidden className="size-4" />
       </button>

@@ -78,17 +78,19 @@ export function StatusDisplay({ name, title, wireCount, powered, circuits, missi
   useEffect(() => {
     if (gesture.stamp > 0 && gesture.verdict === "sin-fallos") pulseLogoContact(900);
   }, [gesture.stamp, gesture.verdict]);
+  /** Tiene un nombre puesto a mano, no el que sale de la instalación. */
+  const named = !title.startsWith(name);
   const landing = gesture.stamp > 0;
   const firm = tally.verdict === "con-fallos" || tally.verdict === "con-avisos" || tally.verdict === "sin-fallos";
 
   return (
     <div data-theme="dark" className="screen-corners relative overflow-hidden rounded-card bg-display px-4 py-3.5 text-on-display sm:px-5 sm:py-4">
       <span key={gesture.trace} aria-hidden className={cn("display-trace", gesture.trace > 0 && "is-running")} />
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 pr-4 max-sm:items-center max-sm:min-[24rem]:flex-nowrap">
+      <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-2 pr-4", !named && "max-sm:items-center max-sm:min-[24rem]:flex-nowrap in-data-obra:flex-wrap!")}>
         <div className="min-w-0">
-          {/* En el móvil el nombre ya se lee encima, en «Cuadro abierto» */}
+          {/* En el móvil no se repite el nombre si es el de la instalación; uno puesto a mano sí, que en la lista puede no caber */}
           <p className="label-instrument text-on-display-muted max-sm:hidden">Cuadro</p>
-          <h2 className="panel-title mt-0.5 text-on-display max-sm:sr-only">{name}</h2>
+          <h2 className={cn("panel-title mt-0.5 break-words text-on-display", !named && "max-sm:sr-only")}>{name}</h2>
           <p className={cn("mt-0.5 text-sm leading-snug text-on-display-muted max-sm:mt-0", title === name && "sm:hidden")}>{title}</p>
         </div>
         <span

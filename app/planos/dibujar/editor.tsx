@@ -278,16 +278,16 @@ export function Editor({ initial, trace = null, onSave, onExit }: EditorProps) {
             {problem === "lleno" ? "Sin sitio para guardar" : problem ? "Este navegador no deja guardar" : present === saved ? "Guardado en este dispositivo" : "Guardando…"}
           </span>
         </div>
-        <nav aria-label="Pasos" className="hidden flex-1 justify-center lg:flex sideways:flex sideways:flex-none sideways:gap-1">
+        <nav aria-label="Pasos" className="hidden min-w-0 flex-1 justify-center lg:flex sideways:flex sideways:flex-none sideways:gap-1">
           {STEPS.map((step, index) => (
             <Fragment key={step.id}>
-              {index > 0 ? <span aria-hidden className="feeder-across w-6 self-center xl:w-10 sideways:hidden" /> : null}
+              {index > 0 ? <span aria-hidden className="feeder-across w-6 min-w-1.5 self-center xl:w-10 sideways:hidden" /> : null}
               <button
                 type="button"
                 aria-current={step.id === state.step ? "step" : undefined}
                 onClick={() => goTo(step.id)}
                 className={cn(
-                    "inline-flex min-h-11 items-center gap-2 rounded-control pr-2 text-sm transition-colors sideways:px-2.5",
+                    "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-control pr-2 text-sm whitespace-nowrap transition-colors sideways:px-2.5",
                     step.id === state.step ? "font-bold text-foreground sideways:bg-primary sideways:text-primary-foreground" : "font-medium text-muted-foreground hover:text-foreground",
                   )}
               >
