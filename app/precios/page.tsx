@@ -15,7 +15,7 @@ import { features, siteConfig } from "@/config/sitio";
 import { faqs } from "@/content/preguntas";
 
 export const metadata: Metadata = {
-  title: "Precios",
+  title: "Precios: memorias, planos y presupuestos",
   description: `Planes de ${siteConfig.name}: calculadoras gratis y sin registro, documentos sueltos, Pro y Pro con planos. Precios con IVA incluido y sin permanencia.`,
   alternates: { canonical: "/precios" },
 };

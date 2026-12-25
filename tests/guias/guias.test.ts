@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guideDateLines, guides, type GuideEntry } from "@/content/guias/guias";
+import { guideDateLines, guides, relatedGuides, type GuideEntry } from "@/content/guias/guias";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const base: GuideEntry = guides[0];
@@ -34,5 +34,21 @@ describe("fechas de las guías", () => {
   it("si el texto se cambió después de revisarlo, se dice que la revisión es anterior", () => {
     const lines = guideDateLines({ ...base, updated: "2027-01-10", technicalReview: { date: "2026-12-20", by: "Ana López" } });
     expect(lines[1].label).toBe("Revisión técnica, anterior a los últimos cambios, el");
+  });
+});
+
+describe("enlaces entre guías", () => {
+  it("cada guía recibe enlaces de otras de su tema y ninguna se enlaza a sí misma", () => {
+    const received = new Map(guides.map((guide) => [guide.slug, 0]));
+    for (const guide of guides) {
+      const related = relatedGuides(guide);
+      expect(new Set(related.map((other) => other.slug)).size, guide.slug).toBe(related.length);
+      for (const other of related) {
+        expect(other.slug).not.toBe(guide.slug);
+        expect(other.category, guide.slug).toBe(guide.category);
+        received.set(other.slug, received.get(other.slug)! + 1);
+      }
+    }
+    for (const [slug, links] of received) expect(links, slug).toBeGreaterThanOrEqual(3);
   });
 });

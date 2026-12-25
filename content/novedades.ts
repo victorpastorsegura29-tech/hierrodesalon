@@ -14,6 +14,18 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-25",
+    title: "Cinco guías nuevas para dudas de obra",
+    href: "/guias",
+    items: [
+      "Qué sección de cable poner según los kW y los metros, en monofásica y trifásica.",
+      "Diámetro de tubo según los cables, con las tablas de empotrado, superficie y enterrado.",
+      "Caída de tensión máxima de cada tramo, en % y en voltios.",
+      "Toma de tierra: qué ohmios buscar y cuántas picas poner según el terreno.",
+      "Cuadro de telecomunicaciones de una vivienda: medidas, enchufes y tubos.",
+    ],
+  },
+  {
+    date: "2026-12-25",
     title: "Diseño nuevo, en el móvil y en el ordenador",
     href: "/",
     items: [

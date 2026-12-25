@@ -7,7 +7,7 @@ import { NormTag } from "@/components/confianza/norm-tag";
 import { FaqList } from "@/components/inicio/faq-list";
 import { buttonVariants } from "@/components/ui/button";
 import { DISCLAIMER, owner, ownerTraining, siteConfig } from "@/config/sitio";
-import { GUIDE_CATEGORY_NAMES, GUIDES_PATH, guideDateLines, guideImagePath, guidePath, guides, type GuideEntry } from "@/content/guias/guias";
+import { GUIDE_CATEGORY_NAMES, GUIDES_PATH, guideDateLines, guideImagePath, guidePath, relatedGuides, type GuideEntry } from "@/content/guias/guias";
 import type { Faq } from "@/content/preguntas";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +26,7 @@ export function formatGuideDate(isoDate: string): string {
 export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; children: ReactNode; faqs?: Faq[] }) {
   const path = guidePath(guide);
   const url = `${siteConfig.url}${path}`;
-  const related = guides.filter((other) => other.slug !== guide.slug && other.category === guide.category).slice(0, 3);
+  const related = relatedGuides(guide);
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-6 pb-20 sm:px-6 lg:pt-10">
