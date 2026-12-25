@@ -591,6 +591,31 @@ function Editor({ assetBase }: { assetBase: string }) {
     }, 80);
   };
 
+  /** Con el teclado del móvil, «Intro» pasa al campo siguiente; en el último del apartado, al siguiente dato que falta. */
+  const nextField = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const field = event.target;
+    if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (!(field instanceof HTMLInputElement) || field.type === "checkbox" || field.type === "radio") return;
+    const section = field.closest("section[id]");
+    if (!section) return;
+    const controls = Array.from(section.querySelectorAll<HTMLElement>('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]), select, textarea')).filter(
+      (control) => control.getClientRects().length > 0,
+    );
+    const next = controls[controls.indexOf(field) + 1];
+    if (next) {
+      event.preventDefault();
+      next.scrollIntoView({ behavior: "smooth", block: "center" });
+      next.focus({ preventScroll: true });
+      return;
+    }
+    const order = SECTIONS.map((candidate) => candidate.id as string);
+    const pending = missing.find((item) => order.indexOf(item.section) > order.indexOf(section.id));
+    if (pending) {
+      event.preventDefault();
+      jumpToField(pending);
+    }
+  };
+
   /** Abre el acta de pruebas de este expediente (la hace con sus circuitos y diferenciales si aún no existe). */
   const openReport = () => {
     setActionError(null);
@@ -938,7 +963,7 @@ function Editor({ assetBase }: { assetBase: string }) {
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         {/* Formulario */}
-        <div className="min-w-0 space-y-3">
+        <div className="min-w-0 space-y-3" onKeyDown={nextField}>
           {SECTIONS.map((section, index) => (
             <FormSection
               key={section.id}

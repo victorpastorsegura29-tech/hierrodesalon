@@ -642,7 +642,7 @@ function Editor() {
   const otherAccount = { ...sync, adopt: () => (sync.adopt(), tariff.adopt()) };
 
   return (
-    <div className="space-y-5">
+    <div className={empty ? "space-y-5" : "space-y-5 max-lg:pb-20"}>
       <LocalSaveNotice problem={saveError} />
       <OtherAccountNotice sync={otherAccount} words={WORDS} />
 
@@ -1050,6 +1050,27 @@ function Editor() {
             ? ` En el PDF figura la empresa «${issuer}»${tariff.catalog.trader ? "" : ", tomada de la memoria técnica"}.`
             : " Si guardas los datos de tu empresa en tu cuenta, saldrán también en el PDF."}
       </p>
+
+      {/* En el móvil, el total y el PDF van siempre a la vista, como en la memoria */}
+      {empty ? null : (
+        <div data-barra-total className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-raised lg:hidden">
+          <div className="mx-auto flex max-w-6xl items-center gap-3">
+            <button
+              type="button"
+              onClick={() => document.querySelector("[data-total]")?.scrollIntoView({ behavior: "smooth", block: "center" })}
+              className="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center text-left"
+            >
+              <span className="text-xs text-muted-foreground">Total con IVA</span>
+              <span className="font-mono text-lg leading-tight font-semibold">{euros(totals.total)}</span>
+              {error ? <span className="text-xs text-warn-text">{error}</span> : null}
+            </button>
+            <Button size="compact" onClick={downloadPdf} loading={saving}>
+              <FileDown aria-hidden />
+              PDF
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

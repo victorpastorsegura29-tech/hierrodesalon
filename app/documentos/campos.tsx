@@ -50,6 +50,7 @@ export function TextInput({ label, value, onChange, placeholder, hint, className
       <input
         id={id}
         type={type}
+        enterKeyHint="next"
         inputMode={inputMode}
         autoComplete={autoComplete}
         value={value}
@@ -142,6 +143,7 @@ export function NumberInput({ label, unit, value, onChange, hint, placeholder, c
         <input
           id={id}
           type="text"
+          enterKeyHint="next"
           inputMode="decimal"
           autoComplete="off"
           autoCorrect="off"
