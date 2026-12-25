@@ -12,6 +12,7 @@ import type { CalcResult } from "@/lib/calc/tipos";
 import { formatCompact } from "@/lib/formato";
 import { reportFileName, reportSummary, type CalcReport, type ReportObra } from "@/lib/informes/informe";
 import { hasCompanyData, issuerName } from "@/lib/marca/marca";
+import { countError } from "@/lib/medida/cliente";
 import { collectInputs, collectTables, workspaceParts } from "./report-collect";
 import type { SecondaryValue } from "./result-panel";
 
@@ -108,7 +109,8 @@ export function ReportDialog({ result, valueText, secondary, pathname, reopenQue
       else if (registered.reason === "muchos") onDone("Informe descargado sin código de verificación: has hecho muchos seguidos. Prueba dentro de un rato.", "info");
       else if (registered.reason === "offline") onDone("Informe descargado sin código de verificación (sin conexión). Descárgalo otra vez con conexión para que lo lleve.", "info");
       else onDone("Informe descargado sin código de verificación: no se ha podido registrar ahora. Descárgalo otra vez en un rato para que lo lleve.", "info");
-    } catch {
+    } catch (cause) {
+      countError(cause);
       onDone("No se ha podido hacer el informe en este navegador.", "info");
     } finally {
       workingRef.current = false;

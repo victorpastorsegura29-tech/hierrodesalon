@@ -809,4 +809,50 @@ describe.skipIf(!NAV_URL)("la cuenta en el navegador", () => {
     expect(await target.overflow()).toBeLessThanOrEqual(0);
     expect(target.errors).toEqual([]);
   });
+
+  it("administración: uso, fallos y copia de seguridad, y ese dispositivo deja de contarse", async () => {
+    const owner = await newUser("free");
+    await database.admin("insert into public.admins (email) values ($1)", [owner.email]);
+    const target = await device(owner, { width: 390, height: 844, mobile: true });
+    const { page } = target;
+    await target.open("/cuenta");
+    await page.getByRole("heading", { name: "Uso de la web" }).waitFor(SOON);
+    await page.getByText("Todavía no hay ninguna copia guardada.").waitFor(SOON);
+    await page.getByText("Aún no hay visitas apuntadas en este periodo.").waitFor();
+    expect(await target.storage("instalacalc:no-contar")).toBe("1");
+
+    await database.serverRpc("metrics_add", {
+      p_events: [
+        ...Array.from({ length: 12 }, () => ({ event: "ver", path: "/electricidad/caida-de-tension" })),
+        ...Array.from({ length: 7 }, () => ({ event: "usar", path: "/electricidad/caida-de-tension" })),
+        { event: "ver", path: "/documentos" },
+        { event: "descargar", path: "/documentos" },
+        { event: "limite", path: "/documentos" },
+      ],
+      p_errors: [
+        { kind: "fallo", name: "TypeError", message: "Cannot read properties of undefined (reading circuits)", path: "/planos", place: "2dccu5e79.js:1:23456", build: "20261225014500", browser: "Safari 18 en iPhone" },
+        { kind: "carga", name: "ChunkLoadError", message: "Failed to load chunk", path: "/cuadro", place: "", build: "20261225014500", browser: "Chrome 143 en Android" },
+      ],
+    });
+    await database.serverRpc("backup_done", { p_key: "copia/2026-12-25.json", p_bytes: 45_000 });
+    await page.getByRole("button", { name: "7 días" }).click();
+    await page.getByRole("rowheader", { name: "Caída de tensión" }).waitFor(SOON);
+    expect(await page.getByRole("row", { name: /Caída de tensión/ }).innerText()).toMatch(/12\s+7\s+0/);
+    await page.getByText("Planos: fallo del programa").waitFor();
+    await page.getByText(/^La última es del .* y ocupa 44 KB\.$/).waitFor();
+    await shot(target, "administracion");
+    expect(await target.overflow()).toBeLessThanOrEqual(0);
+
+    // Una copia de hace tres días es una alarma
+    await database.admin("update public.backups set created_at = now() - interval '3 days'");
+    await page.getByRole("button", { name: "30 días" }).click();
+    await page.getByText(/Debería haber una cada noche/).waitFor(SOON);
+    expect(target.errors).toEqual([]);
+
+    // Quien no es administrador no lo ve
+    const customer = await device(await newUser("free"));
+    await customer.open("/cuenta");
+    await customer.page.getByRole("heading", { level: 1 }).waitFor(SOON);
+    expect(await customer.page.getByRole("heading", { name: "Uso de la web" }).count()).toBe(0);
+  });
 });

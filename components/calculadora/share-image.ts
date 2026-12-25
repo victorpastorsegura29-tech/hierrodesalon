@@ -5,6 +5,7 @@
 // y la comparte con el menú del móvil; si el navegador no deja, la descarga.
 
 import type { ShareCard } from "@/lib/compartir/tarjeta";
+import { countUse } from "@/lib/medida/cliente";
 
 const WIDTH = 1080;
 const HEIGHT = 1350;
@@ -174,6 +175,7 @@ export async function shareImage(card: ShareCard): Promise<ShareOutcome> {
   if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({ files: [file], text: card.shareText });
+      countUse("descargar");
       return "shared";
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return "cancelled";
@@ -187,6 +189,7 @@ export async function shareImage(card: ShareCard): Promise<ShareOutcome> {
   document.body.appendChild(link);
   link.click();
   link.remove();
+  countUse("descargar");
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
   return "downloaded";
 }

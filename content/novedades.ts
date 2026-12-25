@@ -14,6 +14,29 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-25",
+    title: "Instrucciones de uso para tu cliente",
+    href: "/documentos",
+    items: [
+      "Memorias prepara las instrucciones de uso y mantenimiento que el REBT pide dar al titular con el certificado: su cuadro circuito a circuito, qué hacer si se va la luz, qué revisar y cada cuánto, con el unifilar y el croquis. No gastan otro documento, y van también en el ZIP de la obra.",
+      "Si una página falla al cargar, por ejemplo sin cobertura, sale un aviso en español con «Probar otra vez» y no pierdes lo que hay en el resto de la web.",
+      "Presupuestos abre antes en el móvil.",
+      "Los datos de tu cuenta tienen una copia de seguridad diaria. Está explicada en Privacidad.",
+    ],
+  },
+  {
+    date: "2026-12-25",
+    title: "Cinco guías nuevas para dudas de obra",
+    href: "/guias",
+    items: [
+      "Qué sección de cable poner según los kW y los metros, en monofásica y trifásica.",
+      "Diámetro de tubo según los cables, con las tablas de empotrado, superficie y enterrado.",
+      "Caída de tensión máxima de cada tramo, en % y en voltios.",
+      "Toma de tierra: qué ohmios buscar y cuántas picas poner según el terreno.",
+      "Cuadro de telecomunicaciones de una vivienda: medidas, enchufes y tubos.",
+    ],
+  },
+  {
+    date: "2026-12-25",
     title: "Diseño nuevo, en el móvil y en el ordenador",
     href: "/",
     items: [

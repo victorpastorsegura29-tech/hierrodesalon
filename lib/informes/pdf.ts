@@ -5,7 +5,8 @@ import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage, type RGB }
 import { encode } from "uqr";
 import { DISCLAIMER, siteConfig } from "@/config/sitio";
 import { sanitizeText, textRuns, textWidth, wrapText, type FontStyle } from "@/lib/documentos/texto";
-import { drawLetterhead, FREE_MARK, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
+import { hasLetterhead, type PdfBranding } from "@/lib/marca/membrete";
+import { drawLetterhead, FREE_MARK, setPdfCreator } from "@/lib/marca/pdf";
 import { issuerName } from "@/lib/marca/marca";
 import { conclusionText, STATUS_TEXT, type CalcReport, type ReportTable } from "./informe";
 import { formatReportCode, verifyUrl } from "./verificacion";

@@ -9,6 +9,8 @@
 //   puede dar por perdido el toque y negarse (NotAllowedError): entonces el
 //   archivo ya está hecho y basta con un segundo toque («needs-tap»).
 
+import { countUse } from "@/lib/medida/cliente";
+
 export type ShareFileOutcome = "shared" | "cancelled" | "needs-tap" | "failed";
 
 type ShareNavigator = Pick<Navigator, "share" | "canShare" | "vendor">;
@@ -44,6 +46,7 @@ export async function shareFile(file: File, text?: string, nav: ShareNavigator =
   try {
     if (!nav.canShare(data)) return "failed";
     await nav.share(data);
+    countUse("descargar");
     return "shared";
   } catch (error) {
     const name = error instanceof DOMException || error instanceof Error ? error.name : "";

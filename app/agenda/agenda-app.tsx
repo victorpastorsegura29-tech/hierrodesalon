@@ -21,6 +21,7 @@ import { todayIso, yearMonth } from "@/lib/agenda/fechas";
 import { buildIcs } from "@/lib/agenda/ics";
 import { AGENDA_SYNC_EVENT, forgetAgendaBase } from "@/lib/agenda/nube";
 import { emptyAgenda, type AgendaData } from "@/lib/agenda/tipos";
+import { countUse } from "@/lib/medida/cliente";
 import { cn } from "@/lib/utils";
 
 type Tab = "proximo" | "calendario" | "clientes";
@@ -41,6 +42,7 @@ function download(filename: string, content: string, type: string) {
   document.body.appendChild(link);
   link.click();
   link.remove();
+  countUse("descargar");
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 

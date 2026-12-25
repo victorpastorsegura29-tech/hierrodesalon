@@ -4,6 +4,7 @@
 // nada: todo está abierto y Supabase ni se carga.
 
 import { features } from "@/config/sitio";
+import { countUse } from "@/lib/medida/cliente";
 import { accountSnapshot } from "./cuenta";
 import { hasStoredSession } from "./sesion-local";
 
@@ -86,7 +87,10 @@ function withoutAnswer(fn: Permission, key: string): LimitResult {
 
 async function ask(fn: Permission, key: string): Promise<LimitResult> {
   if (!limitsActive()) return { ok: true, source: null };
-  if (!hasStoredSession()) return { ok: false, reason: "guest" };
+  if (!hasStoredSession()) {
+    countUse("limite");
+    return { ok: false, reason: "guest" };
+  }
   try {
     const supabase = await client();
     // Con la sesión guardada pero sin poder renovarla (sin conexión), no es un invitado
@@ -94,7 +98,10 @@ async function ask(fn: Permission, key: string): Promise<LimitResult> {
     const { data, error } = await supabase.rpc(fn, { p_key: key });
     if (error || !data) return withoutAnswer(fn, key);
     const answer = data as RpcAnswer;
-    if (!answer.ok) return { ok: false, reason: answer.reason === "fair-use" ? "fair-use" : "limit" };
+    if (!answer.ok) {
+      countUse("limite");
+      return { ok: false, reason: answer.reason === "fair-use" ? "fair-use" : "limit" };
+    }
     return { ok: true, source: answer.source ?? null, again: answer.again === true, freeLeft: answer.free_left, credits: answer.credits };
   } catch {
     return withoutAnswer(fn, key);

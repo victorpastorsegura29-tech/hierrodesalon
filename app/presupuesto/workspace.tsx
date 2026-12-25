@@ -37,6 +37,7 @@ import { SaveError, saveFile } from "@/app/documentos/descargar";
 import { csvNumber, toCsvText } from "@/app/planos/descargar";
 import { loadAgenda } from "@/lib/agenda/almacen";
 import { todayIso } from "@/lib/agenda/fechas";
+import { countError } from "@/lib/medida/cliente";
 import { browserStorage } from "@/lib/obras/agenda-obras";
 import { agendaChoiceFor, budgetClientFromAgenda } from "@/lib/obras/obra";
 import { useDropParam } from "@/components/obras/use-drop-param";
@@ -47,7 +48,7 @@ import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { formatNumber } from "@/lib/formato";
 import { brandTrader } from "@/lib/marca/marca";
-import { hasLetterhead } from "@/lib/marca/pdf";
+import { hasLetterhead } from "@/lib/marca/membrete";
 import { stamp } from "@/lib/nube/api";
 import { isoAt } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
@@ -607,6 +608,7 @@ function Editor() {
       const bytes = await buildPdf();
       await saveFile(`${fileBase}.pdf`, new Blob([bytes as BlobPart], { type: "application/pdf" }));
     } catch (cause) {
+      countError(cause);
       setError(cause instanceof SaveError ? cause.message : "No se ha podido preparar el PDF.");
     } finally {
       setSaving(false);

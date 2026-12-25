@@ -24,6 +24,7 @@ describe("expedientes al azar por todos los impresos", () => {
         ...fileProblems("unifilar", set.unifilar),
         ...fileProblems("cálculos", set.calculations),
         ...fileProblems("certificado", set.certificate),
+        ...fileProblems("instrucciones", set.instructions()),
       ];
       problems.push(...own.slice(0, 6).map((problem) => `semilla ${seed}: ${problem}`));
     }

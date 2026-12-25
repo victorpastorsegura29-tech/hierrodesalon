@@ -23,7 +23,12 @@ import { fitLogo, type BrandLogo } from "@/lib/marca/marca";
 export interface SheetOptions {
   /** Logo del instalador, en la cabecera de cada hoja (planes de pago y expedientes pagados). */
   logo?: BrandLogo | null;
+  /** De qué documento son anexo el unifilar y el croquis, en su cajetín. Si no se dice, de la memoria. */
+  annexTo?: string;
 }
+
+/** Pie del cajetín del unifilar y del croquis cuando acompañan a la memoria. */
+export const MEMORY_ANNEX = "Anexo a la memoria técnica de diseño";
 
 export const MARGIN = 36;
 const RED: Rgb = [0.72, 0.11, 0.11];
@@ -76,8 +81,11 @@ export function siteLine(dossier: Dossier): string {
   return [site.address, [site.postalCode, site.town].filter(Boolean).join(" "), site.province].filter(Boolean).join(", ");
 }
 
-/** Cabecera y pie comunes de las hojas verticales. Devuelve la «y» donde empieza el contenido. */
-export function decorate(title: string, subtitle: string, dossier: Dossier, options: SheetOptions = {}): (page: DocPage, pageNumber: number) => number {
+/**
+ * Cabecera y pie comunes de las hojas verticales. Devuelve la «y» donde empieza
+ * el contenido. `basis` es lo que el pie dice de los datos con los que se ha hecho.
+ */
+export function decorate(title: string, subtitle: string, dossier: Dossier, options: SheetOptions = {}, basis = `datos normativos ${NORMATIVE_VERSION}`): (page: DocPage, pageNumber: number) => number {
   return (page, pageNumber) => {
     const right = page.width - MARGIN;
     const usable = page.width - 2 * MARGIN;
@@ -99,7 +107,7 @@ export function decorate(title: string, subtitle: string, dossier: Dossier, opti
       text(right, MARGIN + 23, site, 7.5, { align: "right", color: GREY }),
       { kind: "line", x1: MARGIN, y1: MARGIN + 31, x2: right, y2: MARGIN + 31, width: 1.2, color: BLACK },
       { kind: "line", x1: MARGIN, y1: page.height - MARGIN - 8, x2: right, y2: page.height - MARGIN - 8, width: 0.4, color: LIGHT },
-      text(MARGIN, page.height - MARGIN + 1, `Hecho con InstalaCalc · datos normativos ${NORMATIVE_VERSION}`, 6.5, { color: GREY, unbranded: `Datos normativos ${NORMATIVE_VERSION}` }),
+      text(MARGIN, page.height - MARGIN + 1, ["Hecho con InstalaCalc", basis].filter(Boolean).join(" · "), 6.5, { color: GREY, unbranded: basis.charAt(0).toUpperCase() + basis.slice(1) }),
       text(right, page.height - MARGIN + 1, `Hoja ${pageNumber}`, 6.5, { align: "right", color: GREY }),
     );
     return MARGIN + 38;
@@ -357,6 +365,7 @@ export function buildUnifilarSheets(dossier: Dossier, result: DossierResult, opt
   const margin = 28;
   const titleBlockHeight = 52;
   const diagramBox = { x: margin + 8, y: margin + 10, width: width - 2 * margin - 16, height: height - 2 * margin - titleBlockHeight - 20 };
+  const annex = options.annexTo ?? MEMORY_ANNEX;
   const groups = unifilarGroups(dossier);
   const sheets = groups.length > 0 ? splitUnifilarGroups(groups, unifilarCapacity(diagramBox.width - 10)) : [[]];
 
@@ -407,7 +416,7 @@ export function buildUnifilarSheets(dossier: Dossier, result: DossierResult, opt
       }
       if (cellIndex === 0) {
         items.push(
-          text(x + 5, top + 42, `Anexo a la memoria técnica de diseño · hecho con InstalaCalc`, 6, { color: GREY, unbranded: "Anexo a la memoria técnica de diseño" }),
+          text(x + 5, top + 42, `${annex} · hecho con InstalaCalc`, 6, { color: GREY, unbranded: annex }),
         );
       }
       x += cellWidth;

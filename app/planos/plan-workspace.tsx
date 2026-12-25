@@ -25,6 +25,7 @@ import { LimitNotice, UpgradeCard, useEntitlement } from "@/components/cuentas/l
 import { DISCLAIMER } from "@/config/sitio";
 import { firstPlanUnused, limitsActive, loadEntitlement, requestPlan, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
 import { formatNumber, parseDecimal } from "@/lib/formato";
+import { countError } from "@/lib/medida/cliente";
 import type { LayerInfo, PlanAnalysis } from "@/lib/planos/analizar";
 import { POINT_KIND_NAMES, type LayerRole, type PointKind } from "@/lib/planos/clasificar";
 import { decodeDxfBytes, DxfError } from "@/lib/planos/dxf";
@@ -515,7 +516,9 @@ export function PlanWorkspace() {
         }
         setUnspentPlan(unspent);
       } catch (problem) {
-        setReadError(problem instanceof DxfError || problem instanceof PdfError ? problem.message : "No se ha podido leer el archivo.");
+        const known = problem instanceof DxfError || problem instanceof PdfError;
+        if (!known) countError(problem);
+        setReadError(known ? problem.message : "No se ha podido leer el archivo.");
         if (problem instanceof PdfError && (problem.code === "scanned" || problem.code === "no-drawing") && chosen.length === 1) setTraceable(chosen[0]);
       } finally {
         setReading(false);
@@ -627,7 +630,8 @@ export function PlanWorkspace() {
         setUnspentPlan(null);
         applyFiles([{ id, name: chosen.name.trim() || "Plano sin nombre", text: plan.text, size: plan.text.length, print: plan.print }], false, "nothing", text(chosen.ceilingM));
         setDrawn({ file: id, drawing: chosen });
-      } catch {
+      } catch (problem) {
+        countError(problem);
         setReadError("No se ha podido abrir el dibujo. Vuelve a intentarlo.");
       } finally {
         setReading(false);

@@ -5,7 +5,8 @@ import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf
 import { sanitizeText, textRuns, textWidth } from "@/lib/documentos/texto";
 import { formatCompact } from "@/lib/formato";
 import { drawPhotoSheets, type PdfPhoto } from "@/lib/fotos/pdf";
-import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
+import { hasLetterhead, type PdfBranding } from "@/lib/marca/membrete";
+import { drawFreeMark, drawLetterhead, setPdfCreator } from "@/lib/marca/pdf";
 import { evaluateReport, type TestReport, type TestStatus } from "./acta";
 
 const A4 = { width: 595.28, height: 841.89 };

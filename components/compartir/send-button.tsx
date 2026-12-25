@@ -8,6 +8,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { canShareFiles, shareFile } from "@/lib/compartir/archivo";
+import { countError } from "@/lib/medida/cliente";
 
 /** Tiempo que vale un PDF ya hecho a la espera del segundo toque. */
 const READY_FOR_MS = 2 * 60_000;
@@ -64,7 +65,8 @@ export function SendButton({ prepare, text, stamp, label = "Enviar", variant = "
       setBusy(true);
       try {
         file = await prepare();
-      } catch {
+      } catch (cause) {
+        countError(cause);
         file = null;
         setProblem("No se ha podido preparar el PDF. Vuelve a intentarlo o descárgalo.");
       } finally {

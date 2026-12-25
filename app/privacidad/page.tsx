@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { EmailLink } from "@/components/legal/email-link";
+import { OptOutToggle } from "@/components/medida/no-contar";
 import { owner, siteConfig } from "@/config/sitio";
 
 export const metadata: Metadata = {
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacidad" },
 };
 
-// Cotejado con el código y los proveedores el 21-dic-2026. Falta la revisión de
+// Cotejado con el código y los proveedores el 25-dic-2026. Falta la revisión de
 // un profesional. Describe solo lo que la web hace HOY; al añadir algo que guarde o mande datos hay que
 // ampliarlo (lo que se guarda en la cuenta sale de supabase/migrations/).
 
@@ -108,7 +109,12 @@ export default function PrivacidadPage() {
             <Link href="/cuenta" className="text-foreground underline underline-offset-4">
               tu cuenta
             </Link>
-            .
+            . Lo borrado puede seguir en las copias de seguridad hasta 30 días más; después desaparece también de ahí.
+          </p>
+          <p>
+            <strong className="font-semibold text-foreground">Copias de seguridad:</strong> cada noche se guarda una copia de los
+            datos de las cuentas, los informes con código y los desistimientos, sin las contraseñas, para poder recuperarlos si
+            hay una avería. Está en Cloudflare, con los datos alojados en la Unión Europea, y se borra sola a los 30 días.
           </p>
           <p>
             <strong className="font-semibold text-foreground">Dónde:</strong> en Supabase, con los datos alojados en la Unión
@@ -272,6 +278,21 @@ export default function PrivacidadPage() {
             Para saber cuántas visitas tiene cada página usamos Cloudflare Web Analytics: cuenta las visitas sin cookies, sin
             guardar nada en tu dispositivo y sin seguirte de una web a otra.
           </p>
+          <p>
+            Además llevamos nuestro propio recuento para saber qué funciona y qué no: cuántas veces al día se abre cada página, se
+            usa una herramienta, se descarga algo, se llega al límite de un plan o se empieza un pago. Son solo sumas («hoy, 12
+            veces»): no guardamos quién, ni la dirección IP, ni nada de lo que escribes, y no hay forma de saber qué ha hecho cada
+            uno.
+          </p>
+          <p>
+            Si la web falla, se apunta el mensaje del error, en qué página ha sido, y el navegador y el sistema (por ejemplo,
+            «Safari en iPhone»), para poder arreglarlo. Antes de guardarlo se quitan los correos, los números largos y los textos
+            entre comillas, por si llevaran algún dato tuyo. Los fallos se borran a los 90 días sin repetirse, y las sumas, a los
+            400 días. Lo guardamos en Supabase, por nuestro interés legítimo en que la web funcione bien (artículo 6.1.f del
+            Reglamento General de Protección de Datos). No se cuenta a quien lo tiene pedido en su navegador («No rastrear» o
+            Global Privacy Control) y también puedes decirlo aquí:
+          </p>
+          <OptOutToggle />
         </Section>
 
         <Section title="Tus derechos">

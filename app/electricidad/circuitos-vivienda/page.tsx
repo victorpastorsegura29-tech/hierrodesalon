@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export default function DwellingCircuitsPage() {
-  const related = calculators.filter((calculator) => ["E4", "E1", "E2"].includes(calculator.code));
+  const related = calculators.filter((calculator) => ["E4", "E2", "E6"].includes(calculator.code));
 
   return (
     <CalculatorPage
