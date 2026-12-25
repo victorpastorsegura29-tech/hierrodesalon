@@ -7,7 +7,8 @@
 
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { sanitizeText } from "@/lib/documentos/texto";
-import { drawFreeMark, drawLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
+import type { PdfBranding } from "@/lib/marca/membrete";
+import { drawFreeMark, drawLetterhead, setPdfCreator } from "@/lib/marca/pdf";
 import { PANEL_ENCLOSURE } from "@/lib/normativa/rebt";
 import { drawSymbol } from "@/lib/presupuesto/pdf";
 import { DEVICES } from "./aparatos";

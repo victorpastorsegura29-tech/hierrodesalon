@@ -7,7 +7,8 @@
 import { LineCapStyle, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { sanitizeText, textRuns } from "@/lib/documentos/texto";
 import { formatNumber } from "@/lib/formato";
-import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
+import { hasLetterhead, type PdfBranding } from "@/lib/marca/membrete";
+import { drawFreeMark, drawLetterhead, setPdfCreator } from "@/lib/marca/pdf";
 import type { PlanExtract } from "@/lib/planos/extracto";
 import { CONSUMER_LAW_URL, contractName, EARLY_START_TEXT, EMPTY_TRADER, GUARANTEE_REMINDER, withdrawalForm, withdrawalNotice, type TraderDetails } from "./desistimiento";
 import type { BudgetAcceptance } from "./guardados";

@@ -47,7 +47,7 @@ import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { formatNumber } from "@/lib/formato";
 import { brandTrader } from "@/lib/marca/marca";
-import { hasLetterhead } from "@/lib/marca/pdf";
+import { hasLetterhead } from "@/lib/marca/membrete";
 import { stamp } from "@/lib/nube/api";
 import { isoAt } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
