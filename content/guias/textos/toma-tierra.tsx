@@ -11,14 +11,9 @@ import { DWELLING_RCD, TOUCH_VOLTAGE_LIMIT_V } from "@/lib/normativa/rebt";
 
 const ROD_LENGTH_M = 2;
 const ROD_COUNTS = [1, 2, 4, 6];
-/** Resistividades de la tabla y un terreno de la tabla 3 de la ITC-BT-18 que las puede tener. */
-const TERRAINS = [
-  { ohmM: 50, id: "plasticClay" },
-  { ohmM: 100, id: "compactClay" },
-  { ohmM: 200, id: "clayeySand" },
-  { ohmM: 500, id: "crackedLimestone" },
-];
-const exampleOhmM = TERRAINS[1].ohmM;
+/** Terrenos de la tabla 3 de la ITC-BT-18, con el valor más alto de su margen, como en la calculadora. */
+const TERRAINS = ["plasticClay", "compactClay", "softLimestone", "clayeySand"].map((id) => TERRAIN_RANGES.find((terrain) => terrain.id === id)!);
+const example = TERRAINS[1];
 const { building, lightningBuilding, ict, outdoorLighting } = EARTH_TARGETS;
 
 const resistance = (ohmM: number, rods: number) =>
@@ -30,7 +25,6 @@ const resistance = (ohmM: number, rods: number) =>
 /** Resistencia que admite RA · IΔn ≤ U con un diferencial de esa sensibilidad. */
 const rcdLimit = (sensitivityMa: number, voltageV: number) => (1000 * voltageV) / sensitivityMa;
 const ohm = (value: number, decimals = 1) => `${formatNumber(value, decimals)} Ω`;
-const terrainName = (id: string) => TERRAIN_RANGES.find((terrain) => terrain.id === id)!.name.toLowerCase();
 
 export const faqs: Faq[] = [
   {
@@ -39,7 +33,7 @@ export const faqs: Faq[] = [
   },
   {
     question: "¿Cuántas picas hacen falta?",
-    answer: `Depende del terreno. Con picas de ${ROD_LENGTH_M} m en un terreno de ${exampleOhmM} Ω·m, una da unos ${ohm(resistance(exampleOhmM, 1), 0)} y dos bien separadas, unos ${ohm(resistance(exampleOhmM, 2), 0)}.`,
+    answer: `Depende del terreno. Con picas de ${ROD_LENGTH_M} m en ${example.name.toLowerCase()} (hasta ${example.maxOhmM} Ω·m), una da unos ${ohm(resistance(example.maxOhmM, 1), 0)} y dos bien separadas, unos ${ohm(resistance(example.maxOhmM, 2), 0)}.`,
   },
   {
     question: "¿A qué distancia se ponen las picas?",
@@ -100,7 +94,8 @@ Con ${DWELLING_RCD.sensitivityMa} mA y ${TOUCH_VOLTAGE_LIMIT_V.conductive} V:  R
       <h2>Cuántas picas, según el terreno</h2>
       <p>
         Resistencia estimada con picas de {ROD_LENGTH_M} m unidas entre sí y separadas {EARTH_ROD_MIN_SPACING_RATIO * ROD_LENGTH_M} m
-        o más, con la fórmula de la ITC-BT-18 (R = ρ / L para cada pica):
+        o más, con la fórmula de la ITC-BT-18 (R = ρ / L para cada pica). De cada terreno se usa la resistividad más alta que da la
+        tabla 3 de esa instrucción, la más desfavorable:
       </p>
       <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
@@ -115,14 +110,14 @@ Con ${DWELLING_RCD.sensitivityMa} mA y ${TOUCH_VOLTAGE_LIMIT_V.conductive} V:  R
             </tr>
           </thead>
           <tbody>
-            {TERRAINS.map(({ ohmM, id }) => (
-              <tr key={ohmM}>
+            {TERRAINS.map(({ id, name, maxOhmM }) => (
+              <tr key={id}>
                 <th scope="row">
-                  {ohmM} Ω·m ({terrainName(id)})
+                  {name} ({maxOhmM} Ω·m)
                 </th>
                 {ROD_COUNTS.map((rods) => (
                   <td key={rods} className="num">
-                    {ohm(resistance(ohmM, rods))}
+                    {ohm(resistance(maxOhmM, rods))}
                   </td>
                 ))}
               </tr>

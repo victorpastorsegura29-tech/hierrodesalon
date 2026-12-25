@@ -23,7 +23,7 @@ const ratio = (mounting: ConduitMounting) => formatCompact(CONDUIT_TABLES[mounti
 export const faqs: Faq[] = [
   {
     question: "¿Qué tubo hace falta para 3 cables de 2,5 mm²?",
-    answer: `Empotrado, de ${diameter("embedded", 2.5, 3)}; en superficie, de ${diameter("surface", 2.5, 3)} (ITC-BT-21, tablas 5 y 2). Son la fase, el neutro y la tierra de un circuito de enchufes.`,
+    answer: `Empotrado, de ${diameter("embedded", 2.5, 3)}; en superficie, de ${diameter("surface", 2.5, 3)} (ITC-BT-21, tablas 5 y 2). En los enchufes de una vivienda (C2) la ITC-BT-25 pide ${DWELLING_CIRCUITS.C2.conduitMm} mm.`,
   },
   {
     question: "¿Y para 3 cables de 6 mm²?",

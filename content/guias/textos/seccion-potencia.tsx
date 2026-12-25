@@ -15,7 +15,7 @@ const THREE_PHASE_LENGTHS_M = [30, 50, 100, 150];
 const SINGLE_PHASE_W = [1000, 2300, 3680, 4600, 5750, 7360, 9200, 11500, 14490];
 const THREE_PHASE_W = [5000, 10000, 15000, 20000, 30000, 40000, 50000];
 const THREE_PHASE_POWER_FACTOR = 0.9;
-const CIRCUITS: DwellingCircuitCode[] = ["C1", "C2", "C3", "C4", "C5"];
+const CIRCUITS: DwellingCircuitCode[] = ["C1", "C2", "C3", "C4", "C5", "C8", "C9", "C10", "C11"];
 
 const lineInput = (lineType: CableSectionInput["lineType"], powerW: number, lengthM: number): CableSectionInput => ({
   lineType,
@@ -30,9 +30,19 @@ const lineInput = (lineType: CableSectionInput["lineType"], powerW: number, leng
   groupedCircuits: 1,
 });
 
+/**
+ * En una vivienda la caída se comprueba con la intensidad del automático, no con
+ * la del aparato (ITC-BT-25, apdo. 3): primero sale el automático de la potencia
+ * y luego la sección con esa intensidad.
+ */
 function calculate(lineType: CableSectionInput["lineType"], powerW: number, lengthM: number) {
-  const outcome = calculateCableSection(lineInput(lineType, powerW, lengthM), NORMATIVE_AMPACITY_DATA);
-  return outcome.ok ? outcome.result : null;
+  const input = lineInput(lineType, powerW, lengthM);
+  const outcome = calculateCableSection(input, NORMATIVE_AMPACITY_DATA);
+  if (!outcome.ok) return null;
+  const { breakerA } = outcome.result;
+  if (input.stretch !== "dwelling" || breakerA === null) return outcome.result;
+  const atBreaker = calculateCableSection({ ...input, load: { kind: "current", currentA: breakerA } }, NORMATIVE_AMPACITY_DATA);
+  return atBreaker.ok ? atBreaker.result : null;
 }
 
 const section = (lineType: CableSectionInput["lineType"], powerW: number, lengthM: number) => {
@@ -113,7 +123,8 @@ export function Content() {
       <h2>Tabla en monofásica ({NOMINAL_VOLTAGE.singlePhase} V)</h2>
       <p>
         Sección mínima de cobre con aislamiento de PVC, en tubo empotrado en obra (método B1), un solo circuito por tubo y
-        cos φ = 1. Límite de caída del {dwellingLimit} %, el de una vivienda. Los metros son de ida, del cuadro al receptor.
+        cos φ = 1. Límite de caída del {dwellingLimit} %, el de una vivienda, comprobado con la intensidad del automático, como pide la
+        ITC-BT-25. Los metros son de ida, del cuadro al receptor.
       </p>
       <SectionTable lineType="singlePhase" powers={SINGLE_PHASE_W} lengthsM={SINGLE_PHASE_LENGTHS_M} />
       <p>
@@ -123,7 +134,7 @@ export function Content() {
 
       <h2>En una vivienda, además, hay un mínimo por circuito</h2>
       <p>
-        La ITC-BT-25 fija la sección y el automático de cada circuito, y no se puede bajar de ahí aunque la carga sea pequeña:
+        La ITC-BT-25 fija la sección y el automático de cada circuito, y no se puede bajar de ahí aunque la tabla de arriba dé menos:
       </p>
       <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
@@ -152,7 +163,7 @@ export function Content() {
         </table>
       </div>
       <p>
-        En estos circuitos la caída se comprueba con la intensidad del automático, no con la del aparato. La guía de{" "}
+        La guía de{" "}
         <Link href="/guias/longitud-maxima-cable-segun-seccion">longitud máxima</Link> dice hasta cuántos metros llega cada uno.
       </p>
 
