@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import { TouchContacts } from "@/components/esquemas/touch-contacts";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
+import { Medida } from "@/components/medida/medida";
 import { PwaProvider } from "@/components/pwa/pwa-provider";
 import { ThemeScript } from "@/components/layout/theme-script";
 import { siteConfig } from "@/config/sitio";
@@ -147,6 +148,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </a>
         <PwaProvider />
         <TouchContacts />
+        <Medida />
         <SiteHeader />
         <main id="contenido" className="flex-1">
           {children}

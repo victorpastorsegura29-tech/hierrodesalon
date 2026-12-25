@@ -6,6 +6,7 @@
 // último.
 
 import { useEffect, useRef, useState } from "react";
+import { countError } from "@/lib/medida/cliente";
 import type { PreviewId } from "@/lib/planos/portada";
 import { DxfError, type DxfDocument } from "@/lib/planos/dxf";
 import type { BuildingAnalysis, BuildingOptionsInput } from "@/lib/planos/edificio";
@@ -94,6 +95,8 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
     const documents = new Map<number, DxfDocument>();
 
     const finish = (job: Job, building: BuildingAnalysis | null, failure: AnalysisFailure | null) => {
+      // Lo que no es un problema del archivo es un fallo nuestro
+      if (failure && !failure.dxf) countError({ name: "Analisis", message: failure.message });
       if (!disposed) setDone({ files: job.files, options: job.options, preview: job.preview, building, failure });
     };
     const next = () => {

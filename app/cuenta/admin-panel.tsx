@@ -8,6 +8,7 @@ import { plans } from "@/config/planes";
 import { authErrorMessage } from "@/lib/cuentas/errores";
 import { isValidEmail, normalizeEmail } from "@/lib/aviso-pro/datos";
 import { cn } from "@/lib/utils";
+import { UsagePanel } from "./uso-panel";
 
 const CONTROL =
   "h-11 w-full rounded-control border-[1.5px] border-input bg-card px-3 text-[0.9375rem] font-medium text-foreground focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none";
@@ -34,8 +35,8 @@ function Message({ notice }: { notice: Notice }) {
 }
 
 /**
- * Panel solo para administradores: dar planes y documentos gratis a una
- * cuenta y añadir administradores. Quién es administrador lo decide la base
+ * Panel solo para administradores: uso de la web, fallos y copia de seguridad,
+ * dar planes y documentos gratis a una cuenta y añadir administradores. Quién es administrador lo decide la base
  * de datos (tabla admins), no este código: si alguien sin permiso lo forzara,
  * las funciones de Supabase le dirían que no.
  */
@@ -117,11 +118,16 @@ export function AdminPanel({
         Administración
       </h2>
       <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">
-        Solo lo ves tú porque tu correo es de administrador. Lo que des aquí es gratis y no pasa por Stripe.
+        Solo lo ves tú porque tu correo es de administrador.
       </p>
 
-      <form onSubmit={grant} className="mt-5 grid gap-4" noValidate>
-        <h3 className="text-xl leading-tight font-bold text-foreground">Dar un plan gratis</h3>
+      <UsagePanel supabase={supabase} />
+
+      <form onSubmit={grant} className="mt-8 grid gap-4 border-t border-border pt-6" noValidate>
+        <div>
+          <h3 className="text-xl leading-tight font-bold text-foreground">Dar un plan gratis</h3>
+          <p className="mt-1 text-sm text-muted-foreground">Lo que des aquí es gratis y no pasa por Stripe.</p>
+        </div>
         <div>
           <label htmlFor={ids.email} className={LABEL}>
             Correo de la cuenta

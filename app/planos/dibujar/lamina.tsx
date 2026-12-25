@@ -15,6 +15,7 @@ import { todayIso } from "@/lib/agenda/fechas";
 import { pdfFile } from "@/lib/compartir/archivo";
 import type { DocFile } from "@/lib/documentos/pagina";
 import { issuerName } from "@/lib/marca/marca";
+import { countError } from "@/lib/medida/cliente";
 import { buildPlanSheets, fitSheet, PAPERS, SCALES, type Paper, type SheetKind, type SheetSource, type SheetSpec } from "@/lib/planos/lamina/hoja";
 import { cn } from "@/lib/utils";
 import { planFileName } from "./archivos";
@@ -106,6 +107,7 @@ export function PlanSheetDialog({ plan, onClose }: { plan: PrintablePlan; onClos
       const bytes = await make();
       await saveFile(fileName, new Blob([bytes.slice().buffer as ArrayBuffer], { type: "application/pdf" }));
     } catch (cause) {
+      countError(cause);
       setProblem(cause instanceof SaveError ? cause.message : "No se ha podido hacer el PDF. Comprueba la conexión y vuelve a intentarlo.");
     } finally {
       setBusy(false);

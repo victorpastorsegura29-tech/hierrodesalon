@@ -27,6 +27,7 @@ import type { Dossier } from "@/lib/documentos/tipos";
 import type { Photo } from "@/lib/fotos/fotos";
 import { photosForPdf } from "@/lib/fotos/para-pdf";
 import { brandTrader } from "@/lib/marca/marca";
+import { countError } from "@/lib/medida/cliente";
 import { browserStorage } from "@/lib/obras/agenda-obras";
 import { deliveryItems, hasDelivery, uniqueNames, zipName, type DeliveryItem } from "@/lib/obras/entrega";
 import type { ObraFicha } from "@/lib/obras/ficha";
@@ -209,6 +210,7 @@ function ZipPanel({ ficha, items, paid, onClose }: { ficha: ObraFicha; items: De
       // La obra ya está contada: la próxima vez no gasta
       if (withMemoria) setCost({ kind: "libre" });
     } catch (cause) {
+      countError(cause);
       setError(
         cause instanceof SaveError
           ? cause.message

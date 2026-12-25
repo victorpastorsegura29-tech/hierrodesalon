@@ -27,6 +27,7 @@ import { formatCompact } from "@/lib/formato";
 import { deletePhotosOf } from "@/lib/fotos/almacen";
 import { photosForPdf } from "@/lib/fotos/para-pdf";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
+import { countError } from "@/lib/medida/cliente";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
 import { agendaSites, browserStorage, type AgendaSite } from "@/lib/obras/agenda-obras";
@@ -302,6 +303,7 @@ function PartesEditor() {
       const bytes = await buildPdf();
       await saveFile(`parte-${order.number}.pdf`, new Blob([bytes.slice().buffer], { type: "application/pdf" }));
     } catch (cause) {
+      countError(cause);
       setPdfError(cause instanceof SaveError ? cause.message : "No se ha podido preparar el PDF. Comprueba la conexión y vuelve a pulsar.");
     } finally {
       setDownloading(false);

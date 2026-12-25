@@ -3,17 +3,18 @@
 import { useEffect } from "react";
 import { useRecovery } from "@/components/errores/use-recuperar";
 import { siteConfig } from "@/config/sitio";
+import { countError, flushMetrics } from "@/lib/medida/cliente";
 
 // Último recurso: cuando falla lo que envuelve a todas las páginas (cabecera,
-// menú...). Sustituye a la web entera y no lleva sus estilos, así que se pinta
-// con los suyos, sin depender de nada más que se pueda haber caído.
+// menú...). Sustituye a la web entera y puede quedarse sin sus estilos, así que
+// lleva todos los suyos, sin depender de nada más que se pueda haber caído.
 const STYLES = `
   :root { color-scheme: light dark; }
   body { margin: 0; font-family: system-ui, sans-serif; background: #f4f5f0; color: #0e1110; }
   main { max-width: 36rem; margin: 0 auto; padding: 4rem 1rem; }
   .marca { font-weight: 700; margin: 0 0 2rem; }
-  h1 { font-size: 1.75rem; line-height: 1.15; margin: 0; }
-  p { font-size: 1.0625rem; line-height: 1.6; }
+  h1 { font-size: 1.75rem; line-height: 1.15; font-weight: 800; margin: 0 0 0.75rem; }
+  p { font-size: 1.0625rem; line-height: 1.6; margin: 0 0 1rem; }
   .acciones { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
   button, a { box-sizing: border-box; min-height: 2.75rem; padding: 0.65rem 1.25rem; border-radius: 0.5rem; border: 2px solid currentColor; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; background: transparent; color: inherit; }
   button { background: #0e1110; color: #f4f5f0; border-color: #0e1110; }
@@ -29,6 +30,9 @@ export default function GlobalError({ error }: { error: unknown }) {
 
   useEffect(() => {
     console.error(error);
+    countError(error);
+    // Aquí ya no está Medida para mandarlo al salir
+    flushMetrics();
   }, [error]);
 
   return (

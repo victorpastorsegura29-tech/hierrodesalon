@@ -6,6 +6,7 @@ import { ReportProblemLink } from "@/components/contacto/aviso-fallo";
 import { useRecovery } from "@/components/errores/use-recuperar";
 import { LogoMark } from "@/components/layout/logo";
 import { buttonVariants } from "@/components/ui/button";
+import { countError } from "@/lib/medida/cliente";
 
 // Lo que se ve cuando una página se cae: la cabecera y el menú siguen en su
 // sitio y se dice en español qué ha pasado y qué hacer.
@@ -15,6 +16,7 @@ export default function ErrorPage({ error }: { error: unknown }) {
 
   useEffect(() => {
     console.error(error);
+    countError(error);
     heading.current?.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
   }, [error]);

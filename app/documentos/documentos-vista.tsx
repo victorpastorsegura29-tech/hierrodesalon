@@ -25,6 +25,7 @@ import type { DocFile } from "@/lib/documentos/pagina";
 import { claimDocument, downloadCost } from "@/lib/documentos/permiso";
 import type { AgendaLink, Dossier } from "@/lib/documentos/tipos";
 import type { BrandLogo } from "@/lib/marca/marca";
+import { countError } from "@/lib/medida/cliente";
 import { keepFormsOffline } from "@/lib/offline/impresos-cliente";
 import { cn } from "@/lib/utils";
 import { AgendaAfterDownload } from "./agenda-obra";
@@ -238,6 +239,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
         setDeliveredFor(dossierIdentity(dossier));
       }
     } catch (cause) {
+      countError(cause);
       const message = cause instanceof SaveError ? cause.message : counted ? "No se ha podido crear el PDF." : "No se ha podido generar el PDF. Comprueba la conexión y vuelve a intentarlo.";
       setError(counted ? `${message} ${RETRY_FREE}` : message);
     } finally {
