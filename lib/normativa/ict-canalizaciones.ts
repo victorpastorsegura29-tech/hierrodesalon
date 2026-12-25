@@ -138,6 +138,21 @@ export const TERMINATION_REGISTER = {
   sockets: 2,
 } as const;
 
+/**
+ * Lo demás que pide el Anexo III, apdo. 5.11, al registro de terminación de red
+ * (leído en boe.es el 25/12/2026, texto consolidado):
+ *  - opción 4: la RTV puede ir aparte, en su propia envolvente comunicada con la
+ *    otra, con una base de enchufe;
+ *  - hueco libre en el panel del fondo para los equipos del operador, con el
+ *    equipamiento en vertical;
+ *  - rejilla de ventilación si va a llevar equipos activos, para el calor estimado.
+ */
+export const TERMINATION_REGISTER_DETAILS = {
+  separateRtv: { size: [200, 300, 60] as Size, sockets: 1 },
+  freePanelMm: [300, 500],
+  activeEquipmentHeatW: 25,
+} as const;
+
 /** Alimentación eléctrica de los recintos. Anexo III, apdo. 5.5.5. */
 export const TELECOM_ROOM_SUPPLY = {
   /** Del cuadro de servicios generales a cada recinto: 2 × 6 mm² + T en tubo de 32 mm. */
