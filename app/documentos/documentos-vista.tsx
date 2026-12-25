@@ -357,7 +357,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
         {active.id === "instrucciones" ? (
           <>
             <Notice tone="info" className="mb-3">
-              Son para el titular y van con el certificado: el REBT las pide en cualquier instalación (art. 19). Llevan qué hay en su cuadro, qué hacer si se va la luz, el mantenimiento, el unifilar y el croquis. No están en la memoria completa: descárgalas aparte.
+              Para el titular, junto con el certificado: el REBT las pide en cualquier instalación (art. 19). No van en la memoria completa, se descargan aparte.
             </Notice>
             {set.instructionNotes.map((note) => (
               <Notice key={note.code} tone="warn" className="mb-3">

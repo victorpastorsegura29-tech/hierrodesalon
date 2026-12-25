@@ -617,11 +617,11 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
   if (!drawn) {
     instructionNotes.push({
       code: "instructions-no-sketch",
-      message: "Falta el croquis del trazado, que el REBT pide como mínimo en estas instrucciones (art. 19). La última hoja va cuadriculada para hacerlo a mano; si dibujas la instalación en Planos y la traes a Memorias, sale hecho.",
+      message: "Falta el croquis del trazado, que es obligatorio aquí. La última hoja va cuadriculada para hacerlo a mano; si traes la instalación desde Planos, sale dibujado.",
     });
   }
   if (!dossier.installer.phone.trim()) {
-    instructionNotes.push({ code: "instructions-no-phone", message: "Falta el teléfono de tu empresa: es a quien se le dice al titular que llame. Ponlo en «Empresa instaladora»." });
+    instructionNotes.push({ code: "instructions-no-phone", message: "Falta el teléfono de tu empresa, y al titular se le dice que te llame. Ponlo en «Empresa instaladora»." });
   }
   let instructions: DocFile | null = null;
 
