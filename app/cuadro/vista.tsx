@@ -10,12 +10,13 @@ import { cn } from "@/lib/utils";
 
 export type BoardView = "esquema" | "3d";
 
-const STORAGE_KEY = "instalacalc.cuadro.vista";
+/** Clave del dispositivo con la vista elegida. */
+export const BOARD_VIEW_KEY = "instalacalc.cuadro.vista";
 
 /** Lo que se eligió la última vez en este dispositivo. */
 export function readBoardView(): BoardView {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) === "3d" ? "3d" : "esquema";
+    return window.localStorage.getItem(BOARD_VIEW_KEY) === "3d" ? "3d" : "esquema";
   } catch {
     return "esquema";
   }
@@ -23,7 +24,7 @@ export function readBoardView(): BoardView {
 
 export function rememberBoardView(view: BoardView) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, view);
+    window.localStorage.setItem(BOARD_VIEW_KEY, view);
   } catch {
     // Sin sitio: la próxima vez se abre el esquema
   }
