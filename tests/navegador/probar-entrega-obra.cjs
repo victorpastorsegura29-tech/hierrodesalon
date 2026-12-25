@@ -118,7 +118,7 @@ async function zipTests(browser) {
   {
     const { context, page, calls } = await open(browser);
     await openZip(page);
-    const memoria = page.getByRole("checkbox", { name: /Memoria y certificado/ });
+    const memoria = page.getByRole("checkbox", { name: /Memoria, certificado e instrucciones/ });
     await page.getByText("hace falta una cuenta gratis").waitFor();
     check("zip, invitado: la memoria no se puede marcar y dice por qué", await memoria.isDisabled());
     check("zip: el presupuesto rechazado sale sin marcar", !(await page.getByRole("checkbox", { name: /rechazado/ }).isChecked()));
@@ -135,7 +135,7 @@ async function zipTests(browser) {
   {
     const { context, page, calls } = await open(browser, { signedIn: true });
     await openZip(page);
-    const memoria = page.getByRole("checkbox", { name: /Memoria y certificado/ });
+    const memoria = page.getByRole("checkbox", { name: /Memoria, certificado e instrucciones/ });
     await page.getByText("gasta uno de los documentos gratis").waitFor();
     check("zip, Gratis: la memoria que gasta sale sin marcar", (await memoria.isEnabled()) && !(await memoria.isChecked()));
     await downloadZip(page);
@@ -144,7 +144,11 @@ async function zipTests(browser) {
     check("zip, Gratis: al marcarla enseña los tres datos de la obra", (await page.getByText("NIF del titular").isVisible()) && (await page.getByText("Código postal", { exact: true }).isVisible()));
     await shot(page, "zip-gasta");
     const zip = await downloadZip(page);
-    check("zip, Gratis: con memoria y certificado", zip.names[0] === "memoria-tecnica.pdf" && /^certificado(-borrador)?\.pdf$/.test(zip.names[1]) && zip.names.length === 5, zip.names.join());
+    check(
+      "zip, Gratis: con memoria, certificado e instrucciones",
+      zip.names[0] === "memoria-tecnica.pdf" && /^certificado(-borrador)?\.pdf$/.test(zip.names[1]) && zip.names[2] === "instrucciones-de-uso.pdf" && zip.names.length === 6,
+      zip.names.join(),
+    );
     check("zip, Gratis: gasta un documento, una vez", calls.filter((name) => name === "use_document").length === 1);
     await page.reload();
     await page.getByRole("button", { name: "Descargar todo (ZIP)" }).click();
@@ -156,7 +160,7 @@ async function zipTests(browser) {
     const { context, page } = await open(browser, { signedIn: true, allow: false });
     await openZip(page);
     await page.getByText("gasta uno de los documentos gratis").waitFor();
-    await page.getByRole("checkbox", { name: /Memoria y certificado/ }).check();
+    await page.getByRole("checkbox", { name: /Memoria, certificado e instrucciones/ }).check();
     let downloaded = false;
     page.on("download", () => (downloaded = true));
     await page.getByRole("button", { name: /^Descargar \d+ documentos?$/ }).click();
@@ -168,7 +172,7 @@ async function zipTests(browser) {
     const { context, page } = await open(browser, { signedIn: true, account: { plan: "pro", pro: true } });
     await openZip(page);
     await page.waitForFunction(() => !document.body.innerText.includes("Comprobando tu plan"));
-    check("zip, Pro: la memoria va marcada", await page.getByRole("checkbox", { name: /Memoria y certificado/ }).isChecked());
+    check("zip, Pro: la memoria va marcada", await page.getByRole("checkbox", { name: /Memoria, certificado e instrucciones/ }).isChecked());
     await context.close();
   }
 }

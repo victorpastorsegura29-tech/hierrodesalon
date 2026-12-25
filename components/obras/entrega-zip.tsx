@@ -1,7 +1,7 @@
 "use client";
 
-// «Descargar todo (ZIP)» en la ficha de una obra: el presupuesto, la memoria y
-// el certificado, las actas y los partes con sus fotos, cada uno con el mismo
+// «Descargar todo (ZIP)» en la ficha de una obra: el presupuesto, la memoria, el
+// certificado y las instrucciones para el titular, las actas y los partes con sus fotos, cada uno con el mismo
 // PDF que da su herramienta. Se hace en el navegador. La memoria gasta un
 // documento del plan si la obra es nueva: entonces sale sin marcar y se avisa.
 
@@ -53,6 +53,8 @@ interface ObraZipProps {
 }
 
 const MEMORIA = "memoria";
+/** Los PDF que salen del expediente: la memoria completa, el certificado y las instrucciones para el titular. */
+const MEMORIA_FILES = 3;
 
 function Row({ title, detail, checked, disabled = false, onChange, children }: { title: string; detail: string; checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void; children?: React.ReactNode }) {
   return (
@@ -114,13 +116,13 @@ function ZipPanel({ ficha, items, paid, onClose }: { ficha: ObraFicha; items: De
   // Solo va marcada de entrada si no gasta nada
   const withMemoria = canMemoria && (choices[MEMORIA] ?? cost?.kind === "libre");
   const chosen = items.filter((item) => choices[item.key] ?? item.selected);
-  const count = chosen.length + (withMemoria ? 2 : 0);
+  const count = chosen.length + (withMemoria ? MEMORIA_FILES : 0);
   const choose = (key: string) => (checked: boolean) => {
     setDone(null);
     setChoices((current) => ({ ...current, [key]: checked }));
   };
 
-  /** La memoria completa y el certificado, igual que en Memorias. Es lo último: solo se gasta el documento si lo demás ha salido. */
+  /** La memoria completa, el certificado y las instrucciones para el titular, igual que en Memorias. Es lo último: solo se gasta el documento si lo demás ha salido. */
   const memoriaFiles = async (source: Dossier) => {
     const key = await sha256Hex(dossierIdentity(source)).catch(() => null);
     const included = hasOwnBranding(account, key);
@@ -143,6 +145,7 @@ function ZipPanel({ ficha, items, paid, onClose }: { ficha: ObraFicha; items: De
       files: [
         { name: "memoria-tecnica.pdf", bytes: await renderPdf(memoryFiles(set), load, meta) },
         { name: set.officialCertificate ? "certificado.pdf" : "certificado-borrador.pdf", bytes: await renderPdf([set.certificate], load, meta) },
+        { name: `${set.instructions().fileName}.pdf`, bytes: await renderPdf([set.instructions()], load, meta) },
       ],
     };
   };
@@ -241,7 +244,7 @@ function ZipPanel({ ficha, items, paid, onClose }: { ficha: ObraFicha; items: De
         <legend className="sr-only">Qué va en el ZIP</legend>
         <ul className="divide-y divide-border">
           {dossier ? (
-            <Row title="Memoria y certificado" detail={memoriaDetail} checked={withMemoria} disabled={!canMemoria} onChange={choose(MEMORIA)}>
+            <Row title="Memoria, certificado e instrucciones para el titular" detail={memoriaDetail} checked={withMemoria} disabled={!canMemoria} onChange={choose(MEMORIA)}>
               {cost?.kind === "invitado" ? (
                 <Link href="/cuenta?siguiente=documentos" className="font-semibold text-foreground underline underline-offset-4">
                   Entrar o crear cuenta

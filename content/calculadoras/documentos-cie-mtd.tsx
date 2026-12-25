@@ -17,6 +17,11 @@ export const documentFaqs: Faq[] = [
       "En Cantabria, Castilla-La Mancha, La Rioja, Navarra, el País Vasco y la Región de Murcia sale el modelo oficial del certificado, relleno casilla a casilla y listo para firmar. En las demás comunidades sale un borrador con todos los datos en el orden del certificado. No es el documento oficial: el certificado lo firma la empresa instaladora en el modelo o el trámite de su comunidad (en la Comunitat Valenciana, por ejemplo, lo genera el propio trámite telemático de la Generalitat). El borrador sirve para tener los datos y los cálculos preparados antes de entrar en el trámite, y explica cómo es en tu comunidad.",
   },
   {
+    question: "¿Tengo que dar instrucciones de uso al titular?",
+    answer:
+      "Sí, en cualquier instalación. El artículo 19 del REBT pide que la empresa instaladora las entregue como anexo al certificado, con el esquema unifilar y un croquis del trazado como mínimo. Aquí salen hechas con los datos del expediente: qué hay en el cuadro y qué alimenta cada automático, qué hacer si se va la luz y qué revisar, cada cuánto y quién. Si el expediente viene de un plano, el croquis va dibujado; si no, sale una hoja cuadriculada para hacerlo a mano.",
+  },
+  {
     question: "¿Puedo corregir el PDF después de descargarlo?",
     answer:
       "Sí. En los impresos oficiales, lo que va en cada casilla sale como un campo que se puede cambiar en cualquier lector de PDF (Adobe Acrobat Reader, el navegador o Vista Previa), y las cruces marcadas se pueden quitar (una casilla vacía no se puede marcar desde el lector: márcala en la herramienta). Lo más cómodo es corregir el dato en la herramienta y volver a descargarlo, porque así se rehacen también los cálculos. Las hojas propias (unifilar y cálculos) van sin campos.",
@@ -48,7 +53,7 @@ export function DocumentContent() {
       <h2>Qué hace</h2>
       <p>
         Rellenas los datos del titular, del emplazamiento y de la instalación, y la herramienta calcula las líneas, comprueba lo que exige el Reglamento electrotécnico para baja tensión
-        y prepara los documentos: la memoria técnica de diseño, el esquema unifilar, los cálculos justificativos y el certificado de instalación (sobre su modelo oficial en Cantabria, Castilla-La Mancha, La Rioja, Navarra, el País Vasco y la Región de Murcia; en las demás comunidades, un borrador).
+        y prepara los documentos: la memoria técnica de diseño, el esquema unifilar, los cálculos justificativos y el certificado de instalación (sobre su modelo oficial en Cantabria, Castilla-La Mancha, La Rioja, Navarra, el País Vasco y la Región de Murcia; en las demás comunidades, un borrador). También las instrucciones de uso y mantenimiento que hay que dar al titular.
       </p>
       <p>
         A la derecha ves cada documento tal como saldrá en el PDF, y cambia mientras escribes. Las comprobaciones que no se cumplen aparecen arriba: al pulsar una, se abre el apartado
@@ -71,6 +76,10 @@ export function DocumentContent() {
         </li>
         <li>
           <strong>Certificado de instalación.</strong> En Cantabria, Castilla-La Mancha, La Rioja, Navarra, el País Vasco y la Región de Murcia, sobre el modelo oficial. En las demás, un borrador con los datos en el orden del certificado, para copiarlos al trámite de tu comunidad.
+        </li>
+        <li>
+          <strong>Instrucciones de uso y mantenimiento.</strong> El anexo para el titular que pide el artículo 19 del REBT, en lenguaje claro: su cuadro circuito a circuito, qué hacer si se
+          va la luz, el mantenimiento, el unifilar y el croquis del trazado.
         </li>
       </ul>
 

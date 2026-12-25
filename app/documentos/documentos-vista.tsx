@@ -1,7 +1,7 @@
 "use client";
 
-// Vista previa de los documentos del expediente (memoria, unifilar, cálculos
-// y borrador del certificado) y descarga en PDF. La vista previa y el PDF
+// Vista previa de los documentos del expediente (memoria, unifilar, cálculos,
+// certificado e instrucciones para el titular) y descarga en PDF. La vista previa y el PDF
 // salen del mismo modelo de página, así que coinciden.
 
 import Link from "next/link";
@@ -32,7 +32,7 @@ import { AgendaAfterDownload } from "./agenda-obra";
 import { SaveError, saveFile } from "./descargar";
 import { PagePreview } from "./vista-pagina";
 
-type TabId = "mtd" | "unifilar" | "croquis" | "calculos" | "certificado";
+type TabId = "mtd" | "unifilar" | "croquis" | "calculos" | "certificado" | "instrucciones";
 
 /** Nombre de archivo sin acentos ni espacios a partir del titular. */
 function slug(text: string): string {
@@ -93,15 +93,19 @@ interface DocumentsViewProps {
 }
 
 /** Las pestañas, en el orden en que se entregan los papeles. El croquis, solo si el expediente sale de un plano. */
-const tabsOf = (set: DocumentSet): Array<{ id: TabId; label: string; file: DocFile }> => [
-  { id: "mtd", label: "Memoria", file: set.mtd },
-  { id: "unifilar", label: "Unifilar", file: set.unifilar },
-  ...(set.sketch ? [{ id: "croquis" as const, label: "Croquis", file: set.sketch }] : []),
-  { id: "calculos", label: "Cálculos", file: set.calculations },
-  { id: "certificado", label: "Certificado", file: set.certificate },
-];
+const tabsOf = (set: DocumentSet): Array<{ id: TabId; label: string; file: () => DocFile }> => {
+  const { sketch } = set;
+  return [
+    { id: "mtd", label: "Memoria", file: () => set.mtd },
+    { id: "unifilar", label: "Unifilar", file: () => set.unifilar },
+    ...(sketch ? [{ id: "croquis" as const, label: "Croquis", file: () => sketch }] : []),
+    { id: "calculos", label: "Cálculos", file: () => set.calculations },
+    { id: "certificado", label: "Certificado", file: () => set.certificate },
+    { id: "instrucciones", label: "Instrucciones", file: set.instructions },
+  ];
+};
 
-const filesOf = (set: DocumentSet, what: Request["what"]): DocFile[] => (what === "complete" ? memoryFiles(set) : tabsOf(set).filter((tab) => tab.id === what).map((tab) => tab.file));
+const filesOf = (set: DocumentSet, what: Request["what"]): DocFile[] => (what === "complete" ? memoryFiles(set) : tabsOf(set).filter((tab) => tab.id === what).map((tab) => tab.file()));
 
 export function DocumentsView({ set, dossier, assetBase, logo = null, ownBranding = false, signedIn = false, onAgendaLinked, className }: DocumentsViewProps) {
   const [tab, setTab] = useState<TabId>("mtd");
@@ -113,6 +117,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
 
   const tabs = tabsOf(set);
   const active = tabs.find((candidate) => candidate.id === tab) ?? tabs[0];
+  const activeFile = active.file();
   const holder = slug(dossier.holder.name) || "expediente";
 
   // El impreso oficial de esta comunidad se guarda en el dispositivo para poder
@@ -277,7 +282,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
       )}
     >
       <div className="flex items-start gap-2 border-b border-border px-3 py-2 sm:px-4">
-        {/* Con el croquis son cinco: si no caben en una fila, van en dos, que se vean todas */}
+        {/* Son cinco o seis: si no caben en una fila, van en dos, que se vean todas */}
         <div role="tablist" aria-label="Documento" className="-mx-1 flex min-w-0 flex-1 flex-wrap gap-1 px-1">
           {tabs.map((candidate) => (
             <button
@@ -290,7 +295,6 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
               onClick={() => setTab(candidate.id)}
               className={cn(
                 "min-h-11 shrink-0 rounded-thumb border-2 px-2 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors duration-150 sm:text-sm",
-                tabs.length < 5 && "sm:px-3",
                 candidate.id === active.id ? "border-primary bg-primary-soft font-bold text-foreground" : "border-transparent text-foreground hover:bg-muted",
               )}
             >
@@ -347,6 +351,18 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             {dossier.region === "aragon" ? " En Aragón el certificado es el modelo C0004 y se presenta con la comunicación de puesta en servicio." : ""}
           </Notice>
         ) : null}
+        {active.id === "instrucciones" ? (
+          <>
+            <Notice tone="info" className="mb-3">
+              Son para el titular y van con el certificado: el REBT las pide en cualquier instalación (art. 19). Llevan qué hay en su cuadro, qué hacer si se va la luz, el mantenimiento, el unifilar y el croquis. No están en la memoria completa: descárgalas aparte.
+            </Notice>
+            {set.instructionNotes.map((note) => (
+              <Notice key={note.code} tone="warn" className="mb-3">
+                {note.message}
+              </Notice>
+            ))}
+          </>
+        ) : null}
         {active.id === "mtd"
           ? set.notes.map((note) => (
               <Notice key={note.code} tone={note.code === "project-needed" || note.code.startsWith("overflow") ? "warn" : "info"} className="mb-3">
@@ -356,13 +372,13 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
           : null}
         {/* En el móvil las páginas se pasan de lado, con el dedo; en pantallas anchas van una debajo de otra */}
         <ol tabIndex={0} aria-label="Páginas del documento" className={cn(expanded ? "mx-auto max-w-4xl space-y-3" : "-mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-1 sm:-mx-4 sm:px-4 lg:mx-0 lg:block lg:space-y-3 lg:overflow-visible lg:px-0 lg:pb-0")}>
-          {active.file.pages.map((page, index) => (
-            <li key={index} className={cn(!expanded && active.file.pages.length > 1 && "w-[88%] shrink-0 snap-center lg:w-auto", !expanded && active.file.pages.length === 1 && "w-full shrink-0")}>
+          {activeFile.pages.map((page, index) => (
+            <li key={index} className={cn(!expanded && activeFile.pages.length > 1 && "w-[88%] shrink-0 snap-center lg:w-auto", !expanded && activeFile.pages.length === 1 && "w-full shrink-0")}>
               <div className="overflow-hidden rounded-[3px] border border-border shadow-card">
                 <PagePreview page={page} assetBase={assetBase} unbranded={ownBranding} />
               </div>
               <p className="mt-1 text-center text-xs text-muted-foreground">
-                {active.file.title} · página {index + 1} de {active.file.pages.length}
+                {activeFile.title} · página {index + 1} de {activeFile.pages.length}
               </p>
             </li>
           ))}
@@ -469,7 +485,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
             size="compact"
             loading={busy === "one"}
             disabled={busy !== null}
-            onClick={() => start({ what: active.id, fileName: `${active.file.fileName}-${holder}.pdf`, which: "one" })}
+            onClick={() => start({ what: active.id, fileName: `${activeFile.fileName}-${holder}.pdf`, which: "one" })}
             className="flex-1"
           >
             <Download aria-hidden />

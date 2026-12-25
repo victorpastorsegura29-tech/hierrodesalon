@@ -92,7 +92,8 @@ interface Layout {
 }
 
 /** Todo lo que queda dentro del marco, por encima del cajetín. */
-const insideFrame = (width: number, height: number): Box => ({ x: MARGIN, y: MARGIN, w: width - 2 * MARGIN, h: height - 2 * MARGIN - titleBlockHeight(width) });
+/** Lo que queda dentro del marco de una hoja, quitado el cajetín. */
+export const insideFrame = (width: number, height: number): Box => ({ x: MARGIN, y: MARGIN, w: width - 2 * MARGIN, h: height - 2 * MARGIN - titleBlockHeight(width) });
 
 function layoutOf(paper: Paper, landscape: boolean): Layout {
   const size = PAPERS[paper];

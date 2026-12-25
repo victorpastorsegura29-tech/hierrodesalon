@@ -25,6 +25,7 @@ import { buildMtdMadrid } from "./modelos/madrid/mtd";
 import { buildMtdMurcia } from "./modelos/murcia/mtd";
 import { buildMtdNavarra } from "./modelos/navarra/mtd";
 import { buildMtdValencia } from "./modelos/valencia/mtd";
+import { buildUserInstructions } from "./modelos/instrucciones";
 import { keepsExampleSketch } from "./huella";
 import { buildSketchSheets, sketchDifferences } from "./modelos/croquis";
 import type { DocFile } from "./pagina";
@@ -156,7 +157,18 @@ export interface DocumentSet {
   notes: DocumentNote[];
   /** Avisos del certificado (lo que queda en blanco, lo que no cabe...). */
   certificateNotes: DocumentNote[];
+  /**
+   * Instrucciones de uso y mantenimiento para el titular, con su unifilar y su
+   * croquis. Se preparan al pedirlas y una sola vez: repiten esas hojas y no
+   * hace falta rehacerlas con cada letra que se escribe en el expediente.
+   */
+  instructions: () => DocFile;
+  /** Avisos de las instrucciones (lo que falta para entregarlas). */
+  instructionNotes: DocumentNote[];
 }
+
+/** Avisos sobre el croquis que valen también para las instrucciones del titular. */
+const INSTRUCTION_NOTES = new Set(["sketch-example", "sketch-missing", "sketch-extra"]);
 
 /**
  * Calcula la instalación y prepara todos los documentos del expediente. Con
@@ -600,6 +612,19 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     notes.push({ code: "sketch-extra", message: `El croquis del trazado lleva ${extra.join(", ")}, que no ${extra.length === 1 ? "está" : "están"} en los circuitos de la memoria: comprueba que el plano y la memoria son de la misma instalación.` });
   }
 
+  // Las instrucciones para el titular llevan el mismo croquis: lo que le pase, se dice también ahí
+  const instructionNotes = notes.filter((note) => INSTRUCTION_NOTES.has(note.code));
+  if (!drawn) {
+    instructionNotes.push({
+      code: "instructions-no-sketch",
+      message: "Falta el croquis del trazado, que el REBT pide como mínimo en estas instrucciones (art. 19). La última hoja va cuadriculada para hacerlo a mano; si dibujas la instalación en Planos y la traes a Memorias, sale hecho.",
+    });
+  }
+  if (!dossier.installer.phone.trim()) {
+    instructionNotes.push({ code: "instructions-no-phone", message: "Falta el teléfono de tu empresa: es a quien se le dice al titular que llame. Ponlo en «Empresa instaladora»." });
+  }
+  let instructions: DocFile | null = null;
+
   if (documentation.document === "project") {
     notes.push({ code: "project-needed", message: "Esta instalación precisa proyecto: la memoria técnica de diseño no basta para legalizarla." });
   }
@@ -617,6 +642,8 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     officialCertificate,
     notes,
     certificateNotes,
+    instructions: () => (instructions ??= buildUserInstructions(dossier, result, documentation, options)),
+    instructionNotes,
   };
 }
 
