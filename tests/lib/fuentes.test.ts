@@ -17,6 +17,10 @@ describe("enlaces al BOE de cada etiqueta de norma", () => {
     ]);
     expect(normSources("RD 244/2019 · RD 1699/2011 · ITC-BT-40").map((source) => source.label)).toEqual(["REBT, ITC-BT-40", "RD 244/2019", "RD 1699/2011"]);
     expect(normSources("Símbolos de planta · REBT · ICT").map((source) => source.label)).toEqual(["REBT", "ICT, RD 346/2011"]);
+    expect(normSources("ICT · RD 346/2011 · Orden ITC/1644/2011")).toEqual([
+      { label: "ICT, RD 346/2011", href: "https://www.boe.es/buscar/act.php?id=BOE-A-2011-5834" },
+      { label: "Orden ITC/1644/2011", href: "https://www.boe.es/buscar/act.php?id=BOE-A-2011-10457" },
+    ]);
   });
 
   it("las etiquetas sin norma no enlazan a nada", () => {

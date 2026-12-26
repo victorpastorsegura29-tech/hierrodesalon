@@ -22,7 +22,11 @@
 // puesta a tierra (ITC-BT-18, GUÍA-BT-18 y GUÍA-BT-26), condensadores (ITC-BT-43 y 48) y precio de la reactiva en
 // 2026 (CNMC), y canalizaciones y fibra de la ICT (RD 346/2011, Anexos II y III).
 // Y el ancho del volumen 2 de los baños (ITC-BT-27), para colocar la bañera y la ducha del modelo 3D.
-export const NORMATIVE_VERSION = "0.7.0-revision-parcial";
+// 0.7.1: leído el 26/12/2026 en boe.es, para la red de telecomunicaciones de un edificio entera: captación,
+// cabecera y red de RTV (RD 346/2011, Anexo I) y previsión de las redes de los operadores (Anexo II) en ict-rtv.ts;
+// equipamiento de los recintos (Anexo III) y papeles de la obra (Orden ITC/1644/2011, RD 244/2010 y
+// Orden ITC/1142/2010) en ict-ejecucion.ts.
+export const NORMATIVE_VERSION = "0.7.1-revision-parcial";
 
 /**
  * Fecha (AAAA-MM-DD) de la última revisión de los valores contra el texto

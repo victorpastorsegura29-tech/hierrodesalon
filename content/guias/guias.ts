@@ -237,6 +237,17 @@ export const guides: GuideEntry[] = [
     updated: "2026-12-22",
   },
   {
+    slug: "como-se-hace-una-ict-paso-a-paso",
+    title: "Cómo se hace una ICT paso a paso: papeles, montaje y medidas",
+    metaTitle: "Cómo se hace una ICT: papeles y montaje",
+    description:
+      "Quién firma cada papel de una ICT, en qué orden se monta, de la arqueta de entrada a las antenas, y qué se mide al acabar, según el reglamento y su orden.",
+    category: "telecomunicaciones",
+    norm: "ICT · RD 346/2011 · Orden ITC/1644/2011",
+    tool: { href: "/planos", label: "Sacar la red de mi edificio desde el plano" },
+    updated: "2026-12-26",
+  },
+  {
     slug: "nivel-de-senal-tdt-en-la-toma",
     title: "Nivel de señal de TDT en la toma: mínimo y máximo",
     metaTitle: "Nivel de señal TDT en la toma: mínimo y máximo",
