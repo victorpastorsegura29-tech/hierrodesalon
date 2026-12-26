@@ -7,7 +7,7 @@
 // lo que se descarga en CSV. El total del edificio siempre está a la vista.
 // Aquí no se calcula ningún metro: todo sale de la medición (/lib/planos).
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Download, ScanSearch } from "lucide-react";
 import { DataTable } from "@/components/calculadora/data-table";
 import { Notice } from "@/components/calculadora/notice";
@@ -36,12 +36,16 @@ import { exportableUnits } from "@/lib/planos/extracto";
 import { floorNameOf } from "@/lib/planos/plantas";
 import { TELECOM_SERVICE_NAMES } from "@/lib/planos/simbolos-edificio";
 import { TELECOM_CABLE_NAMES, telecomSelectionTotals, type TelecomCable } from "@/lib/planos/teleco";
+import { networkMaterial, type NetworkMaterial } from "@/lib/planos/teleco-material";
+import { DEFAULT_RTV_SETTINGS, calculateRtvLevels, settingsForAnotherBuilding, type RtvSettings } from "@/lib/planos/teleco-niveles";
+import { telecomProcedure } from "@/lib/planos/teleco-procedimiento";
 import { UNIT_TYPE_NAMES, type UnitType } from "@/lib/planos/unidades";
 import { cn } from "@/lib/utils";
 import { Tile } from "./casilla";
 import { circuitColor, UNIT_TYPE_COLORS } from "./colores";
 import { csvNumber, downloadText, toCsvText } from "./descargar";
 import { BuildingModel, unitFloorNames, unitTypeLabel } from "./edificio-modelo";
+import { TelecomCommonCard, TelecomLevelsCard, TelecomNetworkCard, TelecomNetworkMaterial, TelecomProcedureCard, networkMaterialRows } from "./teleco-red-vista";
 import type { BuildingModelKind, ModelSelection } from "./visor-tipos";
 
 interface BuildingViewProps {
@@ -239,7 +243,7 @@ function electricCsv(building: BuildingAnalysis, floors: BuildingFloor[]): strin
   return toCsvText(rows);
 }
 
-function telecomCsv(building: BuildingAnalysis, floors: BuildingFloor[]): string {
+function telecomCsv(building: BuildingAnalysis, floors: BuildingFloor[], network: NetworkMaterial | null): string {
   const number = csvNumber;
   const keys = new Set(floors.map((floor) => floor.key));
   const floorName = new Map(building.floors.map((floor) => [floor.key, floor.name]));
@@ -269,6 +273,7 @@ function telecomCsv(building: BuildingAnalysis, floors: BuildingFloor[]): string
   rows.push(["Tubo de la red interior de usuario", number(totals.interiorConduitOrderM)]);
   if (totals.secondaryConduitOrderM > 0) rows.push(["Tubo de la canalización secundaria", number(totals.secondaryConduitOrderM)]);
   if (building.telecom.riser) rows.push([], ["Canalización principal (todo el edificio, sin margen)", number(building.telecom.riser.lengthM)]);
+  if (network) rows.push([], ...networkMaterialRows(network));
   return toCsvText(rows);
 }
 
@@ -752,35 +757,6 @@ function TelecomUnitsCard({ building, floorKeys }: { building: BuildingAnalysis;
   );
 }
 
-/** Recintos, canalización principal y secundaria. */
-function TelecomBuildingCard({ building }: { building: BuildingAnalysis }) {
-  const telecom = building.telecom;
-  if (!telecom.building) return null;
-  const floorName = new Map(building.floors.map((floor) => [floor.key, floor.name]));
-  return (
-    <Card className="p-4 sm:p-6">
-      <h2 className="panel-title mb-4">Parte común de la ICT</h2>
-      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 text-sm sm:max-w-xl">
-        {telecom.enclosures.map((enclosure) => (
-          <SheetRow key={`${enclosure.kind}-${enclosure.floorKey}`} label={`Recinto ${enclosure.kind.toUpperCase()}`}>
-            {floorName.get(enclosure.floorKey)}
-          </SheetRow>
-        ))}
-        {telecom.enclosures.length === 0 ? <SheetRow label="Recintos (RITI, RITS o RITU)">No se han encontrado en el plano</SheetRow> : null}
-        {telecom.riser ? <SheetRow label="Canalización principal">{formatNumber(telecom.riser.lengthM, 1)} m de vertical</SheetRow> : null}
-        <SheetRow label="Registros secundarios">
-          {telecom.secondaryRegisters.length} ({telecom.secondaryRegisters.filter((register) => register.source === "drawn").length} dibujados)
-        </SheetRow>
-        <SheetRow label="Canalización secundaria (con margen)">{formatNumber(telecom.totals.secondaryConduitOrderM, 1)} m de tubo</SheetRow>
-      </dl>
-      <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-        Son de todo el edificio. El número de tubos de la canalización principal depende del número de PAU y no se ha incluido; los tubos de la secundaria y de la red interior
-        están pendientes de comprobar en el BOE.
-      </p>
-    </Card>
-  );
-}
-
 /** Ajustes de una planta: nivel, repeticiones y alturas. */
 function FloorRow({
   floor,
@@ -922,6 +898,12 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
   const [selection, setSelection] = useState<ModelSelection | null>(null);
   // Plantas que se veían antes de tocar el rótulo de una planta para verla sola.
   const [isolatedFrom, setIsolatedFrom] = useState<{ chosen: string[] | null } | null>(null);
+  // Ajustes de catálogo de la red de RTV (nivel de cabecera, pérdidas y derivador de cada planta), con el plano para el
+  // que se pusieron: esta vista sigue montada al abrir otro edificio, y lo elegido a mano para uno no vale para el siguiente.
+  const planKey = [...building.files.map((file) => file.name), ...building.floors.map((floor) => floor.key)].join("\n");
+  const [rtvState, setRtvState] = useState<{ planKey: string; settings: RtvSettings }>({ planKey, settings: DEFAULT_RTV_SETTINGS });
+  const rtvSettings = useMemo(() => (rtvState.planKey === planKey ? rtvState.settings : settingsForAnotherBuilding(rtvState.settings)), [rtvState, planKey]);
+  const setRtvSettings = (settings: RtvSettings) => setRtvState({ planKey, settings });
 
   const allKeys = building.floors.map((floor) => floor.key);
   const kept = chosen ? allKeys.filter((key) => chosen.includes(key)) : [];
@@ -934,6 +916,13 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
   const whole = selectionSummary(building, allKeys);
   const margin = building.options.plan.marginPercent;
   const telecomTotals = telecomSelectionTotals(building.telecom, keys, margin);
+  // Niveles, material y paso a paso de la red entera: se rehacen al cambiar un ajuste, sin leer el plano otra vez.
+  const rtvLevels = useMemo(() => calculateRtvLevels(building.telecom, rtvSettings), [building.telecom, rtvSettings]);
+  const networkList = useMemo(() => networkMaterial(building.telecom, rtvLevels, margin), [building.telecom, rtvLevels, margin]);
+  const procedure = useMemo(() => {
+    const names = new Map(building.floors.map((floor) => [floor.key, floor.name]));
+    return telecomProcedure(building.telecom, rtvLevels, networkList, (key) => names.get(key) ?? "");
+  }, [building, rtvLevels, networkList]);
   const activeUnit = selectedUnit && building.units.some((unit) => unit.key === selectedUnit) ? selectedUnit : null;
 
   const toggleFloor = (key: string) => {
@@ -1111,6 +1100,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
           if (next) setSelectedUnit(null);
           setSelection(next);
         }}
+        rtvLevels={rtvLevels}
         onIsolateFloor={isolateFloor}
         onLeaveIsolated={leaveIsolated}
       />
@@ -1201,8 +1191,10 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
         </>
       ) : (
         <>
+          <TelecomNetworkCard building={building} levels={rtvLevels} material={networkList} selectedUnit={activeUnit} onShowUnit={showUnit} />
+          <TelecomLevelsCard building={building} levels={rtvLevels} settings={rtvSettings} onSettings={setRtvSettings} onShowUnit={showUnit} />
           <TelecomUnitsCard building={building} floorKeys={keys} />
-          <TelecomBuildingCard building={building} />
+          <TelecomCommonCard building={building} />
           <Card className="overflow-hidden p-4 sm:p-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
@@ -1212,7 +1204,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
               <Button
                 variant="outline"
                 size="compact"
-                onClick={() => downloadText(isAll ? "edificio-telecomunicaciones.csv" : "plantas-telecomunicaciones.csv", telecomCsv(building, floors), "text/csv;charset=utf-8")}
+                onClick={() => downloadText(isAll ? "edificio-telecomunicaciones.csv" : "plantas-telecomunicaciones.csv", telecomCsv(building, floors, networkList), "text/csv;charset=utf-8")}
               >
                 <Download aria-hidden />
                 Descargar en Excel (CSV)
@@ -1244,7 +1236,9 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
               Con el {formatNumber(margin, 0)} % de margen y las plantas tipo contadas tantas veces como se repiten. La canalización secundaria es la de las unidades cuyo PAU está
               en estas plantas.
             </p>
+            {networkList ? <TelecomNetworkMaterial material={networkList} marginPercent={margin} /> : null}
           </Card>
+          {procedure ? <TelecomProcedureCard steps={procedure} /> : null}
         </>
       )}
 

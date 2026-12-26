@@ -10,10 +10,13 @@
 //   registros de toma mínimos.
 // · En el edificio: los recintos (RITI, RITS o RITU), la canalización
 //   principal por la vertical, un registro secundario por planta y la
-//   canalización secundaria hasta el PAU de cada unidad.
+//   canalización secundaria hasta el PAU de cada unidad. Sobre eso se monta
+//   la red entera (`teleco-red.ts`): antenas, cabecera, derivadores, PAU con
+//   su distribuidor, redes de los operadores, arqueta y tubos de cada tramo.
 //
 // Los tubos y registros de las canalizaciones son los del RD 346/2011,
-// Anexo III, comprobados en el BOE (ver `lib/normativa/ict.ts`).
+// Anexo III, comprobados en el BOE (ver `lib/normativa/ict.ts` y
+// `lib/normativa/ict-canalizaciones.ts`).
 
 import type { CalcWarning } from "@/lib/calc/tipos";
 import { calculateOutlets, type OutletsResult } from "@/lib/calc/tomas-vivienda";
@@ -26,6 +29,7 @@ import type { Point2 } from "./dxf";
 import type { BuildingFloor, BuildingOptions, BuildingUnit } from "./edificio";
 import { roomAt, type FloorMap, type Room } from "./estancias";
 import { classifyTelecomSymbol, TELECOM_SERVICE_NAMES, type TelecomService } from "./simbolos-edificio";
+import { buildNetwork, type TelecomNetwork } from "./teleco-red";
 import { buildRouteGraph, routeStar, routeTree } from "./trazado";
 import type { UnitType } from "./unidades";
 
@@ -113,8 +117,10 @@ export interface TelecomModel {
   enclosures: Array<{ kind: "riti" | "rits" | "ritu"; floorKey: string; position: Point2 }>;
   /** Canalización principal: posición en cada planta y cotas de abajo arriba. */
   riser: { floors: Array<{ floorKey: string; position: Point2 }>; bottomZ: number; topZ: number; lengthM: number } | null;
-  /** Registro secundario de cada planta con unidades. */
+  /** Registro secundario de cada planta con unidades (las plantas tipo, una sola vez: ver `network.registers`). */
   secondaryRegisters: Array<{ floorKey: string; position: Point2; source: "drawn" | "riser" }>;
+  /** La red entera del edificio, de las antenas a las tomas y de la arqueta a cada PAU. `null` si no es un edificio o no hay vertical. */
+  network: TelecomNetwork | null;
   totals: {
     outlets: number;
     paus: number;
@@ -417,6 +423,7 @@ export function calculateTelecom(input: TelecomInput): TelecomModel {
   const enclosures: TelecomModel["enclosures"] = [];
   const secondaryRegisters: TelecomModel["secondaryRegisters"] = [];
   let riser: TelecomModel["riser"] = null;
+  let network: TelecomNetwork | null = null;
   if (building) {
     for (const floor of floors) {
       for (const symbol of floor.symbols) {
@@ -506,12 +513,17 @@ export function calculateTelecom(input: TelecomInput): TelecomModel {
       const lengthM = tree.lengthM + Math.abs(level - heights.pau);
       model.secondary = { floorKey: floor.key, lengthM, horizontalM: tree.lengthM, outsideM: tree.outsideM, segments: tree.segments };
     }
-    if (hasSymbols) {
-      warnings.push({
-        code: "principal-conduits-pending",
-        message:
-          "El número de tubos de la canalización principal depende del número de PAU (anexo de canalizaciones del RD 346/2011) y no se ha incluido: se da su longitud. Los tubos de la canalización secundaria y de la red interior salen de fuentes secundarias (pendientes de comprobar en el BOE).",
+    if (riser) {
+      network = buildNetwork({
+        floors,
+        units: unitModels,
+        enclosures,
+        riser,
+        secondaryRegisters,
+        levelOf,
+        commonZone: (floor) => zoneOf(floor, commonRooms(floor)),
       });
+      warnings.push(...network.warnings);
     }
   }
 
@@ -544,6 +556,7 @@ export function calculateTelecom(input: TelecomInput): TelecomModel {
     enclosures,
     riser,
     secondaryRegisters,
+    network,
     totals: {
       outlets: outletsTotal,
       paus: pausTotal,

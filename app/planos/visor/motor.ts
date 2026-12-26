@@ -13,6 +13,7 @@ import type { BuildingAnalysis, BuildingFloor } from "@/lib/planos/edificio";
 import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
 import { cellIndexAt, roomIdAt } from "@/lib/planos/escena";
 import { TELECOM_CABLE_NAMES } from "@/lib/planos/teleco";
+import { networkLabels } from "@/lib/planos/teleco-dibujo";
 import { UNIT_TYPE_COLORS } from "../colores";
 import { isMouseWheelNotch, watchWheelGestures, wheelPixels, wheelZoomFactor } from "../gesto-rueda";
 import type { ModelSelection, ViewMode } from "../visor-tipos";
@@ -109,6 +110,10 @@ const LIGHTING = {
 const RESHAPE_MS = 800;
 /** Lo que sube la cubierta por encima de la última planta, con su peto (para encuadrar el edificio cerrado). */
 const ROOF_TOP_M = 0.9;
+/** Lo que se deja por encima de la punta del mástil al encuadrar el modelo de telecomunicaciones: ahí van su símbolo y su rótulo. */
+const MAST_TOP_M = 2.2;
+/** Lo que sube un rótulo que va por encima de su punto (el del mástil, el de la arqueta), en píxeles: libra el símbolo que hay en ese punto. */
+const LABEL_ABOVE_PX = 38;
 /** Lo que tardan en cambiar el día y la noche, el encendido de una lámpara y la luz al entrar en la casa. */
 const NIGHT_MS = 700;
 const LAMP_MS = 220;
@@ -241,6 +246,8 @@ const CHANNEL_NAMES: Record<string, [string, string]> = {
   "link:general": ["Línea general de alimentación", "De la caja general a los contadores"],
   "tel:secondary": ["Canalización secundaria", "Del registro secundario al PAU"],
   "tel:principal": ["Canalización principal", "Une los recintos de telecomunicaciones"],
+  "tel:rtv": ["Red de radio y televisión", "De las antenas a la cabecera y bajantes hasta los derivadores"],
+  "tel:entry": ["Canalización externa y de enlace", "De la arqueta de entrada a los registros principales"],
 };
 
 const easeInOut = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -475,20 +482,22 @@ class Content {
         actionLabel: `Ver solo ${floor.name}`,
       });
     });
-    for (const enclosure of building.telecom.enclosures) {
-      const floorIndex = building.floors.findIndex((floor) => floor.key === enclosure.floorKey);
+    // Piezas comunes de telecomunicaciones: los recintos con lo que llevan, el mástil y la arqueta.
+    for (const label of networkLabels(building.telecom, building.floors)) {
+      const floorIndex = building.floors.findIndex((floor) => floor.key === label.floorKey);
       if (floorIndex < 0) continue;
       const floor = building.floors[floorIndex];
       this.labels.push({
-        id: `enclosure:${enclosure.kind}:${enclosure.floorKey}`,
+        id: label.id,
         kind: "enclosure",
-        title: enclosure.kind.toUpperCase(),
-        subtitle: "Recinto de telecomunicaciones",
-        x: enclosure.position.x + floor.offset.x - this.frame.originX,
-        y: floor.elevationM - this.frame.baseM + 2.2,
-        z: -(enclosure.position.y + floor.offset.y - this.frame.originY),
+        title: label.title,
+        subtitle: label.subtitle,
+        x: label.position.x + floor.offset.x - this.frame.originX,
+        y: floor.elevationM - this.frame.baseM + label.heightM,
+        z: -(label.position.y + floor.offset.y - this.frame.originY),
         floorIndex,
-        priority: 70,
+        priority: label.priority,
+        raise: label.above ? LABEL_ABOVE_PX : undefined,
       });
     }
   }
@@ -815,6 +824,8 @@ export class Engine {
       this.refreshLayerFilter();
       this.requestVisible();
     }
+    // El mástil de las antenas solo asoma por encima del edificio en el modelo de telecomunicaciones: al cambiar de modelo, si nadie ha movido la cámara, se encuadra otra vez.
+    if (previous && previous.model !== props.model && previous.building === props.building && !this.moved && !this.homePending && this.dom && this.viewMode === "orbit") this.goHome(RESHAPE_MS);
     this.refreshChannels();
     this.updateFlow();
     if (!previous || previous.hiddenSymbols !== props.hiddenSymbols) this.refreshSymbols();
@@ -1047,7 +1058,9 @@ export class Engine {
     }
     if (key === "link:individual" || key === "link:shaft") return "di";
     if (key === "link:general") return "lga";
-    if (key === "tel:secondary" || key === "tel:principal") return "canalizaciones";
+    if (key === "tel:secondary" || key === "tel:principal" || key === "tel:entry") return "canalizaciones";
+    // Las bajantes y los cables de las antenas son coaxiales: se apagan con el coaxial de las redes interiores.
+    if (key === "tel:rtv") return "coax";
     if (key.startsWith("tel:")) return key.slice(4);
     return null;
   }
@@ -1620,9 +1633,15 @@ export class Engine {
       piece.translate(new THREE.Vector3(0, this.liftGoal[index], 0));
       box.union(piece);
     }
+    const top = content.slots.length - 1;
+    const mast = content.building.telecom.network?.capture;
     if (this.facadeWanted() && this.roofed()) {
-      const { bounds, floor } = content.slots[content.slots.length - 1];
+      const { bounds, floor } = content.slots[top];
       box.max.y = bounds.min.y + floor.repeat * floor.heightM + ROOF_TOP_M;
+    } else if (mast && this.props?.model === "telecom" && this.viewState.cut === null && this.visibleFloors.has(top) && top >= lowest) {
+      // En el modelo de telecomunicaciones, el mástil asoma por encima de la última planta (con el edificio cerrado no se ve).
+      const { bounds, floor } = content.slots[top];
+      box.max.y = Math.max(box.max.y, bounds.min.y + this.liftGoal[top] + floor.repeat * floor.heightM + mast.mastM + MAST_TOP_M);
     }
     if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(8, 3, 8));
     return box;
