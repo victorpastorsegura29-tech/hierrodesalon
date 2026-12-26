@@ -13,6 +13,17 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
+    date: "2026-12-26",
+    title: "La teleco del edificio, de la antena al RITI",
+    href: "/planos",
+    items: [
+      "Con el plano de un edificio, Planos monta la red entera: antenas, cabecera, derivadores, PAU, distribuidores, arqueta y registros principales, con su recuento y en 3D.",
+      "Calcula el nivel de la TDT en cada toma, propone el derivador de cada planta y dibuja el esquema de principio, que se puede descargar.",
+      "Da la lista de material y el montaje paso a paso, y un índice te lleva a cada parte.",
+      "Guía nueva: cómo se hace una ICT paso a paso.",
+    ],
+  },
+  {
     date: "2026-12-25",
     title: "Instrucciones de uso para tu cliente",
     href: "/documentos",
