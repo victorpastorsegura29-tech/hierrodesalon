@@ -45,7 +45,19 @@ import { Tile } from "./casilla";
 import { circuitColor, UNIT_TYPE_COLORS } from "./colores";
 import { csvNumber, downloadText, toCsvText } from "./descargar";
 import { BuildingModel, unitFloorNames, unitTypeLabel } from "./edificio-modelo";
-import { TelecomCommonCard, TelecomLevelsCard, TelecomNetworkCard, TelecomNetworkMaterial, TelecomProcedureCard, networkMaterialRows } from "./teleco-red-vista";
+import {
+  TELECOM_SECTION_CLASS,
+  TELECOM_SECTION_IDS,
+  TelecomCommonCard,
+  TelecomIndex,
+  TelecomLevelsCard,
+  TelecomNetworkCard,
+  TelecomNetworkMaterial,
+  TelecomProcedureCard,
+  networkMaterialRows,
+  telecomSections,
+  telecomUnitsOnFloors,
+} from "./teleco-red-vista";
 import type { BuildingModelKind, ModelSelection } from "./visor-tipos";
 
 interface BuildingViewProps {
@@ -665,17 +677,11 @@ function LinksCard({ building }: { building: BuildingAnalysis }) {
 
 /** Red interior de cada unidad y lo que le falta para los mínimos. */
 function TelecomUnitsCard({ building, floorKeys }: { building: BuildingAnalysis; floorKeys: ReadonlyArray<string> }) {
-  const chosen = new Set(floorKeys);
   const place = new Map(sortUnits(building.units, building).map((unit, index) => [unit.key, index]));
-  const units = building.telecom.units
-    .filter((unit) => {
-      const owner = building.units.find((item) => item.key === unit.unitKey);
-      return owner?.parts.some((part) => chosen.has(part.floorKey));
-    })
-    .sort((a, b) => (place.get(a.unitKey) ?? Infinity) - (place.get(b.unitKey) ?? Infinity));
+  const units = telecomUnitsOnFloors(building, floorKeys).sort((a, b) => (place.get(a.unitKey) ?? Infinity) - (place.get(b.unitKey) ?? Infinity));
   if (units.length === 0) return null;
   return (
-    <Card className="overflow-hidden p-4 sm:p-6">
+    <Card id={TELECOM_SECTION_IDS.units} className={cn("overflow-hidden p-4 sm:p-6", TELECOM_SECTION_CLASS)}>
       <h2 className="panel-title mb-1">Redes interiores de usuario</h2>
       <p className="mb-4 text-sm leading-relaxed text-muted-foreground">
         En estrella desde el PAU: un cable por toma y por servicio. Metros sin el margen, de una sola vivienda o local.
@@ -687,7 +693,7 @@ function TelecomUnitsCard({ building, floorKeys }: { building: BuildingAnalysis;
           {
             header: "Tomas",
             numeric: true,
-            title: "Registros de toma dibujados",
+            title: "Registros de toma dibujados y, debajo, el mínimo del reglamento",
           },
           {
             header: "Pares",
@@ -742,7 +748,14 @@ function TelecomUnitsCard({ building, floorKeys }: { building: BuildingAnalysis;
                   </span>
                 ))}
             </span>,
-            unit.required ? `${unit.outlets.length} / ${unit.required.totalRegisters}` : unit.outlets.length,
+            unit.required ? (
+              <span key="outlets">
+                {unit.outlets.length}
+                <span className="block font-sans text-sm font-normal text-muted-foreground">mín. {unit.required.totalRegisters}</span>
+              </span>
+            ) : (
+              unit.outlets.length
+            ),
             unit.cablesM.utp > 0 ? `${formatNumber(unit.cablesM.utp, 1)} m` : "—",
             unit.cablesM.coax > 0 ? `${formatNumber(unit.cablesM.coax, 1)} m` : "—",
             unit.cablesM.fiber > 0 ? `${formatNumber(unit.cablesM.fiber, 1)} m` : "—",
@@ -751,7 +764,7 @@ function TelecomUnitsCard({ building, floorKeys }: { building: BuildingAnalysis;
         }))}
       />
       <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-        «Tomas» son los registros de toma dibujados frente a los que pide el reglamento (RD 346/2011 con la Orden ECE/983/2019). Un registro con dos servicios cuenta en los dos.
+        «Tomas» son los registros de toma dibujados y, debajo, el mínimo que pide el reglamento (RD 346/2011 con la Orden ECE/983/2019). Un registro con dos servicios cuenta en los dos.
       </p>
     </Card>
   );
@@ -1073,6 +1086,7 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
                   0,
                 )} m de cable.`}
         </p>
+        {model === "telecom" ? <TelecomIndex sections={telecomSections(building, keys)} /> : null}
         {model === "electric" && exportableUnits(building).length > 0 ? (
           <p className="mt-2 text-sm leading-snug text-muted-foreground">
             Cuando esté bien leído,{" "}
@@ -1193,9 +1207,10 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
         <>
           <TelecomNetworkCard building={building} levels={rtvLevels} material={networkList} selectedUnit={activeUnit} onShowUnit={showUnit} />
           <TelecomLevelsCard building={building} levels={rtvLevels} settings={rtvSettings} onSettings={setRtvSettings} onShowUnit={showUnit} />
-          <TelecomUnitsCard building={building} floorKeys={keys} />
+          {/* Primero lo común, que es por donde baja y sube la señal; después, lo de dentro de cada vivienda o local. */}
           <TelecomCommonCard building={building} />
-          <Card className="overflow-hidden p-4 sm:p-6">
+          <TelecomUnitsCard building={building} floorKeys={keys} />
+          <Card id={TELECOM_SECTION_IDS.material} className={cn("overflow-hidden p-4 sm:p-6", TELECOM_SECTION_CLASS)}>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="panel-title">Lista de material de telecomunicaciones</h2>
@@ -1210,6 +1225,8 @@ export function BuildingView({ building, busy, floorSettings, unitSettings, onFl
                 Descargar en Excel (CSV)
               </Button>
             </div>
+            {/* Con la parte común debajo, cada tabla lleva su título: se ve de un vistazo qué cuenta cada una. */}
+            {networkList ? <h3 className="mb-3 text-lg leading-tight font-bold text-foreground">Redes interiores y canalización secundaria</h3> : null}
             <DataTable
               caption="Metros de cable y de tubo de telecomunicaciones de las plantas elegidas"
               columns={[{ header: "Material" }, { header: "Metros", numeric: true }]}

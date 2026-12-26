@@ -65,10 +65,47 @@ export const faqs: Faq[] = [
   },
 ];
 
+/** Apartados de la guía, en orden. Es la más larga de todas y se viene a buscar una parte: por eso empieza con su índice. */
+const SECTIONS = [
+  { id: "que-es", title: "Qué es una ICT y cuándo hace falta" },
+  { id: "quien", title: "Quién hace cada cosa" },
+  { id: "papeles", title: "Los papeles, en orden" },
+  { id: "director", title: "Cuándo hace falta director de obra" },
+  { id: "montaje", title: "El montaje, en el orden de la obra" },
+  { id: "medidas", title: "Qué se mide al acabar" },
+  { id: "reforma", title: "Si el edificio ya tiene ICT" },
+  { id: "errores", title: "Errores frecuentes" },
+  { id: "plano", title: "Con el plano del edificio" },
+] as const;
+
+/** Título de un apartado, con el identificador al que salta el índice. */
+function SectionTitle({ id }: { id: (typeof SECTIONS)[number]["id"] }) {
+  const section = SECTIONS.find((item) => item.id === id);
+  return (
+    <h2 id={id} className="scroll-mt-4">
+      {section?.title}
+    </h2>
+  );
+}
+
 export function Content() {
   return (
     <>
-      <h2>Qué es una ICT y cuándo hace falta</h2>
+      <nav aria-label="En esta guía" className="mb-10 rounded-control border border-border bg-card px-4 py-3.5 sm:px-5">
+        <p className="mb-1.5! text-[0.9375rem] font-semibold text-foreground!">En esta guía</p>
+        <ol className="mb-0! text-[0.9375rem] leading-snug sm:columns-2 sm:gap-x-10">
+          {SECTIONS.map((section) => (
+            <li key={section.id} className="break-inside-avoid">
+              {/* El enlace ocupa toda su fila: en el móvil se acierta con el dedo. */}
+              <a href={`#${section.id}`} className="block py-1.5">
+                {section.title}
+              </a>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      <SectionTitle id="que-es" />
       <p>
         La <strong>infraestructura común de telecomunicaciones (ICT)</strong> es todo lo que lleva la televisión, la radio, el
         teléfono y la banda ancha hasta cada toma de un edificio. Por arriba, de las antenas a la cabecera y de ahí a cada
@@ -88,7 +125,7 @@ export function Content() {
         disposición adicional primera).
       </p>
 
-      <h2>Quién hace cada cosa</h2>
+      <SectionTitle id="quien" />
       <ul>
         <li>
           <strong>Promotor o propiedad.</strong> Encarga el proyecto y el replanteo, entrega al instalador una copia del
@@ -121,7 +158,7 @@ export function Content() {
         presume conforme (RD 346/2011, art. 9.3).
       </p>
 
-      <h2>Los papeles, en orden</h2>
+      <SectionTitle id="papeles" />
       <ol>
         <li>
           <strong>Proyecto técnico.</strong> Lleva memoria, planos con los esquemas de principio, pliego de condiciones y
@@ -174,7 +211,7 @@ export function Content() {
         comunidad autónoma si tiene transferida esa competencia (Orden ITC/1644/2011, disposición adicional segunda).
       </p>
 
-      <h2>Cuándo hace falta director de obra</h2>
+      <SectionTitle id="director" />
       <p>La dirección de obra es obligatoria, al menos, en estos casos (Orden ITC/1644/2011, art. 6.5):</p>
       <ul>
         <li>Edificios o conjuntos de más de {WORKS_DIRECTION_ABOVE_DWELLINGS} viviendas.</li>
@@ -183,7 +220,7 @@ export function Content() {
         <li>Edificios o conjuntos de uso no residencial.</li>
       </ul>
 
-      <h2>El montaje, en el orden de la obra</h2>
+      <SectionTitle id="montaje" />
       <p>
         Primero se deja hecho el camino: tubos, registros y recintos. Después se tienden los cables. Al final, antenas,
         cabecera y medidas.
@@ -256,7 +293,7 @@ export function Content() {
         <Link href="/ict/canalizaciones">calculadora de canalizaciones de la ICT</Link>.
       </p>
 
-      <h2>Qué se mide al acabar</h2>
+      <SectionTitle id="medidas" />
       <p>
         El proyecto trae calculado el nivel en la mejor y en la peor toma (Orden ITC/1644/2011, anexo I): son las dos que
         conviene medir primero. La televisión y la radio se miden en la toma, y lo medido se apunta en el protocolo de
@@ -327,7 +364,7 @@ export function Content() {
         año como mucho (Orden ITC/1142/2010, art. 5).
       </p>
 
-      <h2>Si el edificio ya tiene ICT</h2>
+      <SectionTitle id="reforma" />
       <p>
         Para modificarla hace falta proyecto cuando el cambio es de los de la lista de arriba (servicios nuevos, más de un{" "}
         {MODIFIED_PROJECT.pauChangePercent} % de PAU, más del {MODIFIED_PROJECT.bandwidthPercent} % del ancho de banda u
@@ -336,7 +373,7 @@ export function Content() {
         casos (Orden ITC/1644/2011, art. 8).
       </p>
 
-      <h2>Errores frecuentes</h2>
+      <SectionTitle id="errores" />
       <ul>
         <li>Empezar a tender cable sin haber visto el proyecto ni el acta de replanteo.</li>
         <li>Llevar un solo cable de televisión a cada vivienda: tienen que llegar {RTV_NETWORK.cablesPerPau}.</li>
@@ -347,7 +384,7 @@ export function Content() {
         <li>Entregar el boletín sin el protocolo de pruebas cuando no hay director de obra.</li>
       </ul>
 
-      <h2>Con el plano del edificio</h2>
+      <SectionTitle id="plano" />
       <p>
         La <Link href="/planos">medición sobre plano</Link> saca la red entera del plano de un edificio: cuántos derivadores,
         PAU, distribuidores y cargas lleva, qué derivador conviene en cada planta para que todas las tomas queden entre{" "}

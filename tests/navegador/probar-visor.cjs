@@ -198,6 +198,17 @@ class Viewer {
   }
 }
 
+/** Espera a que la página deje de desplazarse: los saltos a un ancla son suaves. */
+async function scrollSettled(page) {
+  let last = -1;
+  for (let i = 0; i < 40; i++) {
+    await page.waitForTimeout(150);
+    const y = await page.evaluate(() => window.scrollY);
+    if (y === last) break;
+    last = y;
+  }
+}
+
 async function openExample(page, name, cardId) {
   await page.goto(`${BASE}/planos`, { waitUntil: "networkidle", timeout: 180000 });
   await page.locator("li", { hasText: name }).getByRole("button", { name: "Ver este ejemplo" }).click();
@@ -649,6 +660,21 @@ async function buildingDesktop(page) {
   await viewer.frames(3);
   await viewer.settle();
   check("Cambiar a teleco sin montar otro visor", (await viewer.data("model")) === "telecom" && (await page.evaluate(() => window.__prueba.contexts)) === 1);
+
+  // El índice de telecomunicaciones lleva a cada tarjeta, y el salto la deja justo bajo la cabecera de la web.
+  const scrolled = await page.evaluate(() => window.scrollY);
+  const index = page.getByRole("navigation", { name: "Apartados de telecomunicaciones" });
+  const jumps = await index.locator("a").evaluateAll((links) => links.map((link) => `${link.getAttribute("href")}${document.querySelector(link.getAttribute("href")) ? "" : " (falta)"}`));
+  check("Teleco: el índice lleva a sus seis tarjetas", jumps.length === 6 && jumps.every((jump) => !jump.includes("falta")), jumps.join(" "));
+  await index.locator('a[href="#teleco-montaje"]').click();
+  await scrollSettled(page);
+  const landed = await page.evaluate(() => ({
+    card: document.getElementById("teleco-montaje")?.getBoundingClientRect().top ?? -1,
+    header: document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
+  }));
+  check("Teleco: el salto deja la tarjeta bajo la cabecera", landed.card >= landed.header && landed.card < landed.header + 40, `tarjeta a ${Math.round(landed.card)} px, cabecera hasta ${Math.round(landed.header)} px`);
+  await page.evaluate((y) => window.scrollTo(0, y), scrolled);
+  await scrollSettled(page);
   await page.locator("label", { hasText: "Electricidad" }).first().click();
   await viewer.settle();
 

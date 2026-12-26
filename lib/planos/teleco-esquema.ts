@@ -328,17 +328,22 @@ export function buildSchematic(model: TelecomModel, levels: RtvLevels | null, na
     text(chamberX + 30, y + 12, "por aquí entran los operadores", 10, "muted");
   }
 
-  // ----- Leyenda, en las líneas que hagan falta -----
-  const legend: Array<{ tone: SchematicTone; dashed: boolean; double: boolean; label: string }> = [
-    { tone: "rtv", dashed: false, double: true, label: `Coaxial de RTV: ${network.trunks} bajantes y ${network.trunks} cables a cada PAU` },
-    { tone: "pairs", dashed: false, double: false, label: `Pares trenzados: ${plural(operators.twistedPair.total, "acometida", "acometidas")}` },
-    { tone: "rtv", dashed: true, double: false, label: `Coaxial de banda ancha, en ${operators.coax.topology === "star" ? "estrella" : "árbol-rama"}` },
+  // ----- Leyenda, en las líneas que hagan falta: primero los cables y después las piezas -----
+  type LegendItem = { label: string } & ({ kind: "cable"; tone: SchematicTone; dashed: boolean; double: boolean } | { kind: "tap" | "register" | "load" });
+  const legend: LegendItem[] = [
+    { kind: "cable", tone: "rtv", dashed: false, double: true, label: `Coaxial de RTV: ${network.trunks} bajantes y ${network.trunks} cables a cada PAU` },
+    { kind: "cable", tone: "pairs", dashed: false, double: false, label: `Pares trenzados: ${plural(operators.twistedPair.total, "acometida", "acometidas")}` },
+    { kind: "cable", tone: "rtv", dashed: true, double: false, label: `Coaxial de banda ancha, en ${operators.coax.topology === "star" ? "estrella" : "árbol-rama"}` },
     {
+      kind: "cable",
       tone: "fiber",
       dashed: false,
       double: false,
       label: operators.fiber.topology === "direct" ? `Fibra óptica: ${plural(operators.fiber.total, "acometida", "acometidas")}` : `Fibra óptica: cable de ${operators.fiber.riserFibers} fibras por la vertical`,
     },
+    { kind: "tap", label: levels ? "Derivador y su pérdida de derivación (dB)" : "Derivador" },
+    { kind: "register", label: "Registro secundario de la planta" },
+    { kind: "load", label: `Carga de ${RTV_IMPEDANCE_OHM} Ω: cierra el final de cada bajante` },
   ];
   let legendX = PAD;
   let legendY = legendTop + 10;
@@ -348,8 +353,18 @@ export function buildSchematic(model: TelecomModel, levels: RtvLevels | null, na
       legendX = PAD;
       legendY += LEGEND_ROW_H;
     }
-    line([legendX, legendY, legendX + 20, legendY], item.tone, item.double ? 4 : 2, item.dashed);
-    if (item.double) line([legendX, legendY, legendX + 20, legendY], "card", 1.4);
+    if (item.kind === "cable") {
+      line([legendX, legendY, legendX + 20, legendY], item.tone, item.double ? 4 : 2, item.dashed);
+      if (item.double) line([legendX, legendY, legendX + 20, legendY], "card", 1.4);
+    } else if (item.kind === "tap") {
+      // El mismo recuadro que lleva cada bajante en el registro, más pequeño.
+      shapes.push({ kind: "rect", x: legendX, y: legendY - 6, w: 20, h: 12, fill: "card", stroke: "rtv", radius: 2, width: 1.5 });
+    } else if (item.kind === "register") {
+      shapes.push({ kind: "rect", x: legendX, y: legendY - 6, w: 20, h: 12, fill: null, stroke: "register", radius: 3, dashed: true });
+    } else {
+      line([legendX + 10, legendY - 7, legendX + 10, legendY - 2], "rtv", 2);
+      shapes.push({ kind: "rect", x: legendX + 7, y: legendY - 2, w: 6, h: 6, fill: "rtv", stroke: null });
+    }
     text(legendX + 26, legendY + 3.5, item.label, 10, "muted");
     legendX += itemW;
   }

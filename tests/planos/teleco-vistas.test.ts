@@ -1,11 +1,24 @@
 // Lo que enseña la red de telecomunicaciones de un edificio: el paso a paso
-// del montaje, el esquema de principio, las piezas de la planta 2D y la
-// instalación del 3D. Todo sale del edificio de ejemplo, que está contado a
-// mano en teleco-red.test.ts: aquí se comprueba que las vistas cuentan lo mismo.
+// del montaje, el esquema de principio, las piezas de la planta 2D, la
+// instalación del 3D y el índice que lleva a cada tarjeta. Todo sale del
+// edificio de ejemplo, que está contado a mano en teleco-red.test.ts: aquí se
+// comprueba que las vistas cuentan lo mismo.
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { buildingSymbolCounts } from "@/app/planos/edificio-planta-2d";
 import { SYMBOL_INDEX, type SymbolKey } from "@/app/planos/simbolos-mecanismos";
+import {
+  TELECOM_SECTION_IDS,
+  TelecomCommonCard,
+  TelecomIndex,
+  TelecomLevelsCard,
+  TelecomNetworkCard,
+  TelecomProcedureCard,
+  telecomSections,
+  telecomUnitsOnFloors,
+} from "@/app/planos/teleco-red-vista";
 import { buildFloorData, SceneCache, SEGMENT_STRIDE, telecomChannel, type FloorInstall } from "@/app/planos/visor/datos";
 import { formatNumber } from "@/lib/formato";
 import { RTV_IMPEDANCE_OHM } from "@/lib/normativa/ict";
@@ -17,7 +30,7 @@ import { EXAMPLE_PLANS, exampleDxf } from "@/lib/planos/ejemplos";
 import { CHAMBER_SYMBOL_ABOVE_M, MAST_SYMBOL_ABOVE_M, networkDrawing, networkLabels } from "@/lib/planos/teleco-dibujo";
 import { buildSchematic, schematicSvg, type Schematic, type SchematicShape } from "@/lib/planos/teleco-esquema";
 import { networkMaterial } from "@/lib/planos/teleco-material";
-import { calculateRtvLevels } from "@/lib/planos/teleco-niveles";
+import { DEFAULT_RTV_SETTINGS, calculateRtvLevels } from "@/lib/planos/teleco-niveles";
 import { procedureText, telecomProcedure } from "@/lib/planos/teleco-procedimiento";
 import { checkBuilding } from "./comprobar-edificio";
 import { randomBuilding } from "./edificio-aleatorio";
@@ -190,6 +203,27 @@ describe("esquema de principio", () => {
     // Las dos bajantes acaban en el derivador de la planta baja: una carga en la salida de paso de cada una.
     expect(texts.filter((text) => text === `${RTV_IMPEDANCE_OHM} Ω`).length).toBeGreaterThanOrEqual(1);
     expect(all).toContain("dBµV");
+  });
+
+  it("la leyenda explica cada cable y cada pieza del dibujo, sin salirse de la hoja", () => {
+    const legend = ["Coaxial de RTV:", "Pares trenzados:", "Coaxial de banda ancha,", "Fibra óptica:", "Derivador y su pérdida de derivación (dB)", "Registro secundario de la planta", `Carga de ${RTV_IMPEDANCE_OHM} Ω:`];
+    const texts = shapesOf(schematic).flatMap((shape) => (shape.kind === "text" ? [shape] : []));
+    let previous = { x: -1, y: -1 };
+    for (const start of legend) {
+      const found = texts.filter((shape) => shape.text.startsWith(start));
+      expect(found, start).toHaveLength(1);
+      const [label] = found;
+      // Se leen de izquierda a derecha y de arriba abajo, en este orden: primero los cables y después las piezas.
+      expect(label.y > previous.y || (label.y === previous.y && label.x > previous.x), start).toBe(true);
+      previous = { x: label.x, y: label.y };
+      // Con el ancho con que se dibuja una letra de ese cuerpo, el rótulo cabe en la hoja.
+      expect(label.x + label.text.length * label.size * 0.6, start).toBeLessThanOrEqual(schematic.width);
+      expect(label.y, start).toBeLessThan(schematic.height);
+    }
+    // Sin niveles, el recuadro del derivador no lleva número: la leyenda tampoco habla de dB.
+    const plain = textsOf(buildSchematic(model, null, names)!);
+    expect(plain).toContain("Derivador");
+    expect(plain.some((text) => text.startsWith("Derivador y su pérdida"))).toBe(false);
   });
 
   it("se guarda como un SVG entero, con los textos escapados", () => {
@@ -394,5 +428,83 @@ describe("3D: la instalación de telecomunicaciones de cada planta", () => {
     const highest = Math.max(...segmentsOf(top, telecomChannel("rtv")).flatMap((segment) => [segment[1], segment[4]]));
     expect(highest).toBeGreaterThan(roofY + 1);
     expect(highest).toBeLessThanOrEqual(roofY + network.capture.mastM + 1e-6);
+  });
+});
+
+describe("índice de la vista: un salto a cada tarjeta", () => {
+  const allKeys = building.floors.map((floor) => floor.key);
+  const render = (element: ReturnType<typeof createElement>) => renderToStaticMarkup(element);
+  const steps = telecomProcedure(model, levels, material, floorName)!;
+
+  it("en el edificio de ejemplo, las seis tarjetas: de lo común a lo de cada vivienda, y al final material y montaje", () => {
+    const sections = telecomSections(building, allKeys);
+    expect(sections.map((section) => section.id)).toEqual(["teleco-red", "teleco-niveles", "teleco-comun", "teleco-interiores", "teleco-material", "teleco-montaje"]);
+    expect(sections.map((section) => section.label)).toEqual(["Red y esquema", "Niveles de señal", "Parte común", "Redes interiores", "Lista de material", "Paso a paso"]);
+    expect(new Set(Object.values(TELECOM_SECTION_IDS)).size).toBe(6);
+  });
+
+  it("el índice enlaza con cada tarjeta por su identificador", () => {
+    const sections = telecomSections(building, allKeys);
+    const index = render(createElement(TelecomIndex, { sections }));
+    expect(index).toContain('aria-label="Apartados de telecomunicaciones"');
+    expect([...index.matchAll(/href="#([^"]+)"/g)].map((match) => match[1])).toEqual(sections.map((section) => section.id));
+    // Cada tarjeta de la red lleva el identificador al que salta el índice.
+    const noop = () => undefined;
+    const cards: Array<[string, string]> = [
+      [TELECOM_SECTION_IDS.network, render(createElement(TelecomNetworkCard, { building, levels, material, selectedUnit: null, onShowUnit: noop }))],
+      [TELECOM_SECTION_IDS.levels, render(createElement(TelecomLevelsCard, { building, levels, settings: DEFAULT_RTV_SETTINGS, onSettings: noop, onShowUnit: noop }))],
+      [TELECOM_SECTION_IDS.common, render(createElement(TelecomCommonCard, { building }))],
+      [TELECOM_SECTION_IDS.procedure, render(createElement(TelecomProcedureCard, { steps }))],
+    ];
+    for (const [id, html] of cards) {
+      // El identificador va en la propia tarjeta (su primer elemento) y una sola vez.
+      expect(html.match(/^<div [^>]*\bid="([^"]+)"/)?.[1], id).toBe(id);
+      expect(html.split(` id="${id}"`), id).toHaveLength(2);
+    }
+  });
+
+  it("las tarjetas dicen lo mismo que el recuento, con sus unidades", () => {
+    const noop = () => undefined;
+    const text = (html: string) => html.replace(/<[^>]+>/g, "|").replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
+    const networkCard = text(render(createElement(TelecomNetworkCard, { building, levels, material, selectedUnit: null, onShowUnit: noop })));
+    // Las casillas, en el orden en que baja la señal.
+    const tiles = ["Antenas", "Derivadores", "PAU", "Distribuidores", "Tomas de RTV", `Cargas de ${RTV_IMPEDANCE_OHM} Ω`, "Registros secundarios", "Tubos de la principal"];
+    const places = tiles.map((label) => networkCard.indexOf(`|${label}|`));
+    expect(places.every((place) => place >= 0), places.join(" ")).toBe(true);
+    expect([...places].sort((a, b) => a - b)).toEqual(places);
+    // El edificio de ejemplo no dibuja el mástil ni la arqueta: se dice dónde se han supuesto.
+    expect(networkCard).toContain("El plano no dibuja el mástil ni la arqueta de entrada. Van supuestos: el mástil, en la cubierta, sobre la cabecera, y la arqueta, frente a la fachada más cercana al recinto inferior.");
+
+    const levelsCard = text(render(createElement(TelecomLevelsCard, { building, levels, settings: DEFAULT_RTV_SETTINGS, onSettings: noop, onShowUnit: noop })));
+    for (const header of ["Pérdida de paso", "Nivel (dBµV)", "Pérdida del PAU", "Diferencia entre tomas"]) expect(levelsCard, header).toContain(`|${header}|`);
+    expect(levelsCard).toContain(`Propuesta. Cumple entre ${formatNumber(levels.window.minDbuv, 1)} y ${formatNumber(levels.window.maxDbuv, 1)}`);
+    expect(levelsCard).toContain(`De ${levels.range.min} a ${levels.range.max} dBµV caben ${levels.range.max - levels.range.min} dB`);
+
+    // Las medidas mínimas van plegadas, con todas sus filas dentro.
+    const commonCard = render(createElement(TelecomCommonCard, { building }));
+    const folded = commonCard.slice(commonCard.indexOf("<details"));
+    expect(folded).toContain("Medidas mínimas de canalizaciones, registros y recintos");
+    expect(folded).not.toContain("<details open");
+    for (const item of network.conduits.items) expect(folded, item.name).toContain(item.name);
+  });
+
+  it("con unas plantas elegidas, las redes interiores son las de sus viviendas y locales", () => {
+    expect(telecomUnitsOnFloors(building, allKeys)).toHaveLength(model.units.length);
+    const attic = telecomUnitsOnFloors(building, [floorKeyOf("Ático")]);
+    expect(attic.map((unit) => unit.name)).toEqual(["Ático"]);
+    expect(telecomUnitsOnFloors(building, [])).toEqual([]);
+    // Las demás tarjetas son del edificio entero: no dependen de las plantas elegidas.
+    expect(telecomSections(building, [floorKeyOf("Ático")]).map((section) => section.id)).toEqual(telecomSections(building, allKeys).map((section) => section.id));
+    expect(telecomSections(building, []).map((section) => section.id)).not.toContain(TELECOM_SECTION_IDS.units);
+  });
+
+  it("un piso suelto no tiene red de edificio: con dos tarjetas no hace falta índice", () => {
+    const single = flat();
+    const sections = telecomSections(
+      single,
+      single.floors.map((floor) => floor.key),
+    );
+    expect(sections.map((section) => section.id)).toEqual(["teleco-interiores", "teleco-material"]);
+    expect(render(createElement(TelecomIndex, { sections }))).toBe("");
   });
 });

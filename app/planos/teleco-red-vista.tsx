@@ -2,13 +2,14 @@
 
 // Tarjetas de la red de telecomunicaciones de un edificio, de las antenas al
 // RITI: el recuento con el esquema de principio, los niveles de señal en las
-// tomas, la parte común, su lista de material y el paso a paso del montaje.
+// tomas, la parte común, su lista de material y el paso a paso del montaje,
+// con el índice que lleva a cada una.
 // Aquí no se calcula nada: la red sale de la medición (/lib/planos/teleco-red),
 // y los niveles, el material y el procedimiento, de sus funciones puras.
 
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Check, Copy, Download } from "lucide-react";
+import { ArrowDown, Check, Copy, Download } from "lucide-react";
 import { DataTable } from "@/components/calculadora/data-table";
 import { Notice } from "@/components/calculadora/notice";
 import { NumberField } from "@/components/calculadora/number-field";
@@ -20,11 +21,13 @@ import { RTV_IMPEDANCE_OHM } from "@/lib/normativa/ict";
 import { MAIN_CONDUIT } from "@/lib/normativa/ict-canalizaciones";
 import { RTV_HEADEND } from "@/lib/normativa/ict-rtv";
 import type { BuildingAnalysis } from "@/lib/planos/edificio";
+import type { TelecomUnitModel } from "@/lib/planos/teleco";
 import { buildSchematic } from "@/lib/planos/teleco-esquema";
 import { MATERIAL_GROUP_NAMES, type MaterialGroup, type NetworkMaterial } from "@/lib/planos/teleco-material";
-import { DEFAULT_RTV_SETTINGS, type ExtremeOutlet, type RtvLevels, type RtvSettings } from "@/lib/planos/teleco-niveles";
+import { DEFAULT_RTV_SETTINGS, type ExtremeOutlet, type LevelTap, type RtvLevels, type RtvSettings } from "@/lib/planos/teleco-niveles";
 import { procedureText, type ProcedureStep } from "@/lib/planos/teleco-procedimiento";
-import { shownLength } from "@/lib/planos/teleco-red";
+import { shownLength, type NetworkLevel } from "@/lib/planos/teleco-red";
+import { cn } from "@/lib/utils";
 import { Tile } from "./casilla";
 import { csvNumber, downloadText } from "./descargar";
 import { TelecomSchematic } from "./teleco-esquema";
@@ -45,6 +48,74 @@ function unitNames(building: BuildingAnalysis): Map<string, string> {
 
 function floorNames(building: BuildingAnalysis): Map<string, string> {
   return new Map(building.floors.map((floor) => [floor.key, floor.name]));
+}
+
+// ---------------------------------------------------------------------------
+// Apartados de la vista y su índice
+// ---------------------------------------------------------------------------
+
+/** Identificador de cada tarjeta de telecomunicaciones: el índice salta a ellas. */
+export const TELECOM_SECTION_IDS = {
+  network: "teleco-red",
+  levels: "teleco-niveles",
+  common: "teleco-comun",
+  units: "teleco-interiores",
+  material: "teleco-material",
+  procedure: "teleco-montaje",
+} as const;
+
+export interface TelecomSection {
+  id: (typeof TELECOM_SECTION_IDS)[keyof typeof TELECOM_SECTION_IDS];
+  label: string;
+}
+
+/** Hueco que queda entre la cabecera de la web y la tarjeta a la que se salta. */
+export const TELECOM_SECTION_CLASS = "scroll-mt-2";
+
+/** Viviendas, locales y oficinas con alguna parte en las plantas elegidas. */
+export function telecomUnitsOnFloors(building: BuildingAnalysis, floorKeys: ReadonlyArray<string>): TelecomUnitModel[] {
+  const chosen = new Set(floorKeys);
+  return building.telecom.units.filter((unit) => building.units.find((item) => item.key === unit.unitKey)?.parts.some((part) => chosen.has(part.floorKey)) ?? false);
+}
+
+/**
+ * Tarjetas que salen con ese edificio y esas plantas, en el orden de la página: primero lo común, de las antenas
+ * al RITI; después, lo de dentro de cada vivienda o local; al final, el material y el montaje.
+ */
+export function telecomSections(building: BuildingAnalysis, floorKeys: ReadonlyArray<string>): TelecomSection[] {
+  const { network } = building.telecom;
+  const sections: Array<TelecomSection | null> = [
+    network ? { id: TELECOM_SECTION_IDS.network, label: "Red y esquema" } : null,
+    network ? { id: TELECOM_SECTION_IDS.levels, label: "Niveles de señal" } : null,
+    building.telecom.building ? { id: TELECOM_SECTION_IDS.common, label: "Parte común" } : null,
+    telecomUnitsOnFloors(building, floorKeys).length > 0 ? { id: TELECOM_SECTION_IDS.units, label: "Redes interiores" } : null,
+    { id: TELECOM_SECTION_IDS.material, label: "Lista de material" },
+    network ? { id: TELECOM_SECTION_IDS.procedure, label: "Paso a paso" } : null,
+  ];
+  return sections.filter((section): section is TelecomSection => section !== null);
+}
+
+/** Índice de la vista: un salto a cada tarjeta. Con menos de tres no hace falta. */
+export function TelecomIndex({ sections }: { sections: TelecomSection[] }) {
+  if (sections.length < 3) return null;
+  return (
+    <nav aria-label="Apartados de telecomunicaciones" className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3">
+      <p className="shrink-0 text-sm font-medium text-muted-foreground sm:leading-[2.75rem]">Ir a</p>
+      <ul className="grid min-w-0 grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        {sections.map((section) => (
+          <li key={section.id}>
+            <a
+              href={`#${section.id}`}
+              className="flex min-h-11 items-center justify-between gap-2 rounded-control border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              {section.label}
+              <ArrowDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -72,21 +143,34 @@ export function TelecomNetworkCard({ building, levels, material, selectedUnit, o
   const tapSizes = new Map<number, number>();
   for (const type of counts.tapsByType) tapSizes.set(type.outputs, (tapSizes.get(type.outputs) ?? 0) + type.count);
   const sizes = (list: Array<[number, number]>) => (list.length === 0 ? undefined : `${joinNames(list.map(([outputs, count]) => `${count} de ${outputs}`))} salidas`);
-  const assumed = [network.capture.source === "assumed" ? "el mástil" : null, network.entry?.source === "assumed" ? "la arqueta de entrada" : null].filter((item): item is string => item !== null);
+  const assumedMast = network.capture.source === "assumed";
+  const assumedChamber = network.entry?.source === "assumed";
+  // Lo que el plano no dibuja se supone, y se dice dónde: de ahí salen sus metros.
+  const mastPlace = `en la cubierta, sobre la ${network.capture.floorKey === network.headend.floorKey ? "cabecera" : "canalización principal"}`;
+  const chamberPlace = `frente a la fachada más cercana al ${network.origin.source === "ritu" ? "recinto único" : "recinto inferior"}`;
+  const assumed =
+    assumedMast && assumedChamber
+      ? ` El plano no dibuja el mástil ni la arqueta de entrada. Van supuestos: el mástil, ${mastPlace}, y la arqueta, ${chamberPlace}.`
+      : assumedMast
+        ? ` El plano no dibuja el mástil: va supuesto ${mastPlace}.`
+        : assumedChamber
+          ? ` El plano no dibuja la arqueta de entrada: va supuesta ${chamberPlace}.`
+          : "";
   return (
-    <Card className="overflow-hidden p-4 sm:p-6">
+    <Card id={TELECOM_SECTION_IDS.network} className={cn("overflow-hidden p-4 sm:p-6", TELECOM_SECTION_CLASS)}>
       <h2 className="panel-title mb-1">La red, de las antenas al RITI</h2>
       <p className="mb-4 text-sm leading-relaxed text-muted-foreground">
         Todo el edificio, con las plantas tipo contadas tantas veces como se repiten.
-        {assumed.length > 0 ? ` El plano no dibuja ${joinNames(assumed)}: se ${assumed.length === 1 ? "ha puesto" : "han puesto"} donde pide el reglamento y va como supuesto.` : ""}
+        {assumed}
       </p>
+      {/* En el orden en que baja la señal: de las antenas a la toma; después, lo que la acompaña. */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile label="Antenas" value={String(counts.antennas)} detail={`En un mástil de ${formatCompact(network.capture.mastM, 1)} m`} />
         <Tile label="Derivadores" value={String(counts.taps)} detail={sizes([...tapSizes.entries()].sort((a, b) => a[0] - b[0]))} />
-        <Tile label={`Cargas de ${RTV_IMPEDANCE_OHM} Ω`} value={String(counts.loads)} detail="Salidas libres y finales de bajante" />
         <Tile label="PAU" value={String(counts.paus)} detail="Uno por vivienda, local u oficina" />
         <Tile label="Distribuidores" value={String(counts.distributors)} detail={sizes(counts.distributorsBySize.map((item) => [item.outputs, item.count]))} />
         <Tile label="Tomas de RTV" value={String(counts.rtvOutlets)} detail={network.users.some((user) => user.copies > 1) ? "Las del plano, con sus copias" : "Dibujadas en el plano"} />
+        <Tile label={`Cargas de ${RTV_IMPEDANCE_OHM} Ω`} value={String(counts.loads)} detail="Salidas libres y finales de bajante" />
         <Tile label="Registros secundarios" value={String(counts.registers)} detail="Uno en cada planta" />
         <Tile label="Tubos de la principal" value={String(counts.mainConduits)} detail={`De ${MAIN_CONDUIT.diameterMm} mm, por la vertical`} />
       </div>
@@ -184,7 +268,7 @@ export function TelecomLevelsCard({ building, levels, settings, onSettings, onSh
   const names = unitNames(building);
   if (!levels) {
     return (
-      <Card className="p-4 sm:p-6">
+      <Card id={TELECOM_SECTION_IDS.levels} className={cn("p-4 sm:p-6", TELECOM_SECTION_CLASS)}>
         <h2 className="panel-title mb-3">Niveles de señal en las tomas</h2>
         <Notice>No hay ningún usuario con su PAU unido a un registro secundario: sin ellos no se pueden calcular los niveles.</Notice>
       </Card>
@@ -213,8 +297,26 @@ export function TelecomLevelsCard({ building, levels, settings, onSettings, onSh
     else tapChoice[levelId] = Number(value);
     onSettings({ ...settings, tapChoice });
   };
+  // Niveles de cabecera con los que todas las tomas quedan dentro de lo que pide el reglamento.
+  const headWindow = `Cumple entre ${decibels(levels.window.minDbuv)} y ${decibels(levels.window.maxDbuv)}`;
+  // El desplegable de una planta: en el móvil va bajo su nombre y, con sitio, en su columna.
+  const tapSelect = (level: NetworkLevel, tap: LevelTap) => (
+    <select
+      aria-label={`Derivador de ${level.name}`}
+      value={tap.manual ? String(tap.tapDb) : "auto"}
+      onChange={(event) => setTap(level.id, event.target.value)}
+      className="h-11 max-w-full rounded-control border-[1.5px] border-input bg-card px-2 text-sm font-medium text-foreground focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none"
+    >
+      <option value="auto">{tap.manual ? "Automático" : `Automático: ${formatCompact(tap.tapDb, 1)} dB`}</option>
+      {tap.options.map((option) => (
+        <option key={option} value={String(option)}>
+          {formatCompact(option, 1)} dB
+        </option>
+      ))}
+    </select>
+  );
   return (
-    <Card className="overflow-hidden p-4 sm:p-6">
+    <Card id={TELECOM_SECTION_IDS.levels} className={cn("overflow-hidden p-4 sm:p-6", TELECOM_SECTION_CLASS)}>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
         <h2 className="panel-title">Niveles de señal en las tomas</h2>
         <StatusLight status={levels.status} size="sm" />
@@ -227,17 +329,16 @@ export function TelecomLevelsCard({ building, levels, settings, onSettings, onSh
           label="Salida de la cabecera"
           value={formatCompact(levels.headLevelDbuv, 1)}
           unit="dBµV"
-          detail={
-            levels.headAuto
-              ? levels.feasible
-                ? `Propuesta. Vale de ${decibels(levels.window.minDbuv)} a ${decibels(levels.window.maxDbuv)}`
-                : "Propuesta: la que menos se sale"
-              : "Puesta a mano"
-          }
+          detail={levels.headAuto ? (levels.feasible ? `Propuesta. ${headWindow}` : "Propuesta: la que menos se sale") : levels.feasible ? `Puesta a mano. ${headWindow}` : "Puesta a mano"}
         />
         <Tile label="Toma con menos nivel" value={decibels(lowest)} unit="dBµV" detail={extremeText(levels.worst, names)} />
         <Tile label="Toma con más nivel" value={decibels(highest)} unit="dBµV" detail={extremeText(levels.best, names)} />
-        <Tile label="Diferencia" value={decibels(levels.spreadDb)} unit="dB" detail={`Caben ${formatCompact(levels.range.max - levels.range.min)} dB`} />
+        <Tile
+          label="Diferencia entre tomas"
+          value={decibels(levels.spreadDb)}
+          unit="dB"
+          detail={`De ${formatCompact(levels.range.min)} a ${formatCompact(levels.range.max)} dBµV caben ${formatCompact(levels.range.max - levels.range.min)} dB`}
+        />
       </div>
       {levels.warnings.length > 0 ? (
         <div className="mt-4 flex flex-col gap-3">
@@ -258,9 +359,9 @@ export function TelecomLevelsCard({ building, levels, settings, onSettings, onSh
         columns={[
           { header: "Planta" },
           { header: "Usuarios", numeric: true, className: "max-sm:hidden" },
-          { header: "Derivador" },
-          { header: "Paso", numeric: true, title: "Pérdida de paso hacia las plantas siguientes, en dB", className: "max-sm:hidden" },
-          { header: "Tomas", numeric: true, title: "Nivel más bajo y más alto de sus tomas, en dBµV" },
+          { header: "Derivador", className: "max-sm:hidden" },
+          { header: "Pérdida de paso", numeric: true, title: "Lo que pierde la señal al pasar por el derivador hacia las plantas siguientes, en dB", className: "max-sm:hidden" },
+          { header: "Nivel (dBµV)", numeric: true, title: "Nivel más bajo y más alto de las tomas de la planta, en dBµV" },
         ]}
         rows={network.levels.map((level, index) => {
           const tap = levels.taps[index];
@@ -276,25 +377,13 @@ export function TelecomLevelsCard({ building, levels, settings, onSettings, onSh
                   {network.trunks} derivadores de {tap.outputs} salidas
                   <span className="sm:hidden">
                     {" "}
-                    · {plural(level.usedOutputs, "usuario", "usuarios")} · paso {decibels(tap.throughDb)} dB
+                    · {plural(level.usedOutputs, "usuario", "usuarios")} · pérdida de paso, {decibels(tap.throughDb)} dB
                   </span>
                 </span>
+                <span className="mt-2 block sm:hidden">{tapSelect(level, tap)}</span>
               </span>,
               String(level.usedOutputs),
-              <select
-                key="tap"
-                aria-label={`Derivador de ${level.name}`}
-                value={tap.manual ? String(tap.tapDb) : "auto"}
-                onChange={(event) => setTap(level.id, event.target.value)}
-                className="h-11 max-w-full rounded-control border-[1.5px] border-input bg-card px-2 text-sm font-medium text-foreground focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none"
-              >
-                <option value="auto">{tap.manual ? "Automático" : `Automático: ${formatCompact(tap.tapDb, 1)} dB`}</option>
-                {tap.options.map((option) => (
-                  <option key={option} value={String(option)}>
-                    {formatCompact(option, 1)} dB
-                  </option>
-                ))}
-              </select>,
+              <span key="tap">{tapSelect(level, tap)}</span>,
               `${decibels(tap.throughDb)} dB`,
               own.length > 0 ? `${decibels(low)} a ${decibels(high)}` : "—",
             ],
@@ -307,9 +396,9 @@ export function TelecomLevelsCard({ building, levels, settings, onSettings, onSh
         caption="Nivel de la TDT en las tomas de cada usuario"
         columns={[
           { header: "Usuario" },
-          { header: "PAU", numeric: true, title: "Pérdida del PAU con su distribuidor, en dB", className: "max-sm:hidden" },
-          { header: "Tomas", numeric: true, className: "max-sm:hidden" },
-          { header: "Nivel", numeric: true, title: "Nivel más bajo y más alto de sus tomas, en dBµV" },
+          { header: "Pérdida del PAU", numeric: true, title: "Lo que pierde la señal en el PAU con su distribuidor, en dB", className: "max-sm:hidden" },
+          { header: "Tomas", numeric: true, title: "Tomas de RTV dibujadas", className: "max-sm:hidden" },
+          { header: "Nivel (dBµV)", numeric: true, title: "Nivel más bajo y más alto de sus tomas, en dBµV" },
           { header: "Estado", className: "max-sm:hidden" },
         ]}
         rows={levels.units.map((unit) => {
@@ -338,8 +427,8 @@ export function TelecomLevelsCard({ building, levels, settings, onSettings, onSh
         })}
       />
       <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-        En dBµV, a {formatCompact(settings.frequenciesMhz.low)} y a {formatCompact(settings.frequenciesMhz.high)} MHz: el nivel más bajo de cada usuario es el de su toma más lejana a la frecuencia alta. Toca una toma de
-        RTV en el modelo para ver su camino desde la cabecera.
+        Niveles calculados a {formatCompact(settings.frequenciesMhz.low)} y a {formatCompact(settings.frequenciesMhz.high)} MHz, el principio y el final de la banda de la TDT. El más bajo de cada usuario es el de su
+        toma más lejana a {formatCompact(settings.frequenciesMhz.high)} MHz, donde el cable pierde más. Toca una toma de RTV en el modelo para ver su camino desde la cabecera.
       </p>
 
       <details className="group mt-5 rounded-control border border-border">
@@ -354,8 +443,8 @@ export function TelecomLevelsCard({ building, levels, settings, onSettings, onSh
         </summary>
         <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
           <Notice>
-            Las pérdidas de derivadores, distribuidores, cable y tomas no las fija el reglamento: son valores orientativos de catálogo y cada fabricante da los suyos. Cambia los que no
-            coincidan con tu material.
+            Las pérdidas de derivadores, distribuidores, cable y tomas no las fija el reglamento: son valores orientativos de catálogo y cada fabricante da los suyos. Aquí puedes poner las
+            de tu cable y tus tomas; el derivador de cada planta se elige arriba, en su tabla.
           </Notice>
           <div className="grid gap-4 sm:grid-cols-2">
             <SettingField
@@ -467,11 +556,12 @@ export function TelecomLevelsCard({ building, levels, settings, onSettings, onSh
               </table>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          {/* En el móvil, el botón y debajo la frase: en una fila, la frase quedaba en una columna de una palabra. */}
+          <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
             <Button variant="outline" size="compact" disabled={!changed} onClick={() => onSettings(DEFAULT_RTV_SETTINGS)}>
               Volver a los valores de partida
             </Button>
-            <p className="min-w-0 flex-1 text-sm leading-relaxed text-muted-foreground">
+            <p className="min-w-0 text-sm leading-relaxed text-muted-foreground sm:flex-1">
               Para probar otra red a mano, con tus derivadores, usa la{" "}
               <Link href="/ict/niveles-de-senal" className="font-semibold text-primary-text underline underline-offset-4">
                 calculadora de niveles de señal
@@ -493,7 +583,7 @@ function SheetRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="text-right font-medium text-foreground">{children}</dd>
+      <dd className="font-medium text-foreground">{children}</dd>
     </>
   );
 }
@@ -509,9 +599,11 @@ export function TelecomCommonCard({ building }: { building: BuildingAnalysis }) 
   const coax = network?.operators.coax;
   const fiber = network?.operators.fiber;
   return (
-    <Card className="overflow-hidden p-4 sm:p-6">
-      <h2 className="panel-title mb-4">Parte común de la ICT</h2>
-      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 text-sm sm:max-w-2xl">
+    <Card id={TELECOM_SECTION_IDS.common} className={cn("overflow-hidden p-4 sm:p-6", TELECOM_SECTION_CLASS)}>
+      <h2 className="panel-title mb-1">Parte común de la ICT</h2>
+      <p className="mb-4 text-sm leading-relaxed text-muted-foreground">Lo que comparte todo el edificio: los recintos, las canalizaciones y las redes de los operadores.</p>
+      {/* Con sitio, cada dato va pegado a su nombre: a la derecha del todo costaba seguir la fila. En el móvil, debajo: en dos columnas los nombres se partían en tres líneas. */}
+      <dl className="grid grid-cols-1 text-sm max-sm:[&>dt:not(:first-child)]:mt-2.5 sm:grid-cols-[17rem_minmax(0,1fr)] sm:gap-x-4 sm:gap-y-1.5">
         {telecom.enclosures.map((enclosure) => (
           <SheetRow key={`${enclosure.kind}-${enclosure.floorKey}`} label={`Recinto ${ROOM_NAMES[enclosure.kind]}`}>
             {floors.get(enclosure.floorKey)}
@@ -595,35 +687,48 @@ export function TelecomCommonCard({ building }: { building: BuildingAnalysis }) 
           />
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">Metros de cable medidos sobre el plano, sin margen. En la lista de material van con el margen de pedido.</p>
 
-          <h3 className="mt-7 mb-3 text-lg leading-tight font-bold text-foreground">Medidas mínimas de canalizaciones, registros y recintos</h3>
-          <DataTable
-            caption="Medidas mínimas de cada canalización, registro y recinto de la ICT"
-            columns={[{ header: "Elemento" }, { header: "Mínimo" }, { header: "Apartado", className: "max-sm:hidden" }]}
-            rows={network.conduits.items.map((item) => ({
-              key: item.id,
-              cells: [
-                <span key="name">
-                  {item.name}
-                  <span className="block text-sm font-normal text-muted-foreground">{item.note}</span>
-                  <span className="block text-sm font-normal text-muted-foreground sm:hidden">{item.reference}</span>
-                </span>,
-                <span key="minimum" className="font-medium text-foreground">
-                  {item.minimum}
-                </span>,
-                <span key="reference" className="text-muted-foreground">
-                  {item.reference}
-                </span>,
-              ],
-            }))}
-          />
-          <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-            Para {plural(network.conduits.pau, "usuario", "usuarios")}, {network.conduits.pauPerFloor} por planta como mucho y {plural(network.conduits.floors, "planta", "plantas")}, según el Anexo III del RD
-            346/2011. Manda el proyecto técnico de la ICT: esto sirve para preparar la obra y revisar el pedido. Puedes probar otros datos en la{" "}
-            <Link href="/ict/canalizaciones" className="font-semibold text-primary-text underline underline-offset-4">
-              calculadora de canalizaciones
-            </Link>
-            .
-          </p>
+          {/* Tabla de consulta, larga: va plegada al pie de la tarjeta para no separar lo demás. */}
+          <details className="group -mx-4 mt-6 -mb-4 border-t border-border sm:-mx-6 sm:-mb-6">
+            <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-4 transition-colors hover:bg-muted/50 sm:px-6 [&::-webkit-details-marker]:hidden">
+              <h3 className="text-lg leading-tight font-bold text-foreground">Medidas mínimas de canalizaciones, registros y recintos</h3>
+              <span aria-hidden className="row-span-2 text-muted-foreground transition-transform group-open:rotate-90">
+                ›
+              </span>
+              <span className="text-sm leading-snug text-muted-foreground">
+                Las de este edificio, de la arqueta de entrada a cada toma, con su apartado del reglamento. Ábrelas al preparar el pedido.
+              </span>
+            </summary>
+            <div className="px-4 pb-4 sm:px-6 sm:pb-6">
+              <DataTable
+                caption="Medidas mínimas de cada canalización, registro y recinto de la ICT"
+                columns={[{ header: "Elemento" }, { header: "Mínimo" }, { header: "Apartado", className: "max-sm:hidden" }]}
+                rows={network.conduits.items.map((item) => ({
+                  key: item.id,
+                  cells: [
+                    <span key="name">
+                      {item.name}
+                      <span className="block text-sm font-normal text-muted-foreground">{item.note}</span>
+                      <span className="block text-sm font-normal text-muted-foreground sm:hidden">{item.reference}</span>
+                    </span>,
+                    <span key="minimum" className="font-medium text-foreground">
+                      {item.minimum}
+                    </span>,
+                    <span key="reference" className="text-muted-foreground">
+                      {item.reference}
+                    </span>,
+                  ],
+                }))}
+              />
+              <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                Para {plural(network.conduits.pau, "usuario", "usuarios")}, {network.conduits.pauPerFloor} por planta como mucho y {plural(network.conduits.floors, "planta", "plantas")}, según el Anexo III del
+                RD 346/2011. Manda el proyecto técnico de la ICT: esto sirve para preparar la obra y revisar el pedido. Puedes probar otros datos en la{" "}
+                <Link href="/ict/canalizaciones" className="font-semibold text-primary-text underline underline-offset-4">
+                  calculadora de canalizaciones
+                </Link>
+                .
+              </p>
+            </div>
+          </details>
         </>
       ) : (
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">Sin canalización principal no se puede montar la red: rotula los recintos o dibuja los registros secundarios de cada planta.</p>
@@ -646,8 +751,8 @@ export function TelecomNetworkMaterial({ material, marginPercent }: { material: 
     <div className="mt-6">
       <h3 className="text-lg leading-tight font-bold text-foreground">Parte común: de las antenas y de la arqueta a cada PAU</h3>
       <p className="mt-1 mb-3 text-sm leading-relaxed text-muted-foreground">
-        De todo el edificio, elijas las plantas que elijas, y sin repetir nada de la tabla de arriba, que es lo de dentro de cada vivienda o local y el tubo hasta su PAU. Los metros llevan el{" "}
-        {formatNumber(marginPercent, 0)} % de margen; las piezas se cuentan una a una.
+        Cuenta el edificio entero, aunque arriba hayas elegido solo algunas plantas, y no repite nada de la tabla anterior. Los metros llevan el {formatNumber(marginPercent, 0)} % de margen; las piezas
+        van por unidades.
       </p>
       <DataTable
         caption="Material de la parte común de la ICT, por partes de la red"
@@ -713,7 +818,7 @@ export function TelecomProcedureCard({ steps }: { steps: ProcedureStep[] }) {
     }
   };
   return (
-    <Card className="overflow-hidden p-4 sm:p-6">
+    <Card id={TELECOM_SECTION_IDS.procedure} className={cn("overflow-hidden p-4 sm:p-6", TELECOM_SECTION_CLASS)}>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
         <h2 className="panel-title">Cómo montarla, paso a paso</h2>
         <div className="flex flex-wrap gap-2">

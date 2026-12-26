@@ -143,12 +143,12 @@ export function networkMaterial(model: TelecomModel, levels: RtvLevels | null, m
   // ----- Redes de los operadores -----
   const pairs = operators.twistedPair;
   add("operators", "principal-registers", "Registro principal", 3, "ud", `En el ${origin.source === "ritu" ? "recinto único" : "recinto inferior"}: uno de pares, uno de coaxial y uno óptico.`);
-  add("operators", "pairs-cable", "Cable de pares trenzados de categoría 6 o superior", (pairs.usersM + pairs.spareM) * margin, "m", `${pairs.total} acometidas: ${pairs.users} de usuarios, ${pairs.common} de zonas comunes y ${pairs.total - pairs.users - pairs.common} de reserva (longitud media).`);
+  add("operators", "pairs-cable", "Cable de pares trenzados de categoría 6 o superior", (pairs.usersM + pairs.spareM) * margin, "m", `${pairs.total} acometidas: ${pairs.users} de usuarios, ${pairs.common} de zonas comunes y ${pairs.total - pairs.users - pairs.common} de reserva. Las que no son de un usuario cuentan con la longitud media.`);
   add("operators", "pairs-panel", "Conector RJ45 hembra del panel de salida de pares", pairs.total, "ud", "Uno por acometida, en el registro principal.");
   add("operators", "pairs-pau", "Roseta RJ45 y multiplexor pasivo en el PAU", network.pau, "ud", "El multiplexor, con una boca por estancia como mínimo.");
   const coax = operators.coax;
   if (coax.topology === "star") {
-    add("operators", "tba-cable", "Cable coaxial de banda ancha", (coax.usersM + coax.spareM) * margin, "m", `En estrella: ${coax.users + coax.common} acometidas desde el registro principal (${coax.common} de zonas comunes, con la longitud media).`);
+    add("operators", "tba-cable", "Cable coaxial de banda ancha", (coax.usersM + coax.spareM) * margin, "m", `En estrella: ${coax.users + coax.common} acometidas desde el registro principal, ${coax.users} de usuarios y ${coax.common} de zonas comunes. Las de zonas comunes cuentan con la longitud media.`);
   } else {
     add("operators", "tba-trunk", "Cable coaxial de banda ancha, por la vertical", coax.trunkM * margin, "m", "En árbol-rama: un cable hasta el último registro secundario.");
     add("operators", "tba-taps", "Derivador de banda ancha", coax.taps.length, "ud", "Uno en cada registro secundario con usuarios.");
@@ -157,7 +157,7 @@ export function networkMaterial(model: TelecomModel, levels: RtvLevels | null, m
   add("operators", "tba-pau", `Distribuidor de ${TBA_PAU_SPLITTER_OUTPUTS} salidas de banda ancha en el PAU`, network.pau, "ud", "Uno por usuario.");
   const fiber = operators.fiber;
   if (fiber.topology === "direct") {
-    add("operators", "fiber-cable", `Cable de acometida de ${fiber.fibersPerDrop} fibras`, (fiber.usersM + fiber.spareM) * margin, "m", `${fiber.total} acometidas directas desde el registro principal: ${fiber.users} de usuarios, ${fiber.common} de zonas comunes y ${fiber.total - fiber.users - fiber.common} de reserva (longitud media).`);
+    add("operators", "fiber-cable", `Cable de acometida de ${fiber.fibersPerDrop} fibras`, (fiber.usersM + fiber.spareM) * margin, "m", `${fiber.total} acometidas directas desde el registro principal: ${fiber.users} de usuarios, ${fiber.common} de zonas comunes y ${fiber.total - fiber.users - fiber.common} de reserva. Las que no son de un usuario cuentan con la longitud media.`);
   } else {
     add("operators", "fiber-riser", `Cable multifibra de ${fiber.riserFibers} fibras como mínimo, por la vertical`, fiber.riserM * margin, "m", `${fiber.total} acometidas de ${fiber.fibersPerDrop} fibras, con la reserva.`);
     add("operators", "fiber-boxes", "Caja de segregación de fibra", fiber.boxes, "ud", "Una en cada registro secundario con usuarios.");
