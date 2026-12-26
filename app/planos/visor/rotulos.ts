@@ -33,6 +33,8 @@ export interface LabelSpec {
   offset?: { x: number; y: number };
   /** Cuelga de su punto (con el borde de arriba un poco por debajo) en lugar de centrarse en él. */
   hang?: boolean;
+  /** Píxeles que sube por encima de su punto, sin línea de referencia: deja a la vista una pieza pequeña y su símbolo. */
+  raise?: number;
   /** Si se puede tocar (por ejemplo, el rótulo de una planta). */
   onClick?: () => void;
   /** Texto para lectores de pantalla del botón. */
@@ -257,7 +259,7 @@ export class LabelLayer {
       // El nombre de una planta va a su izquierda: en una pantalla estrecha se arrima hacia dentro antes que perderse.
       const nudged = item.spec.kind === "floor" && candidate.x > 0 ? Math.max(candidate.x, item.width / 2 + GAP_PX) : candidate.x;
       const cx = nudged + offset.x;
-      const cy = candidate.y + offset.y + (item.spec.hang ? item.height / 2 + HANG_PX : 0);
+      const cy = candidate.y + offset.y - (item.spec.raise ?? 0) + (item.spec.hang ? item.height / 2 + HANG_PX : 0);
       const box = { left: cx - item.width / 2 - GAP_PX, top: cy - item.height / 2 - GAP_PX, right: cx + item.width / 2 + GAP_PX, bottom: cy + item.height / 2 + GAP_PX };
       // Entero dentro de la vista: un rótulo cortado por el borde estorba más que ayuda.
       const outside = box.left < 0 || box.right > view.width || box.top < 0 || box.bottom > view.height;

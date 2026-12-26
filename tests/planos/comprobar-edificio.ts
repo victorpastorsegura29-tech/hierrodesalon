@@ -11,6 +11,7 @@ import { writeDxf } from "@/lib/planos/escribir-dxf";
 import { bt19Ampacity } from "@/lib/normativa/itc-bt-19";
 import { telecomSelectionTotals } from "@/lib/planos/teleco";
 import type { LayoutPointKind } from "@/lib/planos/generador-edificio";
+import { checkNetwork } from "./comprobar-red";
 import type { RandomBuilding } from "./edificio-aleatorio";
 
 const BUILDING_SYMBOLS = new Set<LayoutPointKind>(["meters", "cgp", "riti", "rits", "ritu"]);
@@ -300,6 +301,9 @@ export function checkBuilding(input: RandomBuilding): BuildingCheck {
   if (outletsPerFloor !== telecomTotals.outlets || Math.abs(coaxPerFloor - telecomTotals.cablesOrderM.coax) > 0.01) {
     fail(`las plantas sueltas suman ${outletsPerFloor} tomas de teleco y el edificio ${telecomTotals.outlets}`);
   }
+
+  // ----- Red de telecomunicaciones: de las antenas a las tomas y de la arqueta a cada PAU -----
+  for (const problem of checkNetwork(building)) fail(problem);
 
   // ----- Modelo 3D de cada planta: todo con medidas de verdad y el montante en su sitio -----
   for (const floor of building.floors) {

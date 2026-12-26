@@ -10,6 +10,7 @@ import * as cuadro from "./textos/cuadro-vivienda";
 import * as cuadroTeleco from "./textos/cuadro-telecomunicaciones";
 import * as dbuv from "./textos/dbuv-dbm";
 import * as tubo from "./textos/diametro-tubo";
+import * as ict from "./textos/ict-paso-a-paso";
 import * as inspeccion from "./textos/inspeccion";
 import * as limites from "./textos/limites-caida";
 import * as longitud from "./textos/longitud-maxima";
@@ -38,6 +39,7 @@ export const guideTexts: Record<string, { Content: ComponentType; faqs: Faq[] }>
   "inspeccion-periodica-instalacion-electrica": inspeccion,
   "acta-de-pruebas-instalacion-electrica": acta,
   "parte-de-trabajo-electricista": parte,
+  "como-se-hace-una-ict-paso-a-paso": ict,
   "nivel-de-senal-tdt-en-la-toma": tdt,
   "tomas-tv-y-datos-por-vivienda-ict": tomas,
   "cuadro-de-telecomunicaciones-vivienda": cuadroTeleco,

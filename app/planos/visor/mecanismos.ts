@@ -212,12 +212,58 @@ function addWallbox(group: Assembly) {
   box(-0.075, -0.515, 0.08, cable * 2, cable * 2, 0.05, PIECE_COLORS.dark, 0.006);
 }
 
-/** Armarios comunes de un edificio, puestos en el suelo o en la pared. */
-export type CabinetKind = "meters" | "cgp" | "pau" | "register" | "enclosure";
+/** Armarios y piezas comunes de un edificio, puestos en el suelo o en la pared. */
+export type CabinetKind = "meters" | "cgp" | "pau" | "register" | "enclosure" | "headend" | "mainRegisters" | "tap" | "distributor" | "chamber";
 
-export function addCabinet(instances: InstanceSet, kind: CabinetKind, spot: MechanismPlace, color: string) {
+/** Lo que cambia de una pieza a otra del mismo tipo. */
+export interface CabinetDetail {
+  /** Recinto: si lleva la cabecera de RTV y si lleva los registros principales. */
+  headend?: boolean;
+  mainRegisters?: boolean;
+  /** Derivador o distribuidor: número de salidas. */
+  outputs?: number;
+  /** Derivador: lado por el que salen los cables a los PAU (−1 o 1) y extremo en el que lleva la carga si es el último (−1 abajo, 1 arriba). */
+  side?: -1 | 1;
+  load?: -1 | 1;
+  /** Arqueta: largo y ancho de la tapa, en metros. */
+  lid?: readonly [number, number];
+}
+
+type BoxPut = (x: number, y: number, z: number, w: number, h: number, d: number, tone: string, bevel?: number) => void;
+
+/**
+ * Cabecera de RTV vista de frente: la fuente y los amplificadores en su
+ * carril, cada uno con la banda del color del coaxial. `z` es la cara en la
+ * que se apoya y `side` hacia dónde mira (−1 o 1).
+ */
+function headendModules(box: BoxPut, y: number, z: number, side: number) {
+  box(0, y, z + side * 0.003, 0.64, 0.36, 0.006, PIECE_COLORS.dark, 0.004);
+  for (let i = 0; i < 6; i++) {
+    const x = (i - 2.5) * 0.097;
+    box(x, y, z + side * 0.012, 0.085, 0.3, 0.012, i === 0 ? PIECE_COLORS.slate : PIECE_COLORS.body, 0.004);
+    if (i === 0) {
+      box(x, y + 0.11, z + side * 0.019, 0.018, 0.018, 0.002, "#22c55e");
+      continue;
+    }
+    box(x, y + 0.115, z + side * 0.019, 0.07, 0.04, 0.002, TELECOM_COLORS.coax);
+    box(x, y - 0.1, z + side * 0.02, 0.016, 0.016, 0.004, PIECE_COLORS.brass, 0.002);
+  }
+}
+
+/** Registros principales vistos de frente: los paneles de pares, de coaxial y de fibra, cada uno con el color de su red. */
+function mainRegisterPanels(box: BoxPut, y: number, z: number, side: number) {
+  box(0, y, z + side * 0.003, 0.64, 0.4, 0.006, PIECE_COLORS.dark, 0.004);
+  [TELECOM_COLORS.utp, TELECOM_COLORS.coax, TELECOM_COLORS.fiber].forEach((tone, i) => {
+    const x = (i - 1) * 0.207;
+    box(x, y, z + side * 0.012, 0.19, 0.34, 0.012, PIECE_COLORS.body, 0.004);
+    box(x, y + 0.135, z + side * 0.019, 0.17, 0.04, 0.002, tone);
+    for (let row = 0; row < 4; row++) box(x, y + 0.07 - row * 0.058, z + side * 0.019, 0.15, 0.026, 0.002, PIECE_COLORS.slate);
+  });
+}
+
+export function addCabinet(instances: InstanceSet, kind: CabinetKind, spot: MechanismPlace, color: string, detail: CabinetDetail = {}) {
   const group = new Assembly(instances, spot.x, spot.y, spot.z, 0, spot.floorIndex, { channel: spot.channel, symbol: symbolIndex(spot.symbol), light: spot.light, room: spot.room });
-  const box = (x: number, y: number, z: number, w: number, h: number, d: number, tone: string, bevel = 0) => group.put("litBox", x, y, z, w, h, d, tone, { bevel });
+  const box: BoxPut = (x, y, z, w, h, d, tone, bevel = 0) => group.put("litBox", x, y, z, w, h, d, tone, { bevel });
   switch (kind) {
     case "meters": {
       // Centralización: módulos con un contador en cada ventana.
@@ -255,7 +301,7 @@ export function addCabinet(instances: InstanceSet, kind: CabinetKind, spot: Mech
       break;
     }
     case "enclosure":
-      // Recinto: armario de dos puertas con rejilla.
+      // Recinto: armario de dos puertas con rejilla y, a la vista, el equipo que lleva dentro.
       box(0, 0, 0, 0.8, 1.8, 0.42, color, 0.012);
       for (const side of [-1, 1]) {
         for (const half of [-1, 1]) {
@@ -263,6 +309,109 @@ export function addCabinet(instances: InstanceSet, kind: CabinetKind, spot: Mech
           for (let i = 0; i < 5; i++) box(half * 0.195, 0.74 - i * 0.03, side * 0.2186, 0.2, 0.012, 0.002, PIECE_COLORS.dark);
           box(half * 0.035, 0, side * 0.222, 0.016, 0.14, 0.014, PIECE_COLORS.metal, 0.004);
         }
+        if (detail.headend) headendModules(box, 0.33, side * 0.218, side);
+        if (detail.mainRegisters) mainRegisterPanels(box, -0.42, side * 0.218, side);
       }
+      break;
+    case "headend":
+    case "mainRegisters":
+      // Sin recinto dibujado: el equipo en su placa, colgado junto a la vertical.
+      box(0, 0, 0, 0.68, kind === "headend" ? 0.4 : 0.44, 0.05, color, 0.008);
+      for (const side of [-1, 1]) (kind === "headend" ? headendModules : mainRegisterPanels)(box, 0, side * 0.025, side);
+      break;
+    case "tap": {
+      // Derivador: la bajante entra por un extremo y sigue por el otro; las salidas a los PAU, por un lado.
+      const outputs = Math.max(1, detail.outputs ?? 2);
+      const side = detail.side ?? 1;
+      box(0, 0, 0, 0.06, 0.09, 0.032, PIECE_COLORS.metal, 0.004);
+      for (const face of [-1, 1]) box(0, 0.018, face * 0.0165, 0.046, 0.022, 0.002, color);
+      for (const end of [-1, 1] as const) {
+        // En el último, la salida de paso se cierra con una carga.
+        const closed = detail.load === end;
+        const radius = closed ? 0.011 : 0.008;
+        group.put("litCylinder", 0, end * (closed ? 0.062 : 0.054), 0, radius, closed ? 0.034 : 0.018, radius, closed ? PIECE_COLORS.dark : PIECE_COLORS.brass, { bevel: 0.002 });
+      }
+      const pitch = 0.076 / outputs;
+      for (let i = 0; i < outputs; i++) box(side * 0.038, (i - (outputs - 1) / 2) * pitch, 0, 0.016, Math.min(0.012, pitch * 0.6), 0.012, PIECE_COLORS.brass, 0.002);
+      break;
+    }
+    case "distributor": {
+      // Distribuidor: la entrada por arriba, del PAU, y una salida por abajo para cada toma.
+      const outputs = Math.max(1, detail.outputs ?? 2);
+      box(0, 0, 0, 0.12, 0.046, 0.03, PIECE_COLORS.metal, 0.004);
+      for (const face of [-1, 1]) box(0, 0.004, face * 0.0155, 0.1, 0.016, 0.002, color);
+      group.put("litCylinder", 0, 0.034, 0, 0.008, 0.024, 0.008, PIECE_COLORS.brass, { bevel: 0.002 });
+      const pitch = Math.min(0.03, 0.104 / outputs);
+      const radius = Math.min(0.007, pitch * 0.36);
+      for (let i = 0; i < outputs; i++) group.put("litCylinder", (i - (outputs - 1) / 2) * pitch, -0.031, 0, radius, 0.018, radius, PIECE_COLORS.brass, { bevel: 0.0015 });
+      break;
+    }
+    case "chamber": {
+      // Arqueta de entrada: el marco a ras de la acera y la tapa, con su marca.
+      const [long, wide] = detail.lid ?? [0.4, 0.4];
+      box(0, 0, 0, long + 0.14, 0.05, wide + 0.14, PIECE_COLORS.slate, 0.006);
+      box(0, 0.028, 0, long, 0.012, wide, PIECE_COLORS.metal, 0.004);
+      box(0, 0.0345, 0, long * 0.7, 0.002, 0.024, PIECE_COLORS.dark);
+      box(0, 0.0345, 0, 0.024, 0.002, wide * 0.7, PIECE_COLORS.dark);
+      box(long * 0.3, 0.0345, wide * 0.3, 0.07, 0.002, 0.07, color);
+    }
   }
+}
+
+/** Antenas de un mástil, de arriba abajo en el orden en el que se montan. */
+export type MastAntenna = "uhf" | "dab" | "fm";
+const MAST_ORDER: readonly MastAntenna[] = ["uhf", "dab", "fm"];
+const MAST_RADIUS_M = 0.022;
+/** Grueso de las varillas: algo más que las de verdad, para que se vean sin acercarse mucho. */
+const ROD_M = 0.012;
+/** Lo que queda cada antena por debajo de la punta de un mástil de 3 m (en uno más corto se aprietan). */
+const MAST_SLOTS_M = [0.16, 0.8, 1.38];
+
+/**
+ * Mástil con sus antenas. `spot` es su pie, a la altura de la cubierta, y
+ * `anchorM` lo que baja el tubo por debajo de ella hasta el muro en el que se
+ * sujeta (0 si se apoya en la cubierta con su placa).
+ */
+export function addMast(instances: InstanceSet, spot: MechanismPlace, heightM: number, anchorM: number, antennas: ReadonlyArray<MastAntenna>) {
+  const look = { channel: spot.channel, symbol: symbolIndex(spot.symbol), light: spot.light, room: spot.room };
+  const group = new Assembly(instances, spot.x, spot.y, spot.z, 0, spot.floorIndex, look);
+  const box: BoxPut = (x, y, z, w, h, d, tone, bevel = 0) => group.put("litBox", x, y, z, w, h, d, tone, { bevel });
+  // Las varillas, en gris oscuro: contra el cielo claro del modelo, el aluminio de verdad no se vería.
+  const rod = PIECE_COLORS.slate;
+  group.put("litCylinder", 0, (heightM - anchorM) / 2, 0, MAST_RADIUS_M, heightM + anchorM, MAST_RADIUS_M, PIECE_COLORS.meters, { bevel: 0.003 });
+  group.put("litCylinder", 0, heightM + 0.008, 0, MAST_RADIUS_M + 0.005, 0.016, MAST_RADIUS_M + 0.005, PIECE_COLORS.dark, { bevel: 0.003 });
+  if (anchorM > 0.05) {
+    // Garras que lo sujetan al muro.
+    for (const share of [0.25, 0.8]) box(0, -anchorM * share, 0, 0.1, 0.03, 0.1, PIECE_COLORS.slate, 0.004);
+  } else box(0, 0.012, 0, 0.22, 0.024, 0.22, PIECE_COLORS.slate, 0.004);
+
+  const squeeze = Math.min(1, heightM / 3);
+  MAST_ORDER.filter((kind) => antennas.includes(kind)).forEach((kind, index) => {
+    const y = heightM - MAST_SLOTS_M[index] * squeeze;
+    if (kind === "uhf") {
+      // Antena de varillas de la TDT: reflector, dipolo y directores sobre su barra.
+      const z = MAST_RADIUS_M + 0.012;
+      box(0.17, y, z, 1.02, 0.024, 0.024, rod, 0.003);
+      for (const i of [-2, -1, 0, 1, 2]) box(-0.33 + Math.abs(i) * 0.035, y + i * 0.075, z, ROD_M, ROD_M, 0.4, rod);
+      box(-0.12, y, z, 0.014, 0.034, 0.3, PIECE_COLORS.dark, 0.004);
+      box(-0.12, y - 0.036, z, 0.05, 0.04, 0.06, PIECE_COLORS.white, 0.006);
+      for (let i = 0; i < 9; i++) box(-0.02 + i * 0.085, y + 0.016, z, ROD_M, ROD_M, 0.21 - i * 0.008, rod);
+    } else if (kind === "dab") {
+      // Antena de la radio digital: tres varillas en vertical.
+      const z = -(MAST_RADIUS_M + 0.012);
+      box(0.12, y, z, 0.56, 0.024, 0.024, rod, 0.003);
+      box(-0.14, y, z, ROD_M, 0.78, ROD_M, rod);
+      box(0.1, y, z, 0.014, 0.7, 0.014, PIECE_COLORS.dark);
+      box(0.1, y, z - 0.024, 0.05, 0.05, 0.03, PIECE_COLORS.white, 0.006);
+      box(0.37, y, z, ROD_M, 0.62, ROD_M, rod);
+    } else {
+      // Antena de FM: un aro en horizontal, sujeto al mástil por un lado.
+      const radius = 0.25;
+      const sides = 16;
+      const chord = 2 * radius * Math.tan(Math.PI / sides) + 0.004;
+      const [cx, cy, cz] = group.at(-(radius + MAST_RADIUS_M), y, 0);
+      for (let i = 0; i < sides; i++) new Assembly(instances, cx, cy, cz, (i / sides) * Math.PI * 2, spot.floorIndex, look).put("litBox", radius, 0, 0, 0.016, 0.016, chord, rod);
+      box(-MAST_RADIUS_M - 0.012, y, 0, 0.05, 0.05, 0.05, PIECE_COLORS.white, 0.006);
+    }
+  });
 }

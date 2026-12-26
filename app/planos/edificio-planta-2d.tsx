@@ -15,7 +15,10 @@ import type { Segment } from "@/lib/planos/aplanar";
 import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
 import type { BuildingAnalysis, BuildingFloor } from "@/lib/planos/edificio";
 import { cellIndexAt } from "@/lib/planos/escena";
+import type { Point2 } from "@/lib/planos/dxf";
 import { cableOfService, type TelecomCable } from "@/lib/planos/teleco";
+import { networkDrawing } from "@/lib/planos/teleco-dibujo";
+import { sameRoom } from "@/lib/planos/teleco-red";
 import { UNIT_TYPE_NAMES, type UnitType } from "@/lib/planos/unidades";
 import { circuitColor, LINK_COLORS, TELECOM_COLORS, UNIT_TYPE_COLORS } from "./colores";
 import { countSymbols, GLYPH_STROKE, SYMBOLS, symbolLayers, symbolOfOutlet, symbolOfPoint, type SymbolKey } from "./simbolos-mecanismos";
@@ -62,6 +65,12 @@ const HIT_MOUSE_PX = 7;
 const HIT_TOUCH_PX = 20;
 /** Lo que resalta el aro del mecanismo elegido, en píxeles. */
 const RING_PX = 11;
+/** Lo que se aparta un símbolo del que tiene al lado (el derivador de su registro, el distribuidor de su PAU), en «radios» de símbolo. */
+const SYMBOL_STEP = 2.3;
+/** Aire que se deja alrededor de lo que queda fuera de la planta (la arqueta de entrada), en metros. */
+const OUTSIDE_PAD_M = 0.5;
+/** A esta distancia o menos, dos piezas se dibujan en el mismo sitio y sus símbolos se pisarían. */
+const SAME_SPOT_M = 0.8;
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 const short = (value: number): string => String(Math.round(value * 1e4) / 1e4);
@@ -97,8 +106,20 @@ interface Sheet {
   cellHeight: number;
 }
 
-/** Coloca las plantas en filas y columnas de modo que se vean lo más grandes posible en una vista de esa proporción (ancho / alto). */
-function layoutSheet(floors: BuildingFloor[], aspect: number | null): Sheet | null {
+/** Lo que el modelo dibuja fuera de los muros de una planta (la arqueta de entrada de telecomunicaciones), por su clave. */
+function outsidePoints(building: BuildingAnalysis, model: BuildingModelKind): ReadonlyMap<string, Point2[]> {
+  const points = new Map<string, Point2[]>();
+  const chamber = model === "telecom" ? networkDrawing(building.telecom)?.chamber : null;
+  if (chamber) points.set(chamber.floorKey, [chamber.position]);
+  return points;
+}
+
+/**
+ * Coloca las plantas en filas y columnas de modo que se vean lo más grandes
+ * posible en una vista de esa proporción (ancho / alto). El recuadro de cada
+ * planta es el de sus muros y lo que el modelo dibuje fuera de ellos (`outside`).
+ */
+function layoutSheet(floors: BuildingFloor[], aspect: number | null, outside: ReadonlyMap<string, Point2[]>): Sheet | null {
   const boxes = floors.map((floor) => {
     let minX = Infinity;
     let minY = Infinity;
@@ -110,7 +131,14 @@ function layoutSheet(floors: BuildingFloor[], aspect: number | null): Sheet | nu
       minY = Math.min(minY, segment.a.y, segment.b.y);
       maxY = Math.max(maxY, segment.a.y, segment.b.y);
     }
-    return Number.isFinite(minX) ? { floor, minX, minY, maxX, maxY } : null;
+    if (!Number.isFinite(minX)) return null;
+    for (const point of outside.get(floor.key) ?? []) {
+      minX = Math.min(minX, point.x - OUTSIDE_PAD_M);
+      maxX = Math.max(maxX, point.x + OUTSIDE_PAD_M);
+      minY = Math.min(minY, point.y - OUTSIDE_PAD_M);
+      maxY = Math.max(maxY, point.y + OUTSIDE_PAD_M);
+    }
+    return { floor, minX, minY, maxX, maxY };
   });
   const usable = boxes.filter((box): box is NonNullable<typeof box> => box !== null);
   if (usable.length === 0) return null;
@@ -285,6 +313,18 @@ function floorStrokes(building: BuildingAnalysis, placed: Placed, model: Buildin
       if (unit.secondary?.floorKey === floor.key) secondary.push(...unit.secondary.segments);
     }
     if (secondary.length > 0) strokes.push({ key: "secondary", d: pathOf(secondary, placed), color: TELECOM_COLORS.secondary, widthPx: 3, unitKey: null });
+    const network = building.telecom.network;
+    if (network) {
+      const { headend, origin, capture, entry } = network;
+      // Canalización principal de cada recinto a la vertical (un recinto único, una sola vez) y entrada de los operadores desde la arqueta.
+      const rooms = sameRoom(headend, origin) ? [headend] : [headend, origin];
+      const principal = rooms.filter((room) => room.floorKey === floor.key).flatMap((room) => room.toRiser);
+      if (entry?.floorKey === floor.key) principal.push({ a: entry.chamber, b: entry.facade }, ...entry.run);
+      if (principal.length > 0) strokes.push({ key: "principal", d: pathOf(principal, placed), color: TELECOM_COLORS.principal, widthPx: 4.4, unitKey: null });
+      // Cables de RTV de la red común: de las antenas a la cabecera y, desde ella, las bajantes hasta la vertical.
+      const rtv = [...(capture.floorKey === floor.key ? capture.run : []), ...(headend.floorKey === floor.key ? headend.toRiser : [])];
+      if (rtv.length > 0) strokes.push({ key: "rtv", d: pathOf(rtv, placed), color: TELECOM_COLORS.coax, widthPx: 2.4, unitKey: null });
+    }
     // Paso de la canalización principal por la planta (no es un mecanismo: un punto gordo).
     const riser = building.telecom.riser?.floors.filter((item) => item.floorKey === floor.key).map((item) => item.position) ?? [];
     if (riser.length > 0) strokes.push({ key: "riser", d: dotsOf(riser, placed), color: TELECOM_COLORS.principal, widthPx: 12, unitKey: null });
@@ -299,6 +339,8 @@ interface SheetSymbol {
   y: number;
   /** Circuito al que pertenece (para atenuar los de los demás al elegir uno). */
   circuitId: string | null;
+  /** Lo que se aparta de su sitio para no pisar el símbolo de la pieza en la que va, en «radios» de símbolo (la Y, hacia abajo). */
+  shift?: { x: number; y: number };
 }
 
 /**
@@ -306,7 +348,12 @@ interface SheetSymbol {
  * metros de la planta. Lo usan la hoja (para dibujarlos) y la leyenda (para
  * contarlos), y coincide con lo que dibuja el 3D.
  */
-function eachFloorSymbol(building: BuildingAnalysis, floor: BuildingFloor, model: BuildingModelKind, visit: (symbol: SymbolKey, position: { x: number; y: number }, circuitId: string | null) => void) {
+function eachFloorSymbol(
+  building: BuildingAnalysis,
+  floor: BuildingFloor,
+  model: BuildingModelKind,
+  visit: (symbol: SymbolKey, position: { x: number; y: number }, circuitId: string | null, shift?: { x: number; y: number }) => void,
+) {
   if (model === "electric") {
     for (const point of floor.analysis.points) {
       if (point.kind === "telecom" && !building.single) continue;
@@ -325,13 +372,26 @@ function eachFloorSymbol(building: BuildingAnalysis, floor: BuildingFloor, model
   for (const point of floor.analysis.points) if (point.kind === "telecom") visit(services.get(point.id) ?? "telecomOther", point.position, null);
   for (const register of building.telecom.secondaryRegisters) if (register.floorKey === floor.key) visit("register", register.position, null);
   for (const enclosure of building.telecom.enclosures) if (enclosure.floorKey === floor.key) visit("enclosure", enclosure.position, null);
+  // Red común: cada pieza junto a la que la lleva (los derivadores a los lados de su registro y el distribuidor al lado de su PAU).
+  const drawing = networkDrawing(building.telecom);
+  if (!drawing) return;
+  for (const tap of drawing.taps) if (tap.floorKey === floor.key) visit("tap", tap.position, null, { x: tap.trunk === 0 ? -SYMBOL_STEP : SYMBOL_STEP, y: tap.part * SYMBOL_STEP });
+  for (const item of drawing.distributors) if (item.floorKey === floor.key) visit("distributor", item.position, null, { x: SYMBOL_STEP, y: 0 });
+  if (drawing.mast.floorKey === floor.key) {
+    // Si el mástil cae encima de un recinto o de un registro, su símbolo se sube para que se vean los dos.
+    const taken = [...building.telecom.enclosures, ...building.telecom.secondaryRegisters].some(
+      (item) => item.floorKey === floor.key && Math.hypot(item.position.x - drawing.mast.position.x, item.position.y - drawing.mast.position.y) < SAME_SPOT_M,
+    );
+    visit("antenna", drawing.mast.position, null, taken ? { x: 0, y: -SYMBOL_STEP } : undefined);
+  }
+  if (drawing.chamber?.floorKey === floor.key) visit("chamber", drawing.chamber.position, null);
 }
 
 /** Mecanismos y piezas comunes de cada planta con su símbolo, ya en la hoja. No cambian al mover la vista. */
 function floorSymbols(building: BuildingAnalysis, placed: Placed, model: BuildingModelKind): SheetSymbol[] {
   const { x, y } = toSheet(placed);
   const items: SheetSymbol[] = [];
-  eachFloorSymbol(building, placed.floor, model, (symbol, position, circuitId) => items.push({ symbol, x: x(position.x), y: y(position.y), circuitId }));
+  eachFloorSymbol(building, placed.floor, model, (symbol, position, circuitId, shift) => items.push({ symbol, x: x(position.x), y: y(position.y), circuitId, shift }));
   return items;
 }
 
@@ -355,7 +415,14 @@ const Symbols = memo(function Symbols({ items, size, hiddenSymbols, chosenCircui
   const layers = useMemo(
     () =>
       symbolLayers(
-        items.filter((item) => !hiddenSymbols.has(item.symbol)).map((item) => ({ ...item, dim: chosenCircuit !== null && item.symbol !== "panel" && item.circuitId !== chosenCircuit })),
+        items
+          .filter((item) => !hiddenSymbols.has(item.symbol))
+          .map((item) => ({
+            symbol: item.symbol,
+            x: item.x + (item.shift?.x ?? 0) * size,
+            y: item.y + (item.shift?.y ?? 0) * size,
+            dim: chosenCircuit !== null && item.symbol !== "panel" && item.circuitId !== chosenCircuit,
+          })),
         size,
       ),
     [items, size, hiddenSymbols, chosenCircuit],
@@ -589,7 +656,8 @@ export function BuildingPlan2D({ building, floorKeys, model, selectedUnit, onSel
   }, [building, keysText]);
   // Filas y columnas: solo cambian si cambia mucho la forma de la vista (no en cada píxel).
   const aspect = size ? 2 ** (Math.round(Math.log2(size.width / size.height) * 4) / 4) : null;
-  const sheet = useMemo(() => layoutSheet(floors, aspect), [floors, aspect]);
+  const outside = useMemo(() => outsidePoints(building, model), [building, model]);
+  const sheet = useMemo(() => layoutSheet(floors, aspect, outside), [floors, aspect, outside]);
   const typeOf = useMemo(() => new Map(building.units.map((unit) => [unit.key, unit.type])), [building]);
   const tints = useMemo(() => {
     const map = new Map<string, string | null>();

@@ -272,6 +272,44 @@ export const SYMBOLS = {
     // Armario: un bastidor con sus bandejas.
     glyph: [{ rect: [-0.44, -0.56, 0.88, 1.12] }, { line: [-0.44, -0.18, 0.44, -0.18] }, { line: [-0.44, 0.18, 0.44, 0.18] }],
   },
+  // --- Red común: de las antenas a la arqueta (al final, para no mover el sitio de los anteriores) ---
+  antenna: {
+    name: "Mástil con las antenas",
+    // En singular: el símbolo es el mástil (uno por edificio), no cada antena que lleva.
+    label: "Mástil de antenas",
+    shape: "square",
+    fill: COLORS.coax,
+    ink: WHITE,
+    // Antena de varillas: el mástil y tres elementos cada vez más cortos.
+    glyph: [{ line: [0, -0.58, 0, 0.6] }, { line: [-0.5, -0.44, 0.5, -0.44] }, { line: [-0.36, -0.14, 0.36, -0.14] }, { line: [-0.22, 0.16, 0.22, 0.16] }],
+  },
+  tap: {
+    name: "Derivador",
+    label: "Derivadores",
+    shape: "circle",
+    fill: COLORS.coax,
+    ink: WHITE,
+    // La bajante pasa de arriba abajo y deja una salida a un lado.
+    glyph: [{ line: [0, -0.62, 0, 0.62] }, { line: [0, 0, 0.58, 0] }, { dot: [0, 0, 0.15] }],
+  },
+  distributor: {
+    name: "Distribuidor del PAU",
+    label: "Distribuidores",
+    shape: "circle",
+    fill: COLORS.coax,
+    ink: WHITE,
+    // Una entrada que se reparte en tres salidas.
+    glyph: [{ line: [-0.62, 0, -0.14, 0] }, { line: [-0.14, 0, 0.44, -0.42] }, { line: [-0.14, 0, 0.56, 0] }, { line: [-0.14, 0, 0.44, 0.42] }],
+  },
+  chamber: {
+    name: "Arqueta de entrada",
+    label: "Arqueta de entrada",
+    shape: "square",
+    fill: COLORS.enclosure,
+    ink: WHITE,
+    // Tapa de la arqueta: el marco con sus dos diagonales.
+    glyph: [{ rect: [-0.5, -0.5, 1, 1] }, { line: [-0.5, -0.5, 0.5, 0.5] }, { line: [-0.5, 0.5, 0.5, -0.5] }],
+  },
 } satisfies Record<string, SymbolSpec>;
 
 export type SymbolKey = keyof typeof SYMBOLS;

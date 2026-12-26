@@ -14,15 +14,18 @@
 import type { Segment } from "@/lib/planos/aplanar";
 import type { BuildingAnalysis, BuildingFloor } from "@/lib/planos/edificio";
 import type { StreetLevel } from "@/lib/planos/carpinteria";
-import { buildPlanScene, roomIdAt, type PlanScene, type PointScene } from "@/lib/planos/escena";
 import type { Point2 } from "@/lib/planos/dxf";
 import { storeyShape, type StoreyShape } from "@/lib/planos/envolvente";
 import { LightBake, type LightMap } from "@/lib/planos/luz";
+import { ENTRY_CHAMBER } from "@/lib/normativa/ict-canalizaciones";
+import { buildPlanScene, cellIndexAt, roomIdAt, type PlanScene, type PointScene } from "@/lib/planos/escena";
 import type { TelecomCable, TelecomOutlet } from "@/lib/planos/teleco";
+import { assumedEquipmentAt, CHAMBER_SYMBOL_ABOVE_M, MAST_SYMBOL_ABOVE_M, networkDrawing } from "@/lib/planos/teleco-dibujo";
+import { EQUIPMENT_HEIGHT_M, type NetworkRoom } from "@/lib/planos/teleco-red";
 import { circuitColor, LINK_COLORS, pointColor, TELECOM_COLORS } from "../colores";
 import { SYMBOL_INDEX, symbolOfOutlet, symbolOfPoint, type SymbolKey } from "../simbolos-mecanismos";
 import { buildFurniture, type FloorFurniture } from "./amueblar";
-import { addCabinet, addMechanism, PIECE_COLORS, type CabinetKind } from "./mecanismos";
+import { addCabinet, addMast, addMechanism, PIECE_COLORS, type CabinetDetail, type CabinetKind, type MastAntenna } from "./mecanismos";
 import { packOutline, signedOutline } from "./contorno";
 import { buildFacade, buildShell, type FloorFacade, type FloorShell, type ShellPlacer, type ShellWork } from "./fachada";
 import { buildGlass, buildJoinery, buildLines, buildWalls, facesData, type FloorWork } from "./obra";
@@ -211,6 +214,31 @@ const GENERAL_RADIUS_M = 0.045;
 const PRINCIPAL_RADIUS_M = 0.04;
 const TELECOM_RADIUS_M = 0.01;
 const SECONDARY_RADIUS_M = 0.02;
+/** Red común de telecomunicaciones: cables de RTV (los de las antenas y las bajantes) y canalización de enlace. */
+const RTV_RADIUS_M = 0.013;
+const ENTRY_RADIUS_M = 0.03;
+/** Lo que se aparta cada bajante del eje de la canalización principal, a un lado y en altura, para que se vean las dos. */
+const TRUNK_OFFSET_M = 0.075;
+const TRUNK_RISE_M = 0.07;
+/** Lo mismo para los cables de las antenas, que van por el otro lado. */
+const CAPTURE_OFFSET_M = 0.08;
+const CAPTURE_RISE_M = 0.11;
+/** Lo que queda un derivador por debajo del centro de su registro, y del anterior de la misma bajante. */
+const TAP_BELOW_M = 0.36;
+const TAP_PITCH_M = 0.13;
+/** Si el registro cae sobre el armario de un recinto (a menos de esto de su eje), lo que se apartan los derivadores a cada lado para que el armario no los tape. */
+const TAP_BESIDE_M = 0.5;
+/** Lo que queda el distribuidor por debajo del centro del PAU. */
+const DISTRIBUTOR_BELOW_M = 0.245;
+/** Alto del armario de un recinto, y medio alto de la placa del equipo que se supone sin recinto. */
+const ENCLOSURE_HEIGHT_M = 1.8;
+const EQUIPMENT_HALF_M = 0.2;
+/** Altura de la canalización de enlace: por dentro, pegada al suelo, y por fuera, medio enterrada en la acera. */
+const ENTRY_HEIGHT_M = { inside: 0.06, outside: -0.02 };
+/** Altura del marco de la arqueta: asoma un poco de la acera. */
+const CHAMBER_HEIGHT_M = -0.03;
+/** Lo que baja el cable de la antena más alta desde la punta del mástil. */
+const MAST_CABLE_BELOW_M = 0.3;
 
 /** Cable de cada servicio de telecomunicaciones (como en el cálculo). */
 const CABLE_OF_SERVICE: Record<string, TelecomCable | null> = { data: "utp", rtv: "coax", tba: "coax", fiber: "fiber", configurable: null, generic: null };
@@ -798,12 +826,20 @@ class InstallBuilder {
     }
   }
 
-  /** Armario común (contadores, registros...) con su símbolo encima. */
-  cabinet(kind: CabinetKind, position: Point2, h: number, place: Placer, floor: number, color: string, channel: number, symbol: SymbolKey, above: number, size: number) {
+  /** Armario o pieza común (contadores, registros, derivadores...) con su símbolo encima, si lo lleva. */
+  cabinet(kind: CabinetKind, position: Point2, h: number, place: Placer, floor: number, color: string, channel: number, symbol: SymbolKey | null, above: number, size: number, detail?: CabinetDetail) {
     const room = roomIdAt(this.floor.analysis.floor, position.x, position.y);
     const light = this.bake.around(room, position.x, position.y, h);
-    addCabinet(this.instances, kind, { x: place.x(position.x), y: place.y(h), z: place.z(position.y), floorIndex: floor, channel, symbol, light, room }, color);
-    this.marker(place.x(position.x), place.y(h + above), place.z(position.y), symbol, size, channel, floor);
+    addCabinet(this.instances, kind, { x: place.x(position.x), y: place.y(h), z: place.z(position.y), floorIndex: floor, channel, symbol, light, room }, color, detail);
+    if (symbol) this.marker(place.x(position.x), place.y(h + above), place.z(position.y), symbol, size, channel, floor);
+  }
+
+  /** Mástil con sus antenas sobre la cubierta (a `roofM` del suelo de la planta), con su símbolo en la punta. */
+  mast(position: Point2, roofM: number, heightM: number, anchorM: number, antennas: ReadonlyArray<MastAntenna>, place: Placer, floor: number, channel: number) {
+    // Está al aire libre: la luz de fuera.
+    const light = this.bake.around(0, position.x, position.y, roofM);
+    addMast(this.instances, { x: place.x(position.x), y: place.y(roofM), z: place.z(position.y), floorIndex: floor, channel, symbol: "antenna", light, room: 0 }, heightM, anchorM, antennas);
+    this.marker(place.x(position.x), place.y(roofM + heightM + MAST_SYMBOL_ABOVE_M), place.z(position.y), "antenna", SYMBOL_COMMON_PX, channel, floor);
   }
 
   done(floorIndex: number, model: ModelKind): FloorInstall {
@@ -918,8 +954,15 @@ function buildElectric(building: BuildingAnalysis, floorIndex: number, frame: Bu
   return builder.done(floorIndex, "electric");
 }
 
-/** Clave del canal de cada tipo de cable o canalización de telecomunicaciones. */
-export const telecomChannel = (kind: TelecomCable | "other" | "secondary" | "principal") => `tel:${kind}`;
+/**
+ * Clave del canal de cada tipo de cable o canalización de telecomunicaciones.
+ * `rtv` son los cables de la red común de radio y televisión (de las antenas a
+ * la cabecera y las bajantes) y `entry`, la entrada de los operadores.
+ */
+export const telecomChannel = (kind: TelecomCable | "other" | "secondary" | "principal" | "rtv" | "entry") => `tel:${kind}`;
+
+/** Altura del centro del registro secundario de una planta. */
+const registerHeight = (floor: BuildingFloor): number => Math.min(2, floor.clearHeightM - 0.4);
 
 function buildTelecom(building: BuildingAnalysis, floorIndex: number, frame: BuildingFrame, scenes: SceneCache): FloorInstall {
   const floor = building.floors[floorIndex];
@@ -953,12 +996,15 @@ function buildTelecom(building: BuildingAnalysis, floorIndex: number, frame: Bui
   }
   for (const register of building.telecom.secondaryRegisters) {
     if (register.floorKey !== floor.key) continue;
-    builder.cabinet("register", register.position, Math.min(2, floor.clearHeightM - 0.4), place, floorIndex, TELECOM_COLORS.secondary, secondary, "register", 0.36, SYMBOL_PANEL_PX);
+    builder.cabinet("register", register.position, registerHeight(floor), place, floorIndex, TELECOM_COLORS.secondary, secondary, "register", 0.36, SYMBOL_PANEL_PX);
   }
   const principal = builder.channel(telecomChannel("principal"), TELECOM_COLORS.principal, PRINCIPAL_RADIUS_M);
+  const network = building.telecom.network;
   for (const enclosure of building.telecom.enclosures) {
     if (enclosure.floorKey !== floor.key) continue;
-    builder.cabinet("enclosure", enclosure.position, 0.9, place, floorIndex, TELECOM_COLORS.principal, none, "enclosure", 1.1, SYMBOL_COMMON_PX);
+    // El armario enseña el equipo que lleva: la cabecera de RTV, los registros principales o las dos cosas.
+    const holds = (room: NetworkRoom | undefined) => room !== undefined && room.source === enclosure.kind && room.floorKey === enclosure.floorKey;
+    builder.cabinet("enclosure", enclosure.position, ENCLOSURE_HEIGHT_M / 2, place, floorIndex, TELECOM_COLORS.principal, none, "enclosure", 1.1, SYMBOL_COMMON_PX, { headend: holds(network?.headend), mainRegisters: holds(network?.origin) });
   }
   // Canalización principal hasta la planta de encima.
   const riser = building.telecom.riser;
@@ -973,6 +1019,7 @@ function buildTelecom(building: BuildingAnalysis, floorIndex: number, frame: Bui
       builder.tube(at(here.position, level), [upperPlace.x(there.position.x), upperPlace.y(levelOf(upper)), upperPlace.z(there.position.y)], principal, floorIndex, building.floors.indexOf(upper), 0, null);
     }
   }
+  addTelecomNetwork(builder, building, floorIndex, frame, levelOf, none, principal);
   // Cada toma con el símbolo de su servicio (el de su cable).
   const servicesOf = new Map<number, TelecomOutlet["services"]>();
   for (const unit of building.telecom.units) for (const outlet of unit.outlets) if (outlet.floorKey === floor.key) servicesOf.set(outlet.pointId, outlet.services);
@@ -981,6 +1028,190 @@ function buildTelecom(building: BuildingAnalysis, floorIndex: number, frame: Bui
     builder.point(point, place, floorIndex, none, () => TELECOM_COLORS.utp, () => none, symbolOfOutlet(servicesOf.get(point.id) ?? []));
   }
   return builder.done(floorIndex, "telecom");
+}
+
+/**
+ * Lo que se dibuja en una planta de la red común de telecomunicaciones: el
+ * mástil con los cables de las antenas, las bajantes de RTV con sus
+ * derivadores, el distribuidor de cada PAU, el tramo de la canalización
+ * principal de cada recinto a la vertical y la entrada de los operadores con
+ * su arqueta. Las medidas salen de la red calculada (`teleco-red.ts`); lo que
+ * se aparta cada cable de los demás es solo para que se vean todos.
+ */
+function addTelecomNetwork(builder: InstallBuilder, building: BuildingAnalysis, floorIndex: number, frame: BuildingFrame, levelOf: (floor: BuildingFloor) => number, none: number, principal: number) {
+  const { telecom } = building;
+  const network = telecom.network;
+  const drawing = networkDrawing(telecom);
+  const riser = telecom.riser;
+  if (!network || !drawing || !riser) return;
+  const floor = building.floors[floorIndex];
+  const place = placerOf(floor, frame);
+  const level = levelOf(floor);
+  const rtv = builder.channel(telecomChannel("rtv"), TELECOM_COLORS.coax, RTV_RADIUS_M);
+  /** Punto del mundo: un sitio de una planta, a una altura de su suelo, apartado `dx` y `dz` metros. */
+  const spot = (item: BuildingFloor, point: Point2, h: number, dx = 0, dz = 0): [number, number, number] => {
+    const placer = item === floor ? place : placerOf(item, frame);
+    return [placer.x(point.x) + dx, placer.y(h), placer.z(point.y) + dz];
+  };
+  const indexOf = (item: BuildingFloor) => building.floors.indexOf(item);
+  const floorOf = (key: string) => building.floors.find((item) => item.key === key);
+  const chain = building.floors.filter((item) => riser.floors.some((entry) => entry.floorKey === item.key));
+  const riserAt = (item: BuildingFloor): Point2 | undefined => riser.floors.find((entry) => entry.floorKey === item.key)?.position;
+  const here = chain.indexOf(floor);
+  const headAt = chain.findIndex((item) => item.key === network.headend.floorKey);
+  const samePlace = (a: Point2, b: Point2) => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
+
+  /** Sitio del equipo de un recinto sin dibujar, junto a la vertical. */
+  const assumedAt = (room: NetworkRoom): Point2 => assumedEquipmentAt(network, room);
+  /** Lleva un cable que llega a un recinto a la altura `h` hasta su equipo: por arriba si viene por el techo y por abajo si viene por el suelo. */
+  const intoEquipment = (room: NetworkRoom, h: number, dx: number, dz: number, channel: number) => {
+    if (room.source === "riser") {
+      const end = h > EQUIPMENT_HEIGHT_M ? EQUIPMENT_HEIGHT_M + EQUIPMENT_HALF_M : EQUIPMENT_HEIGHT_M - EQUIPMENT_HALF_M;
+      builder.tube(spot(floor, room.position, h, dx, dz), spot(floor, assumedAt(room), end, dx / 2, dz / 2), channel, floorIndex, floorIndex, PART_CODE.drop, null);
+    } else if (h > ENCLOSURE_HEIGHT_M) builder.tube(spot(floor, room.position, h, dx, dz), spot(floor, room.position, ENCLOSURE_HEIGHT_M, dx, dz), channel, floorIndex, floorIndex, PART_CODE.drop, null);
+  };
+
+  // ----- Recintos: su tramo de canalización principal hasta la vertical o, si no están dibujados, el equipo junto a ella -----
+  const drawn = new Set<string>();
+  for (const room of [network.headend, network.origin]) {
+    if (room.floorKey !== floor.key) continue;
+    if (room.source === "riser") {
+      builder.cabinet(room === network.headend ? "headend" : "mainRegisters", assumedAt(room), EQUIPMENT_HEIGHT_M, place, floorIndex, TELECOM_COLORS.principal, none, null, 0, 0);
+      continue;
+    }
+    // Un recinto único lleva la cabecera y los registros principales: su tramo se dibuja una vez.
+    if (drawn.has(room.source)) continue;
+    drawn.add(room.source);
+    for (const segment of room.toRiser) builder.tube(spot(floor, segment.a, level), spot(floor, segment.b, level), principal, floorIndex, floorIndex, PART_CODE.route, null);
+    intoEquipment(room, level, 0, 0, principal);
+  }
+
+  // ----- Bajantes de RTV: de la cabecera al último derivador de cada rama, junto a la canalización principal -----
+  const tapFloors = new Set(drawing.taps.map((tap) => tap.floorKey));
+  const withTaps = chain.flatMap((item, index) => (tapFloors.has(item.key) ? [index] : []));
+  const lowest = Math.min(headAt, ...withTaps);
+  const highest = Math.max(headAt, ...withTaps);
+  const trunkShift = (trunk: number) => (trunk - (network.trunks - 1) / 2) * 2 * TRUNK_OFFSET_M;
+  /**
+   * Dónde cuelgan los derivadores de una planta: en el registro, por debajo
+   * de él, cada uno en su bajante. Si el registro cae sobre el armario de un
+   * recinto, a los lados del armario, que si no los taparía.
+   */
+  const tapsAt = (item: BuildingFloor) => {
+    const taps = drawing.taps.filter((tap) => tap.floorKey === item.key);
+    const position = riserAt(item);
+    if (taps.length === 0 || !position) return null;
+    const register = taps[0].position;
+    const top = registerHeight(item) - TAP_BELOW_M;
+    const bottom = top - Math.max(...taps.map((tap) => tap.part)) * TAP_PITCH_M;
+    const beside = telecom.enclosures.some((enclosure) => enclosure.floorKey === item.key && Math.hypot(enclosure.position.x - register.x, enclosure.position.y - register.y) < TAP_BESIDE_M);
+    const shift = (trunk: number) => (beside ? (trunkShift(trunk) < 0 ? -TAP_BESIDE_M : TAP_BESIDE_M) : trunkShift(trunk));
+    // En la misma vertical, la bajante pasa por ellos de camino a la otra planta.
+    return { taps, register, top, bottom, shift, inLine: !beside && samePlace(register, position) };
+  };
+  /** Alturas entre las que la bajante cruza una planta por la vertical: la de la canalización y, si los lleva en línea, las de sus derivadores. */
+  const crossing = (item: BuildingFloor): { low: number; high: number } => {
+    const itemLevel = levelOf(item);
+    const hang = tapsAt(item);
+    return hang?.inLine ? { low: Math.min(itemLevel, hang.bottom), high: Math.max(itemLevel, hang.top) } : { low: itemLevel, high: itemLevel };
+  };
+  const riserHere = riserAt(floor);
+  if (headAt >= 0 && here >= 0 && riserHere) {
+    for (let trunk = 0; trunk < network.trunks; trunk++) {
+      const dx = trunkShift(trunk);
+      if (here >= lowest && here < highest) {
+        const upper = chain[here + 1];
+        builder.tube(spot(floor, riserHere, crossing(floor).high, dx), spot(upper, riserAt(upper)!, crossing(upper).low, dx), rtv, floorIndex, indexOf(upper), PART_CODE.riser, null);
+      }
+      if (here !== headAt) continue;
+      // De la cabecera a la vertical, cada bajante a su altura.
+      const h = level + Math.sign(dx) * TRUNK_RISE_M;
+      intoEquipment(network.headend, h, dx, 0, rtv);
+      for (const segment of network.headend.toRiser) builder.tube(spot(floor, segment.a, h, dx), spot(floor, segment.b, h, dx), rtv, floorIndex, floorIndex, PART_CODE.route, null);
+      builder.tube(spot(floor, riserHere, h, dx), spot(floor, riserHere, level, dx), rtv, floorIndex, floorIndex, PART_CODE.route, null);
+    }
+  }
+
+  // ----- Derivadores: uno por bajante en el registro de la planta, con su tramo de bajante -----
+  const hang = tapsAt(floor);
+  if (hang && riserHere) {
+    const { register, top, bottom } = hang;
+    for (const tap of hang.taps) {
+      const tx = hang.shift(tap.trunk);
+      builder.cabinet("tap", { x: register.x + tx, y: register.y }, top - tap.part * TAP_PITCH_M, place, floorIndex, TELECOM_COLORS.coax, rtv, "tap", 0, SYMBOL_PX, { outputs: tap.outputs, side: tx < 0 ? -1 : 1, load: tap.last ? tap.direction : undefined });
+    }
+    const { low, high } = crossing(floor);
+    for (let trunk = 0; trunk < network.trunks; trunk++) {
+      const dx = trunkShift(trunk);
+      const tx = hang.shift(trunk);
+      if (hang.inLine) {
+        // El trozo de bajante que cruza la planta: se ve también con la planta sola, sin los tramos que la unen a las demás.
+        if (high - low > 1e-6) builder.tube(spot(floor, register, low, dx), spot(floor, register, high, dx), rtv, floorIndex, floorIndex, PART_CODE.drop, null);
+        continue;
+      }
+      // Apartados de la vertical: de ella al registro por la altura de la canalización, y de ahí a los derivadores.
+      if (!samePlace(register, riserHere) || Math.abs(tx - dx) > 1e-6) builder.tube(spot(floor, riserHere, level, dx), spot(floor, register, level, tx), rtv, floorIndex, floorIndex, PART_CODE.route, null);
+      if (bottom < level) builder.tube(spot(floor, register, level, tx), spot(floor, register, bottom, tx), rtv, floorIndex, floorIndex, PART_CODE.drop, null);
+      if (top > level) builder.tube(spot(floor, register, level, tx), spot(floor, register, top, tx), rtv, floorIndex, floorIndex, PART_CODE.drop, null);
+    }
+  }
+
+  // ----- Distribuidor de cada PAU que reparte a varias tomas -----
+  for (const item of drawing.distributors) {
+    if (item.floorKey !== floor.key) continue;
+    builder.cabinet("distributor", item.position, building.options.telecomHeightsM.pau - DISTRIBUTOR_BELOW_M, place, floorIndex, TELECOM_COLORS.coax, rtv, "distributor", 0, SYMBOL_PX, { outputs: item.outputs });
+  }
+
+  // ----- Antenas: el mástil en la cubierta y sus cables hasta la cabecera -----
+  const { capture, headend } = network;
+  const topFloor = floorOf(capture.floorKey);
+  const headFloor = floorOf(headend.floorKey);
+  if (topFloor && headFloor) {
+    const dz = CAPTURE_OFFSET_M;
+    const cableAt = (item: BuildingFloor) => levelOf(item) + CAPTURE_RISE_M;
+    if (floor === topFloor) {
+      const roofM = floor.repeat * floor.heightM;
+      // Sobre un muro, el tubo baja hasta él; si no, se apoya en la cubierta.
+      const cell = cellIndexAt(floor.analysis.floor, capture.position.x, capture.position.y);
+      const onWall = cell >= 0 && floor.analysis.floor.blocked[cell] === 1;
+      builder.mast(capture.position, roofM, capture.mastM, onWall ? Math.max(0, floor.heightM - floor.clearHeightM) : 0, capture.antennas, place, floorIndex, rtv);
+      const h = cableAt(floor);
+      builder.tube(spot(floor, capture.position, roofM + capture.mastM - MAST_CABLE_BELOW_M, 0, dz), spot(floor, capture.position, h, 0, dz), rtv, floorIndex, floorIndex, PART_CODE.drop, null);
+      for (const segment of capture.run) builder.tube(spot(floor, segment.a, h, 0, dz), spot(floor, segment.b, h, 0, dz), rtv, floorIndex, floorIndex, PART_CODE.route, null);
+    }
+    if (floor === headFloor) {
+      const h = cableAt(floor);
+      // Si bajan por la vertical, de ella a la cabecera por el mismo camino que las bajantes.
+      if (capture.viaRiser) for (const segment of headend.toRiser) builder.tube(spot(floor, segment.a, h, 0, dz), spot(floor, segment.b, h, 0, dz), rtv, floorIndex, floorIndex, PART_CODE.route, null);
+      intoEquipment(headend, h, 0, dz, rtv);
+    }
+    if (capture.viaRiser && floor !== topFloor && here >= headAt && headAt >= 0 && riserHere) {
+      // Tramo de la vertical hasta la planta de encima (la última, aunque la vertical no llegue a ella).
+      const next = chain[here + 1];
+      const upper = next ?? topFloor;
+      const target = next ? riserAt(next)! : capture.target;
+      builder.tube(spot(floor, riserHere, cableAt(floor), 0, dz), spot(upper, target, cableAt(upper), 0, dz), rtv, floorIndex, indexOf(upper), PART_CODE.riser, null);
+    }
+  }
+
+  // ----- Entrada de los operadores: arqueta, canalización externa y de enlace hasta los registros principales -----
+  const { entry, origin } = network;
+  const originFloor = floorOf(origin.floorKey);
+  if (entry && originFloor && entry.floorKey === floor.key) {
+    const link = builder.channel(telecomChannel("entry"), TELECOM_COLORS.principal, ENTRY_RADIUS_M);
+    const [long, wide] = (ENTRY_CHAMBER.find((row) => network.conduits.pau <= row.upToPau) ?? ENTRY_CHAMBER[0]).size;
+    builder.cabinet("chamber", entry.chamber, CHAMBER_HEIGHT_M, place, floorIndex, TELECOM_COLORS.principal, link, "chamber", CHAMBER_SYMBOL_ABOVE_M - CHAMBER_HEIGHT_M, SYMBOL_COMMON_PX, { lid: [long / 1000, wide / 1000] });
+    builder.tube(spot(floor, entry.chamber, ENTRY_HEIGHT_M.outside), spot(floor, entry.facade, ENTRY_HEIGHT_M.outside), link, floorIndex, floorIndex, PART_CODE.link, null);
+    builder.tube(spot(floor, entry.facade, ENTRY_HEIGHT_M.outside), spot(floor, entry.facade, ENTRY_HEIGHT_M.inside), link, floorIndex, floorIndex, PART_CODE.link, null);
+    for (const segment of entry.run) builder.tube(spot(floor, segment.a, ENTRY_HEIGHT_M.inside), spot(floor, segment.b, ENTRY_HEIGHT_M.inside), link, floorIndex, floorIndex, PART_CODE.link, null);
+    // Del final del enlace al equipo: en la misma planta o subiendo (o bajando) a la del recinto.
+    const equipment = origin.source === "riser" ? assumedAt(origin) : origin.position;
+    const foot = spot(originFloor, origin.position, 0);
+    const from: [number, number, number] = [foot[0], place.y(ENTRY_HEIGHT_M.inside), foot[2]];
+    const below = originFloor.elevationM < floor.elevationM;
+    const end = origin.source === "riser" ? EQUIPMENT_HEIGHT_M + (below ? EQUIPMENT_HALF_M : -EQUIPMENT_HALF_M) : below ? ENCLOSURE_HEIGHT_M : ENTRY_HEIGHT_M.inside;
+    if (originFloor !== floor || origin.source === "riser") builder.tube(from, spot(originFloor, equipment, end), link, floorIndex, indexOf(originFloor), originFloor === floor ? PART_CODE.drop : PART_CODE.riser, null);
+  }
 }
 
 /** Lo que pide el visor: la base de una planta, la instalación de un modelo, los muebles o su fachada. */

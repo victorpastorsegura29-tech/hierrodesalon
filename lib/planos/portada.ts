@@ -1,8 +1,8 @@
 import type { BuildingAnalysis } from "./edificio";
 
 export const previewPaths = {
-  piso: "/modelos/piso-v1.bin",
-  edificio: "/modelos/edificio-v1.bin",
+  piso: "/modelos/piso-v2.bin",
+  edificio: "/modelos/edificio-v2.bin",
 } as const;
 export type PreviewId = keyof typeof previewPaths;
 

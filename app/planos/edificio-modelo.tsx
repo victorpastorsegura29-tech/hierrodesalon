@@ -12,11 +12,13 @@ import { ArrowLeft, Box, Footprints, Layers, Map as MapIcon, Maximize2, Minimize
 import { StatusLight } from "@/components/calculadora/status-light";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { formatNumber } from "@/lib/formato";
+import type { ComplianceStatus } from "@/lib/calc/tipos";
+import { formatCompact, formatNumber } from "@/lib/formato";
 import { POINT_KIND_NAMES } from "@/lib/planos/clasificar";
 import type { BuildingAnalysis, BuildingUnit } from "@/lib/planos/edificio";
 import { TELECOM_SERVICE_NAMES } from "@/lib/planos/simbolos-edificio";
 import { TELECOM_CABLE_NAMES } from "@/lib/planos/teleco";
+import type { RtvLevels } from "@/lib/planos/teleco-niveles";
 import { UNIT_TYPE_NAMES, type UnitType } from "@/lib/planos/unidades";
 import { cn } from "@/lib/utils";
 import { useStageTheme } from "./visor/tema-lienzo";
@@ -49,6 +51,8 @@ interface BuildingModelProps {
   onIsolateFloor: (key: string) => void;
   /** Si hay una planta sola por haber tocado su rótulo: volver a lo de antes. */
   onLeaveIsolated: (() => void) | null;
+  /** Niveles de la TDT calculados para la red del edificio: las fichas del modelo de telecomunicaciones los enseñan. */
+  rtvLevels?: RtvLevels | null;
   /** Para poder llevar la página hasta la tarjeta. */
   id?: string;
 }
@@ -119,14 +123,52 @@ function ElectricSheet({ unit, building }: { unit: BuildingUnit; building: Build
   );
 }
 
-/** Ficha de telecomunicaciones de una unidad: su PAU, sus tomas y lo que falta. */
-function TelecomSheet({ unit, building }: { unit: BuildingUnit; building: BuildingAnalysis }) {
+/** Un margen de niveles en una línea: «53,1 a 61,0 dBµV» (o uno solo si no cambia). */
+function levelRange(levels: number[]): string {
+  const low = formatNumber(Math.min(...levels), 1);
+  const high = formatNumber(Math.max(...levels), 1);
+  return low === high ? `${low} dBµV` : `${low} a ${high} dBµV`;
+}
+
+/** El peor de varios estados (para el semáforo de un conjunto de tomas). */
+function worstStatus(statuses: ComplianceStatus[]): ComplianceStatus {
+  return statuses.includes("no-cumple") ? "no-cumple" : statuses.includes("limite") ? "limite" : "cumple";
+}
+
+/** Fila de un nivel de señal con su semáforo (ocupa las dos columnas para que el semáforo no estreche la de los nombres). */
+function LevelRow({ label, levels, status }: { label: string; levels: number[]; status: ComplianceStatus }) {
+  return (
+    <div className="col-span-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="inline-flex items-center gap-2 font-medium whitespace-nowrap text-foreground">
+        {levelRange(levels)}
+        <StatusLight status={status} size="sm" />
+      </dd>
+    </div>
+  );
+}
+
+/** Ficha de telecomunicaciones de una unidad: su PAU, su sitio en la red de RTV, sus tomas y lo que falta. */
+function TelecomSheet({ unit, building, levels }: { unit: BuildingUnit; building: BuildingAnalysis; levels: RtvLevels | null }) {
   const model = building.telecom.units.find((item) => item.unitKey === unit.key);
   if (!model) return <p className="text-sm text-muted-foreground">Las zonas comunes no tienen red interior de usuario.</p>;
   const registers = (Object.keys(model.registers) as Array<keyof typeof model.registers>).filter((service) => model.registers[service] > 0);
+  // Su sitio en la red de RTV: el derivador del que cuelga (uno por copia en las plantas tipo), su distribuidor y el nivel que le llega.
+  const user = building.telecom.network?.users.find((item) => item.unitKey === unit.key);
+  const taps = [...new Set((user?.levelIds ?? []).flatMap((id) => levels?.taps.filter((tap) => tap.levelId === id).map((tap) => `${tap.outputs} salidas · ${formatCompact(tap.tapDb, 1)} dB`) ?? []))];
+  const unitLevels = levels?.units.filter((item) => item.unitKey === unit.key) ?? [];
   return (
     <dl className={SHEET_GRID}>
       <Row label="PAU">{model.pau ? (model.pau.source === "drawn" ? "Dibujado" : "Supuesto") : "No hay"}</Row>
+      {taps.length > 0 ? <Row label="Derivador de su planta">{taps.join(" y ")}</Row> : null}
+      {user ? <Row label="Distribuidor del PAU">{user.distributorOutputs > 1 ? `${user.distributorOutputs} salidas` : "No lleva"}</Row> : null}
+      {unitLevels.length > 0 ? (
+        <LevelRow
+          label={unitLevels.some((item) => item.outlets.some((outlet) => outlet.pointId !== null)) ? "TDT en sus tomas" : "TDT a la salida del PAU"}
+          levels={unitLevels.flatMap((item) => [item.lowestDbuv, item.highestDbuv])}
+          status={worstStatus(unitLevels.map((item) => item.status))}
+        />
+      ) : null}
       <Row label="Registros de toma">{model.outlets.length}</Row>
       {registers.map((service) => (
         <Row key={service} label={TELECOM_SERVICE_NAMES[service]}>
@@ -149,6 +191,20 @@ function TelecomSheet({ unit, building }: { unit: BuildingUnit; building: Buildi
           <span className="font-medium text-warn-text">Faltan {model.missing.map((item) => `${item.count} de ${TELECOM_SERVICE_NAMES[item.service].toLowerCase()}`).join(", ")}.</span>
         )}
       </div>
+    </dl>
+  );
+}
+
+/** Nivel de la TDT que llega a una toma de RTV elegida (en una planta tipo, el de todas sus copias). */
+function OutletLevelSheet({ levels, floorKey, pointId }: { levels: RtvLevels; floorKey: string; pointId: number }) {
+  const outlets = levels.units.flatMap((unit) => unit.outlets.filter((outlet) => outlet.floorKey === floorKey && outlet.pointId === pointId));
+  if (outlets.length === 0) return null;
+  const taps = [...new Set(outlets.flatMap((outlet) => levels.taps.filter((tap) => tap.levelId === outlet.levelId).map((tap) => `${tap.outputs} salidas · ${formatCompact(tap.tapDb, 1)} dB`)))];
+  return (
+    <dl className={cn(SHEET_GRID, "mt-1.5")}>
+      <LevelRow label="Nivel de TDT" levels={outlets.flatMap((outlet) => [outlet.levelDbuv.low, outlet.levelDbuv.high])} status={worstStatus(outlets.map((outlet) => outlet.status))} />
+      <Row label="Cable desde el PAU">{formatNumber(Math.max(...outlets.map((outlet) => outlet.interiorM)), 1)} m</Row>
+      {taps.length > 0 ? <Row label="Derivador de su planta">{taps.join(" y ")}</Row> : null}
     </dl>
   );
 }
@@ -188,7 +244,7 @@ function FilterChip({ label, title, color, shown, onToggle, onHighlight, childre
   );
 }
 
-export function BuildingModel({ building, floorKeys, model, selectedUnit, onSelectUnit, selection, onSelect, onIsolateFloor, onLeaveIsolated, id }: BuildingModelProps) {
+export function BuildingModel({ building, floorKeys, model, selectedUnit, onSelectUnit, selection, onSelect, onIsolateFloor, onLeaveIsolated, rtvLevels = null, id }: BuildingModelProps) {
   const [view, setView] = useState<"3d" | "2d">("3d");
   const [canUse3D, setCanUse3D] = useState(true);
   const [separated, setSeparated] = useState(false);
@@ -408,6 +464,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
             </div>
             {chosenCircuit ? <CircuitSheet circuit={chosenCircuit} marginPercent={building.options.plan.marginPercent} /> : null}
             {chosenPoint && pointFloor ? <PointSheet point={chosenPoint} circuits={pointFloor.analysis.circuits.filter((circuit) => circuit.panelId === chosenPoint.id).length} /> : null}
+            {chosenPoint && pointFloor && model === "telecom" && rtvLevels ? <OutletLevelSheet levels={rtvLevels} floorKey={pointFloor.key} pointId={chosenPoint.id} /> : null}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button
                 size="compact"
@@ -455,7 +512,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
                 <X aria-hidden className="size-5" />
               </button>
             </div>
-            {model === "electric" ? <ElectricSheet unit={unit} building={building} /> : <TelecomSheet unit={unit} building={building} />}
+            {model === "electric" ? <ElectricSheet unit={unit} building={building} /> : <TelecomSheet unit={unit} building={building} levels={rtvLevels} />}
           </section>
         ) : null}
       </div>
@@ -539,7 +596,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
                 </>
               )}
               {!showing3D && building.telecom.secondaryRegisters.length > 0 ? <LegendSwatch color={TELECOM_COLORS.secondary} label="Canalización secundaria" /> : null}
-              {building.telecom.riser ? <LegendSwatch color={TELECOM_COLORS.principal} label="Canalización principal" /> : null}
+              {building.telecom.riser ? <LegendSwatch color={TELECOM_COLORS.principal} label={building.telecom.network?.entry ? "Canalización principal y de enlace" : "Canalización principal"} /> : null}
             </>
           )}
         </ul>

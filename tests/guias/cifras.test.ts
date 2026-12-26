@@ -36,6 +36,35 @@ describe("cifras de las guías", () => {
     }
   });
 
+  it("ICT paso a paso: plazos, límites y medidas son los del reglamento y de su orden", () => {
+    const html = render("como-se-hace-una-ict-paso-a-paso");
+    const text = decode(html);
+    // Papeles: RD 346/2011, art. 8.5, y Orden ITC/1644/2011, art. 6.
+    expect(text).toContain("Tienen 30 días para contestar");
+    expect(text).toContain("se presenta en 15 días naturales desde su firma");
+    expect(text).toContain("sube o baja más de un 12 %");
+    expect(text).toContain("más del 3 % del ancho de banda");
+    expect(text).toContain("Edificios o conjuntos de más de 20 viviendas.");
+    expect(text).toContain("un seguro de 300.000 € por siniestro");
+    expect(text).toContain("son el A y el F;");
+    // Montaje: RD 346/2011, anexos I y III.
+    expect(text).toContain("400 × 400 × 600 mm como mínimo hasta 20 PAU, 600 × 600 × 800 mm hasta 100 y 800 × 700 × 820 mm con más");
+    expect(text).toContain("A cada usuario le llegan 2 cables");
+    expect(text).toContain("se cierran con una carga de 75 Ω");
+    expect(text).toContain("alambre de acero galvanizado de 2 mm o cuerda plástica de 5 mm, que sobresalga 200 mm");
+    // Medidas: la tabla, fila a fila.
+    const measures = new Map(rows(html).map((cells) => [cells[0], cells[1]]));
+    expect(measures.get("Nivel de TDT")).toBe("47 a 70 dBµV");
+    expect(measures.get("Portadora/ruido de TDT")).toBe("25 dB o más");
+    expect(measures.get("MER de TDT")).toBe("21 dB o más");
+    expect(measures.get("MER de TDT en DVB-T2")).toBe("22 dB o más");
+    expect(measures.get("Nivel de radio FM")).toBe("40 a 70 dBµV");
+    expect(measures.get("Nivel de radio DAB")).toBe("30 a 70 dBµV");
+    expect(measures.get("Atenuación de la fibra")).toBe("2 dB o menos");
+    expect(text).toContain("se recomienda que no pase de 1,55 dB");
+    expect(measures.get("Resistencia de tierra")).toBe("10 Ω o menos");
+  });
+
   it("toma de tierra: con más picas baja la resistencia y se usa el terreno más desfavorable", () => {
     const row = rows(render("toma-de-tierra-vivienda-ohmios-picas")).find((cells) => cells[0].startsWith("Margas y arcillas compactas"))!;
     // 200 Ω·m, picas de 2 m: 200 / 2 / número de picas
