@@ -291,6 +291,8 @@ export interface EvCharging {
   schemes: EvScheme[];
   outdoor: boolean;
   mode4: boolean;
+  /** Solo se instala la recarga en un aparcamiento que ya existe, de un edificio de viviendas (ITC-BT-04, apdo. 3.1). */
+  existingResidentialGarage?: boolean;
 }
 
 /** Verificaciones previas a la puesta en servicio, para el certificado. */

@@ -43,6 +43,18 @@ describe("datos de una línea en la dirección", () => {
     });
   });
 
+  it("lleva el automático del circuito, y solo si es un calibre normalizado", () => {
+    expect(lineFromQuery(lineToQuery({ powerW: 3450, breakerA: 16 }))).toEqual({ powerW: 3450, breakerA: 16 });
+    expect(lineFromQuery("p=3450&in=17")).toEqual({ powerW: 3450 });
+  });
+
+  it("los enlaces de cada circuito de la vivienda llevan su automático", () => {
+    const { circuits } = calculateDwellingCircuits(flat);
+    const c4 = circuits.find((circuit) => circuit.code === "C4")!;
+    const links = circuitLinks(c4, flat, circuits)!;
+    for (const link of [links.voltageDrop, links.section]) expect(lineFromQuery(link.split("?")[1])?.breakerA).toBe(20);
+  });
+
   it("ignora lo que no es válido y devuelve null si no hay nada", () => {
     expect(lineFromQuery("p=-3&s=abc&tramo=inventado&lin=bi")).toBeNull();
     expect(lineFromQuery("")).toBeNull();

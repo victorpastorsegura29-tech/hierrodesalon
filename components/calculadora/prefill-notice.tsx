@@ -9,6 +9,7 @@ export function PrefillNotice({ prefill, missingLength }: { prefill: LinePrefill
   const brought = [
     prefill.powerW !== undefined && "la potencia",
     prefill.sectionMm2 !== undefined && "la sección",
+    prefill.breakerA !== undefined && "el automático",
     prefill.lineType !== undefined && "el tipo de línea",
     prefill.stretch !== undefined && "el tramo",
   ].filter((item): item is string => Boolean(item));

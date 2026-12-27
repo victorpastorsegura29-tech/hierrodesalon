@@ -11,8 +11,8 @@ import { demo } from "./demo-data";
 
 // Lo que "se escribe solo" en cada campo, tal como lo teclearía un instalador.
 const fields = [
-  { label: "Potencia", unit: "W", text: "3000" },
-  { label: "Longitud", unit: "m", text: "25" },
+  { label: "Potencia", unit: "W", text: "3680" },
+  { label: "Longitud", unit: "m", text: "20" },
 ] as const;
 
 // Secciones del selector; la demostración acaba en la del ejemplo (2,5 mm²).
@@ -135,7 +135,7 @@ export function HeroDemo({ className }: { className?: string }) {
   return (
     <div ref={rootRef} className={className}>
       <p className="sr-only">
-        Demostración: con una potencia de 3.000 W, 25 m de longitud y 2,5 mm² de sección, la caída de tensión es del{" "}
+        Demostración: con una potencia de 3.680 W, 20 m de longitud y 2,5 mm² de sección, la caída de tensión es del{" "}
         {formatNumber(demo.dropPercent, 2)} % y cumple el límite del {demo.limitPercent} %.
       </p>
 

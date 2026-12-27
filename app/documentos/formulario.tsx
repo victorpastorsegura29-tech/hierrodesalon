@@ -771,6 +771,14 @@ export function SpecialSection({ dossier, update }: SectionProps) {
           </div>
           <CheckInput label="La recarga está en el exterior" checked={ev.outdoor} onChange={(checked) => update((draft) => void (draft.ev.outdoor = checked))} className="mt-2" />
           <CheckInput label="Hay estaciones de recarga en modo 4" detail="Precisa proyecto sea cual sea la potencia." checked={ev.mode4} onChange={(checked) => update((draft) => void (draft.ev.mode4 = checked))} />
+          {dossier.kind === "garageForced" || dossier.kind === "garageNatural" ? (
+            <CheckInput
+              label="Solo se instala la recarga, en un garaje que ya existe de un edificio de viviendas"
+              detail="Entonces el garaje no obliga a hacer proyecto (ITC-BT-04, apdo. 3.1)."
+              checked={ev.existingResidentialGarage === true}
+              onChange={(checked) => update((draft) => void (draft.ev.existingResidentialGarage = checked))}
+            />
+          ) : null}
         </div>
       ) : null}
     </div>

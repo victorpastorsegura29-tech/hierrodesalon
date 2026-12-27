@@ -49,29 +49,39 @@ export function DocRequirementCalculator() {
   const [humidOrDusty, setHumidOrDusty] = useState(false);
   const [wet, setWet] = useState(false);
   const [generators, setGenerators] = useState(false);
+  const [generatorsPower, setGeneratorsPower] = useState("");
   const [fireRisk, setFireRisk] = useState(false);
   const [pool, setPool] = useState(false);
+  const [poolPower, setPoolPower] = useState("");
   const [ev, setEv] = useState(false);
   const [evPower, setEvPower] = useState("7,4");
   const [evOutdoor, setEvOutdoor] = useState(false);
   const [evMode4, setEvMode4] = useState(false);
+  const [evExistingGarage, setEvExistingGarage] = useState(false);
 
   const isGarage = kind === "garageNatural" || kind === "garageForced";
-  const powerKw = parseDecimal(power);
+  /** Campo de potencia: vacío = `null` (no se sabe); un texto que no es un número invalida el cálculo. */
+  const optionalKw = (text: string) => (text.trim() === "" ? null : (parseDecimal(text) ?? Number.NaN));
   const parsed = docRequirementInputSchema.safeParse({
     kind,
     work,
-    powerKw: power.trim() === "" ? null : powerKw,
+    powerKw: optionalKw(power),
     parkingSpaces: isGarage && spaces.trim() !== "" ? parseDecimal(spaces) : null,
     humidOrDusty,
     wet,
     generators,
+    generatorsKw: generators ? optionalKw(generatorsPower) : null,
     fireRisk,
     pool: pool ? "pool" : null,
-    ev: ev ? { powerKw: evPower.trim() === "" ? null : parseDecimal(evPower), outdoor: evOutdoor, mode4: evMode4 } : null,
+    poolKw: pool ? optionalKw(poolPower) : null,
+    ev: ev
+      ? { powerKw: optionalKw(evPower), outdoor: evOutdoor, mode4: evMode4, existingResidentialGarage: isGarage && evExistingGarage }
+      : null,
   });
   const result = parsed.success ? calculateDocRequirement(parsed.data) : null;
   const isProject = result?.document === "project";
+  const headline = !result ? "—" : isProject ? "Proyecto" : result.undecided ? "Falta un dato" : "Memoria técnica de diseño";
+  const inspection = result?.inspection.required ? "Con inspección inicial (OCA)" : result?.inspection.unsure ? "Inspección inicial por confirmar" : "Sin inspección inicial";
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] lg:gap-8">
@@ -105,11 +115,37 @@ export function DocRequirementCalculator() {
           <ToggleField label="Piscina o fuente" detail="Grupo n" checked={pool} onChange={setPool} />
           <ToggleField label="Recarga de vehículo eléctrico" detail="Grupo z" checked={ev} onChange={setEv} />
         </ToggleGroup>
+        {generators ? (
+          <NumberField
+            label="Potencia de los generadores o convertidores"
+            unit="kW"
+            value={generatorsPower}
+            onChange={setGeneratorsPower}
+            help="La del grupo electrógeno, el inversor o los cables calefactores, no la de la vivienda o el local. Pide proyecto por encima de 10 kW."
+          />
+        ) : null}
+        {pool ? (
+          <NumberField
+            label="Potencia de la piscina o fuente"
+            unit="kW"
+            value={poolPower}
+            onChange={setPoolPower}
+            help="La de su depuradora, focos y demás equipos. Pide proyecto por encima de 5 kW."
+          />
+        ) : null}
         {ev ? (
           <div className="grid gap-3 rounded-control border border-border p-3 sm:p-4">
             <NumberField label="Potencia de la recarga" unit="kW" value={evPower} onChange={setEvPower} help="Suma de los puntos de recarga." />
             <ToggleField label="En el exterior" checked={evOutdoor} onChange={setEvOutdoor} />
             <ToggleField label="Con estaciones de modo de carga 4" detail="Carga rápida en corriente continua" checked={evMode4} onChange={setEvMode4} />
+            {isGarage ? (
+              <ToggleField
+                label="Solo se instala la recarga, en un garaje que ya existe"
+                detail="De un edificio de viviendas: el garaje no obliga a hacer proyecto"
+                checked={evExistingGarage}
+                onChange={setEvExistingGarage}
+              />
+            ) : null}
           </div>
         ) : null}
       </Card>
@@ -119,16 +155,16 @@ export function DocRequirementCalculator() {
           <div data-theme="dark" className="bg-display p-5 text-on-display lg:p-6">
             <p className="label-instrument text-on-display-muted">Documentación</p>
             <p className="mt-2 font-display text-[2.25rem] leading-none font-extrabold">
-              {result ? (isProject ? "Proyecto" : "Memoria técnica de diseño") : "—"}
+              {headline}
             </p>
             {result ? (
               <p
                 className={cn(
                   "mt-3 inline-flex rounded-tag px-2.5 py-1 text-xs font-semibold",
-                  result.inspection.required ? "bg-warn-soft text-warn-text" : "bg-ok-soft text-ok-text",
+                  result.inspection.required || result.inspection.unsure ? "bg-warn-soft text-warn-text" : "bg-ok-soft text-ok-text",
                 )}
               >
-                {result.inspection.required ? "Con inspección inicial (OCA)" : "Sin inspección inicial"}
+                {inspection}
               </p>
             ) : null}
           </div>

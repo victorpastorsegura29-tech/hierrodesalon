@@ -582,6 +582,8 @@ export const dossierSchema = z.object({
     schemes: z.array(z.enum(["1a", "1b", "1c", "2", "3a", "3b", "4a", "4b"])),
     outdoor: z.boolean(),
     mode4: z.boolean(),
+    // Los expedientes de antes de esta casilla no la traen
+    existingResidentialGarage: z.boolean().optional(),
   }),
   layoutNote: z.string(),
   locationNote: z.string(),

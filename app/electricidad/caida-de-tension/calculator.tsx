@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { VoltageLine, type VoltageLineData } from "@/components/esquemas/voltage-line";
+import { AUTO_BREAKER, BreakerField, chosenBreaker } from "@/components/calculadora/breaker-field";
 import { FromQuery } from "@/components/calculadora/from-query";
 import { PrefillNotice } from "@/components/calculadora/prefill-notice";
 import { NumberField } from "@/components/calculadora/number-field";
@@ -14,9 +15,11 @@ import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
 import {
+  breakerForCurrent,
   calculateMaxLength,
   calculateMaxPower,
   calculateVoltageDrop,
+  loadCurrent,
   maxLengthInputSchema,
   maxPowerInputSchema,
   needsPowerFactorForDrop,
@@ -160,16 +163,24 @@ export function VoltageDropCalculator({
   const [material, setMaterial] = useState<ConductorMaterial>(saved?.material ?? "copper");
   const [insulation, setInsulation] = useState<Insulation>(saved?.insulation ?? "PVC");
   const [stretch, setStretch] = useState<InstallationStretch>(prefill?.stretch ?? "dwelling");
+  const [breaker, setBreaker] = useState(prefill?.breakerA !== undefined ? String(prefill.breakerA) : AUTO_BREAKER);
 
   const currentA = parseDecimal(current);
   const cos = powerFactor.value;
   const lengthM = parseDecimal(length);
   const sectionMm2 = parseDecimal(section);
 
+  // En una vivienda la caída se calcula con el automático: el elegido o, si no, el que toca por la carga (ITC-BT-25)
+  const loadA =
+    loadKind === "current" ? currentA : power.watts !== null ? loadCurrent(lineType, { kind: "power", powerW: power.watts }) : null;
+  const autoBreakerA = loadA !== null && loadA > 0 ? breakerForCurrent(loadA) : null;
+  const breakerA = stretch === "dwelling" ? (chosenBreaker(breaker) ?? autoBreakerA ?? undefined) : undefined;
+
   const raw = {
     lineType,
     load:
       loadKind === "power" ? { kind: "power", powerW: power.watts } : { kind: "current", currentA, powerFactor: cos },
+    breakerA,
     lengthM,
     sectionMm2,
     material,
@@ -203,6 +214,12 @@ export function VoltageDropCalculator({
     result = dropResult;
     if (dropResult) {
       secondary = [
+        ...(dropResult.dropBreakerA !== null && dropResult.loadDropPercent !== null
+          ? [
+              { label: "Calculada con el automático de", value: `${formatCompact(dropResult.dropBreakerA)} A` },
+              { label: "Con la carga escrita sería", value: `${formatNumber(dropResult.loadDropPercent, 2)} %` },
+            ]
+          : []),
         {
           label: "Caída en voltios",
           value: `${formatNumber(dropResult.dropV, 1)} V`,
@@ -225,6 +242,7 @@ export function VoltageDropCalculator({
     result = lengthResult;
     if (lengthResult) {
       secondary = [
+        ...(breakerA !== undefined ? [{ label: "Calculada con el automático de", value: `${formatCompact(breakerA)} A` }] : []),
         {
           label: `Caída máxima (${formatCompact(lengthResult.limitPercent)} %)`,
           value: `${formatNumber(lengthResult.maxDropV, 2)} V`,
@@ -236,12 +254,13 @@ export function VoltageDropCalculator({
       ];
     }
   } else {
-    const parsed = maxPowerInputSchema.safeParse({ ...raw, powerFactor: cos });
+    const parsed = maxPowerInputSchema.safeParse({ ...raw, powerFactor: cos, byBreaker: true });
     const powerResult = parsed.success ? calculateMaxPower(parsed.data) : null;
     result = powerResult;
     if (powerResult) {
       maxLampPowerW = dischargeMaxLampPower(powerResult.maxPowerW);
       secondary = [
+        ...(powerResult.maxBreakerA !== null ? [{ label: "Automático máximo", value: `${powerResult.maxBreakerA} A` }] : []),
         {
           label: "En kilovatios",
           value: `${formatNumber(powerResult.maxPowerW / 1000, 2)} kW`,
@@ -277,6 +296,7 @@ export function VoltageDropCalculator({
       lengthM: question !== "length" ? (lengthM ?? undefined) : undefined,
       sectionMm2: sectionMm2 ?? undefined,
       stretch,
+      breakerA: stretch === "dwelling" && question !== "power" ? chosenBreaker(breaker) : undefined,
     }, {
       amp: loadKind === "current" && question !== "power" ? current : "",
       pot: loadKind === "power" && question !== "power" ? power.text : "",
@@ -415,6 +435,8 @@ export function VoltageDropCalculator({
               <LoadRuleNotice rule={dischargeRule} extra={dischargeCurrentTip} />
             </>
           )}
+
+          {stretch === "dwelling" && question !== "power" ? <BreakerField value={breaker} onChange={setBreaker} autoA={autoBreakerA} /> : null}
 
           {question === "length" ? null : (
             <NumberField

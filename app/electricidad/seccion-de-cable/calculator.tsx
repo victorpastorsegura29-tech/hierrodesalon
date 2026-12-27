@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
+import { AUTO_BREAKER, BreakerField, chosenBreaker } from "@/components/calculadora/breaker-field";
 import { FromQuery } from "@/components/calculadora/from-query";
 import { Notice } from "@/components/calculadora/notice";
 import { PrefillNotice } from "@/components/calculadora/prefill-notice";
@@ -13,9 +14,11 @@ import { cableSectionHandoff, targetForStretch } from "@/lib/documentos/traer";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
+import { breakerForCurrent } from "@/lib/calc/caida-tension";
 import {
   calculateCableSection,
   cableSectionInputSchema,
+  designCurrent,
   GOVERNING_NAMES,
   INSTALLATION_METHODS,
   type CableSectionResult,
@@ -131,6 +134,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
   const [material, setMaterial] = useState<ConductorMaterial>(saved?.material ?? "copper");
   const [insulationChoice, setInsulation] = useState<Insulation>(saved?.insulation ?? "PVC");
   const [stretch, setStretch] = useState<InstallationStretch>(prefill?.stretch ?? "dwelling");
+  const [breaker, setBreaker] = useState(prefill?.breakerA !== undefined ? String(prefill.breakerA) : AUTO_BREAKER);
   const [method, setMethod] = useState<InstallationMethod>(INSTALLATION_METHODS.find(item => item === saved?.method) ?? "B1");
   const [ambient, setAmbient] = useState(saved?.ambient ?? REFERENCE);
   const [grouped, setGrouped] = useState(saved?.grouped ?? "1");
@@ -244,6 +248,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
     groupedCircuits: Number(groupedValue),
     arrangement: chosenArrangement?.id,
     loadRule: powerFactor.rule ?? undefined,
+    breakerA: stretch === "dwelling" ? chosenBreaker(breaker) : undefined,
     ...(conditions?.resistivity
       ? {
           buriedCable,
@@ -253,6 +258,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
       : {}),
   });
   const outcome = parsed.success ? calculateCableSection(parsed.data, data) : null;
+  const autoBreakerA = parsed.success ? breakerForCurrent(designCurrent(parsed.data)) : null;
 
   let result: CableSectionResult | null = outcome?.ok ? outcome.result : null;
   if (result && demo) {
@@ -299,7 +305,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
   const lampsCurrent = formatCompact(dischargeMinimumCurrent(EXAMPLE_LAMPS_W, lineType, NOMINAL_VOLTAGE[lineType]), 2);
   const ruleTip =
     powerFactor.rule === "motor"
-      ? "La calculadora ya lo aplica al elegir el cable. La caída de tensión se calcula con la intensidad real."
+      ? `La calculadora ya lo aplica al elegir el cable. ${stretch === "dwelling" ? "La caída de tensión se calcula con el automático." : "La caída de tensión se calcula con la intensidad real."}`
       : loadKind === "power"
         ? "La calculadora ya lo aplica: escribe la potencia de las lámparas."
         : `Como das la intensidad, que sea ya la de esos voltamperios: ${lampsVA} VA son ${lampsCurrent} A${lineType === "threePhase" ? " por fase" : ""}.`;
@@ -373,6 +379,8 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
 
           <PowerFactorField field={powerFactor} help="Entre 0 y 1. Viene en la placa o la ficha del aparato. Con 1 la intensidad sale más baja: si dudas, usa 0,9." />
           <LoadRuleNotice rule={powerFactor.rule} extra={ruleTip} />
+
+          {stretch === "dwelling" ? <BreakerField value={breaker} onChange={setBreaker} autoA={autoBreakerA} /> : null}
 
           <NumberField
             label="Longitud"
@@ -464,6 +472,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
             powerW: loadKind === "power" ? (power.watts ?? undefined) : undefined,
             lengthM: lengthM ?? undefined,
             stretch,
+            breakerA: stretch === "dwelling" ? chosenBreaker(breaker) : undefined,
           }, {
             amp: loadKind === "current" ? current : "", pot: loadKind === "power" ? power.text : "",
             unidad: power.unit, cos: powerFactor.text, aparato: powerFactor.choice, mat: materialValue, ais: insulation,
@@ -492,7 +501,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
                         { label: "Conductor de protección", value: `${formatCompact(result.protectiveConductorMm2)} mm²` },
                       ]),
                   {
-                    label: "Caída de tensión",
+                    label: result.dropBreakerA === null ? "Caída de tensión" : `Caída de tensión con los ${formatCompact(result.dropBreakerA)} A del automático`,
                     value: `${formatNumber(result.voltageDropPercent, 2)} % (máx. ${formatCompact(result.voltageDropLimitPercent)} %)`,
                   },
                 ]

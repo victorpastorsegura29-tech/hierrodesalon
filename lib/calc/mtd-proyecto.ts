@@ -36,13 +36,23 @@ export const docRequirementInputSchema = z.object({
   wet: z.boolean(),
   /** Generadores, convertidores o cables calefactores fuera de viviendas (grupo c). */
   generators: z.boolean(),
+  /** Potencia de esos generadores, convertidores o cables, en kW (`null` = sin saber todavía). No es la de la vivienda o el local. */
+  generatorsKw: z.number().finite().nonnegative().nullable(),
   /** Locales con riesgo de incendio o explosión (grupo l). */
   fireRisk: z.boolean(),
   /** Piscina o fuente (grupo n): `null` si no hay. */
   pool: z.enum(["pool", "fountain"]).nullable(),
+  /** Potencia de la piscina o fuente, en kW (`null` = sin saber todavía). */
+  poolKw: z.number().finite().nonnegative().nullable(),
   /** Recarga del vehículo eléctrico (grupo z): `null` si no hay. */
   ev: z
-    .object({ powerKw: z.number().finite().nonnegative().nullable(), outdoor: z.boolean(), mode4: z.boolean() })
+    .object({
+      powerKw: z.number().finite().nonnegative().nullable(),
+      outdoor: z.boolean(),
+      mode4: z.boolean(),
+      /** Solo aparcamientos: solo se monta la recarga, en uno que ya existe de un edificio de viviendas. */
+      existingResidentialGarage: z.boolean(),
+    })
     .nullable(),
 });
 
@@ -59,10 +69,10 @@ export function calculateDocRequirement(input: DocRequirementInput): Documentati
     ...(input.humidOrDusty ? [{ type: "humid" as const, description: "" }] : []),
     ...(input.wet ? [{ type: "wet" as const, description: "" }] : []),
   ];
-  dossier.otherInstallations = input.generators ? [{ type: "generating", description: "", powerKw: null }] : [];
-  dossier.pool = { ...dossier.pool, present: input.pool !== null, kind: input.pool ?? "pool", powerKw: null };
+  dossier.otherInstallations = input.generators ? [{ type: "generating", description: "", powerKw: input.generatorsKw }] : [];
+  dossier.pool = { ...dossier.pool, present: input.pool !== null, kind: input.pool ?? "pool", powerKw: input.poolKw };
   dossier.ev = input.ev
-    ? { present: true, powerKw: input.ev.powerKw, schemes: [], outdoor: input.ev.outdoor, mode4: input.ev.mode4 }
+    ? { present: true, schemes: [], ...input.ev }
     : dossier.ev;
   return documentationFor(dossier, input.powerKw === null ? 0 : input.powerKw * 1000);
 }

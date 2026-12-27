@@ -115,6 +115,33 @@ describe("proyecto o memoria técnica de diseño", () => {
     expect(result.inspection.reasons.some((reason) => reason.startsWith("g)"))).toBe(true);
   });
 
+  it("inversor de autoconsumo: cuenta aunque no se marquen los generadores", () => {
+    const house = (inverterKw: number, change: (dossier: Dossier) => void = () => {}) =>
+      dossierOf("detachedDwelling", (d) => {
+        d.supply.inverterKw = inverterKw;
+        change(d);
+      });
+    expect(documentationFor(house(10), kw(14.49)).findings.map((finding) => finding.group)).toEqual(["f"]);
+    const result = documentationFor(house(12), kw(9.2));
+    expect(result.document).toBe("project");
+    expect(result.findings.find((finding) => finding.group === "c")?.powerKw).toBe(12);
+    // Marcados sin potencia: vale la del inversor
+    const marked = house(6, (d) => (d.otherInstallations = [{ type: "generating", description: "Placas", powerKw: null }]));
+    expect(documentationFor(marked, kw(14.49))).toMatchObject({ document: "mtd", undecided: false });
+  });
+
+  it("dos instalaciones del mismo grupo: queda la que más pide", () => {
+    const both = (heatingKw: number) =>
+      dossierOf("premises", (d) => {
+        d.otherInstallations = [
+          { type: "generating", description: "", powerKw: null },
+          { type: "heatingCables", description: "", powerKw: heatingKw },
+        ];
+      });
+    expect(documentationFor(both(3), kw(20))).toMatchObject({ document: "mtd", undecided: true });
+    expect(documentationFor(both(11), kw(20))).toMatchObject({ document: "project", undecided: false });
+  });
+
   it("piscina: proyecto por encima de 5 kW e inspección por encima de 10 kW", () => {
     const pool = (powerKw: number) =>
       dossierOf("detachedDwelling", (d) => {

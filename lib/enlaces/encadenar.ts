@@ -16,6 +16,7 @@ import {
   ADDITIONAL_DWELLING_CIRCUITS,
   DWELLING_CIRCUIT_LOAD,
   DWELLING_CIRCUITS,
+  STANDARD_BREAKER_RATINGS_A,
   VOLTAGE_DROP_LIMITS,
   type DwellingCircuitCode,
   type InstallationStretch,
@@ -37,6 +38,8 @@ export interface LinePrefill {
   lengthM?: number;
   sectionMm2?: number;
   stretch?: InstallationStretch;
+  /** Automático del circuito, en A (viviendas: la caída se calcula con él). */
+  breakerA?: number;
   /** De dónde vienen los datos, para el aviso: "Circuito C1 · Iluminación". */
   origin?: string;
 }
@@ -51,6 +54,7 @@ export function lineToQuery(prefill: LinePrefill): string {
   if (prefill.lengthM !== undefined) params.set("l", String(prefill.lengthM));
   if (prefill.sectionMm2 !== undefined) params.set("s", String(prefill.sectionMm2));
   if (prefill.stretch) params.set("tramo", prefill.stretch);
+  if (prefill.breakerA !== undefined) params.set("in", String(prefill.breakerA));
   if (prefill.origin) params.set("de", prefill.origin);
   return params.toString();
 }
@@ -82,6 +86,8 @@ export function lineFromQuery(search: string | URLSearchParams): LinePrefill | n
   if (sectionMm2 !== undefined) prefill.sectionMm2 = sectionMm2;
   const stretch = z.enum(stretchKeys).safeParse(params.get("tramo"));
   if (stretch.success) prefill.stretch = stretch.data;
+  const breakerA = read("in");
+  if (STANDARD_BREAKER_RATINGS_A.some((rating) => rating === breakerA)) prefill.breakerA = breakerA;
   const origin = params.get("de")?.trim().slice(0, 80);
   if (origin) prefill.origin = origin;
   return Object.keys(prefill).length > 0 ? prefill : null;
@@ -158,7 +164,7 @@ export function circuitDesignLoad(
   };
 }
 
-/** Enlaces de un circuito de la vivienda a E1 y E2, con potencia y sección puestas. */
+/** Enlaces de un circuito de la vivienda a E1 y E2, con potencia, automático y sección puestos. */
 export function circuitLinks(
   circuit: CircuitRow,
   dwelling: DwellingCircuitsInput,
@@ -171,6 +177,7 @@ export function circuitLinks(
     powerW: load.powerW,
     sectionMm2: circuit.sectionMm2,
     stretch: "dwelling",
+    breakerA: circuit.breakerA,
     origin: `Circuito ${circuit.code} · ${circuit.name}`,
   };
   const query = lineToQuery(prefill);

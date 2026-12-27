@@ -77,7 +77,7 @@ export const cableSectionFaqs: Faq[] = [
   },
   {
     question: "¿Y si la línea alimenta un motor o lámparas de descarga?",
-    answer: `Elige el tipo de carga y la calculadora aplica la regla del reglamento. El cable de un motor se elige para el ${formatCompact(MOTOR_CABLE_CURRENT_FACTOR * 100)} % de su intensidad a plena carga (ITC-BT-47); la caída de tensión se comprueba con su intensidad a plena carga, que es la que circula. Las lámparas de descarga, como los fluorescentes o el vapor de sodio, se cuentan por ${formatCompact(DISCHARGE_LAMP_VA_PER_W)} veces su potencia en voltamperios (ITC-BT-44).`,
+    answer: `Elige el tipo de carga y la calculadora aplica la regla del reglamento. El cable de un motor se elige para el ${formatCompact(MOTOR_CABLE_CURRENT_FACTOR * 100)} % de su intensidad a plena carga (ITC-BT-47); la caída de tensión se comprueba con su intensidad a plena carga, que es la que circula, salvo en una vivienda, donde se usa la del automático. Las lámparas de descarga, como los fluorescentes o el vapor de sodio, se cuentan por ${formatCompact(DISCHARGE_LAMP_VA_PER_W)} veces su potencia en voltamperios (ITC-BT-44).`,
   },
   {
     question: "¿De dónde salen las intensidades admisibles?",
@@ -123,7 +123,8 @@ export function CableSectionContent() {
         </li>
         <li>
           <strong>Sección por caída de tensión.</strong> La menor sección con la que la caída no supera el límite del
-          tramo.
+          tramo. En un circuito de vivienda se calcula con la intensidad del automático y no con la de la carga
+          (ITC-BT-25, apdo. 3).
         </li>
         <li>
           <strong>Mínimo del tramo.</strong> 6 mm² en una derivación individual (ITC-BT-15) y 10 mm² de cobre o 16 mm²

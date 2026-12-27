@@ -53,6 +53,8 @@ export const dwellingEvSchema = z.object({
   supply: z.enum(["singlePhase", "threePhase"]),
   /** Potencia de cada estación de recarga (cargador), en W. */
   stationPowerW: positiveNumber,
+  /** Cómo es cada estación en un circuito trifásico. Sin este dato, `defaultStationSupply`. */
+  stationSupply: z.enum(["singlePhase", "threePhase"]).optional(),
   /** Número de estaciones en el circuito. */
   stations: countNumber.min(1).max(50),
   /** Potencia prevista del resto de la vivienda, en W. */
@@ -82,6 +84,8 @@ export const buildingEvSchema = z
     stationsToInstall: countNumber.max(10000),
     /** Potencia de cada una de esas estaciones, en W. */
     stationPowerW: positiveNumber,
+    /** Cómo es cada estación. Sin este dato, `defaultStationSupply`. */
+    stationSupply: z.enum(["singlePhase", "threePhase"]).optional(),
     /** Magnetotérmico de cada circuito colectivo (escalón de la tabla 2), en A. */
     collectiveBreakerA: z.number(),
     /** Potencia máxima que admite la LGA, para edificios existentes, en W. `null` = no se calcula. */
@@ -170,22 +174,51 @@ function withinLimit(value: number, limit: number): boolean {
 }
 
 /**
- * Máximo de estaciones que admite un escalón. Con estaciones de 3.680 W, el de
- * la tabla; con otra potencia, las que caben enteras en la potencia instalada
- * (la norma deja que el proyectista lo justifique; criterio de la herramienta,
- * por el lado seguro).
+ * Cómo se supone una estación si no se dice: monofásica hasta lo que admite un
+ * C13 monofásico (9.200 W) y trifásica por encima. Es el lado seguro: una
+ * monofásica carga toda su potencia en una sola fase.
  */
-export function stationsPerStep(step: EvPowerStep, stationPowerW: number): number {
+export function defaultStationSupply(stationPowerW: number): EvSupply {
+  return stationPowerW <= SINGLE_PHASE_C13_MAX_W * (1 + LIMIT_TOLERANCE) ? "singlePhase" : "threePhase";
+}
+
+/** Intensidad de una estación monofásica, en A. */
+const singlePhaseStationA = (stationPowerW: number) => stationPowerW / NOMINAL_VOLTAGE.singlePhase;
+
+/**
+ * Máximo de estaciones que admite un escalón (la norma deja que el proyectista
+ * justifique otro; criterio de la herramienta, por el lado seguro):
+ *  - De 3.680 W, el de la tabla.
+ *  - Trifásicas, las que caben enteras en la potencia instalada.
+ *  - Monofásicas en un circuito trifásico, repartidas entre las tres fases: las
+ *    que caben en cada fase sin pasar del magnetotérmico. Una más pequeña que
+ *    la de referencia nunca admite menos que la tabla.
+ */
+export function stationsPerStep(step: EvPowerStep, stationPowerW: number, stationSupply: EvSupply = defaultStationSupply(stationPowerW)): number {
   if (step.supply === "singlePhase") return stationPowerW <= step.powerW * (1 + LIMIT_TOLERANCE) ? 1 : 0;
   if (Math.abs(stationPowerW - REFERENCE_STATION_POWER_W) < 1e-6) return step.maxStations;
-  return Math.floor((step.powerW * (1 + LIMIT_TOLERANCE)) / stationPowerW);
+  if (stationSupply === "threePhase") return Math.floor((step.powerW * (1 + LIMIT_TOLERANCE)) / stationPowerW);
+  const byPhase = 3 * Math.floor((step.breakerA * (1 + LIMIT_TOLERANCE)) / singlePhaseStationA(stationPowerW));
+  return stationPowerW < REFERENCE_STATION_POWER_W ? Math.max(byPhase, step.maxStations) : byPhase;
+}
+
+/**
+ * Caída de tensión en la fase más cargada de un circuito trifásico con
+ * estaciones monofásicas repartidas entre las fases, en % de 230 V. Si no son
+ * múltiplo de 3, por el neutro vuelve corriente y suma su parte: entera si
+ * sobra una estación y la mitad si sobran dos (cos φ 1).
+ */
+export function unbalancedDropPercent(stationPowerW: number, stations: number, lengthM: number, gamma: number, sectionMm2: number): number {
+  const neutral = [0, 1, 0.5][stations % 3];
+  const currentA = singlePhaseStationA(stationPowerW) * (Math.ceil(stations / 3) + neutral);
+  return (100 * lengthM * currentA) / (gamma * sectionMm2 * NOMINAL_VOLTAGE.singlePhase);
 }
 
 /** Primer escalón de la tabla 1 que alimenta esas estaciones, o `null` si ninguno basta. */
-export function dwellingStep(supply: EvSupply, stationPowerW: number, stations: number): EvPowerStep | null {
+export function dwellingStep(supply: EvSupply, stationPowerW: number, stations: number, stationSupply?: EvSupply): EvPowerStep | null {
   return (
     DWELLING_EV_STEPS.filter((step) => step.supply === supply).find(
-      (step) => stationsPerStep(step, stationPowerW) >= stations,
+      (step) => stationsPerStep(step, stationPowerW, stationSupply) >= stations,
     ) ?? null
   );
 }
@@ -205,9 +238,17 @@ function calculateDwelling(input: DwellingEvInput): DwellingEvResult {
   const { supply, stationPowerW, stations } = input;
   const voltage = NOMINAL_VOLTAGE[supply];
   const requiredW = stationPowerW * stations;
-  const step = dwellingStep(supply, stationPowerW, stations);
+  const stationSupply = supply === "singlePhase" ? "singlePhase" : (input.stationSupply ?? defaultStationSupply(stationPowerW));
+  /** Estaciones monofásicas en un circuito trifásico: se reparten entre las fases. */
+  const spread = supply === "threePhase" && stationSupply === "singlePhase";
+  const isReference = Math.abs(stationPowerW - REFERENCE_STATION_POWER_W) < 1e-6;
+  const step = dwellingStep(supply, stationPowerW, stations, stationSupply);
   const installedPowerW = step ? step.powerW : requiredW;
-  const currentA = supply === "singlePhase" ? installedPowerW / voltage : installedPowerW / (SQRT3 * voltage);
+  const phaseStations = Math.ceil(stations / 3);
+  const phaseA = phaseStations * singlePhaseStationA(stationPowerW);
+  // Por encima de la tabla no hay escalón: con estaciones monofásicas manda la fase más cargada
+  const currentA =
+    supply === "singlePhase" ? installedPowerW / voltage : !step && spread ? phaseA : installedPowerW / (SQRT3 * voltage);
   const steps: CalcStep[] = [];
   const warnings: CalcWarning[] = [];
   const checks: EvCheck[] = [];
@@ -219,27 +260,40 @@ function calculateDwelling(input: DwellingEvInput): DwellingEvResult {
     result: watts(requiredW),
   });
 
+  if (spread && !isReference) {
+    steps.push({
+      title: "Intensidad en la fase más cargada (estaciones monofásicas repartidas entre las tres fases)",
+      formula: "I fase = estaciones en esa fase · P estación / 230",
+      substitution: `I fase = ${phaseStations} · ${formatCompact(stationPowerW, 1)} / ${NOMINAL_VOLTAGE.singlePhase}`,
+      result: `${formatNumber(phaseA, 1)} A`,
+    });
+  }
+
   if (step) {
     steps.push({
       title: `Escalón normalizado del C13 ${supplyNames[supply]} (ITC-BT-52, tabla 1)`,
       formula:
-        Math.abs(stationPowerW - REFERENCE_STATION_POWER_W) < 1e-6 && supply === "threePhase"
+        isReference && supply === "threePhase"
           ? "Primer escalón cuyo nº máximo de estaciones (de 3.680 W) llega"
-          : "Primer escalón con potencia instalada suficiente",
-      substitution: `${step.breakerA} A → ${watts(step.powerW)}, hasta ${step.maxStations} ${step.maxStations === 1 ? "estación" : "estaciones"}`,
+          : spread
+            ? "Primer escalón cuyo magnetotérmico aguanta la fase más cargada"
+            : "Primer escalón con potencia instalada suficiente",
+      substitution: `${step.breakerA} A → ${watts(step.powerW)}, hasta ${stationsPerStep(step, stationPowerW, stationSupply)} ${stationsPerStep(step, stationPowerW, stationSupply) === 1 ? "estación" : "estaciones"}`,
       result: `${step.breakerA} A · ${watts(step.powerW)}`,
     });
   }
 
-  steps.push({
-    title: "Intensidad del circuito",
-    formula: supply === "singlePhase" ? "I = P / U" : "I = P / (√3 · U)",
-    substitution:
-      supply === "singlePhase"
-        ? `I = ${formatCompact(installedPowerW, 1)} / ${voltage}`
-        : `I = ${formatCompact(installedPowerW, 1)} / (√3 · ${voltage})`,
-    result: `${formatNumber(currentA, 1)} A`,
-  });
+  if (step || !spread) {
+    steps.push({
+      title: "Intensidad del circuito",
+      formula: supply === "singlePhase" ? "I = P / U" : "I = P / (√3 · U)",
+      substitution:
+        supply === "singlePhase"
+          ? `I = ${formatCompact(installedPowerW, 1)} / ${voltage}`
+          : `I = ${formatCompact(installedPowerW, 1)} / (√3 · ${voltage})`,
+      result: `${formatNumber(currentA, 1)} A`,
+    });
+  }
 
   // ----- Escalón y límites del C13 -----
   if (supply === "singlePhase") {
@@ -320,6 +374,18 @@ function calculateDwelling(input: DwellingEvInput): DwellingEvResult {
           : `e = ${formatCompact(lengthM, 1)} · ${formatCompact(installedPowerW, 1)} / (${gamma} · ${formatCompact(sectionMm2)} · ${voltage})`,
       result: `${formatNumber(dropV, 2)} V = ${formatNumber(dropPercent, 2)} %`,
     });
+    // Con estaciones monofásicas y las fases sin equilibrar, la fase más cargada puede caer más
+    const phasePercent = spread && stations % 3 !== 0 ? unbalancedDropPercent(stationPowerW, stations, lengthM, gamma, sectionMm2) : 0;
+    if (phasePercent > dropPercent) {
+      const neutral = [0, 1, 0.5][stations % 3];
+      steps.push({
+        title: "Caída en la fase más cargada, con la parte del neutro (fases sin equilibrar)",
+        formula: "e = L · I estación · (estaciones en la fase + neutro) / (γ · S)",
+        substitution: `e = ${formatCompact(lengthM, 1)} · ${formatNumber(singlePhaseStationA(stationPowerW), 1)} · (${phaseStations} + ${formatCompact(neutral)}) / (${gamma} · ${formatCompact(sectionMm2)})`,
+        result: `${formatNumber((phasePercent * NOMINAL_VOLTAGE.singlePhase) / 100, 2)} V = ${formatNumber(phasePercent, 2)} %`,
+      });
+      dropPercent = phasePercent;
+    }
     checks.push({
       code: "voltage-drop",
       label: `Caída de tensión ${formatNumber(dropPercent, 2)} % (máximo ${EV_MAX_VOLTAGE_DROP_PERCENT} %)`,
@@ -507,7 +573,8 @@ function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
   let collective: BuildingEvResult["collective"] = null;
   if (usesCollectiveCircuits(input.scheme) && input.stationsToInstall > 0) {
     const step = COLLECTIVE_EV_STEPS.find((item) => item.breakerA === input.collectiveBreakerA)!;
-    const stationsPerCircuit = stationsPerStep(step, input.stationPowerW);
+    const stationSupply = input.stationSupply ?? defaultStationSupply(input.stationPowerW);
+    const stationsPerCircuit = stationsPerStep(step, input.stationPowerW, stationSupply);
     if (stationsPerCircuit < 1) {
       checks.push({
         code: "station-too-big",
@@ -523,7 +590,9 @@ function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
         formula:
           Math.abs(input.stationPowerW - REFERENCE_STATION_POWER_W) < 1e-6
             ? "Circuitos = n estaciones / máximo de la tabla, hacia arriba"
-            : "Estaciones por circuito = P circuito / P estación, hacia abajo; circuitos = n / eso, hacia arriba",
+            : stationSupply === "singlePhase"
+              ? "Estaciones por circuito = 3 fases · (In / I estación, hacia abajo); circuitos = n / eso, hacia arriba"
+              : "Estaciones por circuito = P circuito / P estación, hacia abajo; circuitos = n / eso, hacia arriba",
         substitution: `${input.stationsToInstall} estaciones / ${stationsPerCircuit} por circuito`,
         result: `${circuits} ${circuits === 1 ? "circuito" : "circuitos"}`,
       });
