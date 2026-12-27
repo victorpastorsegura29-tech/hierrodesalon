@@ -9,11 +9,21 @@ export function chosenBreaker(value: string): number | undefined {
   return value === AUTO_BREAKER ? undefined : Number(value);
 }
 
+interface BreakerFieldProps {
+  value: string;
+  onChange: (value: string) => void;
+  /** Calibre que toca por la carga, en A. */
+  autoA: number | null;
+  /** Añadido a la ayuda: de dónde sale el calibre. */
+  note?: string;
+  className?: string;
+}
+
 /**
  * Automático de un circuito de vivienda. La ITC-BT-25 (apdo. 3) calcula la
  * caída de tensión con su intensidad nominal, no con la de la carga.
  */
-export function BreakerField({ value, onChange, autoA, className }: { value: string; onChange: (value: string) => void; autoA: number | null; className?: string }) {
+export function BreakerField({ value, onChange, autoA, note, className }: BreakerFieldProps) {
   return (
     <SelectField
       label="Automático del circuito"
@@ -23,7 +33,7 @@ export function BreakerField({ value, onChange, autoA, className }: { value: str
       ]}
       value={value}
       onChange={onChange}
-      hint="En una vivienda la caída se calcula con la intensidad del automático, no con la de la carga (ITC-BT-25)."
+      hint={`En una vivienda la caída se calcula con la intensidad del automático, no con la de la carga (ITC-BT-25).${note ? ` ${note}` : ""}`}
       className={className}
     />
   );

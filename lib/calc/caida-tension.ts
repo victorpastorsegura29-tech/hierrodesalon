@@ -600,14 +600,15 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
   const { voltageV, conductivity, maxDropV } = base;
   const isSinglePhase = lineType === "singlePhase";
   const k = isSinglePhase ? 2 : 1;
-  const inductive = reactanceFactor(sectionMm2, powerFactor);
+  // Con el automático, la caída se calcula con cos φ 1: la reactancia no cuenta
+  const byBreaker = input.byBreaker === true && input.stretch === "dwelling";
+  const inductive = byBreaker ? 1 : reactanceFactor(sectionMm2, powerFactor);
   if (inductive !== 1) base.steps.push(reactanceStep(sectionMm2, powerFactor));
   const kxFormula = inductive !== 1 ? "kx · " : "";
   const kxValue = inductive !== 1 ? `${formatNumber(inductive, 4)} · ` : "";
   const dropPowerW = (maxDropV * conductivity * sectionMm2 * voltageV) / (inductive * k * lengthM);
   // En una vivienda manda el automático: el mayor cuya intensidad nominal, con cos φ 1, no pasa del límite
   const phases = isSinglePhase ? 1 : Math.sqrt(3);
-  const byBreaker = input.byBreaker === true && input.stretch === "dwelling";
   const dropCurrentA = dropPowerW / (phases * voltageV);
   const maxBreakerA = byBreaker ? (STANDARD_BREAKER_RATINGS_A.findLast((rating) => rating <= dropCurrentA * (1 + LIMIT_TOLERANCE)) ?? null) : null;
   const maxPowerW = maxBreakerA === null ? dropPowerW : maxBreakerA * phases * voltageV * powerFactor;

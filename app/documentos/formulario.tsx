@@ -17,7 +17,7 @@ import { usualRcdRating } from "@/lib/calc/reparto-diferenciales";
 import { gradeDefaults, newRcd } from "@/lib/documentos/expediente";
 import { KIND_NAMES, METER_NAMES, OTHER_INSTALLATION_NAMES, SPECIAL_PREMISES_NAMES, WORK_NAMES } from "@/lib/documentos/modelos/hojas";
 import type { DocFile } from "@/lib/documentos/pagina";
-import type { DocumentationResult } from "@/lib/documentos/requisitos";
+import { inspectionSummary, type DocumentationResult } from "@/lib/documentos/requisitos";
 import type {
   Dossier,
   EvScheme,
@@ -164,18 +164,14 @@ export function KindSection({ dossier, update, documentation }: SectionProps & {
       ) : null}
 
       <div className="mt-3 rounded-control bg-muted px-3.5 py-3 text-sm leading-snug">
-        <p className="font-semibold text-foreground">{documentation.document === "project" ? "Precisa proyecto" : "Basta la memoria técnica de diseño"}</p>
+        <p className="font-semibold text-foreground">{documentation.document === "project" ? "Precisa proyecto" : documentation.undecided ? "Falta un dato para saber si basta la memoria" : "Basta la memoria técnica de diseño"}</p>
         <p className="mt-1 text-muted-foreground">{documentation.summary}</p>
         {documentation.findings.map((finding) => (
           <p key={finding.group} className="mt-1 text-muted-foreground">
             Grupo {finding.group} ({finding.limitText}): {finding.reason}
           </p>
         ))}
-        <p className="mt-1 text-muted-foreground">
-          {documentation.inspection.required
-            ? `Pasa inspección inicial de un organismo de control: ${documentation.inspection.reasons.join(" ")}`
-            : "No pasa inspección inicial de un organismo de control (ITC-BT-05, apdo. 4.1)."}
-        </p>
+        <p className="mt-1 text-muted-foreground">{inspectionSummary(documentation.inspection)}</p>
         {documentation.pending.map((item) => (
           <p key={item} className="mt-1 font-medium text-warn-text">
             {item}

@@ -343,7 +343,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   const dropBreakerA = isDwelling ? (givenBreakerA ?? breakerForCurrent(designCurrentA)) : null;
   // Los conductores de un solo motor se eligen para el 125 % de su intensidad (ITC-BT-47)
   const isMotor = input.loadRule === "motor";
-  const cableCurrentA = isMotor ? MOTOR_CABLE_CURRENT_FACTOR * designCurrentA : designCurrentA;
+  const cableCurrentA = isMotor ? MOTOR_CABLE_CURRENT_FACTOR * loadCurrentA : designCurrentA;
 
   // ----- 2. Sección por intensidad admisible -----
   const ampacityIndex = rows.findIndex((row) => row.ampacityA * correctionFactor >= cableCurrentA * (1 - LIMIT_TOLERANCE));
@@ -477,7 +477,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
     steps.push({
       title: "Intensidad para elegir el cable de un motor (ITC-BT-47)",
       formula: "I cable = 1,25 · Ib",
-      substitution: `I cable = ${formatCompact(MOTOR_CABLE_CURRENT_FACTOR)} · ${ib}`,
+      substitution: `I cable = ${formatCompact(MOTOR_CABLE_CURRENT_FACTOR)} · ${formatNumber(loadCurrentA, 2)}`,
       result: `${cableText} A`,
     });
   }

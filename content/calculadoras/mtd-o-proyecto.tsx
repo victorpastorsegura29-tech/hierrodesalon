@@ -23,7 +23,7 @@ export const docRequirementFaqs: Faq[] = [
   },
   {
     question: "¿Un generador o unas placas solares piden proyecto?",
-    answer: `Si pasan de ${limitOf("c").replace("P > ", "")}. Cuenta la potencia del generador o del inversor, no la de la vivienda o el local.`,
+    answer: `Si pasan de ${limitOf("c").replace("P > ", "")}. Cuenta la potencia del generador o del inversor, no la de la vivienda o el local. Ampliar una instalación generadora que ya existe pide proyecto siempre (ITC-BT-04, apdo. 3.2).`,
   },
   {
     question: "¿Cuándo hace falta inspección inicial de un organismo de control?",

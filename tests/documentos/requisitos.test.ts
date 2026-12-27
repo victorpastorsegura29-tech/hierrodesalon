@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyDossier, exampleDossier } from "@/lib/documentos/expediente";
-import { documentationFor } from "@/lib/documentos/requisitos";
+import { documentationFor, generatorKw, inspectionSummary } from "@/lib/documentos/requisitos";
 import type { Dossier } from "@/lib/documentos/tipos";
 
 // Proyecto o memoria (ITC-BT-04, apdo. 3.1) e inspección inicial (ITC-BT-05, apdo. 4.1).
@@ -201,5 +201,38 @@ describe("proyecto o memoria técnica de diseño", () => {
     const result = documentationFor(dossierOf("industry"), 0);
     expect(result.document).toBe("mtd");
     expect(result.pending.some((note) => note.includes("grupo a"))).toBe(true);
+  });
+});
+
+describe("inspección inicial sin poder descartarla", () => {
+  it("sin la potencia no se dice que no procede (ITC-BT-05, apdo. 4.1 a, d, e y g)", () => {
+    const cases: Array<[Dossier, number]> = [
+      [dossierOf("industry"), 0],
+      [dossierOf("outdoorLighting"), 0],
+      [dossierOf("premises", (d) => (d.specialPremises = [{ type: "wet", description: "" }])), 0],
+      [dossierOf("premises", (d) => (d.otherInstallations = [{ type: "outdoorLighting", description: "", powerKw: null }])), 20],
+      [dossierOf("premises", (d) => (d.pool.present = true)), 30],
+    ];
+    for (const [dossier, power] of cases) {
+      const { inspection } = documentationFor(dossier, kw(power));
+      expect(inspection).toMatchObject({ required: false, unsure: true });
+      expect(inspectionSummary(inspection)).toContain("por confirmar");
+    }
+    expect(inspectionSummary(documentationFor(dossierOf("dwelling"), kw(9.2)).inspection)).toContain("No pasa inspección");
+  });
+
+  it("generador pequeño e inversor grande: manda el mayor", () => {
+    const dossier = dossierOf("premises", (d) => {
+      d.supply.inverterKw = 15;
+      d.otherInstallations = [{ type: "generating", description: "Grupo", powerKw: 3 }];
+    });
+    expect(generatorKw(dossier)).toBe(15);
+    expect(documentationFor(dossier, kw(20)).document).toBe("project");
+  });
+
+  it("los cables calefactores de una vivienda no entran en el grupo c", () => {
+    const heating = (kind: Dossier["kind"]) => dossierOf(kind, (d) => (d.otherInstallations = [{ type: "heatingCables", description: "", powerKw: 12 }]));
+    expect(documentationFor(heating("detachedDwelling"), kw(20)).document).toBe("mtd");
+    expect(documentationFor(heating("premises"), kw(20)).document).toBe("project");
   });
 });

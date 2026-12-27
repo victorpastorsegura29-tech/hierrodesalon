@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { breakerForCurrent, calculateMaxLength, calculateMaxPower, calculateVoltageDrop, type VoltageDropInput } from "@/lib/calc/caida-tension";
 import { calculateCableSection, type CableSectionInput } from "@/lib/calc/seccion-cable";
+import { cableSectionHandoff, voltageDropHandoff } from "@/lib/documentos/traer";
 import { NORMATIVE_AMPACITY_DATA } from "@/lib/normativa/intensidades";
 import { DWELLING_CIRCUITS, type DwellingCircuitCode } from "@/lib/normativa/rebt";
 
@@ -132,5 +133,32 @@ describe("sección con el automático (E2)", () => {
       const { breakerA, sectionMm2 } = DWELLING_CIRCUITS[code];
       expect(calculateVoltageDrop({ ...line, load: { kind: "current", currentA: breakerA, powerFactor: 1 }, lengthM: 10, sectionMm2, breakerA }).compliant).toBe(true);
     }
+  });
+});
+
+describe("motor, reactancia y traspaso a la memoria", () => {
+  it("motor de 20 A con un automático de 16 A: el cable sigue saliendo del 125 % de sus 20 A", () => {
+    // 1,25 · 20 = 25 A → 4 mm² (27 A en B1 con PVC)
+    const result = section({ load: { kind: "current", currentA: 20 }, loadRule: "motor", breakerA: 16, lengthM: 5 });
+    expect(result.cableCurrentA).toBeCloseTo(25, 9);
+    expect(result.sectionMm2).toBe(4);
+  });
+
+  it("potencia máxima con más de 120 mm²: el automático se calcula con cos φ 1, sin reactancia", () => {
+    // 6,9 · 48 · 150 / (2 · 198) = 125,5 A → 125 A
+    expect(calculateMaxPower({ ...line, sectionMm2: 150, lengthM: 198, powerFactor: 0.8, byBreaker: true }).maxBreakerA).toBe(125);
+  });
+
+  it("la caída lleva su automático a la memoria", () => {
+    expect(voltageDropHandoff({ ...line, breakerA: 16 }).line).toMatchObject({ powerW: 3000, protectionA: 16 });
+    expect(voltageDropHandoff({ ...line, stretch: "otherPower", breakerA: 16 }).line.protectionA).toBeNull();
+  });
+
+  it("si la carga pasa del automático, a la memoria va lo que deja pasar", () => {
+    // C5: 4.140 W con 16 A y cos φ 0,9 → 230 · 16 · 0,9 = 3.312 W
+    const input: CableSectionInput = { ...cable, load: { kind: "power", powerW: 4140 }, powerFactor: 0.9, breakerA: 16, lengthM: 10 };
+    expect(cableSectionHandoff(input, section(input)).line).toMatchObject({ powerW: 3312, protectionA: 16 });
+    const auto: CableSectionInput = { ...input, breakerA: undefined };
+    expect(cableSectionHandoff(auto, section(auto)).line.powerW).toBe(4140);
   });
 });

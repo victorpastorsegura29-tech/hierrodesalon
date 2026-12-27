@@ -79,6 +79,24 @@ const OTHER_POWER_NAME: Partial<Record<OtherInstallationType, string>> = {
   waterPumps: "potencia de las bombas de agua",
 };
 
+/**
+ * Potencia de los generadores, en kW: la de «Generadores» de las otras
+ * instalaciones o la del inversor de autoconsumo del suministro, la mayor de
+ * las dos si están escritas ambas. `null` si no hay ninguna escrita.
+ */
+export function generatorKw(dossier: Dossier): number | null {
+  const written = [dossier.supply.inverterKw, ...dossier.otherInstallations.filter((other) => other.type === "generating").map((other) => other.powerKw)];
+  const powers = written.filter((power): power is number => power !== null && power > 0);
+  return powers.length > 0 ? Math.max(...powers) : null;
+}
+
+/** La inspección inicial en una frase, para la pantalla y los documentos. */
+export function inspectionSummary({ required, reasons, unsure }: DocumentationResult["inspection"]): string {
+  if (required) return `Pasa inspección inicial de un organismo de control antes de la puesta en servicio (ITC-BT-05, apdo. 4.1): ${reasons.join(" ")}`;
+  if (unsure) return "Queda por confirmar si pasa inspección inicial de un organismo de control (ITC-BT-05, apdo. 4.1).";
+  return "No pasa inspección inicial de un organismo de control (ITC-BT-05, apdo. 4.1).";
+}
+
 /** Decide si la instalación precisa proyecto o basta la memoria, y si pasa inspección inicial. */
 export function documentationFor(dossier: Dossier, installedPowerW: number): DocumentationResult {
   // «Potencia prevista o instalada» es un mismo concepto en el REBT (ITC-BT-01):
@@ -203,16 +221,19 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
   if (special.has("wet")) addGroup("c", plannedKw, planned);
   if (dossier.fireRisk && !isGarage) addGroup("l", plannedKw, planned);
 
+  const isDwelling = dossier.kind === "dwelling" || dossier.kind === "detachedDwelling";
   for (const other of dossier.otherInstallations) {
     const group = OTHER_INSTALLATION_GROUP[other.type];
     if (!group) continue;
+    // El grupo c excluye los conductores de caldeo de las viviendas
+    if (other.type === "heatingCables" && isDwelling) continue;
     if (findings.some((finding) => finding.group === group && finding.requiresProject)) continue;
     const powerName = OTHER_POWER_NAME[other.type] ?? "potencia de esa instalación";
     const existing = findings.findIndex((finding) => finding.group === group);
     const [before] = existing >= 0 ? findings.splice(existing, 1) : [];
     if (other.type === "generating") {
       // Un generador no es una carga: su potencia no tiene que ver con la prevista
-      addGroup(group, other.powerKw ?? dossier.supply.inverterKw, powerName);
+      addGroup(group, generatorKw(dossier), powerName);
     } else {
       addPart(group, other.powerKw, powerName);
     }
@@ -281,7 +302,8 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
 
   // ----- Inspección inicial por organismo de control (ITC-BT-05, apdo. 4.1) -----
   const reasons: string[] = [];
-  let unsure = false;
+  // Sin la potencia, no se pueden descartar los casos que dependen de ella
+  let unsure = plannedKw === null && (dossier.kind === "industry" || dossier.kind === "outdoorLighting" || special.has("wet"));
   if (dossier.kind === "industry" && document === "project" && installedKw > INITIAL_INSPECTION.industrialWithProjectAboveKw) {
     reasons.push(`a) Instalación industrial que precisa proyecto, con más de ${INITIAL_INSPECTION.industrialWithProjectAboveKw} kW instalados.`);
   }
@@ -312,6 +334,7 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
     else if (poolKw > INITIAL_INSPECTION.poolAboveKw) reasons.push(`e) Piscina con más de ${INITIAL_INSPECTION.poolAboveKw} kW instalados.`);
   }
   const outdoorLighting = dossier.otherInstallations.find((other) => other.type === "outdoorLighting");
+  if (outdoorLighting && outdoorLighting.powerKw === null && (plannedKw === null || plannedKw > INITIAL_INSPECTION.outdoorLightingAboveKw)) unsure = true;
   const outdoorKw = dossier.kind === "outdoorLighting" ? installedKw : (outdoorLighting?.powerKw ?? null);
   if (outdoorKw !== null && outdoorKw > INITIAL_INSPECTION.outdoorLightingAboveKw) {
     reasons.push(`g) Alumbrado exterior con más de ${INITIAL_INSPECTION.outdoorLightingAboveKw} kW instalados.`);

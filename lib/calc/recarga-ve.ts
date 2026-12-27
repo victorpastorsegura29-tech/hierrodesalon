@@ -203,15 +203,22 @@ export function stationsPerStep(step: EvPowerStep, stationPowerW: number, statio
 }
 
 /**
- * Caída de tensión en la fase más cargada de un circuito trifásico con
- * estaciones monofásicas repartidas entre las fases, en % de 230 V. Si no son
- * múltiplo de 3, por el neutro vuelve corriente y suma su parte: entera si
- * sobra una estación y la mitad si sobran dos (cos φ 1).
+ * Corrientes que hacen caer la tensión en la fase más cargada de un circuito
+ * trifásico con estaciones monofásicas repartidas entre las fases (cos φ 1).
+ * Si no son múltiplo de 3, por el neutro vuelve la diferencia entre fases: suma
+ * entera si sobra una estación y la mitad si sobran dos. Ninguna fase pasa de
+ * forma permanente del magnetotérmico.
  */
-export function unbalancedDropPercent(stationPowerW: number, stations: number, lengthM: number, gamma: number, sectionMm2: number): number {
-  const neutral = [0, 1, 0.5][stations % 3];
-  const currentA = singlePhaseStationA(stationPowerW) * (Math.ceil(stations / 3) + neutral);
-  return (100 * lengthM * currentA) / (gamma * sectionMm2 * NOMINAL_VOLTAGE.singlePhase);
+export function unbalancedCurrents(stationPowerW: number, stations: number, breakerA: number | null): { phaseA: number; neutralA: number } {
+  const inPhase = (count: number) => Math.min(count * singlePhaseStationA(stationPowerW), breakerA ?? Number.POSITIVE_INFINITY);
+  const most = Math.ceil(stations / 3);
+  const phaseA = inPhase(most);
+  return { phaseA, neutralA: [0, 1, 0.5][stations % 3] * (phaseA - inPhase(most - 1)) };
+}
+
+/** Caída en una fase, en % de 230 V, con la corriente de la fase y la parte que vuelve por el neutro. */
+function phaseDropPercent({ phaseA, neutralA }: { phaseA: number; neutralA: number }, lengthM: number, gamma: number, sectionMm2: number): number {
+  return (100 * lengthM * (phaseA + neutralA)) / (gamma * sectionMm2 * NOMINAL_VOLTAGE.singlePhase);
 }
 
 /** Primer escalón de la tabla 1 que alimenta esas estaciones, o `null` si ninguno basta. */
@@ -260,7 +267,9 @@ function calculateDwelling(input: DwellingEvInput): DwellingEvResult {
     result: watts(requiredW),
   });
 
-  if (spread && !isReference) {
+  /** Por encima de 3.680 W manda la fase más cargada; hasta ahí, el nº máximo de la tabla. */
+  const byPhase = spread && !isReference && stationPowerW > REFERENCE_STATION_POWER_W;
+  if (byPhase) {
     steps.push({
       title: "Intensidad en la fase más cargada (estaciones monofásicas repartidas entre las tres fases)",
       formula: "I fase = estaciones en esa fase · P estación / 230",
@@ -275,8 +284,10 @@ function calculateDwelling(input: DwellingEvInput): DwellingEvResult {
       formula:
         isReference && supply === "threePhase"
           ? "Primer escalón cuyo nº máximo de estaciones (de 3.680 W) llega"
-          : spread
+          : byPhase
             ? "Primer escalón cuyo magnetotérmico aguanta la fase más cargada"
+            : spread
+              ? "Primer escalón en el que caben, sin bajar del nº máximo de la tabla"
             : "Primer escalón con potencia instalada suficiente",
       substitution: `${step.breakerA} A → ${watts(step.powerW)}, hasta ${stationsPerStep(step, stationPowerW, stationSupply)} ${stationsPerStep(step, stationPowerW, stationSupply) === 1 ? "estación" : "estaciones"}`,
       result: `${step.breakerA} A · ${watts(step.powerW)}`,
@@ -375,16 +386,27 @@ function calculateDwelling(input: DwellingEvInput): DwellingEvResult {
       result: `${formatNumber(dropV, 2)} V = ${formatNumber(dropPercent, 2)} %`,
     });
     // Con estaciones monofásicas y las fases sin equilibrar, la fase más cargada puede caer más
-    const phasePercent = spread && stations % 3 !== 0 ? unbalancedDropPercent(stationPowerW, stations, lengthM, gamma, sectionMm2) : 0;
+    const currents = unbalancedCurrents(stationPowerW, stations, step?.breakerA ?? null);
+    const phasePercent = spread && stations % 3 !== 0 ? phaseDropPercent(currents, lengthM, gamma, sectionMm2) : 0;
     if (phasePercent > dropPercent) {
-      const neutral = [0, 1, 0.5][stations % 3];
       steps.push({
         title: "Caída en la fase más cargada, con la parte del neutro (fases sin equilibrar)",
-        formula: "e = L · I estación · (estaciones en la fase + neutro) / (γ · S)",
-        substitution: `e = ${formatCompact(lengthM, 1)} · ${formatNumber(singlePhaseStationA(stationPowerW), 1)} · (${phaseStations} + ${formatCompact(neutral)}) / (${gamma} · ${formatCompact(sectionMm2)})`,
+        formula: "e = L · (I fase + I neutro) / (γ · S)",
+        substitution: `e = ${formatCompact(lengthM, 1)} · (${formatNumber(currents.phaseA, 1)} + ${formatNumber(currents.neutralA, 1)}) / (${gamma} · ${formatCompact(sectionMm2)})`,
         result: `${formatNumber((phasePercent * NOMINAL_VOLTAGE.singlePhase) / 100, 2)} V = ${formatNumber(phasePercent, 2)} %`,
       });
       dropPercent = phasePercent;
+    }
+    // Con varias, si solo carga una fase, todo vuelve por el neutro y la caída es la de un circuito monofásico
+    if (spread && stations > 1 && withinLimit(dropPercent, EV_MAX_VOLTAGE_DROP_PERCENT)) {
+      const { phaseA: aloneA } = unbalancedCurrents(stationPowerW, stations, step?.breakerA ?? null);
+      const alonePercent = phaseDropPercent({ phaseA: aloneA, neutralA: aloneA }, lengthM, gamma, sectionMm2);
+      if (!withinLimit(alonePercent, EV_MAX_VOLTAGE_DROP_PERCENT)) {
+        warnings.push({
+          code: "single-phase-loaded",
+          message: `Con todos los cargadores en marcha la caída es del ${formatNumber(dropPercent, 2)} %, pero si solo cargan los de una fase sube al ${formatNumber(alonePercent, 2)} %. Para cubrir también ese caso, sube de sección.`,
+        });
+      }
     }
     checks.push({
       code: "voltage-drop",

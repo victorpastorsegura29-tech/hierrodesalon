@@ -436,7 +436,14 @@ export function VoltageDropCalculator({
             </>
           )}
 
-          {stretch === "dwelling" && question !== "power" ? <BreakerField value={breaker} onChange={setBreaker} autoA={autoBreakerA} /> : null}
+          {stretch === "dwelling" && question !== "power" ? (
+            <BreakerField
+              value={breaker}
+              onChange={setBreaker}
+              autoA={autoBreakerA}
+              note={loadKind === "power" ? "El que toca sale con cos φ 1: si el aparato lo tiene menor, elige el que lleva." : undefined}
+            />
+          ) : null}
 
           {question === "length" ? null : (
             <NumberField

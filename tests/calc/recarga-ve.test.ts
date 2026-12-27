@@ -16,6 +16,7 @@ import {
   dwellingStep,
   evChargingInputSchema,
   stationsPerStep,
+  unbalancedCurrents,
   type BuildingEvInput,
   type DwellingEvInput,
 } from "@/lib/calc/recarga-ve";
@@ -293,5 +294,29 @@ describe("cargadores monofásicos en un circuito trifásico", () => {
     expect(collective(32).collective).toMatchObject({ stationsPerCircuit: 3, circuits: 4 });
     // 63 A por fase: cabe un cargador de 32 A por fase, no los 5 que salían por potencia
     expect(collective(63).collective?.stationsPerCircuit).toBe(3);
+  });
+});
+
+describe("reparto entre fases", () => {
+  it("ninguna fase pasa de su automático al calcular la caída", () => {
+    // 4 de 3.680 W en el escalón de 20 A: 2 en una fase serían 32 A, pero no pasan más de 20
+    expect(unbalancedCurrents(3680, 4, 20)).toEqual({ phaseA: 20, neutralA: 4 });
+    expect(unbalancedCurrents(3680, 4, null)).toEqual({ phaseA: 32, neutralA: 16 });
+  });
+
+  it("coincide con la suma de fasores en la fase más cargada", () => {
+    for (let stations = 1; stations <= 9; stations += 1) {
+      const loads = [0, 1, 2].map((phase) => 16 * Math.floor((stations + 2 - phase) / 3));
+      const projected = loads.reduce((sum, current, phase) => sum + current * Math.cos((2 * Math.PI * phase) / 3), 0);
+      const { phaseA, neutralA } = unbalancedCurrents(3680, stations, null);
+      expect(phaseA + neutralA).toBeCloseTo(loads[0] + projected, 9);
+    }
+  });
+
+  it("avisa si con una sola fase cargando se pasa del 5 %", () => {
+    // 3 de 7.360 W a 55 m con 6 mm² de PVC: 2,65 % con las tres; con una, 2 · 55 · 32 / (48 · 6 · 230) = 5,31 %
+    const result = calculateEvCharging({ ...dwelling, supply: "threePhase", stations: 3, cable: { lengthM: 55, sectionMm2: 6, material: "copper", insulation: "PVC" } });
+    expect(result.status).toBe("cumple");
+    expect(result.warnings.find((warning) => warning.code === "single-phase-loaded")?.message).toContain("5,31 %");
   });
 });
