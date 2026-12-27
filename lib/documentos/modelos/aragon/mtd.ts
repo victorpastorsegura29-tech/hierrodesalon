@@ -112,10 +112,12 @@ export function buildMtdAragon(dossier: Dossier, result: DossierResult): MtdArag
   put(P1.postalCode, "Código postal", site.postalCode, centre);
   put(P1.denomination, "Denominación", site.use.trim() || KIND_NAMES[dossier.kind]);
 
-  // Objeto de la memoria. «Modificación de importancia» no se distingue en el expediente: se marca a mano
+  // Objeto de la memoria
+  const majorModification = dossier.work === "modification" && dossier.existing.majorModification === true;
   cross(P1.workNew, dossier.work === "new");
   cross(P1.workExtension, dossier.work === "extension");
-  cross(P1.workModification, dossier.work === "modification");
+  cross(P1.workModification, dossier.work === "modification" && !majorModification);
+  cross(P1.workMajorModification, majorModification);
 
   // Características generales
   const use = aragonUse(dossier);

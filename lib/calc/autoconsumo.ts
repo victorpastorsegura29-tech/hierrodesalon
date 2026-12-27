@@ -26,6 +26,7 @@ import {
   ANTI_EXPORT_REFERENCE,
   COMPENSATION_MAX_KW,
   COMPENSATION_REFERENCE,
+  DEDICATED_CIRCUIT,
   GENERATOR_CABLE,
   INSTALLED_POWER_REFERENCE,
   LV_INTERCONNECTION_MAX_KVA,
@@ -588,6 +589,19 @@ export function calculateInverterConnection(input: InverterConnectionInput): Inv
       tone: "todo",
     });
   }
+
+  const dedicated = withSurplus || powerW / powerFactor > DEDICATED_CIRCUIT.noSurplusAboveVA * (1 + LIMIT_TOLERANCE);
+  const rcd = `diferencial tipo ${DEDICATED_CIRCUIT.rcdType}, de ${DEDICATED_CIRCUIT.dwellingSensitivityMa} mA en viviendas, en zonas residenciales o análogas y si está al alcance del público`;
+  checks.push({
+    key: "dedicated-circuit",
+    topic: "Circuito y diferencial",
+    verdict: dedicated ? "Circuito dedicado" : "Puede compartir circuito",
+    detail: dedicated
+      ? `Si se conecta a la instalación interior, va por un circuito independiente, solo para el inversor, desde un cuadro con ${rcd}.`
+      : `Sin excedentes y hasta ${DEDICATED_CIRCUIT.noSurplusAboveVA} VA no se exige circuito propio. El cuadro lleva ${rcd}. En viviendas, sin circuito dedicado ni transformador de aislamiento, la fuga a tierra del generador no puede pasar de ${DEDICATED_CIRCUIT.maxLeakageWithoutCircuitMa} mA.`,
+    reference: DEDICATED_CIRCUIT.reference,
+    tone: "todo",
+  });
 
   const permitExempt = !withSurplus || (P <= ACCESS_PERMIT_EXEMPT_MAX_KW && input.urbanLand);
   checks.push({

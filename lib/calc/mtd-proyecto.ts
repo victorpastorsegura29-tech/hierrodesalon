@@ -26,7 +26,13 @@ const kinds = [
 export const docRequirementInputSchema = z.object({
   kind: z.enum(kinds),
   work: z.enum(["new", "extension", "modification"]),
-  /** Potencia prevista, en kW (`null` = sin saber todavía). */
+  /** Ampliación: ¿la instalación se hizo con proyecto? (`null` = no se sabe). */
+  hadProject: z.boolean().nullable(),
+  /** Ampliación: potencia prevista en ese proyecto, en kW (`null` = no se sabe). */
+  previousProjectKw: z.number().finite().nonnegative().nullable(),
+  /** Modificación: ¿es de importancia? (REBT, art. 2.2; `null` = no se sabe). */
+  majorModification: z.boolean().nullable(),
+  /** Potencia prevista, en kW (`null` = sin saber todavía). En una ampliación, la total. */
   powerKw: z.number().finite().nonnegative().nullable(),
   /** Solo aparcamientos: número de plazas. */
   parkingSpaces: z.number().int().nonnegative().nullable(),
@@ -62,6 +68,7 @@ export function calculateDocRequirement(input: DocRequirementInput): Documentati
   const dossier = emptyDossier("2000-01-01");
   dossier.kind = input.kind;
   dossier.work = input.work;
+  dossier.existing = { hadProject: input.hadProject, projectKw: input.previousProjectKw, majorModification: input.majorModification };
   dossier.supply.plannedPowerW = input.powerKw === null ? null : input.powerKw * 1000;
   dossier.site.parkingSpaces = input.parkingSpaces;
   dossier.fireRisk = input.fireRisk;

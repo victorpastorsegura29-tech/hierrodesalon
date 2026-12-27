@@ -23,7 +23,7 @@ export const docRequirementFaqs: Faq[] = [
   },
   {
     question: "¿Un generador o unas placas solares piden proyecto?",
-    answer: `Si pasan de ${limitOf("c").replace("P > ", "")}. Cuenta la potencia del generador o del inversor, no la de la vivienda o el local. Ampliar una instalación generadora que ya existe pide proyecto siempre (ITC-BT-04, apdo. 3.2).`,
+    answer: `Si pasan de ${limitOf("c").replace("P > ", "")}. Cuenta la potencia del generador o del inversor, no la de la vivienda o el local. Añadir unas placas a una vivienda se mira con ese límite; ampliar una instalación generadora que ya existe pide proyecto siempre (ITC-BT-04, apdo. 3.2).`,
   },
   {
     question: "¿Cuándo hace falta inspección inicial de un organismo de control?",
@@ -43,7 +43,9 @@ export function DocRequirementContent() {
       </p>
       <p>
         Las ampliaciones de ciertos tipos de instalación (locales húmedos, mojados, aparcamientos con ventilación
-        forzada, pública concurrencia, riesgo de incendio…) piden proyecto siempre. Esta herramienta usa los mismos
+        forzada, pública concurrencia, riesgo de incendio…) piden proyecto siempre. En las demás, si la instalación ya
+        tenía proyecto, hace falta otro cuando lo ampliado supera el 50 % de la potencia de aquel. Una modificación
+        solo lo pide si es de importancia y la instalación es de las que precisan proyecto (apdo. 3.2). Esta herramienta usa los mismos
         criterios que el generador de documentos de la web.
       </p>
     </>

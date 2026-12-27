@@ -9,7 +9,9 @@ import { OCCUPANCY_M2_PER_PERSON, PUBLIC_CONCURRENCE_OCCUPANCY } from "@/lib/nor
 import {
   EV_PROJECT_LIMITS,
   EXTENSION_ALWAYS_PROJECT_GROUPS,
+  EXTENSION_OVER_PREVIOUS_PROJECT_RATIO,
   INITIAL_INSPECTION,
+  MAJOR_MODIFICATION_TEXT,
   PROJECT_GROUPS,
   type ProjectGroup,
   type ProjectGroupRule,
@@ -106,6 +108,12 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
   const findings: GroupFinding[] = [];
   const pending: string[] = [];
   const isExtension = dossier.work === "extension";
+  const isModification = dossier.work === "modification";
+  const { hadProject, projectKw, majorModification } = dossier.existing;
+  const minorModification = isModification && majorModification === false;
+
+  /** Lo que se añade a una instalación que ya existe no es una ampliación de su tipo: vale el límite de una nueva. */
+  let countAsNew = false;
 
   /** Añade un grupo comparando la potencia que corresponda con su límite. */
   const addGroup = (group: ProjectGroup, powerKw: number | null, powerName: string, forced?: Pick<GroupFinding, "requiresProject" | "reason" | "undecided">) => {
@@ -133,7 +141,7 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
       }
     }
     // Las ampliaciones de ciertos tipos piden proyecto siempre (apdo. 3.2 a)
-    if (!requiresProject && isExtension && EXTENSION_ALWAYS_PROJECT_GROUPS.includes(group)) {
+    if (!requiresProject && isExtension && !countAsNew && EXTENSION_ALWAYS_PROJECT_GROUPS.includes(group)) {
       requiresProject = true;
       undecided = false;
       reason = "Es una ampliación de un tipo de instalación que precisa proyecto siempre (ITC-BT-04, apdo. 3.2 a).";
@@ -151,6 +159,95 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
     if (powerKw === null && plannedKw !== null && limit.kind === "power" && plannedKw <= limit.aboveKw) addGroup(group, plannedKw, planned);
     else addGroup(group, powerKw, powerName);
   };
+
+  /** La potencia escrita no puede ser la total: no sirve para descartar nada. */
+  let doubtfulPower = false;
+  /** Falta un dato que no es de ningún grupo de la tabla. */
+  let otherUndecided = false;
+
+  /**
+   * Ampliación de una instalación que precisó proyecto: solo pide otro cuando lo ampliado
+   * supera el 50 % de la potencia de aquel (apdo. 3.2 c). Las de los tipos del apdo. 3.2 a)
+   * lo piden siempre, y la que tenía proyecto sin precisarlo se mira por el total (3.2 b).
+   * Sin saber si tenía proyecto se deja el resultado del total y se pregunta.
+   * Devuelve `true` si por esta regla se libra de un proyecto nuevo.
+   */
+  function reviewExtension(): boolean {
+    const half = EXTENSION_OVER_PREVIOUS_PROJECT_RATIO * 100;
+    if (findings.some((finding) => EXTENSION_ALWAYS_PROJECT_GROUPS.includes(finding.group))) return false;
+    // Fuera de esos tipos queda como mucho un grupo: el de la clase de instalación
+    const finding = findings.at(0);
+
+    if (hadProject === null) {
+      if (finding?.requiresProject) {
+        pending.push(`Di si la instalación que se amplía se hizo con proyecto: si lo tenía y la ampliación no supera el ${half} % de su potencia, basta la memoria (ITC-BT-04, apdo. 3.2 c).`);
+      }
+      return false;
+    }
+    if (!hadProject) {
+      if (finding?.requiresProject) finding.reason += " Con la ampliación pasa el límite (ITC-BT-04, apdo. 3.2 b).";
+      return false;
+    }
+
+    if (projectKw === null || projectKw <= 0 || plannedKw === null || plannedKw < projectKw) {
+      doubtfulPower = projectKw !== null && plannedKw !== null && plannedKw < projectKw;
+      pending.push(
+        projectKw === null || projectKw <= 0
+          ? `Falta la potencia prevista en el proyecto anterior: si la ampliación supera su ${half} %, precisa proyecto (ITC-BT-04, apdo. 3.2 c).`
+          : plannedKw === null
+            ? "Falta la potencia prevista, contando la ampliación, para compararla con la del proyecto anterior."
+            : `La potencia prevista (${kw(plannedKw)}) es menor que la del proyecto anterior (${kw(projectKw)}): escribe la total, ya con la ampliación.`,
+      );
+      if (!finding) otherUndecided = true;
+      else if (!finding.requiresProject) finding.undecided = true;
+      return false;
+    }
+
+    const addedKw = plannedKw - projectKw;
+    const share = `Se amplían ${kw(addedKw)} sobre los ${kw(projectKw)} del proyecto anterior`;
+    // La resta arrastra decimales: 45,3 − 30,2 no puede salir «más del 50 %»
+    const overHalf = addedKw > projectKw * EXTENSION_OVER_PREVIOUS_PROJECT_RATIO + 1e-6;
+    if (!finding) {
+      if (overHalf) {
+        otherUndecided = true;
+        pending.push(`${share}, más del ${half} %: si la instalación precisó aquel proyecto, precisa otro (ITC-BT-04, apdo. 3.2 c).`);
+      }
+      return false;
+    }
+    const { limit } = rule(finding.group);
+    const neededProject = limit.kind === "power" ? projectKw > limit.aboveKw : finding.requiresProject;
+    if (!neededProject) {
+      if (finding.requiresProject) finding.reason += " Con la ampliación pasa el límite (ITC-BT-04, apdo. 3.2 b).";
+      return false;
+    }
+    finding.requiresProject = overHalf;
+    finding.reason = overHalf
+      ? `${share}: más del ${half} % (ITC-BT-04, apdo. 3.2 c).`
+      : `${share}: no pasa del ${half} %, así que no precisa otro proyecto (ITC-BT-04, apdo. 3.2 c).`;
+    return !overHalf;
+  }
+
+  /** Modificación: solo pide proyecto si es de importancia y la instalación es de las que lo precisan (apdo. 3.2 a). */
+  function reviewModification() {
+    const over = findings.filter((finding) => finding.requiresProject);
+    if (majorModification === null) {
+      if (over.length > 0) {
+        pending.push(`Di si la modificación es de importancia: ${MAJOR_MODIFICATION_TEXT}. Si no lo es, basta la memoria (ITC-BT-04, apdos. 3.2 a y 4) y no pasa inspección inicial.`);
+      }
+      return;
+    }
+    // Sin proyecto que valorar, ya no hacen falta los datos que se pedían para los límites
+    if (!majorModification) pending.length = 0;
+    for (const finding of majorModification ? over : findings) {
+      if (majorModification) {
+        finding.reason += " Y la modificación es de importancia (ITC-BT-04, apdo. 3.2 a).";
+      } else {
+        finding.requiresProject = false;
+        finding.undecided = undefined;
+        finding.reason = "La modificación no es de importancia: no precisa proyecto (ITC-BT-04, apdos. 3.2 a y 4).";
+      }
+    }
+  }
 
   const planned = "potencia prevista";
   const isGarage = dossier.kind === "garageForced" || dossier.kind === "garageNatural";
@@ -215,12 +312,17 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
       break;
   }
 
-  // ----- Por los locales especiales y las otras instalaciones -----
   const special = new Set(dossier.specialPremises.map((item) => item.type));
   if (special.has("humid") || special.has("dusty") || special.has("corrosion")) addGroup("b", plannedKw, planned);
   if (special.has("wet")) addGroup("c", plannedKw, planned);
   if (dossier.fireRisk && !isGarage) addGroup("l", plannedKw, planned);
 
+  // ----- Si la instalación ya existía (apdo. 3.2) -----
+  const extensionExempt = isExtension && !evExemption ? reviewExtension() : false;
+  if (isModification) reviewModification();
+
+  // ----- Por las otras instalaciones: se cuentan como nuevas -----
+  countAsNew = true;
   const isDwelling = dossier.kind === "dwelling" || dossier.kind === "detachedDwelling";
   for (const other of dossier.otherInstallations) {
     const group = OTHER_INSTALLATION_GROUP[other.type];
@@ -288,7 +390,7 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
   }
 
   // ----- Local que podría ser de pública concurrencia por su ocupación (ITC-BT-28, apdo. 1) -----
-  if (dossier.kind === "premises" && dossier.site.surfaceM2 !== null) {
+  if (dossier.kind === "premises" && dossier.site.surfaceM2 !== null && !minorModification) {
     const people = Math.floor(dossier.site.surfaceM2 / OCCUPANCY_M2_PER_PERSON);
     if (people > PUBLIC_CONCURRENCE_OCCUPANCY.commercialAndOffices) {
       pending.push(
@@ -297,13 +399,24 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
     }
   }
 
+  if (minorModification && findings.some((finding) => finding.requiresProject)) {
+    pending.push("Los generadores, la piscina, el alumbrado, la recarga y las demás instalaciones que has marcado se cuentan como nuevas. Las que ya estaban y no se tocan no obligan a hacer proyecto: para comprobarlo, desmárcalas.");
+  }
+  // Un generador, unos cables calefactores o unas bombas que ya existían y se amplían
+  const extendable = findings.some((finding) => (finding.group === "b" || finding.group === "c") && !finding.requiresProject);
+  if (isExtension && extendable) {
+    pending.push("Los generadores, los cables calefactores y las bombas de agua se cuentan como nuevos. Si lo que amplías es una de esas instalaciones, que ya existía, precisa proyecto siempre (ITC-BT-04, apdo. 3.2 a).");
+  }
+
   const document: DocumentationResult["document"] = findings.some((finding) => finding.requiresProject) ? "project" : "mtd";
-  const undecided = document === "mtd" && findings.some((finding) => finding.undecided);
+  const undecided = document === "mtd" && (otherUndecided || findings.some((finding) => finding.undecided));
 
   // ----- Inspección inicial por organismo de control (ITC-BT-05, apdo. 4.1) -----
+  // Pasan las nuevas, las ampliaciones y las modificaciones de importancia
   const reasons: string[] = [];
+  const pendingBeforeInspection = pending.length;
   // Sin la potencia, no se pueden descartar los casos que dependen de ella
-  let unsure = plannedKw === null && (dossier.kind === "industry" || dossier.kind === "outdoorLighting" || special.has("wet"));
+  let unsure = (plannedKw === null || doubtfulPower) && (dossier.kind === "industry" || dossier.kind === "outdoorLighting" || special.has("wet"));
   if (dossier.kind === "industry" && document === "project" && installedKw > INITIAL_INSPECTION.industrialWithProjectAboveKw) {
     reasons.push(`a) Instalación industrial que precisa proyecto, con más de ${INITIAL_INSPECTION.industrialWithProjectAboveKw} kW instalados.`);
   }
@@ -328,6 +441,12 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
   if (special.has("wet") && installedKw > INITIAL_INSPECTION.wetAboveKw) {
     reasons.push(`d) Local mojado con más de ${INITIAL_INSPECTION.wetAboveKw} kW instalados.`);
   }
+  if (minorModification) {
+    // La instalación que se modifica no pasa inspección; lo que sigue se cuenta como nuevo
+    reasons.length = 0;
+    unsure = false;
+    pending.length = pendingBeforeInspection;
+  }
   if (dossier.pool.present && dossier.pool.kind === "pool") {
     const poolKw = dossier.pool.powerKw;
     if (poolKw === null) unsure ||= plannedKw === null || plannedKw > INITIAL_INSPECTION.poolAboveKw;
@@ -335,9 +454,15 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
   }
   const outdoorLighting = dossier.otherInstallations.find((other) => other.type === "outdoorLighting");
   if (outdoorLighting && outdoorLighting.powerKw === null && (plannedKw === null || plannedKw > INITIAL_INSPECTION.outdoorLightingAboveKw)) unsure = true;
-  const outdoorKw = dossier.kind === "outdoorLighting" ? installedKw : (outdoorLighting?.powerKw ?? null);
+  const outdoorKw = dossier.kind === "outdoorLighting" && !minorModification ? installedKw : (outdoorLighting?.powerKw ?? null);
   if (outdoorKw !== null && outdoorKw > INITIAL_INSPECTION.outdoorLightingAboveKw) {
     reasons.push(`g) Alumbrado exterior con más de ${INITIAL_INSPECTION.outdoorLightingAboveKw} kW instalados.`);
+  }
+  if (extensionExempt && document === "mtd" && dossier.kind === "industry" && installedKw > INITIAL_INSPECTION.industrialWithProjectAboveKw) {
+    unsure = true;
+    pending.push(
+      `La industria pasa de ${INITIAL_INSPECTION.industrialWithProjectAboveKw} kW y se hizo con proyecto: confirma con tu comunidad autónoma si la ampliación pasa inspección inicial aunque baste la memoria (ITC-BT-05, apdo. 4.1 a).`,
+    );
   }
   if (dossier.ev.present && evRequiresProject) reasons.push("h) Recarga del vehículo eléctrico que requiere proyecto.");
 
@@ -346,10 +471,14 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
   let summary: string;
   if (document === "project") {
     const groups = findings.filter((finding) => finding.requiresProject).map((finding) => finding.group);
-    summary = `Precisa proyecto firmado por técnico titulado competente (ITC-BT-04, apdo. 3.1, ${groups.length === 1 ? "grupo" : "grupos"} ${groups.join(", ")}). La memoria técnica de diseño no basta.`;
+    summary = `Precisa proyecto firmado por técnico titulado competente (ITC-BT-04, ${dossier.work === "new" ? "apdo. 3.1" : "apdos. 3.1 y 3.2"}, ${groups.length === 1 ? "grupo" : "grupos"} ${groups.join(", ")}). La memoria técnica de diseño no basta.`;
   } else if (undecided) {
     summary = "Con los datos escritos basta la memoria técnica de diseño (ITC-BT-04, apdo. 4), pero falta alguno para confirmarlo.";
-  } else if (dossier.work === "modification") {
+  } else if (minorModification) {
+    summary = "Basta la memoria técnica de diseño (ITC-BT-04, apdo. 4): la modificación no es de importancia.";
+  } else if (extensionExempt) {
+    summary = `Basta la memoria técnica de diseño (ITC-BT-04, apdos. 3.2 c y 4): la ampliación no supera el ${EXTENSION_OVER_PREVIOUS_PROJECT_RATIO * 100} % de la potencia del proyecto anterior.`;
+  } else if (isModification && majorModification === null) {
     summary =
       "Basta la memoria técnica de diseño, salvo que sea una modificación de importancia de una instalación que precisó proyecto (ITC-BT-04, apdos. 3.2 y 4).";
   } else {

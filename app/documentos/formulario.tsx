@@ -21,6 +21,7 @@ import { inspectionSummary, type DocumentationResult } from "@/lib/documentos/re
 import type {
   Dossier,
   EvScheme,
+  ExistingInstallation,
   InstallationKind,
   Line,
   LinkLine,
@@ -31,7 +32,7 @@ import type {
   SpecialPremisesType,
   WorkKind,
 } from "@/lib/documentos/tipos";
-import { INSTALLER_SPECIALITIES } from "@/lib/normativa/itc-bt-04";
+import { INSTALLER_SPECIALITIES, MAJOR_MODIFICATION_TEXT } from "@/lib/normativa/itc-bt-04";
 import { STANDARD_BREAKER_RATINGS_A } from "@/lib/normativa/rebt";
 import { AreaInput, CheckInput, ChoiceInput, FieldGrid, GroupTitle, NumberInput, SelectInput, TextInput } from "./campos";
 import { SketchField } from "./croquis";
@@ -48,6 +49,17 @@ const BREAKER_SUGGESTIONS: ReadonlyArray<number> = STANDARD_BREAKER_RATINGS_A;
 
 const KIND_OPTIONS = (Object.keys(KIND_NAMES) as InstallationKind[]).map((kind) => ({ value: kind, label: KIND_NAMES[kind] }));
 const WORK_OPTIONS = (Object.keys(WORK_NAMES) as WorkKind[]).map((work) => ({ value: work, label: WORK_NAMES[work] }));
+
+/** Lo que se pregunta de la instalación que ya existe: puede que el instalador no lo sepa. */
+type Answer = "yes" | "no" | "unknown";
+const ANSWER_OPTIONS: ReadonlyArray<{ value: Answer; label: string }> = [
+  { value: "yes", label: "Sí" },
+  { value: "no", label: "No" },
+  { value: "unknown", label: "No lo sé" },
+];
+const answerOf = (value: boolean | null): Answer => (value === null ? "unknown" : value ? "yes" : "no");
+const answerValue = (answer: Answer) => (answer === "unknown" ? null : answer === "yes");
+
 const REGION_OPTIONS = REGIONS.map((region) => ({ value: region.code, label: region.name }));
 const METER_OPTIONS = (Object.keys(METER_NAMES) as MeterPlacement[]).map((placement) => ({ value: placement, label: METER_NAMES[placement] }));
 const RCD_TYPES: ReadonlyArray<{ value: RcdType; label: string }> = [
@@ -74,6 +86,8 @@ export function KindSection({ dossier, update, documentation }: SectionProps & {
   const dwelling = isDwelling(dossier.kind);
   const garage = dossier.kind === "garageNatural" || dossier.kind === "garageForced";
   const region = REGIONS.find((candidate) => candidate.code === dossier.region) ?? REGIONS[0];
+  const { existing } = dossier;
+  const updateExisting = (changes: Partial<ExistingInstallation>) => update((draft) => void Object.assign(draft.existing, changes));
 
   const setKind = (kind: InstallationKind) =>
     update((draft) => {
@@ -83,6 +97,8 @@ export function KindSection({ dossier, update, documentation }: SectionProps & {
       if (draft.site.use.trim() === "" || draft.site.use === "Vivienda" || Object.values(KIND_NAMES).includes(draft.site.use)) {
         draft.site.use = isDwelling(kind) ? "Vivienda" : KIND_NAMES[kind];
       }
+      // En una vivienda no se enseña esta casilla: marcada en otra clase, seguiría contando
+      if (isDwelling(kind)) draft.fireRisk = false;
       if (isDwelling(kind) && !wasDwelling) {
         draft.supply.lineType = "singlePhase";
         draft.supply.plannedPowerW = gradeDefaults(draft.supply.grade).plannedPowerW;
@@ -101,6 +117,36 @@ export function KindSection({ dossier, update, documentation }: SectionProps & {
         />
         <SelectInput label="Clase de instalación" value={dossier.kind} onChange={setKind} options={KIND_OPTIONS} className="col-span-2" />
         <SelectInput label="Actuación" value={dossier.work} onChange={(value) => update((draft) => void (draft.work = value))} options={WORK_OPTIONS} className="col-span-2" />
+        {dossier.work === "extension" ? (
+          <ChoiceInput
+            label="¿La instalación se hizo con proyecto?"
+            value={answerOf(existing.hadProject)}
+            onChange={(value) => updateExisting({ hadProject: answerValue(value) })}
+            options={ANSWER_OPTIONS}
+            className="col-span-2"
+          />
+        ) : null}
+        {dossier.work === "extension" && existing.hadProject ? (
+          <NumberInput
+            label="Potencia prevista en ese proyecto"
+            unit="kW"
+            value={existing.projectKw}
+            onChange={(value) => updateExisting({ projectKw: value })}
+            hint="La del último proyecto. Si ya se amplió después sin proyecto, esas ampliaciones también cuentan."
+            className="col-span-2"
+          />
+        ) : null}
+        {dossier.work === "modification" ? (
+          <div className="col-span-2">
+            <ChoiceInput
+              label="¿Es una modificación de importancia?"
+              value={answerOf(existing.majorModification)}
+              onChange={(value) => updateExisting({ majorModification: answerValue(value) })}
+              options={ANSWER_OPTIONS}
+            />
+            <p className="mt-1.5 text-xs leading-snug text-muted-foreground">Es {MAJOR_MODIFICATION_TEXT}.</p>
+          </div>
+        ) : null}
         <ChoiceInput
           label="Suministro"
           value={dossier.supply.lineType}
@@ -137,7 +183,7 @@ export function KindSection({ dossier, update, documentation }: SectionProps & {
           />
         ) : null}
         <NumberInput
-          label="Potencia prevista"
+          label={dossier.work === "extension" ? "Potencia prevista total, con la ampliación" : "Potencia prevista"}
           unit="kW"
           value={wToKw(dossier.supply.plannedPowerW)}
           onChange={(value) => update((draft) => void (draft.supply.plannedPowerW = kwToW(value)))}
@@ -771,7 +817,7 @@ export function SpecialSection({ dossier, update }: SectionProps) {
             <CheckInput
               label="Solo se instala la recarga, en un garaje que ya existe de un edificio de viviendas"
               detail="Entonces el garaje no obliga a hacer proyecto (ITC-BT-04, apdo. 3.1)."
-              checked={ev.existingResidentialGarage === true}
+              checked={ev.existingResidentialGarage}
               onChange={(checked) => update((draft) => void (draft.ev.existingResidentialGarage = checked))}
             />
           ) : null}

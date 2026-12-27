@@ -298,7 +298,7 @@ function floorShortName(floor: FloorState): string {
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 /** Rótulo de un local que es de pública concurrencia sea cual sea su ocupación (bar, hotel...). ITC-BT-28, apdo. 1. */
-const ANY_OCCUPANCY_USE = new RegExp(`\\b(${PUBLIC_CONCURRENCE_ANY_OCCUPANCY_WORDS.join("|")})(es|s)?\\b`);
+export const ANY_OCCUPANCY_USE = new RegExp(`\\b(${PUBLIC_CONCURRENCE_ANY_OCCUPANCY_WORDS.join("|")})(es|s)?\\b`);
 
 /**
  * ¿Hay señales claras de que una planta suelta tiene varias unidades? Rótulos

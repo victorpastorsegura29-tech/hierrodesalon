@@ -4,8 +4,9 @@
 
 import { describe, expect, it } from "vitest";
 import { analyzePlan } from "@/lib/planos/analizar";
+import { normalizeName } from "@/lib/planos/clasificar";
 import { EXAMPLE_BUILDINGS, exampleBuildingDxf } from "@/lib/planos/ejemplo-edificio";
-import { analyzeBuilding, type BuildingAnalysis, type BuildingOptionsInput } from "@/lib/planos/edificio";
+import { ANY_OCCUPANCY_USE, analyzeBuilding, type BuildingAnalysis, type BuildingOptionsInput } from "@/lib/planos/edificio";
 import { EXAMPLE_PLANS } from "@/lib/planos/ejemplos";
 import { writeDxf, type DrawItem } from "@/lib/planos/escribir-dxf";
 import { generatePlan } from "@/lib/planos/generador";
@@ -198,6 +199,10 @@ describe("pública concurrencia (ITC-BT-28)", () => {
     const bar = building.units.find((unit) => unit.key === small.key)!;
     expect(bar.publicConcurrence).toBe(true);
     expect(bar.publicConcurrenceSource).toBe("use");
+    for (const name of ["Hipódromo", "Plaza de toros", "Sala de fiestas", "Sala de fiesta", "Palacio de Congresos"]) {
+      expect(ANY_OCCUPANCY_USE.test(normalizeName(name)), name).toBe(true);
+    }
+    expect(ANY_OCCUPANCY_USE.test(normalizeName("Local calle Feria 3"))).toBe(false);
   }, 120_000);
 
   it("un local por ocupación sigue siéndolo, y uno pequeño sin rótulo de uso no", () => {

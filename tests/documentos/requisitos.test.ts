@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyDossier, exampleDossier } from "@/lib/documentos/expediente";
+import { emptyDossier, exampleDossier, parseDossier } from "@/lib/documentos/expediente";
 import { documentationFor, generatorKw, inspectionSummary } from "@/lib/documentos/requisitos";
 import type { Dossier } from "@/lib/documentos/tipos";
 
@@ -189,6 +189,36 @@ describe("proyecto o memoria técnica de diseño", () => {
     expect(large.pending.some((note) => note.includes("la ocupación prevista sería de 75 personas"))).toBe(true);
     // El ejemplo del local (38 m², 47 personas) no llega
     expect(documentationFor(exampleDossier("premises", DATE), kw(15)).pending).toEqual([]);
+  });
+
+  it("lo contestado de la instalación existente se conserva al guardar y abrir", () => {
+    const dossier = dossierOf("publicPremises", (d) => {
+      d.work = "modification";
+      d.existing = { hadProject: true, projectKw: 12.5, majorModification: false };
+      d.ev.existingResidentialGarage = true;
+    });
+    const opened = parseDossier(JSON.stringify(dossier))!;
+    expect(opened.existing).toEqual(dossier.existing);
+    expect(opened.ev.existingResidentialGarage).toBe(true);
+    expect(documentationFor(opened, kw(5)).document).toBe("mtd");
+    // Un borrador de antes de estas preguntas
+    const { existing, ...old } = dossier;
+    expect(existing).toBeDefined();
+    expect(parseDossier(JSON.stringify(old))!.existing).toEqual({ hadProject: null, projectKw: null, majorModification: null });
+  });
+
+  it("clase «Otra» ampliada: si precisó proyecto y pasa del 50 %, falta un dato", () => {
+    const other = (plannedKw: number) =>
+      documentationFor(
+        dossierOf("other", (d) => {
+          d.work = "extension";
+          d.existing = { hadProject: true, projectKw: 20, majorModification: null };
+        }),
+        kw(plannedKw),
+      );
+    expect(other(60)).toMatchObject({ document: "mtd", undecided: true });
+    expect(other(60).pending.join(" ")).toContain("3.2 c");
+    expect(other(30)).toMatchObject({ undecided: false, pending: [] });
   });
 
   it("modificación: avisa de las modificaciones de importancia", () => {

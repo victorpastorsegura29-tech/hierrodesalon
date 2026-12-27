@@ -11,6 +11,7 @@ import { ToggleField, ToggleGroup } from "@/components/calculadora/toggle-field"
 import { calculateDocRequirement, docRequirementInputSchema, type DocRequirementInput } from "@/lib/calc/mtd-proyecto";
 import { KIND_NAMES } from "@/lib/documentos/modelos/hojas";
 import { parseDecimal } from "@/lib/formato";
+import { MAJOR_MODIFICATION_TEXT } from "@/lib/normativa/itc-bt-04";
 import { cn } from "@/lib/utils";
 
 type Kind = DocRequirementInput["kind"];
@@ -40,10 +41,22 @@ const workOptions = [
   { value: "modification", label: "Modificación" },
 ] as const;
 
+/** Lo que hay que saber de la instalación que ya existe: puede que el instalador no lo sepa. */
+type Answer = "yes" | "no" | "unknown";
+const answerOptions = [
+  { value: "yes", label: "Sí" },
+  { value: "no", label: "No" },
+  { value: "unknown", label: "No lo sé" },
+] as const;
+const answerValue = (answer: Answer) => (answer === "unknown" ? null : answer === "yes");
+
 /** Calculadora E12 · ¿Memoria técnica de diseño o proyecto? */
 export function DocRequirementCalculator() {
   const [kind, setKind] = useState<Kind>("dwelling");
   const [work, setWork] = useState<Work>("new");
+  const [hadProject, setHadProject] = useState<Answer>("unknown");
+  const [previousPower, setPreviousPower] = useState("");
+  const [major, setMajor] = useState<Answer>("unknown");
   const [power, setPower] = useState("9,2");
   const [spaces, setSpaces] = useState("");
   const [humidOrDusty, setHumidOrDusty] = useState(false);
@@ -65,6 +78,9 @@ export function DocRequirementCalculator() {
   const parsed = docRequirementInputSchema.safeParse({
     kind,
     work,
+    hadProject: work === "extension" ? answerValue(hadProject) : null,
+    previousProjectKw: work === "extension" && hadProject === "yes" ? optionalKw(previousPower) : null,
+    majorModification: work === "modification" ? answerValue(major) : null,
     powerKw: optionalKw(power),
     parkingSpaces: isGarage && spaces.trim() !== "" ? parseDecimal(spaces) : null,
     humidOrDusty,
@@ -89,8 +105,26 @@ export function DocRequirementCalculator() {
         <h2 className="panel-title">Datos</h2>
         <SelectField label="Tipo de instalación" groups={kindGroups} value={kind} onChange={setKind} />
         <SegmentedField label="Actuación" options={workOptions} value={work} onChange={setWork} />
+        {work === "extension" ? (
+          <SegmentedField label="¿La instalación se hizo con proyecto?" options={answerOptions} value={hadProject} onChange={setHadProject} />
+        ) : null}
+        {work === "extension" && hadProject === "yes" ? (
+          <NumberField
+            label="Potencia prevista en ese proyecto"
+            unit="kW"
+            value={previousPower}
+            onChange={setPreviousPower}
+            help="La del último proyecto. Si ya se amplió después sin proyecto, esas ampliaciones también cuentan."
+          />
+        ) : null}
+        {work === "modification" ? (
+          <div>
+            <SegmentedField label="¿Es una modificación de importancia?" options={answerOptions} value={major} onChange={setMajor} />
+            <p className="mt-1.5 text-sm text-muted-foreground">Es {MAJOR_MODIFICATION_TEXT}.</p>
+          </div>
+        ) : null}
         <NumberField
-          label="Potencia prevista"
+          label={work === "extension" ? "Potencia prevista total, con la ampliación" : "Potencia prevista"}
           unit="kW"
           value={power}
           onChange={setPower}
