@@ -166,7 +166,15 @@ describe("E12 · ¿MTD o proyecto? (ITC-BT-04 y 05)", () => {
       const result = industry(5, { hadProject: true, previousProjectKw: 100 });
       expect(result.undecided).toBe(true);
       expect(result.pending.join(" ")).toContain("escribe la total");
-      expect(industry(5, { hadProject: true }).undecided).toBe(true);
+      // Con locales húmedos el proyecto se pide igual, pero la inspección depende de la potencia
+      const humid = industry(10, { hadProject: true, previousProjectKw: 200, humidOrDusty: true });
+      expect(humid).toMatchObject({ document: "project", inspection: { required: false, unsure: true } });
+      expect(humid.pending.join(" ")).toContain("escribe la total");
+    });
+
+    it("la potencia del proyecto anterior solo se pide si el total pasa del límite", () => {
+      expect(industry(15, { hadProject: true })).toMatchObject({ document: "mtd", undecided: false, pending: [] });
+      expect(industry(30, { hadProject: true }).pending.join(" ")).toContain("Falta la potencia prevista en el proyecto anterior");
     });
 
     it("un proyecto que no hacía falta no obliga a hacer otro", () => {

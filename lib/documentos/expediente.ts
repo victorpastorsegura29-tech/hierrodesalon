@@ -14,7 +14,7 @@ import {
 } from "@/lib/normativa/rebt";
 import { assignDwellingRcds, CONFLICTIVE_DWELLING_CODES, usualRcdRating } from "@/lib/calc/reparto-diferenciales";
 import { MAX_UNIT_SKETCHES, planSketchSchema } from "@/lib/planos/lamina/boceto";
-import { dwellingCircuitPower } from "./calculo";
+import { dwellingCircuitPower, isDwelling } from "./calculo";
 import { LINE_METHOD_IDS } from "./metodos";
 import type { Bathroom, Circuit, Dossier, Line, LinkLine, Rcd, RegionCode } from "./tipos";
 
@@ -626,5 +626,8 @@ export function parseDossier(json: string): Dossier | null {
     return null;
   }
   const parsed = dossierSchema.safeParse(fillMissing(emptyDossier(), raw));
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  // En una vivienda no se enseña la casilla: un borrador de antes podía traerla marcada
+  if (isDwelling(parsed.data.kind)) parsed.data.fireRisk = false;
+  return parsed.data;
 }

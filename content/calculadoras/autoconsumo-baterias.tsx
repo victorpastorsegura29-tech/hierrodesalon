@@ -156,8 +156,8 @@ export function SelfConsumptionContent() {
       <p>
         Conectado a la instalación interior, el inversor va por un <strong>circuito independiente y dedicado</strong>,
         desde un cuadro con <strong>diferencial tipo {DEDICATED_CIRCUIT.rcdType}</strong>, de{" "}
-        {DEDICATED_CIRCUIT.dwellingSensitivityMa} mA en viviendas. Solo se libran del circuito propio los de sin
-        excedentes de hasta {DEDICATED_CIRCUIT.noSurplusAboveVA} VA ({DEDICATED_CIRCUIT.reference}).
+        {DEDICATED_CIRCUIT.dwellingSensitivityMa} mA en viviendas, en zonas residenciales o análogas y si está al alcance
+        del público. Solo se libran del circuito propio los de sin excedentes de hasta {DEDICATED_CIRCUIT.noSurplusAboveVA} VA ({DEDICATED_CIRCUIT.reference}).
       </p>
 
       <h2>Errores habituales</h2>

@@ -85,6 +85,8 @@ export function dossierFromPlan(extract: PlanExtract, base: Dossier = emptyDossi
   const kind: InstallationKind = extract.publicConcurrence ? "publicPremises" : KIND_OF_UNIT[extract.unitType];
   // Una vivienda unifamiliar no se distingue en el plano: si el borrador ya lo decía, se respeta
   if (!(kind === "dwelling" && dossier.kind === "detachedDwelling")) dossier.kind = kind;
+  // En una vivienda no se enseña esta casilla: marcada en el borrador, seguiría contando
+  if (isDwelling) dossier.fireRisk = false;
   filled.push(`Tipo de instalación: ${USE_OF_UNIT[extract.unitType].toLowerCase()}${extract.publicConcurrence ? " de pública concurrencia" : ""}.`);
   if (AUTOMATIC_USES.has(dossier.site.use.trim())) dossier.site.use = USE_OF_UNIT[extract.unitType];
   dossier.site.surfaceM2 = Math.round(extract.areaM2 * 100) / 100;

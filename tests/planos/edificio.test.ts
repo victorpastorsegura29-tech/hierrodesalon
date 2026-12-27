@@ -199,7 +199,7 @@ describe("pública concurrencia (ITC-BT-28)", () => {
     const bar = building.units.find((unit) => unit.key === small.key)!;
     expect(bar.publicConcurrence).toBe(true);
     expect(bar.publicConcurrenceSource).toBe("use");
-    for (const name of ["Hipódromo", "Plaza de toros", "Sala de fiestas", "Sala de fiesta", "Palacio de Congresos"]) {
+    for (const name of ["Hipódromo", "Plaza de toros", "Sala de fiestas", "Salas de fiesta", "Plazas de toros", "Recintos feriales", "Bares", "Palacio de Congresos"]) {
       expect(ANY_OCCUPANCY_USE.test(normalizeName(name)), name).toBe(true);
     }
     expect(ANY_OCCUPANCY_USE.test(normalizeName("Local calle Feria 3"))).toBe(false);

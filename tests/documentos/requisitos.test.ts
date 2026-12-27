@@ -207,6 +207,12 @@ describe("proyecto o memoria técnica de diseño", () => {
     expect(parseDossier(JSON.stringify(old))!.existing).toEqual({ hadProject: null, projectKw: null, majorModification: null });
   });
 
+  it("un borrador de vivienda no arrastra el riesgo de incendio de un local", () => {
+    const open = (kind: Dossier["kind"]) => parseDossier(JSON.stringify(dossierOf(kind, (d) => (d.fireRisk = true))))!.fireRisk;
+    expect(open("dwelling")).toBe(false);
+    expect(open("premises")).toBe(true);
+  });
+
   it("clase «Otra» ampliada: si precisó proyecto y pasa del 50 %, falta un dato", () => {
     const other = (plannedKw: number) =>
       documentationFor(

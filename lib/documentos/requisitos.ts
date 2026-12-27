@@ -174,6 +174,10 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
    */
   function reviewExtension(): boolean {
     const half = EXTENSION_OVER_PREVIOUS_PROJECT_RATIO * 100;
+    if (hadProject && projectKw !== null && plannedKw !== null && plannedKw < projectKw) {
+      doubtfulPower = true;
+      pending.push(`La potencia prevista (${kw(plannedKw)}) es menor que la del proyecto anterior (${kw(projectKw)}): escribe la total, ya con la ampliación.`);
+    }
     if (findings.some((finding) => EXTENSION_ALWAYS_PROJECT_GROUPS.includes(finding.group))) return false;
     // Fuera de esos tipos queda como mucho un grupo: el de la clase de instalación
     const finding = findings.at(0);
@@ -189,15 +193,17 @@ export function documentationFor(dossier: Dossier, installedPowerW: number): Doc
       return false;
     }
 
-    if (projectKw === null || projectKw <= 0 || plannedKw === null || plannedKw < projectKw) {
-      doubtfulPower = projectKw !== null && plannedKw !== null && plannedKw < projectKw;
-      pending.push(
-        projectKw === null || projectKw <= 0
-          ? `Falta la potencia prevista en el proyecto anterior: si la ampliación supera su ${half} %, precisa proyecto (ITC-BT-04, apdo. 3.2 c).`
-          : plannedKw === null
-            ? "Falta la potencia prevista, contando la ampliación, para compararla con la del proyecto anterior."
-            : `La potencia prevista (${kw(plannedKw)}) es menor que la del proyecto anterior (${kw(projectKw)}): escribe la total, ya con la ampliación.`,
-      );
+    const unknownProjectKw = projectKw === null || projectKw <= 0;
+    // Si el total no pasa del límite, la de antes tampoco: no hace falta la potencia de aquel proyecto
+    if (finding && unknownProjectKw && plannedKw !== null && rule(finding.group).limit.kind === "power" && !finding.requiresProject) return false;
+    if (projectKw === null || unknownProjectKw || plannedKw === null || doubtfulPower) {
+      if (!doubtfulPower) {
+        pending.push(
+          unknownProjectKw
+            ? `Falta la potencia prevista en el proyecto anterior: si la ampliación supera su ${half} %, precisa proyecto (ITC-BT-04, apdo. 3.2 c).`
+            : "Falta la potencia prevista, contando la ampliación, para compararla con la del proyecto anterior.",
+        );
+      }
       if (!finding) otherUndecided = true;
       else if (!finding.requiresProject) finding.undecided = true;
       return false;
