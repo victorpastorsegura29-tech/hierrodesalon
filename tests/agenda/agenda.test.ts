@@ -5,7 +5,7 @@ import { addDays, addMonths, addYears, daysBetween, isIsoDate, relativeLabel, we
 import { buildIcs, escapeIcsText, foldIcsLine } from "@/lib/agenda/ics";
 import { initialInspection, periodicInspection } from "@/lib/agenda/inspecciones";
 import { greetingFor, whatsappNumber } from "@/lib/agenda/mensajes";
-import { emptyAgenda, type AgendaData, type Installation } from "@/lib/agenda/tipos";
+import { AGENDA_TEXT_MAX, emptyAgenda, type AgendaData, type Installation } from "@/lib/agenda/tipos";
 
 function installation(overrides: Partial<Installation> = {}): Installation {
   return {
@@ -196,6 +196,21 @@ describe("guardado", () => {
     expect(saveAgenda(storage, loaded.data)).toBe(true);
     expect(store.get(DAMAGED_COPY_KEY)).toBe(damaged);
     expect(loadAgenda(storage)).toEqual({ data: loaded.data, error: null });
+  });
+  it("un texto más largo que su tope se recorta: la ficha no desaparece", () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const max = AGENDA_TEXT_MAX;
+    const long = "x".repeat(2500);
+    const client = { id: "c1", name: long, phone: long, email: long, idNumber: long, address: long, postalCode: long, town: long, province: long, notes: long, createdAt: "2026-12-15" };
+    const visit = { id: "a1", date: "2026-12-20", time: "", durationMin: 60, kind: "otro" as const, title: long, clientId: "c1", installationId: "i1", done: false, notes: long };
+    expect(saveAgenda(storage, { ...emptyAgenda(), clients: [client], installations: [installation({ address: long, notes: long })], appointments: [visit] })).toBe(true);
+    const { data, error } = loadAgenda(storage);
+    expect(error).toBeNull();
+    const lengths = ({ name, phone, email, idNumber, address, postalCode, town, province, notes }: AgendaData["clients"][number]) => [name, phone, email, idNumber, address, postalCode, town, province, notes].map((text) => text.length);
+    expect(lengths(data.clients[0])).toEqual([max.name, max.other, max.other, max.idNumber, max.address, max.postalCode, max.town, max.province, max.other]);
+    expect(data.installations[0].address).toHaveLength(max.address);
+    expect(data.appointments[0].title).toHaveLength(max.title);
   });
   it("rechaza archivos que no son de la agenda", () => {
     expect(parseAgenda("hola").ok).toBe(false);

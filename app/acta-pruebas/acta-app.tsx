@@ -318,7 +318,7 @@ function ActaEditor() {
           ) : null}
           <div className="grid gap-5 sm:grid-cols-2">
             <TextField label="Obra o titular" value={report.title} onChange={(value) => change((draft) => void (draft.title = value))} />
-            <TextField label="Fecha de las pruebas" type="date" value={report.date} onChange={(value) => change((draft) => void (draft.date = value || draft.date))} />
+            <TextField label="Fecha de las pruebas" type="date" max="9999-12-31" value={report.date} onChange={(value) => change((draft) => void (draft.date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : draft.date))} />
           </div>
           <TextField label="Dirección" value={report.address} onChange={(value) => change((draft) => void (draft.address = value))} />
           {sync.signedIn ? (

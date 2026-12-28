@@ -429,8 +429,10 @@ function PartesEditor() {
               <TextField
                 label="Fecha"
                 type="date"
+                // Sin tope, el navegador deja escribir años de cinco cifras
+                max="9999-12-31"
                 value={order.date}
-                onChange={(value) => change((draft) => void (draft.date = value || draft.date))}
+                onChange={(value) => change((draft) => void (draft.date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : draft.date))}
               />
             </div>
             <TextField label="Dirección de la obra" value={order.address} onChange={(value) => change((draft) => void (draft.address = value))} />

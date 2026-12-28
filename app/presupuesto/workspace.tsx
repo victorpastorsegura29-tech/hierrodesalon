@@ -414,7 +414,10 @@ function Editor() {
     return startPrices[lineId] ?? defaultPrice(lineId);
   };
 
-  const setPrice = (line: BudgetLine, value: number | null) => {
+  /** Ni precios ni cantidades por debajo de 0: al volver a abrir, un presupuesto con uno negativo no se puede leer. */
+  const notNegative = (value: number | null) => (value === null ? null : Math.max(0, value));
+  const setPrice = (line: BudgetLine, typed: number | null) => {
+    const value = notNegative(typed);
     change((draft) => {
       // Al vaciar el precio vuelve el del catálogo
       if (value === null) {
@@ -425,12 +428,14 @@ function Editor() {
     });
     rememberPrice(line.catalogId ?? line.id, value);
   };
-  const setExtraPrice = (line: BudgetLine, value: number | null) => {
-    changeExtra(line.id, (extra) => void (extra.price = Math.max(0, value ?? 0)));
+  const setExtraPrice = (line: BudgetLine, typed: number | null) => {
+    const value = notNegative(typed);
+    changeExtra(line.id, (extra) => void (extra.price = value ?? 0));
     if (line.catalogId) rememberPrice(line.catalogId, value);
   };
-  const setQuantity = (line: BudgetLine, value: number | null) =>
+  const setQuantity = (line: BudgetLine, typed: number | null) =>
     change((draft) => {
+      const value = notNegative(typed);
       // Las cantidades cambiadas son siempre las del plano de este presupuesto
       draft.settings.quantitiesFor = draft.extract?.createdAt ?? "";
       if (value === null) delete draft.settings.quantities[line.id];

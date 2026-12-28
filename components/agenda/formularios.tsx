@@ -9,6 +9,7 @@ import { newId } from "@/lib/agenda/almacen";
 import { isIsoDate, todayIso } from "@/lib/agenda/fechas";
 import { initialInspection } from "@/lib/agenda/inspecciones";
 import {
+  AGENDA_TEXT_MAX,
   APPOINTMENT_KIND_LABELS,
   type Appointment,
   type AppointmentKind,
@@ -83,27 +84,28 @@ export function ClientForm({
       }
     >
       <form className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
-        <TextField label="Nombre o empresa" value={name} onChange={setName} autoComplete="off" autoFocus />
+        <TextField label="Nombre o empresa" value={name} maxLength={AGENDA_TEXT_MAX.name} onChange={setName} autoComplete="off" autoFocus />
         <div className="grid gap-4 sm:grid-cols-2">
-          <TextField label="Teléfono" type="tel" inputMode="tel" value={phone} onChange={setPhone} autoComplete="off" />
-          <TextField label="Email" type="email" inputMode="email" value={email} onChange={setEmail} autoComplete="off" />
+          <TextField label="Teléfono" type="tel" inputMode="tel" value={phone} onChange={setPhone} maxLength={AGENDA_TEXT_MAX.other} autoComplete="off" />
+          <TextField label="Email" type="email" inputMode="email" value={email} onChange={setEmail} maxLength={AGENDA_TEXT_MAX.other} autoComplete="off" />
         </div>
         <TextField
           label="NIF o NIE"
           value={idNumber}
           onChange={setIdNumber}
+          maxLength={AGENDA_TEXT_MAX.idNumber}
           autoComplete="off"
           autoCapitalize="characters"
           hint="Para el titular de la memoria y el presupuesto."
           className="sm:max-w-60"
         />
-        <TextField label="Domicilio" value={address} onChange={setAddress} autoComplete="off" hint="El del cliente. El de cada instalación va en la instalación." />
+        <TextField label="Domicilio" value={address} maxLength={AGENDA_TEXT_MAX.address} onChange={setAddress} autoComplete="off" hint="El del cliente. El de cada instalación va en la instalación." />
         <div className="grid gap-4 sm:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)]">
-          <TextField label="Código postal" inputMode="numeric" value={postalCode} onChange={setPostalCode} autoComplete="off" />
-          <TextField label="Localidad" value={town} onChange={setTown} autoComplete="off" />
-          <TextField label="Provincia" value={province} onChange={setProvince} autoComplete="off" />
+          <TextField label="Código postal" inputMode="numeric" value={postalCode} onChange={setPostalCode} maxLength={AGENDA_TEXT_MAX.postalCode} autoComplete="off" />
+          <TextField label="Localidad" value={town} maxLength={AGENDA_TEXT_MAX.town} onChange={setTown} autoComplete="off" />
+          <TextField label="Provincia" value={province} maxLength={AGENDA_TEXT_MAX.province} onChange={setProvince} autoComplete="off" />
         </div>
-        <TextAreaField label="Notas" value={notes} onChange={setNotes} placeholder="Horario, a quién preguntar, llaves…" />
+        <TextAreaField label="Notas" value={notes} onChange={setNotes} maxLength={AGENDA_TEXT_MAX.other} placeholder="Horario, a quién preguntar, llaves…" />
         {onDelete ? <p className="text-sm text-muted-foreground">Borrar el cliente borra también sus instalaciones.</p> : null}
         {error ? <FormError>{error}</FormError> : null}
         <button type="submit" hidden />
@@ -190,7 +192,7 @@ export function InstallationForm({
       }
     >
       <form className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
-        <TextField label="Dirección o nombre" value={address} onChange={setAddress} autoComplete="off" placeholder="Calle Mayor 4, bajo" />
+        <TextField label="Dirección o nombre" value={address} onChange={setAddress} maxLength={AGENDA_TEXT_MAX.address} autoComplete="off" placeholder="Calle Mayor 4, bajo" />
         <SelectField label="Tipo de instalación" options={kindOptions} value={kind} onChange={setKind} />
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField
@@ -231,7 +233,7 @@ export function InstallationForm({
         >
           {preview.reason}
         </p>
-        <TextAreaField label="Notas" value={notes} onChange={setNotes} placeholder="Dónde está el cuadro, CUPS, nº de certificado…" />
+        <TextAreaField label="Notas" value={notes} onChange={setNotes} maxLength={AGENDA_TEXT_MAX.other} placeholder="Dónde está el cuadro, CUPS, nº de certificado…" />
         {error ? <FormError>{error}</FormError> : null}
         <button type="submit" hidden />
       </form>
@@ -289,8 +291,8 @@ export function InspectionForm({ onSave, onClose }: { onSave: (inspection: Inspe
             Con un defecto muy grave, el organismo de control manda el certificado negativo a la comunidad autónoma (ITC-BT-05, 5.2.3).
           </p>
         ) : null}
-        <TextField label="Organismo de control" value={body} onChange={setBody} autoComplete="off" />
-        <TextAreaField label="Defectos o notas" value={notes} onChange={setNotes} />
+        <TextField label="Organismo de control" value={body} onChange={setBody} maxLength={AGENDA_TEXT_MAX.other} autoComplete="off" />
+        <TextAreaField label="Defectos o notas" value={notes} onChange={setNotes} maxLength={AGENDA_TEXT_MAX.other} />
         {error ? <FormError>{error}</FormError> : null}
         <button type="submit" hidden />
       </form>
@@ -388,7 +390,7 @@ export function AppointmentForm({
     >
       <form className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
         <SelectField label="Tipo" options={appointmentKindOptions} value={kind} onChange={setKind} />
-        <TextField label="Qué hay que hacer" value={title} onChange={setTitle} autoComplete="off" placeholder="Cambiar el cuadro" />
+        <TextField label="Qué hay que hacer" value={title} onChange={setTitle} maxLength={AGENDA_TEXT_MAX.title} autoComplete="off" placeholder="Cambiar el cuadro" />
         <div className="grid grid-cols-2 gap-4">
           <TextField label="Día" type="date" value={date} onChange={setDate} />
           <TextField label="Hora" type="time" value={time} onChange={setTime} hint="Vacía: todo el día." />
@@ -413,7 +415,7 @@ export function AppointmentForm({
             onChange={setInstallationId}
           />
         ) : null}
-        <TextAreaField label="Notas" value={notes} onChange={setNotes} placeholder="Material que llevar, llaves…" />
+        <TextAreaField label="Notas" value={notes} onChange={setNotes} maxLength={AGENDA_TEXT_MAX.other} placeholder="Material que llevar, llaves…" />
         {error ? <FormError>{error}</FormError> : null}
         <button type="submit" hidden />
       </form>

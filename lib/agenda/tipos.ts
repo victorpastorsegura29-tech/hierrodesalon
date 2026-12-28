@@ -1,27 +1,34 @@
 // Datos que guarda la agenda. Se validan con zod al leerlos del navegador o de
-// una copia de seguridad, para que un archivo roto no tumbe la página.
+// una copia de seguridad, para que un archivo roto no tumbe la página. Un texto
+// más largo que su tope se recorta: no se da por mala la ficha entera.
 
 import { z } from "zod";
 import { INSTALLATION_KINDS, type InstallationKind } from "@/lib/normativa/itc-bt-05";
+import { shortText } from "@/lib/dispositivo/lista";
 import { isIsoDate } from "./fechas";
 
+/** Topes de los textos, también para los formularios: así se ve al escribir y no se corta al guardar. */
+export const AGENDA_TEXT_MAX = { name: 200, idNumber: 40, address: 300, postalCode: 20, town: 120, province: 120, title: 200, other: 2000 } as const;
+
 const isoDate = z.string().refine(isIsoDate, "Fecha no válida");
-const optionalText = z.string().max(2000).default("");
+const optionalText = shortText(AGENDA_TEXT_MAX.other);
+/** Texto que no puede ir vacío, recortado a su tope. */
+const requiredText = (max: number) => z.string().min(1).transform((value) => (value.length > max ? value.slice(0, max) : value));
 
 const kinds = Object.keys(INSTALLATION_KINDS) as [InstallationKind, ...InstallationKind[]];
 
 export const clientSchema = z.object({
   id: z.string().min(1),
-  name: z.string().min(1).max(200),
+  name: requiredText(AGENDA_TEXT_MAX.name),
   phone: optionalText,
   email: optionalText,
   /** NIF o NIE, para el titular de la memoria y el presupuesto. */
-  idNumber: z.string().max(40).default(""),
+  idNumber: shortText(AGENDA_TEXT_MAX.idNumber),
   /** Domicilio del cliente (el fiscal, no el de la instalación). */
-  address: z.string().max(300).default(""),
-  postalCode: z.string().max(20).default(""),
-  town: z.string().max(120).default(""),
-  province: z.string().max(120).default(""),
+  address: shortText(AGENDA_TEXT_MAX.address),
+  postalCode: shortText(AGENDA_TEXT_MAX.postalCode),
+  town: shortText(AGENDA_TEXT_MAX.town),
+  province: shortText(AGENDA_TEXT_MAX.province),
   notes: optionalText,
   createdAt: isoDate,
 });
@@ -51,7 +58,7 @@ export type InitialOverride = z.infer<typeof initialOverrideSchema>;
 export const installationSchema = z.object({
   id: z.string().min(1),
   clientId: z.string().min(1),
-  address: z.string().min(1).max(300),
+  address: requiredText(AGENDA_TEXT_MAX.address),
   kind: z.enum(kinds),
   /** Potencia instalada en kW (la del certificado). */
   powerKw: z.number().nonnegative().nullable(),
@@ -91,7 +98,7 @@ export const appointmentSchema = z.object({
   /** Duración en minutos (para el calendario del móvil). */
   durationMin: z.number().int().positive().max(24 * 60).default(60),
   kind: appointmentKindSchema,
-  title: z.string().min(1).max(200),
+  title: requiredText(AGENDA_TEXT_MAX.title),
   clientId: z.string().nullable().default(null),
   installationId: z.string().nullable().default(null),
   done: z.boolean().default(false),

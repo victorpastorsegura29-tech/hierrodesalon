@@ -41,6 +41,25 @@ describe("acta de pruebas", () => {
     expect(evaluateReport(emptyReport("2026-12-15")).status).toBe("pendiente");
   });
 
+  it("sin la sensibilidad de un diferencial, o sin circuitos, no se da por buena", () => {
+    // 900 Ω valen con 30 mA (1.667 Ω), pero no con 300 mA (167 Ω): si falta el dato, queda pendiente
+    const earthOf = (sensitivityMa: number | null, earthOhm = 900) => {
+      const report = filled();
+      report.earthOhm = earthOhm;
+      report.rcds = [report.rcds[0], { ...report.rcds[0], id: "otro", name: "ID general", sensitivityMa, tripCurrentMa: null }];
+      const evaluation = evaluateReport(report);
+      return { status: evaluation.status, earth: evaluation.checks.find((check) => check.subject === "Resistencia de tierra")! };
+    };
+    expect(earthOf(300).status).toBe("no-cumple");
+    for (const missing of [null, 0]) {
+      expect(earthOf(missing).status).toBe("pendiente");
+      expect(earthOf(missing).earth.message).toBe("900 Ω medidos. Falta la sensibilidad de ID general para compararla.");
+      // Si ya no vale con el que se conoce, no cumple
+      expect(earthOf(missing, 1800).earth.status).toBe("no-cumple");
+    }
+    expect(evaluateReport({ ...filled(), circuits: [] }).status).toBe("pendiente");
+  });
+
   it("aislamiento bajo, tierra alta o diferencial lento: no cumple", () => {
     const low = filled();
     low.circuits[1].insulationMohm = 0.3;

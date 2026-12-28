@@ -232,6 +232,10 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
   const touchVoltageV = report.conductiveLocation ? TOUCH_VOLTAGE_LIMIT_V.conductive : TOUCH_VOLTAGE_LIMIT_V.normal;
   const checks: TestCheck[] = [];
 
+  // Un acta sin ningún circuito no ha comprobado nada: no puede dar «cumple»
+  if (report.circuits.length === 0) {
+    checks.push({ subject: "Circuitos", status: "pendiente", message: "No hay ningún circuito en el acta.", reference: "ITC-BT-19, apdo. 2.9" });
+  }
   for (const circuit of report.circuits) {
     const name = circuit.name || "Circuito sin nombre";
     if (circuit.insulationMohm === null) {
@@ -256,6 +260,8 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
   const sensitivities = report.rcds.map((rcd) => rcd.sensitivityMa).filter((value): value is number => value !== null && value > 0);
   const worstSensitivityMa = sensitivities.length > 0 ? Math.max(...sensitivities) : null;
   const maxEarthOhm = worstSensitivityMa !== null ? touchVoltageV / (worstSensitivityMa / 1000) : null;
+  /** Diferenciales sin su sensibilidad: puede ser mayor que las demás, así que la tierra no se puede dar por buena. */
+  const unknownRcds = report.rcds.filter((rcd) => rcd.sensitivityMa === null || rcd.sensitivityMa <= 0).map((rcd) => rcd.name || "Diferencial");
 
   if (report.earthOhm === null) {
     checks.push({ subject: "Resistencia de tierra", status: "pendiente", message: "Sin medir.", reference: "ITC-BT-24, apdo. 4.1.2" });
@@ -264,6 +270,13 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
       subject: "Resistencia de tierra",
       status: "pendiente",
       message: `${formatCompact(report.earthOhm, 1)} Ω medidos. Falta la sensibilidad del diferencial para compararla.`,
+      reference: "ITC-BT-24, apdo. 4.1.2",
+    });
+  } else if (unknownRcds.length > 0 && report.earthOhm <= maxEarthOhm) {
+    checks.push({
+      subject: "Resistencia de tierra",
+      status: "pendiente",
+      message: `${formatCompact(report.earthOhm, 1)} Ω medidos. Falta la sensibilidad de ${unknownRcds.join(", ")} para compararla.`,
       reference: "ITC-BT-24, apdo. 4.1.2",
     });
   } else {
