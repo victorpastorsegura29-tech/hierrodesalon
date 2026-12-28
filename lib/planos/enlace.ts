@@ -96,6 +96,10 @@ export interface LinkRoutePart {
 
 export interface MetersLocation {
   floorKey: string;
+  /** Copia de la planta (plantas tipo): 0 la primera. Cada copia tiene su centralización, en el mismo sitio. */
+  copy: number;
+  /** Nombre de la planta en la que está, contando la copia: «Planta 3ª». */
+  floorName: string;
   /** Posición en la planta, en metros. */
   position: Point2;
   source: "block" | "room" | "panel";
@@ -226,12 +230,19 @@ export interface LinkInput {
   options: BuildingOptions;
 }
 
+/** Nombre de cada copia de una planta tipo: «Planta 1ª», «Planta 2ª»... */
+function floorCopyName(floor: BuildingFloor, copy: number): string {
+  if (floor.repeat <= 1) return floor.name;
+  const rank = floor.rank + copy;
+  return Number.isInteger(rank) ? floorNameOf(rank) : `copia ${copy + 1}`;
+}
+
 /** Nombre de cada copia de una unidad de una planta tipo: «Tipo A» → «1ºA», «2ºA»... */
 export function copyName(unit: BuildingUnit, floor: BuildingFloor, copy: number): string {
   if (floor.repeat <= 1) return unit.name;
   const rank = floor.rank + copy;
   if (/^Tipo\s/.test(unit.name) && Number.isInteger(floor.rank) && floor.rank >= 1) return `${rank}º${unit.name.replace(/^Tipo\s+/, "")}`;
-  return `${unit.name} · ${Number.isInteger(rank) ? floorNameOf(rank) : `copia ${copy + 1}`}`;
+  return `${unit.name} · ${floorCopyName(floor, copy)}`;
 }
 
 /** Potencia prevista de una unidad según la ITC-BT-10. */
@@ -348,16 +359,20 @@ export function calculateLinks(input: LinkInput): BuildingLinks {
   const commonFed = fedUnits.some((unit) => unit.type === "common");
   const copiesOf = (unit: BuildingUnit) => (unit.panel ? (floorByKey.get(unit.panel.floorKey)?.repeat ?? 1) : unit.copies);
   const totalUsers = fedUnits.reduce((sum, unit) => sum + copiesOf(unit), 0);
+  // Los contadores dibujados en una planta tipo están en cada una de sus copias, salvo que se diga que van todos juntos.
+  const metersCopies = metersSymbols.flatMap((symbol) =>
+    Array.from({ length: link.meters === "concentrated" ? 1 : symbol.floor.repeat }, (_, copy) => ({ ...symbol, copy, elevationM: symbol.floor.elevationM + copy * symbol.floor.heightM })),
+  );
   let arrangement: BuildingLinks["arrangement"];
   if (totalUsers === 1 && !commonFed) arrangement = "single";
   else if (link.meters !== "auto") arrangement = link.meters;
-  else if (metersSymbols.length === 0) arrangement = "none";
-  else if (metersSymbols.length === 1) arrangement = "concentrated";
+  else if (metersCopies.length === 0) arrangement = "none";
+  else if (metersCopies.length === 1) arrangement = "concentrated";
   else arrangement = "byFloors";
 
   // Un único usuario: la derivación sale de la caja de protección y medida (o de los contadores dibujados).
-  const origins: Array<{ floor: BuildingFloor; position: Point2; source: MetersLocation["source"] }> =
-    arrangement === "single" ? (cgp ? [{ floor: cgp.floor, position: cgp.position, source: "block" }] : metersSymbols.slice(0, 1)) : metersSymbols;
+  const origins: typeof metersCopies =
+    arrangement === "single" ? (cgp ? [{ floor: cgp.floor, position: cgp.position, source: "block", copy: 0, elevationM: cgp.floor.elevationM }] : metersCopies.slice(0, 1)) : metersCopies;
   if (origins.length === 0 && fedUnits.length > 0) {
     warnings.push(
       arrangement === "single"
@@ -411,27 +426,11 @@ export function calculateLinks(input: LinkInput): BuildingLinks {
     const openPlan = (unit.type === "premises" || unit.type === "office") && unit.parts.reduce((sum, part) => sum + part.rooms.length, 0) === 1;
     const conduits = openPlan ? Math.max(1, Math.ceil(unit.areaM2 / INDIVIDUAL_LINE.premisesM2PerConduit - 1e-9)) : 1;
 
-    // Centralización: la más cercana en altura (a igualdad, la de abajo).
-    let originIndex: number | null = null;
-    let bestGap = Infinity;
-    origins.forEach((origin, index) => {
-      const gap = Math.abs(origin.floor.elevationM - panelFloor.elevationM) + (origin.floor.elevationM > panelFloor.elevationM ? 0.001 : 0);
-      if (gap < bestGap) {
-        bestGap = gap;
-        originIndex = index;
-      }
-    });
-
-    // Recorrido en planta (es el mismo en todas las copias de una planta tipo).
-    let parts: LinkRoutePart[] = [];
-    let baseVertical = 0;
-    let originZ = 0;
-    if (originIndex !== null) {
-      const origin = origins[originIndex];
-      const originHeight = arrangement === "single" && cgp ? link.heightsM.cgp : link.heightsM.meters;
-      const originLevel = levelOf(origin.floor);
-      originZ = origin.floor.elevationM + originLevel;
-      baseVertical = Math.abs(originLevel - originHeight) + Math.abs(levelOf(panelFloor) - panelPoint.heightM);
+    // Recorrido en planta desde unos contadores: es el mismo en todas las copias de una planta tipo.
+    const routes = new Map<Point2, LinkRoutePart[]>();
+    const partsFrom = (origin: (typeof origins)[number]): LinkRoutePart[] => {
+      let parts = routes.get(origin.position);
+      if (parts) return parts;
       if (origin.floor === panelFloor) {
         parts = [route(panelFloor, [...toolsOf(panelFloor).common, ...unitRooms], origin.position, panelPoint.position)];
       } else {
@@ -441,18 +440,37 @@ export function calculateLinks(input: LinkInput): BuildingLinks {
         shaftFloors.set(panelFloor.key, end);
         parts = [route(origin.floor, toolsOf(origin.floor).common, origin.position, start), route(panelFloor, [...toolsOf(panelFloor).common, ...unitRooms], end, panelPoint.position)];
       }
-    }
-    const horizontalM = parts.reduce((sum, part) => sum + part.horizontalM, 0);
-    const outsideM = parts.reduce((sum, part) => sum + part.outsideM, 0);
+      routes.set(origin.position, parts);
+      return parts;
+    };
 
     const copies = copiesOf(unit);
     for (let copy = 0; copy < copies; copy++) {
       const lineWarnings: CalcWarning[] = [];
       const elevationM = panelFloor.elevationM + copy * panelFloor.heightM;
+      // Centralización: la más cercana en altura (a igualdad, la de abajo).
+      let originIndex: number | null = null;
+      let bestGap = Infinity;
+      origins.forEach((origin, index) => {
+        const gap = Math.abs(origin.elevationM - elevationM) + (origin.elevationM > elevationM ? 0.001 : 0);
+        if (gap < bestGap) {
+          bestGap = gap;
+          originIndex = index;
+        }
+      });
+      const origin = originIndex === null ? null : origins[originIndex];
+      const parts = origin ? partsFrom(origin) : [];
+      const horizontalM = parts.reduce((sum, part) => sum + part.horizontalM, 0);
+      const outsideM = parts.reduce((sum, part) => sum + part.outsideM, 0);
       let lengthM: number | null = null;
       let verticalM = 0;
-      if (originIndex !== null) {
-        verticalM = baseVertical + Math.abs(elevationM + levelOf(panelFloor) - originZ);
+      if (origin) {
+        const originHeight = arrangement === "single" && cgp ? link.heightsM.cgp : link.heightsM.meters;
+        const originLevel = levelOf(origin.floor);
+        verticalM =
+          Math.abs(originLevel - originHeight) +
+          Math.abs(levelOf(panelFloor) - panelPoint.heightM) +
+          Math.abs(elevationM + levelOf(panelFloor) - (origin.elevationM + originLevel));
         lengthM = horizontalM + verticalM;
       }
       let sectionMm2: number = INDIVIDUAL_LINE.minSectionMm2;
@@ -550,6 +568,8 @@ export function calculateLinks(input: LinkInput): BuildingLinks {
     const spare = arrangement === "single" || own.length === 0 ? 0 : Math.ceil(own.length / INDIVIDUAL_LINE.derivationsPerSpareConduit);
     return {
       floorKey: origin.floor.key,
+      copy: origin.copy,
+      floorName: floorCopyName(origin.floor, origin.copy),
       position: origin.position,
       source: origin.source,
       lines: own.length,
@@ -612,7 +632,7 @@ export function calculateLinks(input: LinkInput): BuildingLinks {
       const cgpXY = toBuilding(from.floor, from.position);
       for (const origin of origins) {
         const xy = toBuilding(origin.floor, origin.position);
-        const distance = Math.abs(origin.floor.elevationM - from.floor.elevationM) + Math.hypot(xy.x - cgpXY.x, xy.y - cgpXY.y);
+        const distance = Math.abs(origin.elevationM - from.floor.elevationM) + Math.hypot(xy.x - cgpXY.x, xy.y - cgpXY.y);
         if (distance > farthest) {
           farthest = distance;
           target = origin;
@@ -633,7 +653,7 @@ export function calculateLinks(input: LinkInput): BuildingLinks {
       const fromLevel = levelOf(from.floor);
       const toLevel = levelOf(target.floor);
       const verticalM =
-        Math.abs(fromLevel - link.heightsM.cgp) + Math.abs(from.floor.elevationM + fromLevel - (target.floor.elevationM + toLevel)) + Math.abs(toLevel - link.heightsM.meters);
+        Math.abs(fromLevel - link.heightsM.cgp) + Math.abs(from.floor.elevationM + fromLevel - (target.elevationM + toLevel)) + Math.abs(toLevel - link.heightsM.meters);
       const lengthM = horizontalM + verticalM;
       const lgaStretch: InstallationStretch = arrangement === "byFloors" ? "lgaPartial" : "lgaConcentrated";
       const powerW = forecast.totalW;

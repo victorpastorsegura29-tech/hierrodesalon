@@ -511,7 +511,7 @@ function LinksCard({ building }: { building: BuildingAnalysis }) {
     links.arrangement === "concentrated" && links.meters[0]
       ? `Contadores centralizados en ${floorName.get(links.meters[0].floorKey)?.toLowerCase() ?? "una planta"}.`
       : links.arrangement === "byFloors"
-        ? `Contadores en ${links.meters.length} sitios: ${joinNames(links.meters.map((meters) => `${floorName.get(meters.floorKey) ?? ""} (${meters.lines})`))}.`
+        ? `Contadores en ${links.meters.length} sitios: ${joinNames(links.meters.map((meters) => `${meters.floorName} (${meters.lines})`))}.`
         : links.arrangement === "single"
           ? "Un solo usuario: el contador va junto a la caja general de protección y no hay línea general de alimentación."
           : "No se ha encontrado la centralización de contadores en el plano.";

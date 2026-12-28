@@ -1066,6 +1066,13 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
   }
   // (Una unidad sin cuadro ya lo dice en sus propios avisos y en los de su planta.)
   if (!single) {
+    const unsaid = floors.filter((floor) => floor.title.typical && floor.title.repeat === 1 && options.floors[floor.key]?.repeat === undefined);
+    if (unsaid.length > 0) {
+      warnings.push({
+        code: "typical-floor-repeat",
+        message: `«${unsaid[0].title.text?.trim()}» no dice cuántas veces se repite y se ha contado una sola vez. Elige las que son en «Planta tipo: se repite», al desplegar esa planta.`,
+      });
+    }
     // La recarga de vehículo eléctrico (C13) va por la ITC-BT-52: se cuenta, pero no se cablea.
     const ev = floors.reduce((sum, floor) => sum + floor.reading.points.filter((point) => point.kind === "ev").length * floor.repeat, 0);
     if (ev > 0) {

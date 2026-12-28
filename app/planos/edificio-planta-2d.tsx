@@ -360,7 +360,7 @@ function eachFloorSymbol(
       const symbol = symbolOfPoint(point.kind, point.wet);
       if (symbol) visit(symbol, point.position, point.circuitId);
     }
-    for (const meters of building.links.meters) if (meters.floorKey === floor.key) visit("meters", meters.position, null);
+    for (const meters of building.links.meters) if (meters.floorKey === floor.key && meters.copy === 0) visit("meters", meters.position, null);
     if (building.links.cgp?.floorKey === floor.key) visit("cgp", building.links.cgp.position, null);
     return;
   }

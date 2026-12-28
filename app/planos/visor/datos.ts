@@ -914,7 +914,7 @@ function buildElectric(building: BuildingAnalysis, floorIndex: number, frame: Bu
     for (const line of building.links.lines) for (const part of line.parts) if (part.floorKey === floor.key) flat(part.segments, individual);
     for (const part of building.links.general?.parts ?? []) if (part.floorKey === floor.key) flat(part.segments, general);
     for (const meters of building.links.meters) {
-      if (meters.floorKey !== floor.key) continue;
+      if (meters.floorKey !== floor.key || meters.copy > 0) continue;
       builder.cabinet("meters", meters.position, building.options.link.heightsM.meters, place, floorIndex, PIECE_COLORS.meters, individual, "meters", 0.95, SYMBOL_COMMON_PX);
     }
     if (building.links.cgp?.floorKey === floor.key) {
