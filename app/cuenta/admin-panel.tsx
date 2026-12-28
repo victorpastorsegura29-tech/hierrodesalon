@@ -16,8 +16,13 @@ const LABEL = "mb-1 block text-[0.8125rem] leading-tight font-medium text-muted-
 
 type Notice = { kind: "error" | "ok"; text: string } | null;
 
+/** Solo sumar documentos: es lo único que se puede dar a quien ya paga una suscripción (0015_regalo_sin_pisar_suscripcion.sql). */
+const KEEP_PLAN = "keep";
 /** Planes que se pueden regalar (los packs se dan como documentos sueltos). */
-const GRANTABLE = plans.filter((plan) => plan.id === "free" || plan.id === "pro" || plan.id === "proPlanos");
+const GRANTABLE = [
+  ...plans.filter((plan) => plan.id === "free" || plan.id === "pro" || plan.id === "proPlanos").map(({ id, name }) => ({ id: id as string, name })),
+  { id: KEEP_PLAN, name: "Dejar el plan como está" },
+];
 
 function Message({ notice }: { notice: Notice }) {
   if (!notice) return null;
@@ -78,18 +83,25 @@ export function AdminPanel({
     if (!Number.isInteger(docs) || docs < 0 || docs > 1000) {
       return setGrantNotice({ kind: "error", text: "Los documentos tienen que ser un número entre 0 y 1000." });
     }
+    if (plan === KEEP_PLAN && docs === 0) {
+      return setGrantNotice({ kind: "error", text: "Si dejas el plan como está, pon cuántos documentos le das." });
+    }
     setBusy(true);
     setGrantNotice(null);
     const { data, error } = await supabase.rpc("admin_grant_plan", { p_email: target, p_plan: plan, p_documents: docs });
     setBusy(false);
-    if (error) return setGrantNotice({ kind: "error", text: authErrorMessage(error) });
+    // El motivo de que no se pueda (ya paga una suscripción) lo da la base, en español
+    if (error) return setGrantNotice({ kind: "error", text: error.message.includes("suscripción de pago") ? error.message : authErrorMessage(error) });
     if (!data) {
       return setGrantNotice({ kind: "error", text: "No hay ninguna cuenta con ese correo. Tiene que registrarse antes." });
     }
     const planName = GRANTABLE.find((option) => option.id === plan)?.name ?? plan;
     setGrantNotice({
       kind: "ok",
-      text: `Hecho: ${target} tiene ahora el plan ${planName}${docs > 0 ? ` y ${docs} documentos más` : ""}, gratis.`,
+      text:
+        plan === KEEP_PLAN
+          ? `Hecho: ${target} tiene ${docs === 1 ? "1 documento más" : `${docs} documentos más`}, gratis. Su plan no cambia.`
+          : `Hecho: ${target} tiene ahora el plan ${planName}${docs > 0 ? ` y ${docs} documentos más` : ""}, gratis.`,
     });
     if (target === normalizeEmail(ownEmail)) onGranted();
   }
@@ -173,7 +185,7 @@ export function AdminPanel({
         </div>
         <div>
           <button type="submit" disabled={busy} className={buttonVariants({ variant: "primary" })}>
-            Dar el plan
+            {plan === KEEP_PLAN ? "Dar los documentos" : "Dar el plan"}
           </button>
           <Message notice={grantNotice} />
         </div>

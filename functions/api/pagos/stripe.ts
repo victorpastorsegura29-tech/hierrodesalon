@@ -51,7 +51,9 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
       }
       const result = profileFromSubscription(currentSubscription(subscription, others));
       if (result) {
-        await supabaseAdmin(env.SUPABASE_SECRET_KEY, `profiles?id=eq.${encodeURIComponent(result.userId)}`, {
+        // Una suscripción que se acaba no quita un plan que luego ha regalado un administrador
+        const keepGift = result.patch.plan === "free" ? "&or=(plan_status.is.null,plan_status.neq.regalo)" : "";
+        await supabaseAdmin(env.SUPABASE_SECRET_KEY, `profiles?id=eq.${encodeURIComponent(result.userId)}${keepGift}`, {
           method: "PATCH",
           body: result.patch,
           prefer: "return=minimal",
