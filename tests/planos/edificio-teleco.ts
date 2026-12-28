@@ -6,7 +6,7 @@ import { analyzeBuilding, type BuildingAnalysis } from "@/lib/planos/edificio";
 import { EXAMPLE_BUILDINGS } from "@/lib/planos/ejemplo-edificio";
 import { writeDxf } from "@/lib/planos/escribir-dxf";
 import { generateBuilding, type LayoutFloor, type LayoutPoint, type LayoutPointKind, type LayoutUnit } from "@/lib/planos/generador-edificio";
-import type { RoomType } from "@/lib/planos/tipos";
+import type { RoomType } from "@/lib/planos/clasificar";
 
 export interface TelecomBuildingOptions {
   floors: number;
