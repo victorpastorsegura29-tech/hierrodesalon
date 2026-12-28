@@ -36,8 +36,7 @@ export function VerificarApp() {
 
 function FromAddress() {
   const param = useSearchParams().get("c") ?? "";
-  // Un código nuevo en la dirección vuelve a empezar la comprobación
-  return <Checker key={param} param={param} />;
+  return <Checker param={param} />;
 }
 
 function Checker({ param }: { param: string }) {
@@ -49,6 +48,14 @@ function Checker({ param }: { param: string }) {
   const [attempt, setAttempt] = useState(0);
   const [outcome, setOutcome] = useState<{ key: string; result: LookupResult } | null>(null);
   const key = code ? `${code}#${attempt}` : "";
+  // Un código nuevo en la dirección vuelve a empezar. Sin montar otra vez el formulario: se perdería el foco al pulsar Intro
+  const [shownParam, setShownParam] = useState(param);
+  if (shownParam !== param) {
+    setShownParam(param);
+    setText(code ? formatReportCode(code) : param);
+    setFormError(null);
+    setAttempt(0);
+  }
 
   useEffect(() => {
     if (!code) return;
@@ -116,13 +123,16 @@ function Checker({ param }: { param: string }) {
         ) : null}
       </form>
 
-      {param && !code ? (
-        <Notice tone="warn" title="Ese código no es válido">
-          Un código de verificación tiene 10 letras y números. Revisa que el enlace o el QR estén completos.
-        </Notice>
-      ) : null}
-
-      {result && !result.ok ? <LookupProblem reason={result.reason} onRetry={() => setAttempt((value) => value + 1)} /> : null}
+      {/* Un lector de pantalla lee lo que aparece aquí; del informe encontrado, que es largo, solo la conclusión */}
+      <div role="status" className={cn((!param || code) && (!result || result.ok) && "sr-only")}>
+        {param && !code ? (
+          <Notice tone="warn" title="Ese código no es válido">
+            Un código de verificación tiene 10 letras y números. Revisa que el enlace o el QR estén completos.
+          </Notice>
+        ) : null}
+        {result && !result.ok ? <LookupProblem reason={result.reason} onRetry={() => setAttempt((value) => value + 1)} /> : null}
+        {result?.ok ? `Informe encontrado. ${summaryConclusion(result.report.summary)}` : null}
+      </div>
       {result?.ok ? <ReportView report={result.report} /> : null}
 
       <Notice title="Qué comprueba esta página">

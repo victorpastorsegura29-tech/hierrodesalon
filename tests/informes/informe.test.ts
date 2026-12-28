@@ -149,6 +149,17 @@ describe("resumen que se guarda", () => {
     expect(reportSummary(sampleReport({ reopen: "a=1\"><b>" })).reopen).toBeNull();
   });
 
+  it("con más datos de los que caben, dice cuántos se quedan fuera", () => {
+    const inputs = (count: number) => reportSummary(sampleReport({ inputs: Array.from({ length: count }, (_, index) => ({ kind: "value" as const, label: `Dato ${index + 1}`, value: "1", unit: "" })) })).inputs;
+    expect(inputs(80)).toHaveLength(80);
+    expect(inputs(80)[79][0]).toBe("Dato 80");
+    const many = inputs(120);
+    expect(many).toHaveLength(80);
+    expect(many[78][0]).toBe("Dato 79");
+    expect(many[79]).toEqual(["Datos que solo están en el PDF", "41 más: aquí caben los 79 primeros", ""]);
+    expect(parseRegisterRequest({ summary: reportSummary(sampleReport()), issuer: null })).not.toBeNull();
+  });
+
   it("lo que devuelve el servidor se valida antes de enseñarlo", () => {
     const summary = reportSummary(sampleReport());
     expect(parseVerifiedReport({ code: "K7Q2M9XA3B", createdAt: "2026-12-17T10:30:01.000Z", issuer: "Empresa", summary })).toMatchObject({ code: "K7Q2M9XA3B", issuer: "Empresa" });
@@ -182,6 +193,8 @@ describe("conclusión", () => {
 
   it("el archivo se llama como la calculadora y el día", () => {
     expect(reportFileName(sampleReport())).toBe("informe-caida-de-tension-2026-12-17.pdf");
+    // Nochevieja a las 23:30 en Canarias: dentro del PDF ya es 1 de enero, y en el nombre también
+    expect(reportFileName(sampleReport({ date: new Date("2026-12-31T23:30:00Z") }))).toBe("informe-caida-de-tension-2027-01-01.pdf");
   });
 });
 
@@ -241,11 +254,11 @@ describe("PDF del informe", () => {
     expect(await pdfImageCount(bytes)).toBe(1);
   });
 
-  it("sin conexión sale sin código y lo dice", async () => {
+  it("sin código lo dice, sin echar la culpa a la conexión: también puede fallar el servidor", async () => {
     const bytes = await calcReportPdf(sampleReport({ obra: { client: "", address: "", reference: "" }, notes: "" }), undefined, null);
     const { text } = await pdfText(bytes);
     expect(text).toContain("Sin código de verificación");
-    expect(text).toContain("sin conexión y no lleva código de verificación");
+    expect(text).toContain("no lleva código de verificación: al descargarlo no se pudo guardar en la web");
     expect(text).not.toContain("Observaciones del instalador");
     expect(text).not.toContain("Cliente u obra");
   });
