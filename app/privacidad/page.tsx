@@ -45,7 +45,8 @@ export default function PrivacidadPage() {
         <p className="mt-4 text-lg leading-relaxed text-pretty text-muted-foreground">
           Las calculadoras funcionan sin registro. Sin cuenta, lo que calculas y guardas se queda en tu dispositivo: no nos
           llega. Solo guardamos datos tuyos si te creas una cuenta (y entonces, lo que tú guardes en ella), si descargas un
-          informe PDF con código de verificación o si te apuntaste a la lista de aviso, y solo los necesarios.
+          informe PDF con código de verificación, si desistes de una compra, si nos escribes un correo o si te apuntaste a la
+          lista de aviso, y solo los necesarios.
         </p>
       </header>
 

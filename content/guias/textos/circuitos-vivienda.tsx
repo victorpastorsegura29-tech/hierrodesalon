@@ -68,7 +68,7 @@ export const faqs: Faq[] = [
   },
   {
     question: "¿Cuántos diferenciales hacen falta?",
-    answer: `Al menos un interruptor diferencial de ${DWELLING_RCD.sensitivityMa} mA por cada ${DWELLING_RCD.circuitsPerRcd} circuitos instalados (ITC-BT-25). Con 7 circuitos, por ejemplo, dos diferenciales.`,
+    answer: `Al menos un interruptor diferencial de ${DWELLING_RCD.sensitivityMa} mA por cada ${DWELLING_RCD.circuitsPerRcd} circuitos instalados (ITC-BT-25). Con 7 circuitos, por ejemplo, dos diferenciales. El C13 de la recarga del coche no entra en la cuenta, porque lleva uno solo para él. Y si partes el C4 en circuitos de 16 A, uno para cada aparato, la norma no te pide otro diferencial por eso.`,
   },
   {
     question: `¿La potencia mínima de una vivienda es ${watts(ELECTRIFICATION_MIN_POWER_W.basic)}?`,
@@ -117,7 +117,7 @@ export function Content() {
         </li>
       </ul>
       <p>
-        La recarga del coche eléctrico va en un circuito propio, el C13, que se rige por la ITC-BT-52: lo explica la guía
+        La recarga del coche eléctrico va en un circuito propio, el C13, con su propio diferencial, que se rige por la ITC-BT-52: lo explica la guía
         del <Link href="/guias/punto-de-recarga-coche-electrico-garaje">punto de recarga en el garaje</Link>.
       </p>
 

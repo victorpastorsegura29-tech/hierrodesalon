@@ -344,6 +344,20 @@ describe("tablas y textos que tienen que caber", () => {
     expect(flow.pages).toHaveLength(2);
   });
 
+  it("memoria propia y borrador del certificado: la firma nunca se queda sola en su hoja, por largas que sean las notas", () => {
+    const pageOf = (file: DocFile, start: RegExp) => file.pages.findIndex((page) => page.items.some((item) => item.kind === "text" && start.test(item.text)));
+    for (let words = 0; words <= 800; words += 20) {
+      const { mtd, certificate } = buildDocuments(
+        premises("general", (dossier) => {
+          dossier.locationNote = "acceso ".repeat(words);
+          dossier.verification.notes = "medida ".repeat(words);
+        }),
+      );
+      expect(pageOf(mtd, /^Firma:/), `memoria, ${words}`).toBe(pageOf(mtd, /que suscribe declara/));
+      expect(pageOf(certificate, /^Firma del instalador/), `certificado, ${words}`).toBe(pageOf(certificate, /^IBT[BE] · Categoría/));
+    }
+  });
+
   it("Navarra: el uso acaba antes del ejemplo impreso, y en Cantabria la vía y la empresa caen en su celda", () => {
     expect(NAVARRA.use.x + NAVARRA.use.w).toBeLessThanOrEqual(318.4);
     expect(CANTABRIA.company.w).toBeGreaterThan(110);

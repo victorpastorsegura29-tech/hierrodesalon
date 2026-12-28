@@ -251,7 +251,8 @@ export function Content() {
           <Link href="/guias/cuadro-de-telecomunicaciones-vivienda">cuadro de telecomunicaciones</Link>. Dentro, un tubo de{" "}
           {USER_CANALIZATION.minConduitMm} mm como mínimo a cada toma, en estrella. Todos los tubos, también los de reserva,
           se dejan con hilo guía: alambre de acero galvanizado de {GUIDE_WIRE.steelMm} mm o cuerda plástica de{" "}
-          {GUIDE_WIRE.ropeMm} mm, que sobresalga {GUIDE_WIRE.overhangMm} mm por cada extremo.
+          {GUIDE_WIRE.ropeMm} mm, que sobresalga {GUIDE_WIRE.overhangMm} mm por cada extremo. El de
+          acero vale solo para los tubos vacíos: en los que ya llevan cables, el hilo guía no puede ser metálico.
         </li>
         <li>
           <strong>Captación.</strong> El mástil va en lo alto, sujeto a un elemento de fábrica resistente y accesible. Vale

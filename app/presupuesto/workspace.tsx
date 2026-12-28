@@ -144,7 +144,14 @@ export function BudgetWorkspace() {
     () => true,
     () => false,
   );
-  if (!inBrowser) return <Skeleton className="h-[32rem] rounded-card" />;
+  if (!inBrowser) {
+    return (
+      // La altura es la de un presupuesto vacío: si es menos, lo de debajo salta al montarlo
+      <div className="min-h-[110rem] sm:min-h-[78rem]">
+        <Skeleton className="h-[32rem] rounded-card" />
+      </div>
+    );
+  }
   return <Editor />;
 }
 

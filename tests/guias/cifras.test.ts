@@ -36,6 +36,19 @@ describe("cifras de las guías", () => {
     }
   });
 
+  it("diferenciales de una vivienda: el C13 va aparte y partir el C4 no pide otro (ITC-BT-25, apdo. 2.3.2 y nota 8 de la tabla 1)", () => {
+    const html = render("cuadro-electrico-vivienda-que-lleva");
+    const text = decode(html);
+    expect(text).toContain("Con 9 circuitos y además el C13 hacen falta 2 para los 9 y otro para el C13: 3 en total");
+    expect(text).toContain("El C4 partido cuenta como un solo circuito");
+    const table = rows(html);
+    const counts = table.slice(table.findIndex((row) => row[0] === "Circuitos") + 1);
+    expect(counts).toEqual([["5", "1"], ["7", "2"], ["10", "2"], ["12", "3"]]);
+    for (const slug of ["cuadro-electrico-vivienda-que-lleva", "circuitos-vivienda-electrificacion-basica-elevada"]) {
+      expect(guideTexts[slug].faqs!.find((faq) => faq.question.startsWith("¿Cuántos diferenciales"))!.answer, slug).toMatch(/C13.* no entra en la cuenta/);
+    }
+  });
+
   it("ICT paso a paso: plazos, límites y medidas son los del reglamento y de su orden", () => {
     const html = render("como-se-hace-una-ict-paso-a-paso");
     const text = decode(html);
@@ -52,6 +65,8 @@ describe("cifras de las guías", () => {
     expect(text).toContain("A cada usuario le llegan 2 cables");
     expect(text).toContain("se cierran con una carga de 75 Ω");
     expect(text).toContain("alambre de acero galvanizado de 2 mm o cuerda plástica de 5 mm, que sobresalga 200 mm");
+    // Anexo II, 6.1.1, y anexo III, 6.2.1: con cables dentro, la guía no puede ser metálica.
+    expect(text).toContain("El de acero vale solo para los tubos vacíos: en los que ya llevan cables, el hilo guía no puede ser metálico.");
     // Medidas: la tabla, fila a fila.
     const measures = new Map(rows(html).map((cells) => [cells[0], cells[1]]));
     expect(measures.get("Nivel de TDT")).toBe("47 a 70 dBµV");

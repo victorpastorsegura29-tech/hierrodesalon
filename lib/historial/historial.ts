@@ -139,8 +139,10 @@ export function readHistoryOnServer(): SavedCalc[] {
 
 /** Guarda la lista. Devuelve `false` si el navegador no deja (modo privado, sin espacio). */
 export function writeHistory(list: SavedCalc[]): boolean {
+  const store = storage();
+  if (!store) return false;
   try {
-    storage()?.setItem(HISTORY_STORAGE_KEY, JSON.stringify(list));
+    store.setItem(HISTORY_STORAGE_KEY, JSON.stringify(list));
   } catch {
     return false;
   }

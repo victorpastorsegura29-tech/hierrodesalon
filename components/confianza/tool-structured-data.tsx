@@ -6,11 +6,21 @@ export interface Breadcrumb {
   label: string;
 }
 
+interface ToolStructuredDataProps {
+  name: string;
+  description: string;
+  path: string;
+  breadcrumbs: Breadcrumb[];
+  /** `false` si algo de lo que cuenta la descripción es de pago: entonces no se da el precio de 0 €. */
+  free?: boolean;
+}
+
 /**
- * Datos estructurados de una herramienta: aplicación web gratuita y ruta de
- * navegación. La última miga sin enlace apunta a la propia página.
+ * Datos estructurados de una herramienta: aplicación web (gratuita, salvo que
+ * se diga otra cosa) y ruta de navegación. La última miga sin enlace apunta a
+ * la propia página.
  */
-export function ToolStructuredData({ name, description, path, breadcrumbs }: { name: string; description: string; path: string; breadcrumbs: Breadcrumb[] }) {
+export function ToolStructuredData({ name, description, path, breadcrumbs, free = true }: ToolStructuredDataProps) {
   const absolute = (href: string) => `${siteConfig.url}${href}`;
   return (
     <>
@@ -24,7 +34,7 @@ export function ToolStructuredData({ name, description, path, breadcrumbs }: { n
           applicationCategory: "UtilitiesApplication",
           operatingSystem: "Web",
           inLanguage: "es",
-          offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
+          ...(free ? { offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" } } : {}),
         }}
       />
       <JsonLd

@@ -15,7 +15,7 @@ export const faqs: Faq[] = [
   {
     question: "¿Quién firma la memoria técnica de diseño?",
     answer:
-      "El instalador habilitado de la empresa instaladora que hace la instalación. Si la instalación necesita proyecto, en lugar de la memoria hace falta un proyecto firmado por un técnico titulado competente.",
+      "El instalador habilitado de la empresa instaladora que hace la instalación o un técnico titulado competente (ITC-BT-04, apdo. 2.2). Si la instalación necesita proyecto, en lugar de la memoria hace falta un proyecto firmado por un técnico titulado competente.",
   },
   {
     question: "¿Dónde se descarga el impreso de la MTD valenciana?",
@@ -35,7 +35,7 @@ export function Content() {
       <p>
         La <strong>memoria técnica de diseño (MTD)</strong> es el documento con el que se describe y justifica una
         instalación de baja tensión que no necesita proyecto. La regula la <strong>ITC-BT-04</strong> del REBT y la firma el
-        instalador. Cuándo hace falta proyecto lo dice la tabla de su apartado 3.1; los casos más habituales:
+        instalador o un técnico titulado competente. Cuándo hace falta proyecto lo dice la tabla de su apartado 3.1; los casos más habituales:
       </p>
       <ul>
         <li>Vivienda unifamiliar: proyecto si {groupLimit("f")}.</li>
