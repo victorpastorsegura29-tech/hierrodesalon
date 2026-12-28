@@ -151,6 +151,10 @@ export function SignalLevelsCalculator() {
           if (headHighValue !== null) setHeadHigh(fieldText(headHighValue + shift));
         },
       };
+    } else if (adjustment.kind === "headMax") {
+      recommendation = {
+        text: `No se arregla con la ganancia: para que lleguen todas las tomas, la cabecera tendría que salir ${formatNumber(adjustment.excessDb, 1)} dB por encima de su nivel máximo. Cambia derivadores: menos pérdida de derivación en ${worst.floorName}.`,
+      };
     } else if (adjustment.kind === "rebalance") {
       recommendation = {
         text: `No se arregla con la ganancia: entre la toma más favorable y la más desfavorable hay ${formatNumber(result.spreadDb, 1)} dB y el rango solo deja ${range.max - range.min} dB. Cambia derivadores: menos pérdida de derivación en ${worst.floorName} o más en ${best.floorName}.`,

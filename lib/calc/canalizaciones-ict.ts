@@ -355,7 +355,8 @@ export function calculateIctConduits(input: IctConduitInput): IctConduitResult {
   );
 
   const { lessThanPerFloor, maxDistanceM } = BRANCH_REGISTER_WAIVER;
-  const waived = (!isFlats || input.pauPerFloor < lessThanPerFloor) && input.secondaryM <= maxDistanceM * (1 + LIMIT_TOLERANCE);
+  // Las viviendas de la planta entera, entre todas las verticales
+  const waived = (!isFlats || input.pauPerFloor * input.verticals < lessThanPerFloor) && input.secondaryM <= maxDistanceM * (1 + LIMIT_TOLERANCE);
   const { dwellingConduits, dwellingConduitMm, passRegisterEveryM } = SECONDARY_CANALIZATION;
   add(
     "dwelling",

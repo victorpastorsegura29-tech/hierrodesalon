@@ -9,6 +9,7 @@ import { calculateSignalLevels, pathLoss, type SignalLevelsInput } from "@/lib/c
 import type { Faq } from "@/content/preguntas";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { RTV_DEFAULT_FREQUENCIES_MHZ, RTV_OUTLET_LEVEL_DBUV } from "@/lib/normativa/ict";
+import { RTV_HEADEND } from "@/lib/normativa/ict-rtv";
 
 const range = RTV_OUTLET_LEVEL_DBUV;
 const rangeWidth = range.max - range.min;
@@ -103,7 +104,9 @@ Atenuación del camino =
       <ol>
         <li>
           Escribe el nivel de salida de la cabecera y la atenuación del cable a las dos frecuencias. Los dos datos
-          salen de los catálogos del amplificador y del cable.
+          salen de los catálogos del amplificador y del cable. La cabecera puede salir como mucho a{" "}
+          {RTV_HEADEND.maxOutputDbuv.digital} dBµV con señales digitales de TDT, y a {RTV_HEADEND.maxOutputDbuv.satellite}{" "}
+          dBµV en la banda de satélite.
         </li>
         <li>
           Añade las plantas en el orden en que las recorre el cable, empezando por la más cercana a la cabecera. En

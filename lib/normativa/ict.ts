@@ -54,9 +54,11 @@ export const RTV_DEFAULT_FREQUENCIES_MHZ = {
  *   b) En el resto de las estancias: 1 registro para pares trenzados y
  *      1 registro para coaxial de RTV.
  *   c) En la cercanía del PAU: 1 registro para toma configurable.
- * Anexo II, apdo. 3.5.1.a (misma Orden): los registros de pares llevan base de
- * acceso terminal (BAT) de dos tomas; en el salón, al menos dos, y una de
- * ellas a menos de 50 cm de la toma de fibra.
+ * Anexo II, apdo. 3.5.1.a (misma Orden): en el salón, dos registros de pares
+ * como mínimo, uno de ellos con base de acceso terminal (BAT) de dos tomas y
+ * una toma a menos de 50 cm de la de fibra. En otra de las estancias, como
+ * mínimo, otra BAT de dos tomas. Cada BAT doble se puede cambiar por dos
+ * simples; el número de registros no baja.
  * Anexo I, apdo. 3.5.1: tomas de RTV, una por estancia, mínimo dos.
  */
 export const DWELLING_OUTLET_RULES = {
