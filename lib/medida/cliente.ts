@@ -15,19 +15,21 @@ const SEND_AFTER_MS = 10_000;
 
 const BOT = /bot|crawl|spider|slurp|lighthouse|headless/i;
 
-export function isOptedOut(storage: Pick<Storage, "getItem"> = window.localStorage): boolean {
+/** Con los datos de la web bloqueados, solo nombrar `localStorage` ya falla: se lee dentro del `try`. */
+export function isOptedOut(storage?: Pick<Storage, "getItem">): boolean {
   try {
-    return storage.getItem(OPT_OUT_KEY) !== null;
+    return (storage ?? window.localStorage).getItem(OPT_OUT_KEY) !== null;
   } catch {
     return false;
   }
 }
 
 /** Contar o no en este dispositivo. Devuelve false si no se ha podido guardar. */
-export function setOptOut(value: boolean, storage: Pick<Storage, "setItem" | "removeItem"> = window.localStorage): boolean {
+export function setOptOut(value: boolean, storage?: Pick<Storage, "setItem" | "removeItem">): boolean {
   try {
-    if (value) storage.setItem(OPT_OUT_KEY, "1");
-    else storage.removeItem(OPT_OUT_KEY);
+    const store = storage ?? window.localStorage;
+    if (value) store.setItem(OPT_OUT_KEY, "1");
+    else store.removeItem(OPT_OUT_KEY);
     return true;
   } catch {
     return false;

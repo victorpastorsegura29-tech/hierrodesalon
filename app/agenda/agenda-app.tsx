@@ -22,6 +22,7 @@ import { buildIcs } from "@/lib/agenda/ics";
 import { AGENDA_SYNC_EVENT, forgetAgendaBase } from "@/lib/agenda/nube";
 import { emptyAgenda, type AgendaData } from "@/lib/agenda/tipos";
 import { countUse } from "@/lib/medida/cliente";
+import { browserStorage } from "@/lib/obras/agenda-obras";
 import { cn } from "@/lib/utils";
 
 type Tab = "proximo" | "calendario" | "clientes";
@@ -66,7 +67,7 @@ function useAgendaStore(onChange: () => void) {
 
   useEffect(() => {
     const read = () => {
-      const result = loadAgenda(window.localStorage);
+      const result = loadAgenda(browserStorage());
       // Si no se ha podido leer, lo que se apunte ahora se sumará a lo de la cuenta en vez de borrarlo
       if (result.error) forgetAgendaBase();
       latest.current = result.data;
@@ -90,16 +91,18 @@ function useAgendaStore(onChange: () => void) {
     };
   }, []);
 
-  const update = useCallback((change: (current: AgendaData) => AgendaData) => {
+  /** Devuelve `false` si el cambio no se ha podido guardar en el dispositivo. */
+  const update = useCallback((change: (current: AgendaData) => AgendaData): boolean => {
     const next = change(latest.current ?? emptyAgenda());
     latest.current = next;
     setData(next);
     // Se guarda en el momento, antes de pintar: la sincronización lee siempre lo último
-    const saved = saveAgenda(window.localStorage, next);
+    const saved = saveAgenda(browserStorage(), next);
     setSaveFailed(!saved);
     // Con trabajo guardado, se pide al navegador que no lo borre por su cuenta
     if (saved) persistQuietly();
     notify.current();
+    return saved;
   }, []);
 
   return { data, ready, today, loadError, saveFailed, update };
@@ -158,12 +161,17 @@ function AgendaInner() {
 
   const installationById = (id: string) => data.installations.find((installation) => installation.id === id) ?? null;
 
+  /** Cambia la agenda y dice si ha quedado guardada. */
+  const save = (change: (current: AgendaData) => AgendaData, message: string) => {
+    if (update(change)) toast.show(message);
+    else toast.show("No se ha podido guardar en este dispositivo.", "info");
+  };
+
   const alertActions: AlertActions = {
     openClient: (clientId) => open({ kind: "client-detail", clientId }),
     openAppointment: (appointmentId) => open({ kind: "appointment-form", appointmentId }),
     toggleDone: (appointmentId, done) => {
-      update((current) => actions.setAppointmentDone(current, appointmentId, done));
-      toast.show(done ? "Cita marcada como hecha" : "Cita pendiente otra vez");
+      save((current) => actions.setAppointmentDone(current, appointmentId, done), done ? "Cita marcada como hecha" : "Cita pendiente otra vez");
     },
     scheduleFor: (alert: AlertItem) => {
       if (alert.type !== "inspeccion" && alert.type !== "subsanar") return;
@@ -189,8 +197,7 @@ function AgendaInner() {
   const importBackup = async (file: File) => {
     const result = parseAgenda(await file.text());
     if (!result.ok) return toast.show(result.error, "info");
-    update(() => result.data);
-    toast.show(`Copia cargada: ${result.data.clients.length} clientes`);
+    save(() => result.data, `Copia cargada: ${result.data.clients.length} clientes`);
   };
 
   const counts = { proximo: groups.vencido.length + groups.pronto.length, calendario: 0, clientes: data.clients.length };
@@ -273,8 +280,7 @@ function AgendaInner() {
                 <Button
                   variant="outline"
                   onClick={() => {
-                    update(() => exampleAgenda(today));
-                    toast.show("Ejemplo cargado");
+                    save(() => exampleAgenda(today), "Ejemplo cargado");
                   }}
                 >
                   Ver un ejemplo
@@ -361,8 +367,7 @@ function AgendaInner() {
               checked={data.settings.emailNotices}
               noticeMonths={data.settings.noticeMonths}
               onChange={(checked) => {
-                update((current) => ({ ...current, settings: { ...current.settings, emailNotices: checked } }));
-                toast.show(checked ? "Avisos por correo activados" : "Avisos por correo desactivados");
+                save((current) => ({ ...current, settings: { ...current.settings, emailNotices: checked } }), checked ? "Avisos por correo activados" : "Avisos por correo desactivados");
               }}
             />
           </div>
@@ -436,16 +441,14 @@ function AgendaInner() {
           client={data.clients.find((client) => client.id === top.clientId) ?? null}
           onClose={close}
           onSave={(client) => {
-            update((current) => actions.saveClient(current, client));
-            toast.show("Cliente guardado");
+            save((current) => actions.saveClient(current, client), "Cliente guardado");
             // Al crear un cliente se abre su ficha para añadir la instalación.
             setOverlays((stack) => (top.clientId ? stack.slice(0, -1) : [...stack.slice(0, -1), { kind: "client-detail", clientId: client.id }]));
           }}
           onDelete={
             top.clientId
               ? () => {
-                  update((current) => actions.deleteClient(current, top.clientId!));
-                  toast.show("Cliente borrado");
+                  save((current) => actions.deleteClient(current, top.clientId!), "Cliente borrado");
                   setOverlays((stack) => stack.filter((overlay) => !("clientId" in overlay) || overlay.clientId !== top.clientId));
                 }
               : undefined
@@ -459,15 +462,13 @@ function AgendaInner() {
           clientId={top.clientId}
           onClose={close}
           onSave={(installation) => {
-            update((current) => actions.saveInstallation(current, installation));
-            toast.show("Instalación guardada");
+            save((current) => actions.saveInstallation(current, installation), "Instalación guardada");
             close();
           }}
           onDelete={
             top.installationId
               ? () => {
-                  update((current) => actions.deleteInstallation(current, top.installationId!));
-                  toast.show("Instalación borrada");
+                  save((current) => actions.deleteInstallation(current, top.installationId!), "Instalación borrada");
                   close();
                 }
               : undefined
@@ -479,8 +480,7 @@ function AgendaInner() {
         <InspectionForm
           onClose={close}
           onSave={(inspection) => {
-            update((current) => actions.addInspection(current, top.installationId, inspection));
-            toast.show("Inspección anotada");
+            save((current) => actions.addInspection(current, top.installationId, inspection), "Inspección anotada");
             close();
           }}
         />
@@ -494,15 +494,13 @@ function AgendaInner() {
           installations={data.installations}
           onClose={close}
           onSave={(appointment) => {
-            update((current) => actions.saveAppointment(current, appointment));
-            toast.show("Cita guardada");
+            save((current) => actions.saveAppointment(current, appointment), "Cita guardada");
             close();
           }}
           onDelete={
             top.appointmentId
               ? () => {
-                  update((current) => actions.deleteAppointment(current, top.appointmentId!));
-                  toast.show("Cita borrada");
+                  save((current) => actions.deleteAppointment(current, top.appointmentId!), "Cita borrada");
                   close();
                 }
               : undefined
