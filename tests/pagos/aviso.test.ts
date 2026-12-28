@@ -53,6 +53,13 @@ describe("el plan según el aviso de Stripe", () => {
     expect(written[0].url).toMatch(/&or=\(plan_status\.is\.null,plan_status\.neq\.regalo\)$/);
     expect(written[0].body).toMatchObject({ plan: "free", plan_status: "canceled" });
   });
+
+  it("un aviso del modo de prueba no cambia nada", async () => {
+    const written = world("active");
+    expect(await send({ ...changed, livemode: false })).toBe(200);
+    expect(await send({ ...changed, livemode: undefined })).toBe(200);
+    expect(written).toEqual([]);
+  });
 });
 
 describe("pagos que llegan a destiempo", () => {

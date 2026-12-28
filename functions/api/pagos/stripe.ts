@@ -54,6 +54,10 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
     return json(400, { ok: false });
   }
 
+  // Las cuentas son las de verdad en todas las copias de la web: un pago de
+  // prueba no puede dar ni quitar nada. Se contesta bien para que Stripe no insista.
+  if (event.livemode !== true) return json(200, { ok: true });
+
   const action = actionForEvent(event);
   try {
     if (action.type === "syncSubscription") {

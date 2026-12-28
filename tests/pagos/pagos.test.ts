@@ -186,7 +186,7 @@ describe("avisos de Stripe", () => {
     expect(profileFromSubscription({ ...sub, metadata: { user_id: USER, plan: "free" } })).toBeNull();
   });
   it("decide la acción de cada aviso", () => {
-    const ev = (type: string, object: Record<string, unknown>) => ({ id: "evt", type, data: { object } });
+    const ev = (type: string, object: Record<string, unknown>) => ({ id: "evt", type, livemode: true, data: { object } });
     expect(actionForEvent(ev("customer.subscription.deleted", { id: "sub_9" }))).toEqual({
       type: "syncSubscription",
       subscriptionId: "sub_9",

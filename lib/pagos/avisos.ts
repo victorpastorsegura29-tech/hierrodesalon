@@ -38,6 +38,8 @@ export interface StripeCheckoutSession {
 export interface StripeEvent {
   id: string;
   type: string;
+  /** Falso en los avisos del modo de prueba de Stripe, donde nadie paga de verdad. */
+  livemode: boolean;
   data: { object: Record<string, unknown> };
 }
 
