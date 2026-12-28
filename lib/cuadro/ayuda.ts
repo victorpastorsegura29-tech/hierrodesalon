@@ -36,6 +36,7 @@ export function helpLine({ panel, wires, sim, selected, selectedWire, focused, g
   const long = (id: string) => panel.terminals[id]?.long ?? id;
   const chosen = wires[selectedWire];
   if (chosen) return { text: `Cable ${WIRE_COLORS[chosen.color].name}: de «${long(chosen.a)}» a «${long(chosen.b)}».`, tone: "plain", action: "remove" };
+  if (sim.fatal?.fault === "LPE") return { text: "Fase unida a tierra antes de cualquier protección. Quita el cable que parpadea.", tone: "err", action: null };
   if (sim.fatal) return { text: "Cortocircuito antes de cualquier protección. Quita el cable que parpadea.", tone: "err", action: null };
   if (selected) return { text: `Has cogido «${long(selected)}». Toca ahora la otra borna del cable.`, tone: "plain", action: null };
   if (message?.tone === "err") return { text: message.text, tone: "err", action: null };

@@ -350,6 +350,7 @@ export function setupFromPlan(plan: PlanSnapshot, overrides: Overrides = {}, mai
       // En viviendas la tabla 1 es obligatoria; la sección puede ser mayor por la caída de tensión
       tableBreakerA: plan.dwelling ? spec.breakerA : null,
       tableSectionMm2: plan.dwelling ? spec.sectionMm2 : null,
+      planSectionMm2: item.sectionMm2,
       unit: item.code,
       conflictive,
       ev: false,

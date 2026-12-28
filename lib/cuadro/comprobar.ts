@@ -16,7 +16,7 @@ import { DEVICES, ROLE_NAMES, WIRE_COLORS, type Role } from "./aparatos";
 import { SOURCE_TERMINALS, type Device, type Leaf, type Panel } from "./modelo";
 import { buildNets, culprits, type Wire } from "./red";
 import { bt19Ampacity } from "@/lib/normativa/itc-bt-19";
-import { ELECTRIFICATION_MIN_POWER_W, DWELLING_MAIN_BREAKER_MIN_A, DWELLING_RCD } from "@/lib/normativa/rebt";
+import { DWELLING_CIRCUITS, ELECTRIFICATION_MIN_POWER_W, DWELLING_MAIN_BREAKER_MIN_A, DWELLING_RCD } from "@/lib/normativa/rebt";
 import { HIGH_MAIN_BREAKER_A } from "./origen";
 
 export type CheckLevel = "err" | "warn" | "ok";
@@ -35,6 +35,9 @@ export interface Check {
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const formatW = (watts: number) => watts.toLocaleString("es-ES");
 const decimal = (value: number) => String(value).replace(".", ",");
+
+/** Cable de los puntos de luz con mando, los que no son de ningún circuito: el de iluminación (ITC-BT-25, tabla 1, C1). */
+const LIGHT_SECTION_MM2 = DWELLING_CIRCUITS.C1.sectionMm2;
 
 /**
  * Si el PIA no protege el cable de su circuito, por qué. El cuadro no pregunta
@@ -82,7 +85,15 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
     const blame = culprits(panel, wires, {}, "closed", "LPE");
     add("err", "Fase unida a tierra", `Con todo cerrado, la fase toca el conductor de protección.${blame.length ? ` Cable: ${listWires(blame)}.` : ""}`);
   }
-  if (!shortLN && !shortLPE && N === PE) add("err", "Neutro unido a tierra", "El neutro y la tierra no se unen dentro de la instalación: haría saltar el diferencial.");
+  if (!shortLN && !shortLPE && N === PE) {
+    // Solo salta el diferencial que tiene la unión por debajo: por encima no la nota
+    const tripping = panel.devices.find((device) => device.kind === "id" && buildNets(panel, wires, {}, "closed", { open: new Set([device.id]) }).same(`${device.id}.Nb`, SOURCE_TERMINALS.PE));
+    add(
+      "err",
+      "Neutro unido a tierra",
+      `El neutro y la tierra no se unen dentro de la instalación: ${tripping ? `hace saltar ${tripping.name}.` : "aquí están unidos antes del diferencial, que no lo nota y no salta."}`,
+    );
+  }
   const short = shortLN || shortLPE;
 
   // ----- Interruptor general -----
@@ -185,6 +196,11 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
         if (!breaker) errors.push("no pasa por ningún PIA");
         else {
           if (own && breaker !== own) errors.push(`va por ${breaker.name} y no por su PIA`);
+          else if (own) {
+            // Un PIA añadido por encima de varios circuitos es otra cosa: aquí solo cuentan los que ya son de otro circuito
+            const others = breakers.filter((device) => device !== own && device.circuit && (cuts(device, phase, SOURCE_TERMINALS.L) || cuts(device, neutral, SOURCE_TERMINALS.N)));
+            if (others.length) errors.push(`pasa también por el PIA de ${others.map((device) => device.name).join(" y de ")}: si se baja, se queda sin tensión (cada circuito va solo por el suyo; ITC-BT-25, 2.3)`);
+          }
           if (!cuts(breaker, neutral, SOURCE_TERMINALS.N)) errors.push("el neutro no pasa por su PIA: el corte tiene que ser omnipolar");
           byBreaker.set(breaker.id, [...(byBreaker.get(breaker.id) ?? []), leaf]);
           breakerId = breaker.id;
@@ -210,10 +226,19 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
       const overload = cableOverload(own.ratingA, circuit.sectionMm2);
       if (overload) (overload.level === "err" ? errors : warnings).push(overload.text);
     }
-    if (own && own.ratingA > main.ratingA) warnings.push(`PIA de ${own.ratingA} A, más que el IGA de ${main.ratingA} A: con carga saltaría antes el IGA`);
+    if (circuit?.planSectionMm2 && circuit.sectionMm2 < circuit.planSectionMm2) {
+      warnings.push(`cable de ${decimal(circuit.sectionMm2)} mm², y el plano calculó ${decimal(circuit.planSectionMm2)} mm²: comprueba la caída de tensión antes de dejarlo`);
+    }
+    // El punto de luz con mando no es de ningún circuito: su PIA es el que se ha añadido
+    const used = own ?? (leaf.field ? panel.devices.find((device) => device.id === breakerId) : undefined);
+    if (leaf.field && used) {
+      const overload = cableOverload(used.ratingA, LIGHT_SECTION_MM2);
+      if (overload) (overload.level === "err" ? errors : warnings).push(overload.text);
+    }
+    if (used && used.ratingA > main.ratingA) warnings.push(`PIA de ${used.ratingA} A, más que el IGA de ${main.ratingA} A: con carga saltaría antes el IGA`);
     const level: CheckLevel = errors.length ? "err" : warnings.length ? "warn" : "ok";
     const okText = circuit
-      ? `Por su PIA de ${own?.ratingA ?? circuit.breakerA} A y su diferencial, con tierra.${circuit.base === "C13" ? " El calibre del PIA lo fija la ITC-BT-52 según el punto de recarga." : ""}`
+      ? `Por su PIA de ${own?.ratingA ?? circuit.breakerA} A y su diferencial, con tierra.${circuit.base === "C13" ? " El calibre del PIA lo fija la ITC-BT-52 según el punto de recarga. Le falta la protección contra sobretensiones temporales y transitorias, que este simulador no dibuja: móntala tú (ITC-BT-52, apdo. 6.4)." : ""}`
       : "Con PIA, diferencial y tierra.";
     add(level, `${leaf.name} · ${leaf.use}`, capitalize([...errors, ...warnings].join("; ")) || okText, errors.length > 0 && missing === errors.length);
   }

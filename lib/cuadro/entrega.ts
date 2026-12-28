@@ -7,7 +7,7 @@ import { SHORT_CIRCUIT_NAMES, type LabelCircuit } from "@/lib/etiquetas/cuadro";
 import { DWELLING_CIRCUITS } from "@/lib/normativa/rebt";
 import { newBudget, withTotal, type SavedBudget } from "@/lib/presupuesto/guardados";
 import { defaultPrice, type ExtraLine } from "@/lib/presupuesto/presupuesto";
-import { CONTROL_NAMES, recommendEnclosure } from "./material";
+import { CONTROL_NAMES, needsSurgeProtector, recommendEnclosure } from "./material";
 import { DEVICES } from "./aparatos";
 import type { Panel } from "./modelo";
 import { buildFeedTree, type Wire } from "./red";
@@ -54,6 +54,7 @@ export function budgetLines(panel: Panel, breakerModules: 1 | 2, prices: Readonl
   );
   // Los aparatos de mando no tienen precio de partida: lo pone el instalador
   for (const [kind, quantity] of controls) add(`control:${kind}`, CONTROL_NAMES[kind as keyof typeof CONTROL_NAMES] ?? kind, quantity, prices[`cuadro-${kind}`] ?? 0, "board");
+  if (needsSurgeProtector(panel)) add("surge", "Protector contra sobretensiones transitorias y permanentes", 1, priceOf("base-surge"), "board", "base-surge");
   const advice = recommendEnclosure(panel, breakerModules);
   if (advice.box) add("box", `Caja de cuadro de empotrar de ${advice.box.modules} módulos`, 1, priceOf(`board-box:${advice.box.modules}`), "board", `board-box:${advice.box.modules}`);
   else add("box", `Caja o armario de cuadro para ${advice.needed} módulos`, 1, 0, "board");

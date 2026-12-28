@@ -41,6 +41,8 @@ export interface SingleLineLayout {
   drops: Array<{ child: string; d: string }>;
   /** Bandas en las que se ha partido (1 si cabe entero). */
   bands: number;
+  /** Dónde se puede cortar para seguir en otra hoja: entre dos bandas. `open`, los aparatos cuyo tronco sigue por debajo. */
+  breaks: Array<{ y: number; open: string[] }>;
   width: number;
   height: number;
 }
@@ -116,7 +118,7 @@ export function layoutSingleLine(panel: Panel, tree: FeedTree, maxWidth = Infini
     buses.push({ parent: TREE_ROOT, d: `M${pos[TREE_ROOT].x} 4V${top}M${Math.min(...xs)} ${top}H${Math.max(...xs)}` });
     // Una salida colgada de la llegada sin pasar por ningún aparato baja hasta su altura
     for (const kid of childrenOf(TREE_ROOT)) if (pos[kid].y > top) drops.push({ child: kid, d: `M${pos[kid].x} ${top}V${pos[kid].y}` });
-    return { pos, buses, drops, bands: 1, width: Math.max(right + margin, 320), height: leafY + leaf + 14 };
+    return { pos, buses, drops, bands: 1, breaks: [], width: Math.max(right + margin, 320), height: leafY + leaf + 14 };
   }
 
   // No cabe: la cabecera baja por la izquierda y lo que cuelga del último se reparte en bandas.
@@ -137,12 +139,14 @@ export function layoutSingleLine(panel: Panel, tree: FeedTree, maxWidth = Infini
     buses.push({ parent: chain[index], d: `M${trunkX} ${from.y + symbol}V${from.y + level}` });
   }
   let bands = 0;
+  const breaks: SingleLineLayout["breaks"] = [];
   /**
    * Reparte en bandas lo que cuelga de `parent`, con su tronco en `x` desde
    * `from`. Si uno solo ya no cabe, se queda él en la banda y los suyos bajan
-   * en bandas propias, un poco más adentro. Devuelve dónde acaba.
+   * en bandas propias, un poco más adentro. Devuelve dónde acaba. `open` son
+   * los aparatos de más arriba a los que aún les quedan bandas.
    */
-  const stack = (parent: string, hung: readonly string[], x: number, from: number): number => {
+  const stack = (parent: string, hung: readonly string[], x: number, from: number, open: readonly string[]): number => {
     const indent = x + 20;
     const room = Math.max(column, maxWidth - indent - edge - label + column / 2);
     const groups: string[][] = [];
@@ -158,7 +162,8 @@ export function layoutSingleLine(panel: Panel, tree: FeedTree, maxWidth = Infini
     }
     let bandTop = from + bus;
     let trunk = `M${x} ${from}`;
-    for (const group of groups) {
+    for (const [index, group] of groups.entries()) {
+      const below = index < groups.length - 1 ? [...open, parent] : [...open];
       trunk += `V${bandTop}`;
       const first = bandTop + bus;
       const only = group[0];
@@ -167,7 +172,7 @@ export function layoutSingleLine(panel: Panel, tree: FeedTree, maxWidth = Infini
         right = Math.max(right, pos[only].x + label);
         buses.push({ parent, d: `M${x} ${bandTop}H${pos[only].x}` });
         drops.push({ child: only, d: `M${pos[only].x} ${bandTop}V${first}` });
-        bandTop = stack(only, childrenOf(only), pos[only].x, first + symbol);
+        bandTop = stack(only, childrenOf(only), pos[only].x, first + symbol, below);
         continue;
       }
       bands++;
@@ -177,12 +182,13 @@ export function layoutSingleLine(panel: Panel, tree: FeedTree, maxWidth = Infini
       buses.push({ parent, d: `M${x} ${bandTop}H${Math.max(...group.map((kid) => pos[kid].x))}` });
       for (const kid of group) drops.push({ child: kid, d: `M${pos[kid].x} ${bandTop}V${pos[kid].y}` });
       bandTop = leafY + leaf + bandGap;
+      if (below.length) breaks.push({ y: bandTop - bandGap / 2, open: below });
     }
     buses.push({ parent, d: trunk });
     return bandTop;
   };
-  const end = stack(head, kids, trunkX, chain.length > 1 ? pos[head].y + symbol : top);
-  return { pos, buses, drops, bands, width: Math.max(right + edge, 300), height: end - bandGap + 14 };
+  const end = stack(head, kids, trunkX, chain.length > 1 ? pos[head].y + symbol : top, []);
+  return { pos, buses, drops, bands, breaks, width: Math.max(right + edge, 300), height: end - bandGap + 14 };
 }
 
 /** Trazos del símbolo de un aparato, con (x, y) en el centro de su parte de arriba. */
