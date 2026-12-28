@@ -1402,6 +1402,14 @@ export function wireFloor(reading: FloorReading, options: PlanOptions): { circui
     }
   }
 
+  // Con los rótulos en otro idioma o abreviados, los enchufes del baño y de la cocina acabarían en el C2 sin que nadie lo note.
+  if (floor.rooms.length > 0 && !floor.rooms.some((room) => isWetRoom(room.type)) && points.some((point) => point.kind === "socket") && !circuits.some((circuit) => circuit.baseCode === "C5")) {
+    warnings.push({
+      code: "no-wet-rooms",
+      message: "No se ha reconocido ninguna cocina ni ningún baño por su rótulo: todos los enchufes van al circuito de uso general (C2). Si hay alguno en el plano, elige su tipo en «Corregir estancias» y sus enchufes pasarán al C5.",
+    });
+  }
+
   // Puntos que no se cablean aquí.
   const telecom = points.filter((point) => point.kind === "telecom").length;
   if (telecom > 0) {

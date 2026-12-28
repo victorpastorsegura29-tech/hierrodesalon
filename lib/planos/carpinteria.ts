@@ -41,7 +41,7 @@ const BALCONY_ANY_M = 2.1;
 /** Estancias donde se guarda el coche. */
 export const GARAGE_NAME = /\b(garaje\w*|garage\w*|cochera\w*|parking)\b/;
 /** Zonas al aire libre: lo que da a ellas es fachada, con sus ventanas y sus balconeras. */
-export const OPEN_AIR_NAME = /\b(terraza\w*|balcon\w*|porche\w*|patio\w*)\b/;
+export const OPEN_AIR_NAME = /\b(terraza\w*|terrassa\w*|balcon\w*|balco|balkoi\w*|porche\w*|porxo|patio\w*|pati)\b/;
 /** En un garaje, un hueco de fachada sin hoja al menos así de ancho lleva una puerta seccional, no una cristalera. */
 const GARAGE_DOOR_M = 1.9;
 /** Antepecho de un escaparate, en un local a pie de calle. */

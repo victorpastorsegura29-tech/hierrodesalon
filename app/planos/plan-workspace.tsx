@@ -27,6 +27,7 @@ import { firstPlanUnused, limitsActive, loadEntitlement, requestPlan, sha256Hex,
 import { formatNumber, parseDecimal } from "@/lib/formato";
 import { countError } from "@/lib/medida/cliente";
 import type { LayerInfo, PlanAnalysis } from "@/lib/planos/analizar";
+import { openAirRooms } from "@/lib/planos/carpinteria";
 import { POINT_KIND_NAMES, type LayerRole, type PointKind } from "@/lib/planos/clasificar";
 import { decodeDxfBytes, DxfError } from "@/lib/planos/dxf";
 import { looksLikePdf, PdfError, type ExtractedPdf } from "@/lib/planos/pdf";
@@ -757,6 +758,8 @@ export function PlanWorkspace() {
     };
   }, [floorKey, settings.edits]);
   const editCount = floorKey !== null ? countFloorEdits(settings.edits[floorKey]) : 0;
+  const appliedEdits = analysis?.warnings.find((warning) => warning.code === "manual-edits")?.message.replace("Medición con correcciones a mano: ", "Has hecho ");
+  const editsText = appliedEdits ? `${appliedEdits} Los circuitos, los metros y la caída de tensión ya las tienen en cuenta.` : "Ninguna de las correcciones que hiciste se ha podido aplicar.";
 
   const wiredPoints = analysis ? analysis.points.filter((point) => point.kind !== "panel").length : 0;
   // Símbolos sacados de los PDF, por nombre, para enseñar su dibujo al asignarlos.
@@ -1015,10 +1018,7 @@ export function PlanWorkspace() {
           {/* ----- Correcciones a mano ----- */}
           {!fullPlans ? null : editCount > 0 ? (
             <Notice title="Medición corregida a mano">
-              <span className="block">
-                {analysis.warnings.find((warning) => warning.code === "manual-edits")?.message.replace("Medición con correcciones a mano: ", "Has hecho ") ?? `Has hecho ${editCount} correcciones`}. Los circuitos, los metros y la caída de tensión ya
-                las tienen en cuenta.
-              </span>
+              <span className="block">{editsText}</span>
               <Button
                 variant="outline"
                 size="compact"
@@ -1169,6 +1169,11 @@ export function PlanWorkspace() {
                   return { key: String(room.id), cells: [room.name, `${formatNumber(room.areaM2, 2)} m²`, counts.lights, counts.sockets, counts.others] };
                 })}
               />
+              {openAirRooms(analysis.rooms).size > 0 ? (
+                <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                  La superficie útil no cuenta las terrazas, los balcones ni los patios.{editor && fullPlans ? " Si alguno está cerrado, elige otro tipo de estancia aquí abajo." : ""}
+                </p>
+              ) : null}
               {editor && fullPlans ? <RoomsEditor rooms={analysis.rooms} editor={editor} /> : null}
               {analysis.dwelling ? (
                 <p className="mt-4 text-sm leading-relaxed text-muted-foreground">

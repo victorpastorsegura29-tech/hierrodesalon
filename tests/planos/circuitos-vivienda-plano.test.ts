@@ -79,6 +79,23 @@ describe("tubo de un circuito con la sección subida (ITC-BT-21, tabla 5)", () =
   });
 });
 
+describe("cocina y baño rotulados en otro idioma", () => {
+  const renamed = (names: Record<string, string>) =>
+    measure({ rooms: homeSpec().rooms.map((room) => ({ ...room, label: names[room.label] ?? room.label })), points: [...HOME_POINTS, point("socket", 0.06, 4.8)] });
+
+  it("en euskera, los enchufes de la cocina y del baño van al C5", () => {
+    const analysis = renamed({ COCINA: "SUKALDEA", BAÑO: "KOMUNA", PASILLO: "KORRIDOREA" });
+    expect(analysis.circuits.find((circuit) => circuit.code === "C5")!.countedPoints).toBe(measure({ points: [...HOME_POINTS, point("socket", 0.06, 4.8)] }).circuits.find((circuit) => circuit.code === "C5")!.countedPoints);
+    expect(codesOf(analysis)).not.toContain("no-wet-rooms");
+  });
+
+  it("si no se reconoce ninguna, avisa de que todo va al C2", () => {
+    const analysis = renamed({ COCINA: "KÜCHE", BAÑO: "BAD" });
+    expect(analysis.circuits.some((circuit) => circuit.code === "C5")).toBe(false);
+    expect(codesOf(analysis)).toContain("no-wet-rooms");
+  });
+});
+
 describe("superficie útil", () => {
   const withRoom = (label: string) => homeSpec({ rooms: homeSpec().rooms.map((room) => (room.label === "DORMITORIO 2" ? { label, type: "other" as const } : room)) });
 
