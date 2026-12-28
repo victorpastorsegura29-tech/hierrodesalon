@@ -392,7 +392,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
                   >
                     <span aria-hidden className="size-3 rounded-full" style={{ backgroundColor: shown ? circuitColor(circuit.code) : "transparent", border: `2px solid ${circuitColor(circuit.code)}` }} />
                     {circuit.id}
-                    {measures ? <span className="font-mono text-xs text-muted-foreground">{formatNumber(circuit.conduitM, 1)} m</span> : null}
+                    {measures ? <span className="font-mono text-xs text-muted-foreground">{formatNumber(circuit.conduitOrderM, 1)} m</span> : null}
                   </button>
                 </li>
               );

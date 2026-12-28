@@ -815,6 +815,8 @@ export function PlanWorkspace() {
             multiple
             accept=".dxf,.pdf,application/dxf,image/vnd.dxf,application/pdf"
             className="sr-only"
+            // Con el tabulador se llega al botón, que se ve; esto sería una parada en blanco.
+            tabIndex={-1}
             aria-label="Archivos DXF o PDF del plano"
             onChange={(event) => {
               void openFiles([...(event.target.files ?? [])], "replace");
@@ -828,6 +830,7 @@ export function PlanWorkspace() {
             multiple
             accept=".dxf,.pdf,application/dxf,image/vnd.dxf,application/pdf"
             className="sr-only"
+            tabIndex={-1}
             aria-label="Añadir archivos DXF o PDF de otras plantas"
             onChange={(event) => {
               void openFiles([...(event.target.files ?? [])], "add");
