@@ -1,8 +1,8 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { CircleHelp, TriangleAlert } from "lucide-react";
-import { parseDecimal } from "@/lib/formato";
+import { CircleHelp, CircleX, TriangleAlert } from "lucide-react";
+import { parseDecimal, thousandsNotice } from "@/lib/formato";
 import { useObraMode, useTouchScreen } from "@/components/layout/obra-mode";
 import { cn } from "@/lib/utils";
 import { applyKey, ObraKeypad } from "./obra-keypad";
@@ -19,6 +19,8 @@ interface NumberFieldProps {
   help: string;
   /** Aviso que no bloquea: dato fuera de lo razonable. */
   warning?: string;
+  /** Por qué el dato no cumple. Con `null` todavía no hay nada que decir, pero el campo queda preparado para anunciarlo. */
+  failure?: string | null;
   placeholder?: string;
   className?: string;
   /** Valores habituales que se eligen con un toque (por ejemplo, secciones normalizadas). */
@@ -43,6 +45,7 @@ export function NumberField({
   onChange,
   help,
   warning,
+  failure,
   placeholder,
   className,
   suggestions,
@@ -64,8 +67,10 @@ export function NumberField({
   // Las siete secciones habituales caben en una fila de 44 px desde 360 px de ancho
   const inOneRow = suggestions?.length === 7;
   const invalid = value.trim() !== "" && !(signed && value.trim() === "-") && parseDecimal(value) === null;
+  // En grados, tres decimales son lo normal: las coordenadas se copian del mapa («40.416»)
+  const thousands = unit === "°" ? null : thousandsNotice(value);
   const describedBy =
-    [helpOpen ? `${id}-help` : null, invalid ? `${id}-error` : null, warning ? `${id}-warning` : null]
+    [helpOpen ? `${id}-help` : null, invalid ? `${id}-error` : null, thousands ? `${id}-thousands` : null, warning ? `${id}-warning` : null, failure ? `${id}-failure` : null]
       .filter(Boolean)
       .join(" ") || undefined;
 
@@ -217,9 +222,26 @@ export function NumberField({
       <p id={`${id}-help`} hidden={!helpOpen} className="mt-1.5 text-sm leading-snug text-muted-foreground">
         {help}
       </p>
+      {failure === undefined ? null : (
+        // Siempre en la página: un lector de pantalla solo anuncia lo que cambia dentro de una zona que ya estaba
+        <div aria-live="polite">
+          {failure && !invalid ? (
+            <p id={`${id}-failure`} className="mt-1.5 flex items-start gap-1.5 text-sm leading-snug font-medium text-bad-text">
+              <CircleX aria-hidden className="mt-0.5 size-4 shrink-0" />
+              {failure}
+            </p>
+          ) : null}
+        </div>
+      )}
       {invalid ? (
         <p id={`${id}-error`} className="mt-1.5 text-sm leading-snug font-medium text-bad-text">
           Escribe un número, por ejemplo 2,5
+        </p>
+      ) : null}
+      {thousands ? (
+        <p id={`${id}-thousands`} role="status" className="mt-1.5 flex items-start gap-1.5 text-sm leading-snug text-warn-text">
+          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          {thousands}
         </p>
       ) : null}
       {warning && !invalid ? (

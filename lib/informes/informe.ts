@@ -143,6 +143,9 @@ export function summaryConclusion(summary: ReportSummary): string {
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
+/** Datos de entrada que admite el resumen guardado (`summarySchema`). */
+const MAX_INPUTS = 80;
+
 /**
  * Datos de entrada del resumen: sin los títulos de grupo, así que cada dato
  * lleva delante el suyo («1. Planta 3 · Pérdida de derivación») para que no
@@ -159,7 +162,10 @@ function summaryInputs(inputs: ReportInput[]): ReportSummary["inputs"] {
     const label = group ? `${group} · ${input.label}` : input.label;
     rows.push([clip(label, 160), clip(input.value, 200), clip(input.unit, 24)]);
   }
-  return rows.slice(0, 80);
+  if (rows.length <= MAX_INPUTS) return rows;
+  // La última fila dice cuántos se quedan fuera: si no, /verificar parecería tenerlos todos
+  const kept = rows.slice(0, MAX_INPUTS - 1);
+  return [...kept, ["Datos que solo están en el PDF", `${rows.length - kept.length} más: aquí caben los ${kept.length} primeros`, ""]];
 }
 
 /**
@@ -198,6 +204,7 @@ export function reportSummary(report: CalcReport): ReportSummary {
 /** Nombre del archivo: «informe-caida-de-tension-2026-12-17.pdf». */
 export function reportFileName(report: Pick<CalcReport, "calculator" | "date">): string {
   const slug = report.calculator.path.split("/").filter(Boolean).pop() ?? "calculo";
-  const day = [report.date.getFullYear(), String(report.date.getMonth() + 1).padStart(2, "0"), String(report.date.getDate()).padStart(2, "0")].join("-");
+  // La misma hora que la fecha de dentro del PDF; «sv-SE» escribe AAAA-MM-DD
+  const day = report.date.toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
   return `informe-${slug}-${day}.pdf`;
 }

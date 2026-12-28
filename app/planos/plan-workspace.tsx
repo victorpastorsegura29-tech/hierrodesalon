@@ -1320,7 +1320,7 @@ export function PlanWorkspace() {
 
             {info.unknownBlocks.length > 0 ? (
               <details className="mt-6 border-t border-border pt-4">
-                <summary className="cursor-pointer text-[0.9375rem] font-medium text-foreground">Bloques sin reconocer ({info.unknownBlocks.length})</summary>
+                <summary className="cursor-pointer py-2.5 text-[0.9375rem] font-medium text-foreground">Bloques sin reconocer ({info.unknownBlocks.length})</summary>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Si alguno es un mecanismo eléctrico, di cuál y se añadirá a la medición. Para no tener que hacerlo en el próximo plano, dibújalo con nuestros{" "}
                   <Link href="/planos/bloques" className="font-medium text-primary-text underline underline-offset-2">
                     bloques DXF gratis
@@ -1357,7 +1357,7 @@ export function PlanWorkspace() {
             ) : null}
 
             <details className="mt-6 border-t border-border pt-4">
-              <summary className="cursor-pointer text-[0.9375rem] font-medium text-foreground">Capas del plano ({info.layers.length})</summary>
+              <summary className="cursor-pointer py-2.5 text-[0.9375rem] font-medium text-foreground">Capas del plano ({info.layers.length})</summary>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Así se ha entendido cada capa por su nombre. Cámbialo si alguna está mal.</p>
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 {info.layers.map((layer) => (

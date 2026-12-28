@@ -4,6 +4,7 @@ import {
   budgetMaterialOptions,
   emptyWorkOrder,
   freeNumber,
+  numberToRemember,
   missingForSignature,
   nextNumber,
   parseWorkOrders,
@@ -36,6 +37,16 @@ describe("partes de trabajo", () => {
     // Un parte de diciembre que se arregla en enero sigue en su año
     expect(freeNumber(list, { number: "P-2025-120", date: "2025-12-30" })).toBe("P-2025-121");
     expect(freeNumber(list, { number: "", date: "2026-01-02" })).toBe("P-2026-006");
+  });
+
+  it("el número de un parte borrado no se vuelve a dar", () => {
+    const remembered = numberToRemember(null, "P-2026-007");
+    expect(emptyWorkOrder([{ number: "P-2026-006" }, { number: remembered }], "2026-12-15").number).toBe("P-2026-008");
+    // Borrar después otro más antiguo no lo olvida; el primero del año siguiente sí empieza de nuevo
+    expect(numberToRemember(remembered, "P-2026-003")).toBe(remembered);
+    expect(numberToRemember(remembered, "P-2025-120")).toBe(remembered);
+    expect(numberToRemember(remembered, "P-2027-001")).toBe("P-2027-001");
+    expect(emptyWorkOrder([{ number: remembered }], "2027-01-02").number).toBe("P-2027-001");
   });
 
   it("cuenta las horas por operarios, también pasando la medianoche", () => {

@@ -11,7 +11,9 @@ import {
   mergeList,
   readBackup,
   restoreBackup,
+  summarize,
   summarizeStorage,
+  unreadableIn,
   type BackupFile,
 } from "@/lib/dispositivo/copia";
 import { emptyDossier, exampleDossier } from "@/lib/documentos/expediente";
@@ -139,6 +141,23 @@ describe("copia de todo lo guardado", () => {
     expect(report.parts.presupuestos).toMatchObject({ added: 0, updated: 1 });
     const agenda = JSON.parse(target.getItem(BACKUP_KEYS.agenda) ?? "{}") as AgendaData;
     expect(agenda.clients.map((client) => client.name).sort()).toEqual(["Ana", "Luis", "Pepe"]);
+  });
+
+  it("una ficha mala no deja fuera el resto de la agenda, y se dice cuántas faltan", () => {
+    const agenda = agendaWith("Ana", "Luis");
+    const damaged = { ...agenda, clients: [...agenda.clients, { ...agenda.clients[0], id: "cli-mala", createdAt: "ayer" }] };
+    const read = readBackup(JSON.stringify({ kind: "instalacalc-copia", version: 1, createdAt: "", data: { agenda: JSON.stringify(damaged), partes: JSON.stringify([{ id: "roto" }]) } }));
+    if (!read.ok) throw new Error(read.error);
+    expect(summarize((part) => read.backup.data[part] ?? null)).toMatchObject({ agenda: 2, partes: 0 });
+    expect(unreadableIn(read.backup)).toEqual({ agenda: 1, partes: 1 });
+    const target = new MemoryStorage();
+    expect(restoreBackup(target, read.backup, NOW).parts.agenda).toMatchObject({ added: 2 });
+    const saved = JSON.parse(target.getItem(BACKUP_KEYS.agenda) ?? "{}") as AgendaData;
+    expect(saved.clients.map((client) => client.name)).toEqual(["Ana", "Luis"]);
+  });
+
+  it("una copia entera no dice que falte nada", () => {
+    expect(unreadableIn(buildBackup(filledDevice(), NOW))).toEqual({});
   });
 
   it("si una ficha de la agenda está en los dos sitios, vale la de este dispositivo", () => {

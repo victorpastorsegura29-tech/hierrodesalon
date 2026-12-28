@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,44 @@ import { INSTALLATION_KINDS, type InstallationKind } from "@/lib/normativa/itc-b
 import { FormError, TextAreaField, TextField } from "./campos";
 import { Sheet } from "./hoja";
 
+interface Problem {
+  /** `name` del campo que hay que corregir. */
+  field: string;
+  text: string;
+}
+
+/** Lo que falla al guardar: se dice junto a «Guardar» y el foco va al campo. */
+function useProblem() {
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const fail = (field: string, text: string) => {
+    setProblem({ field, text });
+    formRef.current?.querySelector<HTMLElement>(`[name="${field}"]`)?.focus();
+  };
+  return { problem, fail, form: { ref: formRef, onChange: () => setProblem(null) }, invalid: (field: string) => (problem?.field === field ? true : undefined) };
+}
+
+/** ¿Ha cambiado algo desde que se abrió el formulario? */
+function useUnsaved(...values: string[]): boolean {
+  const now = JSON.stringify(values);
+  const [initial] = useState(now);
+  return now !== initial;
+}
+
+/** Pie de un formulario: el error, si lo hay, y los botones. */
+function FormFooter({ problem, children }: { problem: Problem | null; children: React.ReactNode }) {
+  return (
+    <>
+      {problem ? (
+        <div className="basis-full">
+          <FormError>{problem.text}</FormError>
+        </div>
+      ) : null}
+      {children}
+    </>
+  );
+}
+
 // ---------------------------------------------------------------- Cliente
 
 export function ClientForm({
@@ -46,10 +84,11 @@ export function ClientForm({
   const [town, setTown] = useState(client?.town ?? "");
   const [province, setProvince] = useState(client?.province ?? "");
   const [notes, setNotes] = useState(client?.notes ?? "");
-  const [error, setError] = useState<string | null>(null);
+  const { problem, fail, form, invalid } = useProblem();
+  const unsaved = useUnsaved(name, phone, email, idNumber, address, postalCode, town, province, notes);
 
   const save = () => {
-    if (!name.trim()) return setError("Pon al menos el nombre del cliente.");
+    if (!name.trim()) return fail("name", "Pon al menos el nombre del cliente.");
     onSave({
       id: client?.id ?? newId("c"),
       name: name.trim(),
@@ -69,8 +108,9 @@ export function ClientForm({
     <Sheet
       title={client ? "Editar cliente" : "Nuevo cliente"}
       onClose={onClose}
+      unsaved={unsaved}
       footer={
-        <>
+        <FormFooter problem={problem}>
           <Button onClick={save}>Guardar</Button>
           <Button variant="outline" onClick={onClose}>
             Cancelar
@@ -80,11 +120,11 @@ export function ClientForm({
               <DeleteButton size="compact" className="text-bad-text hover:bg-bad-soft" onConfirm={onDelete} label="Borrar cliente" />
             </div>
           ) : null}
-        </>
+        </FormFooter>
       }
     >
-      <form className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
-        <TextField label="Nombre o empresa" value={name} maxLength={AGENDA_TEXT_MAX.name} onChange={setName} autoComplete="off" autoFocus />
+      <form {...form} className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
+        <TextField label="Nombre o empresa" name="name" aria-invalid={invalid("name")} value={name} maxLength={AGENDA_TEXT_MAX.name} onChange={setName} autoComplete="off" data-autofocus="" />
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField label="Teléfono" type="tel" inputMode="tel" value={phone} onChange={setPhone} maxLength={AGENDA_TEXT_MAX.other} autoComplete="off" />
           <TextField label="Email" type="email" inputMode="email" value={email} onChange={setEmail} maxLength={AGENDA_TEXT_MAX.other} autoComplete="off" />
@@ -107,7 +147,6 @@ export function ClientForm({
         </div>
         <TextAreaField label="Notas" value={notes} onChange={setNotes} maxLength={AGENDA_TEXT_MAX.other} placeholder="Horario, a quién preguntar, llaves…" />
         {onDelete ? <p className="text-sm text-muted-foreground">Borrar el cliente borra también sus instalaciones.</p> : null}
-        {error ? <FormError>{error}</FormError> : null}
         <button type="submit" hidden />
       </form>
     </Sheet>
@@ -141,7 +180,8 @@ export function InstallationForm({
   const [override, setOverride] = useState<InitialOverride>(installation?.initialOverride ?? "auto");
   const [certificateDate, setCertificateDate] = useState(installation?.certificateDate ?? "");
   const [notes, setNotes] = useState(installation?.notes ?? "");
-  const [error, setError] = useState<string | null>(null);
+  const { problem, fail, form, invalid } = useProblem();
+  const unsaved = useUnsaved(address, kind, power, spaces, override, certificateDate, notes);
 
   const powerKw = power.trim() ? parseDecimal(power) : null;
   const parkingSpaces = spaces.trim() ? Number.parseInt(spaces, 10) : null;
@@ -153,11 +193,11 @@ export function InstallationForm({
   });
 
   const save = () => {
-    if (!address.trim()) return setError("Pon la dirección o un nombre para reconocer la instalación.");
-    if (power.trim() && (powerKw === null || powerKw < 0)) return setError("La potencia no es un número válido.");
+    if (!address.trim()) return fail("address", "Pon la dirección o un nombre para reconocer la instalación.");
+    if (power.trim() && (powerKw === null || powerKw < 0)) return fail("power", "La potencia no es un número válido.");
     if (spaces.trim() && (parkingSpaces === null || !Number.isFinite(parkingSpaces) || parkingSpaces < 0))
-      return setError("El número de plazas no es válido.");
-    if (certificateDate && !isIsoDate(certificateDate)) return setError("La fecha del certificado no es válida.");
+      return fail("spaces", "El número de plazas no es válido.");
+    if (certificateDate && !isIsoDate(certificateDate)) return fail("certificateDate", "La fecha del certificado no es válida.");
     onSave({
       id: installation?.id ?? newId("i"),
       clientId,
@@ -177,8 +217,9 @@ export function InstallationForm({
     <Sheet
       title={installation ? "Editar instalación" : "Nueva instalación"}
       onClose={onClose}
+      unsaved={unsaved}
       footer={
-        <>
+        <FormFooter problem={problem}>
           <Button onClick={save}>Guardar</Button>
           <Button variant="outline" onClick={onClose}>
             Cancelar
@@ -188,15 +229,17 @@ export function InstallationForm({
               <DeleteButton size="compact" className="text-bad-text hover:bg-bad-soft" onConfirm={onDelete} label="Borrar instalación" />
             </div>
           ) : null}
-        </>
+        </FormFooter>
       }
     >
-      <form className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
-        <TextField label="Dirección o nombre" value={address} onChange={setAddress} maxLength={AGENDA_TEXT_MAX.address} autoComplete="off" placeholder="Calle Mayor 4, bajo" />
+      <form {...form} className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
+        <TextField label="Dirección o nombre" name="address" aria-invalid={invalid("address")} value={address} onChange={setAddress} maxLength={AGENDA_TEXT_MAX.address} autoComplete="off" placeholder="Calle Mayor 4, bajo" />
         <SelectField label="Tipo de instalación" options={kindOptions} value={kind} onChange={setKind} />
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField
             label="Potencia instalada (kW)"
+            name="power"
+            aria-invalid={invalid("power")}
             inputMode="decimal"
             value={power}
             onChange={setPower}
@@ -204,10 +247,12 @@ export function InstallationForm({
             hint={kind === "zonas-comunes" ? "La potencia total del edificio." : "La del certificado."}
           />
           {kind === "aparcamiento" ? (
-            <TextField label="Plazas de aparcamiento" inputMode="numeric" value={spaces} onChange={setSpaces} placeholder="30" />
+            <TextField label="Plazas de aparcamiento" name="spaces" aria-invalid={invalid("spaces")} inputMode="numeric" value={spaces} onChange={setSpaces} placeholder="30" />
           ) : null}
           <TextField
             label="Fecha del certificado"
+            name="certificateDate"
+            aria-invalid={invalid("certificateDate")}
             type="date"
             value={certificateDate}
             onChange={setCertificateDate}
@@ -234,7 +279,6 @@ export function InstallationForm({
           {preview.reason}
         </p>
         <TextAreaField label="Notas" value={notes} onChange={setNotes} maxLength={AGENDA_TEXT_MAX.other} placeholder="Dónde está el cuadro, CUPS, nº de certificado…" />
-        {error ? <FormError>{error}</FormError> : null}
         <button type="submit" hidden />
       </form>
     </Sheet>
@@ -248,10 +292,11 @@ export function InspectionForm({ onSave, onClose }: { onSave: (inspection: Inspe
   const [result, setResult] = useState<InspectionResult>("favorable");
   const [body, setBody] = useState("");
   const [notes, setNotes] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const { problem, fail, form, invalid } = useProblem();
+  const unsaved = useUnsaved(date, result, body, notes);
 
   const save = () => {
-    if (!isIsoDate(date)) return setError("Pon la fecha de la inspección.");
+    if (!isIsoDate(date)) return fail("date", "Pon la fecha de la inspección.");
     onSave({ id: newId("p"), date, result, body: body.trim(), notes: notes.trim() });
   };
 
@@ -259,17 +304,18 @@ export function InspectionForm({ onSave, onClose }: { onSave: (inspection: Inspe
     <Sheet
       title="Anotar inspección"
       onClose={onClose}
+      unsaved={unsaved}
       footer={
-        <>
+        <FormFooter problem={problem}>
           <Button onClick={save}>Guardar</Button>
           <Button variant="outline" onClick={onClose}>
             Cancelar
           </Button>
-        </>
+        </FormFooter>
       }
     >
-      <form className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
-        <TextField label="Fecha de la inspección" type="date" value={date} onChange={setDate} />
+      <form {...form} className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
+        <TextField label="Fecha de la inspección" name="date" aria-invalid={invalid("date")} type="date" value={date} onChange={setDate} />
         <SegmentedField
           label="Resultado"
           value={result}
@@ -293,7 +339,6 @@ export function InspectionForm({ onSave, onClose }: { onSave: (inspection: Inspe
         ) : null}
         <TextField label="Organismo de control" value={body} onChange={setBody} maxLength={AGENDA_TEXT_MAX.other} autoComplete="off" />
         <TextAreaField label="Defectos o notas" value={notes} onChange={setNotes} maxLength={AGENDA_TEXT_MAX.other} />
-        {error ? <FormError>{error}</FormError> : null}
         <button type="submit" hidden />
       </form>
     </Sheet>
@@ -348,13 +393,14 @@ export function AppointmentForm({
   const [clientId, setClientId] = useState(appointment?.clientId ?? draft?.clientId ?? "");
   const [installationId, setInstallationId] = useState(appointment?.installationId ?? draft?.installationId ?? "");
   const [notes, setNotes] = useState(appointment?.notes ?? "");
-  const [error, setError] = useState<string | null>(null);
+  const { problem, fail, form, invalid } = useProblem();
+  const unsaved = useUnsaved(date, time, duration, kind, title, clientId, installationId, notes);
 
   const clientInstallations = installations.filter((installation) => installation.clientId === clientId);
   const sortedClients = [...clients].sort((a, b) => a.name.localeCompare(b.name, "es"));
 
   const save = () => {
-    if (!isIsoDate(date)) return setError("Pon la fecha de la cita.");
+    if (!isIsoDate(date)) return fail("date", "Pon la fecha de la cita.");
     const finalTitle = title.trim() || `${APPOINTMENT_KIND_LABELS[kind]}${clientId ? ` · ${clients.find((c) => c.id === clientId)?.name ?? ""}` : ""}`;
     onSave({
       id: appointment?.id ?? newId("a"),
@@ -374,8 +420,9 @@ export function AppointmentForm({
     <Sheet
       title={appointment ? "Editar cita" : "Nueva cita"}
       onClose={onClose}
+      unsaved={unsaved}
       footer={
-        <>
+        <FormFooter problem={problem}>
           <Button onClick={save}>Guardar</Button>
           <Button variant="outline" onClick={onClose}>
             Cancelar
@@ -385,14 +432,14 @@ export function AppointmentForm({
               <DeleteButton size="compact" className="text-bad-text hover:bg-bad-soft" onConfirm={onDelete} label="Borrar cita" />
             </div>
           ) : null}
-        </>
+        </FormFooter>
       }
     >
-      <form className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
+      <form {...form} className="grid gap-4" onSubmit={(event) => (event.preventDefault(), save())}>
         <SelectField label="Tipo" options={appointmentKindOptions} value={kind} onChange={setKind} />
         <TextField label="Qué hay que hacer" value={title} onChange={setTitle} maxLength={AGENDA_TEXT_MAX.title} autoComplete="off" placeholder="Cambiar el cuadro" />
         <div className="grid grid-cols-2 gap-4">
-          <TextField label="Día" type="date" value={date} onChange={setDate} />
+          <TextField label="Día" name="date" aria-invalid={invalid("date")} type="date" value={date} onChange={setDate} />
           <TextField label="Hora" type="time" value={time} onChange={setTime} hint="Vacía: todo el día." />
         </div>
         {time ? (
@@ -416,7 +463,6 @@ export function AppointmentForm({
           />
         ) : null}
         <TextAreaField label="Notas" value={notes} onChange={setNotes} maxLength={AGENDA_TEXT_MAX.other} placeholder="Material que llevar, llaves…" />
-        {error ? <FormError>{error}</FormError> : null}
         <button type="submit" hidden />
       </form>
     </Sheet>

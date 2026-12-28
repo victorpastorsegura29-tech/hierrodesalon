@@ -81,6 +81,28 @@ describe("acta de pruebas", () => {
     expect(evaluateReport(early).status).toBe("no-cumple");
   });
 
+  it("al comparar, los números que enseña no se contradicen", () => {
+    const messageOf = (change: (report: TestReport) => void, field: string) => {
+      const report = filled();
+      change(report);
+      const check = evaluateReport(report).checks.find((item) => item.field === (field === "tierra" ? field : `${field.startsWith("ais") ? report.circuits[0].id : report.rcds[0].id}:${field}`))!;
+      return `${check.status} | ${check.message}`;
+    };
+    expect(messageOf((report) => (report.circuits[0].insulationMohm = 0.499), "aislamiento")).toBe("no-cumple | 0,499 MΩ < 0,5 MΩ (ensayo a 500 V c.c.)");
+    expect(messageOf((report) => (report.circuits[0].insulationMohm = 0.5), "aislamiento")).toBe("cumple | 0,5 MΩ ≥ 0,5 MΩ (ensayo a 500 V c.c.)");
+    expect(messageOf((report) => (report.earthOhm = 1666.7), "tierra")).toBe("no-cumple | 1.666,7 Ω > 1.666,67 Ω (RA · IΔn ≤ 50 V con 30 mA)");
+    expect(messageOf((report) => (report.earthOhm = 25), "tierra")).toBe("cumple | 25 Ω ≤ 1.667 Ω (RA · IΔn ≤ 50 V con 30 mA)");
+    expect(messageOf((report) => (report.rcds[0].tripCurrentMa = 15), "corriente")).toBe("no-cumple | 15 mA: con 15 mA o menos no debe saltar");
+    expect(messageOf((report) => (report.rcds[0].tripCurrentMa = 30.04), "corriente")).toBe("no-cumple | 30,04 mA > 30 mA");
+  });
+
+  it("0 ms no es un tiempo medido: queda pendiente", () => {
+    const report = filled();
+    report.rcds[0].tripTimeMs = 0;
+    expect(evaluateReport(report).status).toBe("pendiente");
+    expect(reportToVerification(report, emptyDossier().verification).rcdTripOk).toBe(false);
+  });
+
   it("pasa a las verificaciones del expediente", () => {
     const verification = reportToVerification(filled(), emptyDossier().verification);
     expect(verification.insulationMohm).toBe(200);

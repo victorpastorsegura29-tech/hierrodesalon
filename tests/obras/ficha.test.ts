@@ -117,6 +117,13 @@ describe("ficha de obra", () => {
     if (!late) throw new Error("debía haber ficha");
     expect(obraTodo(late, today, 3).find((entry) => entry.key === "inspeccion")?.text).toBe("Inspección periódica vencida el 01/02/2026.");
 
+    // Negativa: es lo que falta, con la fecha en que salió mal
+    const agenda = agendaWith("2021-02-01", "publica-concurrencia");
+    agenda.installations[0].inspections = [{ id: "p1", date: "2026-12-01", result: "negativa", body: "", notes: "" }];
+    const failed = buildFicha({ agenda, installationId: "i1", budgets: [budget("i1")], reports: [], orders: [], memoria: null, today });
+    if (!failed) throw new Error("debía haber ficha");
+    expect(obraTodo(failed, today, 3).filter((entry) => entry.key.startsWith("inspeccion")).map((entry) => entry.text)).toEqual(["Inspección negativa del 01/12/2026, sin corregir."]);
+
     const far = buildFicha({ agenda: agendaWith("2026-01-01", "publica-concurrencia"), installationId: "i1", budgets: [], reports: [], orders: [], memoria: null, today });
     if (!far) throw new Error("debía haber ficha");
     expect(obraTodo(far, today, 3).some((entry) => entry.key === "inspeccion")).toBe(false);

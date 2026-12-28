@@ -432,7 +432,7 @@ export function ResultPanel({
                 <FileDown aria-hidden />
                 {downloading ? "Generando informe…" : "Descargar informe PDF"}
               </Button>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-3 gap-2.5 max-[22rem]:*:px-1 max-[22rem]:[&_svg]:hidden">
                 <Button variant="outline" size="compact" disabled={!result} onClick={saveToProject}>
                   <FolderPlus aria-hidden />
                   Guardar

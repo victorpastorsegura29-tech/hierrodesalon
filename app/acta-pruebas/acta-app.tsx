@@ -187,6 +187,11 @@ function ActaEditor() {
   const evaluation = evaluateReport(report);
   const pending = evaluation.checks.filter((check) => check.status === "pendiente").length;
   const failing = evaluation.checks.filter((check) => check.status === "no-cumple");
+  /** Lo que se dice bajo la casilla cuya medida no cumple. */
+  const failureOf = (field: string): string | null => {
+    const check = failing.find((item) => item.field === field);
+    return check ? `No cumple: ${check.message}.` : null;
+  };
 
   // El técnico y el aparato de medida suelen ser los mismos: salen de la última acta
   const newReport = () => { if (flush()) setReport(emptyReport(todayIso(), lastMeasurer(loadReports()))); };
@@ -382,8 +387,11 @@ function ActaEditor() {
                     value={circuit.insulationMohm}
                     onValue={(value) => changeCircuit(circuit.id, (item) => void (item.insulationMohm = value))}
                     help="Entre conductores activos y tierra, con el medidor de aislamiento. Si el aparato marca «>», escribe ese valor."
+                    failure={failureOf(`${circuit.id}:aislamiento`)}
                   />
                   <SegmentedField
+                    // A la altura de la casilla de al lado, que lleva el botón de ayuda
+                    className="sm:[&>legend]:mb-0 sm:[&>legend]:min-h-9 sm:[&>legend]:pt-[0.4375rem]"
                     label="Continuidad del conductor de protección"
                     options={okOptions}
                     value={circuit.continuity}
@@ -414,6 +422,7 @@ function ActaEditor() {
             value={report.earthOhm}
             onValue={(value) => change((draft) => void (draft.earthOhm = value))}
             help="Medida con el telurómetro o el comprobador de instalaciones."
+            failure={failureOf("tierra")}
           />
           <ToggleField
             label="Local o emplazamiento conductor"
@@ -468,6 +477,7 @@ function ActaEditor() {
                     value={rcd.tripTimeMs}
                     onValue={(value) => changeRcd(rcd.id, (item) => void (item.tripTimeMs = value))}
                     help="Con 1 × IΔn."
+                    failure={failureOf(`${rcd.id}:tiempo`)}
                   />
                   <MeasureField
                     key={k(`${rcd.id}-i`)}
@@ -476,6 +486,7 @@ function ActaEditor() {
                     value={rcd.tripCurrentMa}
                     onValue={(value) => changeRcd(rcd.id, (item) => void (item.tripCurrentMa = value))}
                     help="Prueba en rampa: corriente a la que salta. Opcional."
+                    failure={failureOf(`${rcd.id}:corriente`)}
                   />
                 </div>
                 <SegmentedField

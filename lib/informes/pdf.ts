@@ -312,7 +312,7 @@ export async function calcReportPdf(report: CalcReport, branding: PdfBranding | 
       y = Math.min(y, top - qrSize) - 16;
     } else {
       paragraph(
-        "Este informe se generó sin conexión y no lleva código de verificación. Descárgalo otra vez con conexión para que lo lleve.",
+        "Este informe no lleva código de verificación: al descargarlo no se pudo guardar en la web. Prueba a descargarlo otra vez con conexión.",
         MARGIN,
         WIDTH,
         8.5,

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { FromQuery } from "@/components/calculadora/from-query";
+import { fieldIssue } from "@/components/calculadora/field-issue";
 import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel, type SecondaryValue } from "@/components/calculadora/result-panel";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
@@ -148,11 +149,6 @@ function fromSaved(saved: Record<string, string | undefined>): Fields {
   };
 }
 
-const wholeWarning = (text: string) => {
-  const value = parseDecimal(text);
-  return value !== null && !Number.isInteger(value) ? "Tiene que ser un número entero." : undefined;
-};
-
 /** Calculadora E6 · Puesta a tierra. Los datos pueden venir de un cálculo guardado. */
 export function EarthCalculator() {
   return (
@@ -198,6 +194,7 @@ function EarthForm({ initial }: { initial?: Fields }) {
               help="La del estudio geotécnico o la que mida el telurómetro. Entre 50 Ω·m en tierra fértil y 3.000 Ω·m en roca o arena seca."
               suggestions={["50", "100", "300", "500", "1000", "3000"]}
               suggestionsLabel="Resistividades habituales en Ω·m"
+              warning={fieldIssue(parsed, "terrain.ohmM")}
             />
           ) : (
             <>
@@ -207,6 +204,7 @@ function EarthForm({ initial }: { initial?: Fields }) {
                 value={fields.testOhm}
                 onChange={set("testOhm")}
                 help="Clava una pica en la obra y mide su resistencia de tierra con el telurómetro. De ahí sale la resistividad del terreno."
+                warning={fieldIssue(parsed, "terrain.ohm")}
               />
               <NumberField
                 label="Parte clavada de esa pica"
@@ -216,6 +214,7 @@ function EarthForm({ initial }: { initial?: Fields }) {
                 help="Metros de pica que están dentro del terreno."
                 suggestions={["1", "1,5", "2"]}
                 suggestionsLabel="Longitudes habituales en metros"
+                warning={fieldIssue(parsed, "terrain.lengthM")}
               />
             </>
           )}
@@ -229,6 +228,7 @@ function EarthForm({ initial }: { initial?: Fields }) {
                 value={fields.conductorLength}
                 onChange={set("conductorLength")}
                 help="Conductor de cobre desnudo en contacto con el terreno. En un edificio es el anillo que recorre el perímetro."
+                warning={fieldIssue(parsed, "conductor.lengthM")}
               />
               <SegmentedField label="Cómo va el conductor" options={shapeOptions} value={fields.shape as "ring" | "line"} onChange={set("shape")} />
             </>
@@ -241,7 +241,7 @@ function EarthForm({ initial }: { initial?: Fields }) {
                 value={fields.rods}
                 onChange={set("rods")}
                 help="Picas unidas entre sí. Cuentan enteras si están separadas al menos el doble de su longitud."
-                warning={wholeWarning(fields.rods)}
+                warning={fieldIssue(parsed, "rods.count")}
               />
               <NumberField
                 label="Longitud de cada pica"
@@ -251,6 +251,7 @@ function EarthForm({ initial }: { initial?: Fields }) {
                 help="Parte clavada en el terreno. Las habituales son de 2 m."
                 suggestions={["1,5", "2"]}
                 suggestionsLabel="Longitudes habituales en metros"
+                warning={fieldIssue(parsed, "rods.lengthM")}
               />
             </div>
           ) : null}
@@ -262,11 +263,11 @@ function EarthForm({ initial }: { initial?: Fields }) {
                 value={fields.plates}
                 onChange={set("plates")}
                 help="Placas unidas entre sí."
-                warning={wholeWarning(fields.plates)}
+                warning={fieldIssue(parsed, "plates.count")}
               />
               <div className="grid grid-cols-2 gap-4">
-                <NumberField label="Ancho de la placa" unit="m" value={fields.plateWidth} onChange={set("plateWidth")} help="Las medidas recomendadas son 1 × 0,5 m o 1 × 1 m." />
-                <NumberField label="Alto de la placa" unit="m" value={fields.plateHeight} onChange={set("plateHeight")} help="Las medidas recomendadas son 1 × 0,5 m o 1 × 1 m." />
+                <NumberField label="Ancho de la placa" unit="m" value={fields.plateWidth} onChange={set("plateWidth")} help="Las medidas recomendadas son 1 × 0,5 m o 1 × 1 m." warning={fieldIssue(parsed, "plates.widthM")} />
+                <NumberField label="Alto de la placa" unit="m" value={fields.plateHeight} onChange={set("plateHeight")} help="Las medidas recomendadas son 1 × 0,5 m o 1 × 1 m." warning={fieldIssue(parsed, "plates.heightM")} />
               </div>
               <SegmentedField label="Posición de la placa" options={positionOptions} value={fields.position as "vertical" | "horizontal"} onChange={set("position")} />
             </>
@@ -283,6 +284,7 @@ function EarthForm({ initial }: { initial?: Fields }) {
                 help="La del diferencial menos sensible de los que protegen la instalación."
                 suggestions={RCD_COMMON_SENSITIVITIES_MA.map(String)}
                 suggestionsLabel="Sensibilidades habituales en miliamperios"
+                warning={fieldIssue(parsed, "target.sensitivityMa")}
               />
               <ToggleField
                 label="Local húmedo, mojado, a la intemperie o de obra"
@@ -293,7 +295,7 @@ function EarthForm({ initial }: { initial?: Fields }) {
             </>
           ) : null}
           {target === "custom" ? (
-            <NumberField label="Resistencia máxima" unit="Ω" value={fields.custom} onChange={set("custom")} help="La que te pida el proyecto o la compañía." />
+            <NumberField label="Resistencia máxima" unit="Ω" value={fields.custom} onChange={set("custom")} help="La que te pida el proyecto o la compañía." warning={fieldIssue(parsed, "target.ohm")} />
           ) : null}
 
           <ToggleField
@@ -310,6 +312,7 @@ function EarthForm({ initial }: { initial?: Fields }) {
                 value={fields.faultCurrent}
                 onChange={set("faultCurrent")}
                 help="La da la compañía distribuidora para ese centro. 500 A es solo un ejemplo de la guía del Ministerio."
+                warning={fieldIssue(parsed, "transformer.faultCurrentA")}
               />
               <SegmentedField label="La protección de alta tensión corta" options={clearingOptions} value={fields.clearing as "fast" | "slow"} onChange={set("clearing")} />
             </>

@@ -57,7 +57,7 @@ export function DocumentContent() {
         y prepara los documentos: la memoria técnica de diseño, el esquema unifilar, los cálculos justificativos y el certificado de instalación (sobre su modelo oficial en Cantabria, Castilla-La Mancha, La Rioja, Navarra, el País Vasco y la Región de Murcia; en las demás comunidades, un borrador). También las instrucciones de uso y mantenimiento que hay que dar al titular.
       </p>
       <p>
-        A la derecha ves cada documento tal como saldrá en el PDF, y cambia mientras escribes. Las comprobaciones que no se cumplen aparecen arriba: al pulsar una, se abre el apartado
+        Al lado del formulario (debajo, en el móvil) ves cada documento tal como saldrá en el PDF, y cambia mientras escribes. Las comprobaciones que no se cumplen aparecen arriba: al pulsar una, se abre el apartado
         del formulario donde se corrige.
       </p>
 

@@ -173,7 +173,7 @@ export function SymbolPreview({ symbol }: { symbol: PdfSymbol }) {
 export function PlanFormatsGuide() {
   return (
     <details className="mt-4 rounded-control border border-border p-3">
-      <summary className="cursor-pointer text-[0.9375rem] font-medium text-foreground">¿Tienes el plano en DWG o en PDF?</summary>
+      <summary className="cursor-pointer py-2.5 text-[0.9375rem] font-medium text-foreground">¿Tienes el plano en DWG o en PDF?</summary>
       <div className="mt-3 grid gap-4 text-sm leading-relaxed text-muted-foreground">
         <div>
           <p className="font-medium text-foreground">De DWG a DXF</p>
