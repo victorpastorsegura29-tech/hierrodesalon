@@ -98,12 +98,25 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
     );
   } else if (!short) {
     const opened = buildNets(panel, wires, {}, "closed", { open: new Set(["IGA"]) });
-    const live = opened.find(SOURCE_TERMINALS.L);
-    const bypass = [
-      ...panel.devices.slice(1).filter((device) => opened.find(`${device.id}.${DEVICES[device.kind].input}`) === live).map((device) => device.name),
-      ...panel.leaves.filter((leaf) => opened.find(leaf.L) === live).map((leaf) => leaf.name),
-    ];
-    if (bypass.length) add("err", "Hay aparatos que se saltan el IGA", `${bypass.join(", ")} reciben fase aunque el IGA esté abierto.`);
+    /** Lo que sigue unido a la llegada con el IGA abierto: por cualquier borna, también las bobinas y los pulsadores. */
+    const stillOn = (reference: string) => {
+      const net = opened.find(reference);
+      const reached = (ids: readonly string[]) => ids.some((id) => opened.find(id) === net);
+      const names = [
+        ...panel.devices.slice(1).filter((device) => reached([...DEVICES[device.kind].top, ...DEVICES[device.kind].bottom].map((terminal) => `${device.id}.${terminal.key}`))).map((device) => device.name),
+        ...panel.leaves.filter((leaf) => reached([leaf.L, leaf.N])).map((leaf) => leaf.name),
+        ...panel.field.filter((item) => item.kind === "push" && reached([`${item.id}.a`, `${item.id}.b`])).map((item) => item.name),
+      ];
+      // El PIA y la salida de un circuito se llaman igual: una vez basta
+      return [...new Set(names)];
+    };
+    const byPhase = stillOn(SOURCE_TERMINALS.L);
+    // Con el neutro unido a tierra todo lo que lleva tierra saldría aquí: ese fallo ya se dice aparte
+    const byNeutral = N === PE ? [] : stillOn(SOURCE_TERMINALS.N);
+    const bypass: string[] = [];
+    if (byPhase.length) bypass.push(`${byPhase.join(", ")} ${byPhase.length > 1 ? "reciben" : "recibe"} fase aunque el IGA esté abierto.`);
+    if (byNeutral.length) bypass.push(`El neutro de ${byNeutral.join(", ")} sigue unido a la llegada con el IGA abierto: el corte tiene que ser omnipolar.`);
+    if (bypass.length) add("err", "Hay aparatos que se saltan el IGA", bypass.join(" "));
     else add("ok", "El IGA va en cabeza", "Todo pasa por él y corta fase y neutro.");
   }
   if (setup.kind === "dwelling") {
@@ -244,6 +257,19 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
     const idleL = idle.find(SOURCE_TERMINALS.L);
     const idleN = idle.find(SOURCE_TERMINALS.N);
     const used = new Set(wires.flatMap((wire) => [wire.a, wire.b]));
+    /** Los fallos de protección de un circuito de mando: pide lo mismo que otro cualquiera (ITC-BT-17, 1.2): PIA que corte los dos polos y diferencial. */
+    const controlErrors = (what: string, terminalA: string, terminalB: string): string[] => {
+      const [phase, neutral] = closed.find(terminalA) === L ? [terminalA, terminalB] : [terminalB, terminalA];
+      const found: string[] = [];
+      const cutting = breakers.filter((item) => cuts(item, phase, SOURCE_TERMINALS.L));
+      if (cutting.length === 0) found.push(`la fase de ${what} no pasa por ningún PIA`);
+      else if (!cutting.some((item) => cuts(item, neutral, SOURCE_TERMINALS.N))) found.push(`el neutro de ${what} no pasa por el mismo PIA que su fase: el corte tiene que ser omnipolar`);
+      const byL = rcds.filter((item) => cuts(item, phase, SOURCE_TERMINALS.L));
+      const byN = rcds.filter((item) => cuts(item, neutral, SOURCE_TERMINALS.N));
+      if (byL.length === 0) found.push(`la fase de ${what} no pasa por ningún diferencial`);
+      else if (!byL.some((item) => byN.includes(item))) found.push(`la fase y el neutro de ${what} no pasan por el mismo diferencial`);
+      return found;
+    };
     for (const device of panel.devices) {
       const spec = DEVICES[device.kind];
       const wired = [...spec.top, ...spec.bottom].some((terminal) => used.has(`${device.id}.${terminal.key}`));
@@ -259,7 +285,8 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
         const b = closed.find(`${device.id}.A2`);
         const energized = (a === L && b === N) || (a === N && b === L);
         if (!energized) errors.push("la bobina A1-A2 no recibe fase y neutro ni con los pulsadores apretados");
-        else if (device.kind === "tele") {
+        else errors.push(...controlErrors("la bobina", `${device.id}.A1`, `${device.id}.A2`));
+        if (energized && device.kind === "tele") {
           const a2 = idle.find(`${device.id}.A1`);
           const b2 = idle.find(`${device.id}.A2`);
           if ((a2 === idleL && b2 === idleN) || (a2 === idleN && b2 === idleL)) warnings.push("la bobina tiene tensión sin pulsar: el telerruptor no cambiaría");
@@ -268,7 +295,11 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
       if (device.kind === "mint") {
         if (closed.find(`${device.id}.L`) !== L || closed.find(`${device.id}.N`) !== N) errors.push("no le llegan fase y neutro por L y N");
         else if (closed.find(`${device.id}.P`) !== L) errors.push("a la borna 3 no le llega la fase al pulsar");
-        else if (idle.find(`${device.id}.P`) === idleL) warnings.push("la borna 3 tiene fase sin pulsar: no se apagaría nunca");
+        else {
+          errors.push(...controlErrors("su alimentación", `${device.id}.L`, `${device.id}.N`));
+          if (errors.length === 0) errors.push(...controlErrors("los pulsadores", `${device.id}.P`, `${device.id}.N`));
+          if (idle.find(`${device.id}.P`) === idleL) warnings.push("la borna 3 tiene fase sin pulsar: no se apagaría nunca");
+        }
       }
       const input = `${device.id}.${spec.input}`;
       const output = `${device.id}.${spec.output}`;
