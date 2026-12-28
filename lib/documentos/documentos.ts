@@ -2,13 +2,14 @@
 // todos sus documentos (memoria, esquema unifilar, cálculos y borrador del
 // certificado), listos para la vista previa y para el PDF.
 
+import { CONDUCTIVITY } from "@/lib/normativa/rebt";
 import { calculateDossier, isDwelling, type DossierResult } from "./calculo";
 import { buildCalculationSheet, buildCertificateDraft, buildGeneralMtd, buildUnifilarSheets, type SheetOptions } from "./modelos/hojas";
 import { buildMtdAndalucia } from "./modelos/andalucia/mtd";
 import { buildMtdAragon } from "./modelos/aragon/mtd";
 import { buildMtdAsturias } from "./modelos/asturias/mtd";
 import { buildMtdBaleares } from "./modelos/baleares/mtd";
-import { buildMtdCanarias } from "./modelos/canarias/mtd";
+import { buildMtdCanarias, overAccumulatedDrop } from "./modelos/canarias/mtd";
 import { buildMtdCantabria } from "./modelos/cantabria/mtd";
 import { buildMtdCastillaLaMancha } from "./modelos/castilla-la-mancha/mtd";
 import { buildMtdGalicia } from "./modelos/galicia/mtd";
@@ -167,6 +168,18 @@ export interface DocumentSet {
   instructionNotes: DocumentNote[];
 }
 
+/** El trámite cántabro del que salen la memoria y el certificado es el de las instalaciones no industriales. */
+const CANTABRIA_INDUSTRY: DocumentNote = {
+  code: "cantabria-industry",
+  message: "Este impreso es del trámite de Cantabria para instalaciones «no industriales», y la tuya es una industria. Pregunta en Industria qué modelo te toca antes de presentarlo.",
+};
+
+/** Navarra y Murcia llevan la fórmula de la caída con la conductividad en frío; la cuenta se hace con el cable caliente. */
+const PRINTED_CONDUCTIVITY: DocumentNote = {
+  code: "printed-conductivity",
+  message: `La fórmula impresa en el modelo usa K = 56 en cobre y 35 en aluminio. Las caídas que ponemos salen algo mayores porque cuentan con el cable caliente (${CONDUCTIVITY.copper[70]} en cobre y ${CONDUCTIVITY.aluminium[70]} en aluminio con PVC; ${CONDUCTIVITY.copper[90]} y ${CONDUCTIVITY.aluminium[90]} con XLPE), que es más prudente.`,
+};
+
 /** Avisos sobre el croquis que valen también para las instrucciones del titular. */
 const INSTRUCTION_NOTES = new Set(["sketch-example", "sketch-missing", "sketch-extra"]);
 
@@ -225,7 +238,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     }
     notes.push({
       code: "madrid-blanks",
-      message: "Quedan en blanco, para que los completes a mano: los apellidos del titular (el impreso los separa del nombre), la acometida y su punto de conexión (los da la distribuidora), el presupuesto de la página 2 y la columna «Tipo de instalación» de los circuitos (página 5).",
+      message: `Quedan en blanco, para que los completes a mano: los apellidos del titular (el impreso los separa del nombre), la acometida y su punto de conexión (los da la distribuidora), ${!dossier.board.mainRcd.present && dossier.board.rcds.length > 1 ? "la intensidad y la sensibilidad del diferencial (hay varios y el impreso tiene una sola casilla: van en la memoria descriptiva y en el unifilar), " : ""}el presupuesto de la página 2 y la columna «Tipo de instalación» de los circuitos (página 5).`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
@@ -260,6 +273,12 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+    if (dossier.link.lga.present || dossier.link.meters.inScope) {
+      notes.push({
+        code: "baleares-link",
+        message: "La línea general y los contadores van en otro impreso: la memoria 02.232 (hasta 100 kW), con el croquis de emplazamiento, el de planta y el esquema de la batería de contadores, y el certificado 02.034. Lo pide la guía UDIT 012, «Instalaciones de enlace».",
+      });
     }
   } else if (dossier.region === "cataluna") {
     const built = buildMtdCataluna(dossier, result);
@@ -364,6 +383,19 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
     }
+    const overDrop = overAccumulatedDrop(result);
+    if (overDrop.length > 0) {
+      notes.push({
+        code: "canarias-accumulated-drop",
+        message: `La hoja de instrucciones de Canarias pide que la caída acumulada, con la línea general y la derivación, no pase del 3 % en alumbrado ni del 5 % en fuerza. ${overDrop.length === 1 ? "Pasa" : "Pasan"} ${overDrop.join(", ")}. El REBT deja compensar la caída entre la derivación y el circuito (ITC-BT-19, apdo. 2.2.2), pero revísalo antes de presentarla.`,
+      });
+    }
+    if (dossier.supply.inverterKw !== null || dossier.otherInstallations.some((other) => other.type === "generating")) {
+      notes.push({
+        code: "canarias-renewables",
+        message: "Con placas solares u otra generación renovable, Canarias tiene otra memoria (MTDER, para baja tensión de menos de 10 kW) y otro certificado. Los tienes en el mismo trámite, el 3158: este impreso no los sustituye.",
+      });
+    }
   } else if (dossier.region === "asturias") {
     const built = buildMtdAsturias(dossier, result);
     mtd = built.file;
@@ -452,6 +484,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
     }
+    if (dossier.kind === "industry") notes.push(CANTABRIA_INDUSTRY);
   } else if (dossier.region === "navarra") {
     const built = buildMtdNavarra(dossier, result);
     mtd = built.file;
@@ -475,6 +508,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
     }
+    notes.push(PRINTED_CONDUCTIVITY);
   } else if (dossier.region === "murcia") {
     const built = buildMtdMurcia(dossier, result, documentation);
     mtd = built.file;
@@ -499,6 +533,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
     }
+    notes.push(PRINTED_CONDUCTIVITY);
   } else if (dossier.region === "la-rioja") {
     const built = buildMtdLaRioja(dossier, result, documentation);
     mtd = built.file;
@@ -524,6 +559,9 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
   let certificate: DocFile;
   let officialCertificate = false;
   const certificateNotes: DocumentNote[] = [];
+  const project = documentation.document === "project";
+  // Un proyecto no lo redacta el instalador: si no hay técnico escrito, su sitio queda en blanco
+  const authorMissing = project && !dossier.designer.signs;
   if (dossier.region === "euskadi") {
     const built = buildCertificateEuskadi(dossier, result);
     certificate = built.file;
@@ -559,6 +597,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     for (const item of built.overflow) {
       certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
     }
+    if (dossier.kind === "industry") certificateNotes.push(CANTABRIA_INDUSTRY);
   } else if (dossier.region === "murcia") {
     const built = buildCertificateMurcia(dossier, result, documentation);
     certificate = built.file;
@@ -566,7 +605,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     certificateNotes.push({
       code: "murcia-certificate-blanks",
       message:
-        "Quedan en blanco, para que los completes: el tipo y el n.º de carné del instalador, la comunidad autónoma de su inscripción y de la de la empresa, el tipo de la empresa, el promotor (si no es el titular), el organismo de control (si hubo inspección), la tensión «Otra», la potencia que se amplía y la de antes (solo en ampliaciones y modificaciones), la potencia con instalación térmica y los equipos de generación y de almacenamiento de la hoja 2. La fecha de la memoria es la de la firma. La resistencia de aislamiento va en megaohmios (MΩ). El sello de la empresa y la firma van a mano.",
+        `Quedan en blanco, para que los completes: el tipo y el n.º de carné del instalador, la comunidad autónoma de su inscripción y de la de la empresa, el tipo de la empresa, el promotor (si no es el titular), el organismo de control (si hubo inspección), la tensión «Otra», la potencia que se amplía y la de antes (solo en ampliaciones y modificaciones), la potencia con instalación térmica y los equipos de generación y de almacenamiento de la hoja 2. ${authorMissing ? "Como hace falta proyecto, también van en blanco quién lo ha redactado y su fecha: es un técnico titulado, no el instalador." : project ? "La fecha del proyecto va en blanco: pon la suya." : "La fecha de la memoria es la de la firma."} La resistencia de aislamiento va en megaohmios (MΩ). El sello de la empresa y la firma van a mano.`,
     });
     for (const item of built.overflow) {
       certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
@@ -578,7 +617,7 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     certificateNotes.push({
       code: "la-rioja-certificate-blanks",
       message:
-        "Quedan en blanco, para que los completes: el n.º «BT» o «IBT» de una ampliación, la potencia ininterrumpible, el director de obra (solo con proyecto), el n.º de registro del instalador, el organismo de control (su n.º y razón social), la potencia instalada anterior de una ampliación y, en la tabla del reverso, los tipos de los que el expediente no sabe nada (líneas con apoyos de alta tensión, rótulos, cercas, clase de riesgo de incendio, quirófanos). Marca la declaración de la comunidad de propietarios si hay recarga de vehículo eléctrico en un edificio. La tabla del reverso va marcada en el tramo de potencia de cada grupo de la ITC-BT-04 en el que entra la instalación: revísala. El sello de la empresa y la firma van a mano.",
+        `Quedan en blanco, para que los completes: ${authorMissing ? "quién ha redactado el proyecto (un técnico titulado, no el instalador), " : ""}el n.º «BT» o «IBT» de una ampliación, la potencia ininterrumpible, el director de obra (solo con proyecto), el n.º de registro del instalador, el organismo de control (su n.º y razón social), la potencia instalada anterior de una ampliación y, en la tabla del reverso, los tipos de los que el expediente no sabe nada (líneas con apoyos de alta tensión, rótulos, cercas, clase de riesgo de incendio, quirófanos). Marca la declaración de la comunidad de propietarios si hay recarga de vehículo eléctrico en un edificio. La tabla del reverso va marcada en el tramo de potencia de cada grupo de la ITC-BT-04 en el que entra la instalación: revísala. El sello de la empresa y la firma van a mano.`,
     });
     for (const item of built.overflow) {
       certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });

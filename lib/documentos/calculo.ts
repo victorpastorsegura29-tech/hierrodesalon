@@ -24,6 +24,8 @@ import { INDIVIDUAL_LINE, LGA_MIN_SECTION_MM2 } from "@/lib/normativa/edificios"
 import type { InstallationMethod } from "@/lib/normativa/intensidades";
 import { BT19_INSULATION_MIN_MEGAOHM_LV } from "@/lib/normativa/itc-bt-19";
 import { minimumConduitDiameter } from "@/lib/normativa/itc-bt-21";
+import { EV_MAX_VOLTAGE_DROP_PERCENT } from "@/lib/normativa/itc-bt-52";
+import { MOTOR_CABLE_CURRENT_FACTOR } from "@/lib/normativa/receptores";
 import {
   CONDUCTIVITY,
   DWELLING_CIRCUIT_LOAD,
@@ -43,7 +45,7 @@ import {
   type LineType,
 } from "@/lib/normativa/rebt";
 import { isBuriedMethod, LINE_METHODS, lineTableAmpacity, METHOD_REFERENCES } from "./metodos";
-import type { Circuit, Dossier, InstallationKind, Line, LineMethod } from "./tipos";
+import type { Circuit, CircuitLoad, Dossier, InstallationKind, Line, LineMethod } from "./tipos";
 
 // ---------------------------------------------------------------------------
 // Resultado
@@ -139,6 +141,8 @@ export interface DossierResult {
     worstSensitivityMa: number | null;
     /** Resistencia de tierra máxima para que se cumpla RA · IΔn ≤ U, en Ω. */
     maxResistanceOhm: number | null;
+    /** La misma para la tierra medida: si viene de un acta de pruebas, no pasa de la que admitía el acta. */
+    maxMeasuredOhm: number | null;
   };
   /**
    * Intensidades de cortocircuito máximas por el método simplificado de la
@@ -170,6 +174,36 @@ export function worstStatus(statuses: ReadonlyArray<ComplianceStatus>): Complian
 
 export function isDwelling(kind: InstallationKind): boolean {
   return kind === "dwelling" || kind === "detachedDwelling";
+}
+
+/** Protector contra sobretensiones del cuadro, o vacío si no hay (también si se ha escrito «No», «No se instala» o «-»). */
+export function surgeProtector(dossier: Pick<Dossier, "board">): string {
+  const surge = dossier.board.surge.trim();
+  return /^(no\b|sin\b|ningun|n\/a$|[^\p{L}\d]*$)/iu.test(surge) ? "" : surge;
+}
+
+const EV_NAME = /\b(recarga|cargador|carga)\b.*(veh[ií]culo|\bcoches?\b|\bVE\b)|\bpuntos? de recarga\b|\bwallbox\b/iu;
+const MOTOR_NAME = /\bmotor(es)?\b|\bbombas?\b(?! de calor)|\bcompresor|\bascensor|\bmontacargas|\bgrupo de presi[oó]n/iu;
+
+/**
+ * Qué alimenta el circuito, si cambia lo que pide la norma. Mientras nadie lo
+ * diga, el nombre («Recarga del vehículo eléctrico») o el código C13 de una
+ * vivienda (ITC-BT-52) bastan para saber que es de recarga. Los de la tabla 1
+ * de la ITC-BT-25 tienen sus propias reglas.
+ */
+export function circuitLoad(circuit: Pick<Circuit, "load" | "code" | "name" | "dwellingCode">, dwelling: boolean): CircuitLoad {
+  if (dwelling && circuit.dwellingCode !== null) return "other";
+  return circuit.load ?? (EV_NAME.test(circuit.name) || (dwelling && /^C13\b/iu.test(circuit.code.trim())) ? "ev" : "other");
+}
+
+/** `true` si la instalación lleva recarga de vehículos eléctricos: marcada en su apartado o como circuito del cuadro. */
+export function hasEvCharging(dossier: Dossier): boolean {
+  const dwelling = isDwelling(dossier.kind);
+  return (
+    dossier.ev.present ||
+    dossier.otherInstallations.some((other) => other.type === "evCharging") ||
+    dossier.circuits.some((circuit) => circuitLoad(circuit, dwelling) === "ev")
+  );
 }
 
 /** Intensidad que corresponde a una potencia, en A. */
@@ -227,6 +261,10 @@ interface LineOptions {
    * un incumplimiento (pasa en C4 con 3 tomas y en C5 con 6), solo se avisa.
    */
   tableBreaker?: boolean;
+  /** Límite de caída propio de la línea, si no es el de su tramo (recarga de vehículos eléctricos). */
+  limit?: { percent: number; reference: string };
+  /** El circuito alimenta un solo motor, o su nombre lo hace pensar: el cable va para el 125 % de la intensidad. */
+  motor?: "yes" | "maybe";
 }
 
 /** Caída de tensión en voltios a partir de la intensidad y de su cos φ. */
@@ -243,7 +281,7 @@ export function calculateLine(line: Line, options: LineOptions): LineResult {
   const loadedConductors = line.lineType === "singlePhase" ? 2 : 3;
   const temperatureC = INSULATION_MAX_TEMPERATURE[line.insulation];
   const conductivity = CONDUCTIVITY[line.material][temperatureC];
-  const limit = VOLTAGE_DROP_LIMITS[options.stretch];
+  const limit = options.limit ?? VOLTAGE_DROP_LIMITS[options.stretch];
   const checks: Check[] = [];
   const add = (code: string, status: ComplianceStatus, message: string, reference: string) =>
     checks.push({ code, status, subject, message, reference, section, circuitId });
@@ -321,6 +359,34 @@ export function calculateLine(line: Line, options: LineOptions): LineResult {
     );
   }
 
+  // ----- Un solo motor: el cable, para el 125 % de su intensidad (no cambia ni el automático ni la caída) -----
+  if (options.motor && designCurrentA !== null && ampacityA !== null) {
+    const cableCurrentA = MOTOR_CABLE_CURRENT_FACTOR * designCurrentA;
+    const enough = within(cableCurrentA, ampacityA);
+    const reference = "ITC-BT-47, apdo. 3.1";
+    if (options.motor === "yes") {
+      const enoughSection = STANDARD_SECTIONS_MM2.find((section) => {
+        const value = lineTableAmpacity(line, loadedConductors, section);
+        return value !== null && within(cableCurrentA, value.ampacityA * (line.correctionFactor > 0 ? line.correctionFactor : 1));
+      });
+      add(
+        "motor-cable",
+        enough ? "cumple" : "no-cumple",
+        enough
+          ? `El cable aguanta el 125 % de la intensidad del motor: ${amps(cableCurrentA)} ≤ ${amps(ampacityA)}.`
+          : `El cable de un motor tiene que aguantar el 125 % de su intensidad, ${amps(cableCurrentA)}, y este aguanta ${amps(ampacityA)}.${ampacitySource === "table" && enoughSection !== undefined ? ` Con ${formatCompact(enoughSection)} mm² cumpliría.` : ""}`,
+        reference,
+      );
+    } else if (!enough && within(designCurrentA, ampacityA)) {
+      add(
+        "motor-cable",
+        "limite",
+        `Por el nombre, parece que alimenta un motor. Si es uno solo, el cable tiene que aguantar el 125 % de su intensidad, ${amps(cableCurrentA)}, y este aguanta ${amps(ampacityA)}. Dilo en «Qué alimenta».`,
+        reference,
+      );
+    }
+  }
+
   // ----- Caída de tensión -----
   let dropCurrentA: number | null = null;
   let dropPowerFactor = powerFactor;
@@ -372,6 +438,9 @@ export function calculateLine(line: Line, options: LineOptions): LineResult {
   return result;
 }
 
+/** Desde el origen del circuito hasta el punto de recarga (ITC-BT-52, apdo. 5): manda sobre el 3 % de los demás circuitos de una vivienda. */
+const EV_DROP_LIMIT = { percent: EV_MAX_VOLTAGE_DROP_PERCENT, reference: "ITC-BT-52" };
+
 function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -379,7 +448,7 @@ function capitalise(text: string): string {
 /** Añade la comprobación de caída de tensión de una línea y cierra su estado. */
 function closeLine(result: LineResult, options: { subject: string; section: FormSection; circuitId?: string; compensation?: { upstreamPercent: number | null; upstreamLimit: number } }): void {
   const { subject, section, circuitId, compensation } = options;
-  const reference = result.limitReference === "ITC-BT-19" ? "ITC-BT-19, apdo. 2.2.2" : `${result.limitReference}, apdo. 3`;
+  const reference = result.limitReference === "ITC-BT-19" ? "ITC-BT-19, apdo. 2.2.2" : `${result.limitReference}, apdo. ${result.limitReference === EV_DROP_LIMIT.reference ? 5 : 3}`;
   if (result.dropPercent !== null) {
     const text = percent(result.dropPercent);
     const limitText = `${formatCompact(result.limitPercent)} %`;
@@ -713,10 +782,32 @@ export function calculateDossier(dossier: Dossier): DossierResult {
     }
   });
 
+  // Protección contra sobretensiones: solo se reclama donde la norma la pide
+  if (!surgeProtector(dossier)) {
+    if (hasEvCharging(dossier)) {
+      addBoard(
+        "surge-missing",
+        "no-cumple",
+        "Falta el protector contra sobretensiones. Con recarga de vehículos eléctricos, los circuitos tienen que estar protegidos contra las temporales y las transitorias.",
+        "ITC-BT-52, apdo. 6.4",
+      );
+    } else if (link.cgp.present && link.cgp.feed === "overhead") {
+      addBoard(
+        "surge-missing",
+        "no-cumple",
+        "Falta el protector contra sobretensiones. Si la acometida es aérea, hay que proteger la instalación contra las transitorias en su origen.",
+        "ITC-BT-23, apdo. 3.2",
+      );
+    }
+  }
+
   // ----- Circuitos -----
   const circuits: CircuitResult[] = dossier.circuits.map((circuit) => {
     const subject = circuitLabel(circuit);
     const stretch: InstallationStretch = dwelling ? "dwelling" : circuit.use === "lighting" ? "otherLighting" : "otherPower";
+    const load = circuitLoad(circuit, dwelling);
+    const charging = load === "ev";
+    const maybeMotor = circuit.load === undefined && !charging && circuit.dwellingCode === null && MOTOR_NAME.test(circuit.name);
     const line = calculateLine(circuit, {
       subject,
       section: "circuitos",
@@ -725,6 +816,8 @@ export function calculateDossier(dossier: Dossier): DossierResult {
       dropWithProtection: dwelling,
       protection: { ratedA: circuit.protectionA, name: "automático" },
       tableBreaker: dwelling && circuit.dwellingCode !== null && circuit.protectionA !== null && circuit.protectionA <= DWELLING_CIRCUITS[circuit.dwellingCode].breakerA,
+      limit: charging ? EV_DROP_LIMIT : undefined,
+      motor: load === "motor" ? "yes" : maybeMotor ? "maybe" : undefined,
     });
     const add = (code: string, status: ComplianceStatus, message: string, reference: string) =>
       line.checks.push({ code, status, subject, message, reference, section: "circuitos", circuitId: circuit.id });
@@ -746,9 +839,9 @@ export function calculateDossier(dossier: Dossier): DossierResult {
       if (circuit.points !== null && spec.maxPoints !== null && circuit.points > spec.maxPoints) {
         add("dwelling-points", "no-cumple", `Un circuito ${circuit.dwellingCode} admite ${spec.maxPoints} puntos como máximo (tiene ${circuit.points}): hace falta un circuito adicional.`, reference);
       }
-      const load = DWELLING_CIRCUIT_LOAD[circuit.dwellingCode];
-      if ("maxPowerW" in load && circuit.powerW !== null && circuit.powerW > load.maxPowerW) {
-        add("dwelling-max-power", "no-cumple", `La potencia máxima de un circuito ${circuit.dwellingCode} es de ${formatCompact(load.maxPowerW)} W (tiene ${formatCompact(circuit.powerW)} W).`, reference);
+      const tableLoad = DWELLING_CIRCUIT_LOAD[circuit.dwellingCode];
+      if ("maxPowerW" in tableLoad && circuit.powerW !== null && circuit.powerW > tableLoad.maxPowerW) {
+        add("dwelling-max-power", "no-cumple", `La potencia máxima de un circuito ${circuit.dwellingCode} es de ${formatCompact(tableLoad.maxPowerW)} W (tiene ${formatCompact(circuit.powerW)} W).`, reference);
       }
     }
 
@@ -778,7 +871,8 @@ export function calculateDossier(dossier: Dossier): DossierResult {
       subject,
       section: "circuitos",
       circuitId: circuit.id,
-      compensation: { upstreamPercent: di.dropPercent, upstreamLimit: di.limitPercent },
+      // La compensación con la derivación es de la ITC-BT-19: el 5 % de la recarga no la tiene
+      compensation: charging ? undefined : { upstreamPercent: di.dropPercent, upstreamLimit: di.limitPercent },
     });
     const totalDropPercent = line.dropPercent !== null && di.dropPercent !== null ? line.dropPercent + di.dropPercent : null;
     return { circuit, line, totalDropPercent };
@@ -801,8 +895,26 @@ export function calculateDossier(dossier: Dossier): DossierResult {
   );
   const worstSensitivityMa = sensitivities.length > 0 ? Math.max(...sensitivities) : null;
   const maxResistanceOhm = worstSensitivityMa !== null ? limitV / (worstSensitivityMa / 1000) : null;
+  // Un acta con otro emplazamiento u otros diferenciales puede pedir menos ohmios: manda el límite más estricto
+  const reportLimits = dossier.verification.reportLimits;
+  const reportOhm = reportLimits?.earthOhm ?? null;
+  const maxMeasuredOhm = reportOhm !== null && (maxResistanceOhm === null || reportOhm < maxResistanceOhm) ? reportOhm : maxResistanceOhm;
   const earthSubject = "Puesta a tierra";
   const checkEarth = (code: string, resistanceOhm: number | null, what: string, section: FormSection) => {
+    if (code === "earth-measured" && resistanceOhm !== null && maxMeasuredOhm !== null && maxMeasuredOhm !== maxResistanceOhm) {
+      const ok = within(resistanceOhm, maxMeasuredOhm);
+      checks.push({
+        code,
+        status: ok ? "cumple" : "no-cumple",
+        subject: earthSubject,
+        message: ok
+          ? `${what} ${formatCompact(resistanceOhm, 1)} Ω ≤ ${formatCompact(maxMeasuredOhm, 0)} Ω que admite el acta de pruebas.`
+          : `${what} ${formatCompact(resistanceOhm, 1)} Ω, mayor que los ${formatCompact(maxMeasuredOhm, 0)} Ω que admite el acta de pruebas. Revisa si los diferenciales y el emplazamiento son los mismos aquí y en el acta.`,
+        reference: "ITC-BT-24, apdo. 4.1.2 e ITC-BT-18, apdo. 9",
+        section,
+      });
+      return;
+    }
     if (resistanceOhm === null || maxResistanceOhm === null || worstSensitivityMa === null) return;
     const ok = within(resistanceOhm, maxResistanceOhm);
     checks.push({
@@ -821,15 +933,28 @@ export function calculateDossier(dossier: Dossier): DossierResult {
   // ----- Verificaciones del certificado -----
   const { verification } = dossier;
   if (verification.insulationMohm !== null) {
-    const ok = verification.insulationMohm >= BT19_INSULATION_MIN_MEGAOHM_LV;
+    // El mínimo es el de la tensión con la que se hizo el acta (muy baja tensión: 0,25 MΩ; más de 500 V: 1 MΩ)
+    const minimumMohm = reportLimits?.insulationMohm ?? BT19_INSULATION_MIN_MEGAOHM_LV;
+    const ok = verification.insulationMohm >= minimumMohm;
     checks.push({
       code: "insulation",
       status: ok ? "cumple" : "no-cumple",
       subject: "Verificaciones",
       message: ok
-        ? `Aislamiento medido ${formatCompact(verification.insulationMohm)} MΩ ≥ ${formatCompact(BT19_INSULATION_MIN_MEGAOHM_LV)} MΩ.`
-        : `El aislamiento medido (${formatCompact(verification.insulationMohm)} MΩ) es menor que los ${formatCompact(BT19_INSULATION_MIN_MEGAOHM_LV)} MΩ mínimos.`,
+        ? `Aislamiento medido ${formatCompact(verification.insulationMohm)} MΩ ≥ ${formatCompact(minimumMohm)} MΩ.`
+        : `El aislamiento medido (${formatCompact(verification.insulationMohm)} MΩ) es menor que los ${formatCompact(minimumMohm)} MΩ mínimos.`,
       reference: "ITC-BT-19, apdo. 2.9, tabla 3",
+      section: "verificaciones",
+    });
+  }
+  const unmeasured = verification.insulationMohm !== null ? (reportLimits?.unmeasuredCircuits ?? 0) : 0;
+  if (unmeasured > 0) {
+    checks.push({
+      code: "insulation-pending",
+      status: "limite",
+      subject: "Verificaciones",
+      message: `En el acta de pruebas ${unmeasured === 1 ? "queda 1 circuito" : `quedan ${unmeasured} circuitos`} sin medir el aislamiento.`,
+      reference: "ITC-BT-19, apdo. 2.9",
       section: "verificaciones",
     });
   }
@@ -846,7 +971,7 @@ export function calculateDossier(dossier: Dossier): DossierResult {
     circuits,
     worstLightingId: worstOf("lighting"),
     worstPowerId: worstOf("power"),
-    earth: { limitV, worstSensitivityMa, maxResistanceOhm },
+    earth: { limitV, worstSensitivityMa, maxResistanceOhm, maxMeasuredOhm },
     shortCircuit: { boardA: boardShortCircuitA, diOriginA: diOriginShortCircuitA },
     checks,
     status: worstStatus(checks.map((check) => check.status)),

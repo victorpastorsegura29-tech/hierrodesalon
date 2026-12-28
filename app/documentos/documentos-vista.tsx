@@ -21,7 +21,7 @@ import { storedUser } from "@/lib/cuentas/sesion-local";
 import { canChoose, costText, identityFields, spendsCredit, type DocumentBalance } from "@/lib/documentos/descargas";
 import { buildDocuments, memoryFiles, templateFiles, type DocumentSet } from "@/lib/documentos/documentos";
 import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
-import type { DocFile } from "@/lib/documentos/pagina";
+import type { DocFile, DocPage } from "@/lib/documentos/pagina";
 import { claimDocument, downloadCost } from "@/lib/documentos/permiso";
 import type { AgendaLink, Dossier } from "@/lib/documentos/tipos";
 import type { BrandLogo } from "@/lib/marca/marca";
@@ -106,6 +106,25 @@ const tabsOf = (set: DocumentSet): Array<{ id: TabId; label: string; file: () =>
 };
 
 const filesOf = (set: DocumentSet, what: Request["what"]): DocFile[] => (what === "complete" ? memoryFiles(set) : tabsOf(set).filter((tab) => tab.id === what).map((tab) => tab.file()));
+
+/** Una hoja del documento. Su impreso de fondo, que pesa unos 100 KB, no se pide hasta que la hoja está a punto de verse. */
+function SheetPreview({ page, assetBase, unbranded }: { page: DocPage; assetBase: string; unbranded: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || near) return;
+    const observer = new IntersectionObserver((entries) => entries.some((entry) => entry.isIntersecting) && setNear(true), { rootMargin: "400px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [near]);
+  const shown = useMemo(() => (near ? page : { ...page, template: undefined }), [near, page]);
+  return (
+    <div ref={ref} className="overflow-hidden rounded-[3px] border border-border shadow-card">
+      <PagePreview page={shown} assetBase={assetBase} unbranded={unbranded} />
+    </div>
+  );
+}
 
 export function DocumentsView({ set, dossier, assetBase, logo = null, ownBranding = false, signedIn = false, onAgendaLinked, className }: DocumentsViewProps) {
   const [tab, setTab] = useState<TabId>("mtd");
@@ -260,9 +279,14 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
   const missingIdentity = identity.fields.filter((field) => field.value === "");
   const readyToShare = shareReady !== null && shareReady.dossier === dossier ? shareReady : null;
 
-  // A pantalla completa: la página de debajo no se mueve y Escape la cierra
+  // A pantalla completa: la página de debajo ni se mueve ni recibe el foco, y Escape la cierra
+  const rootRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!expanded) return;
+    const root = rootRef.current;
+    if (!expanded || !root) return;
+    const behind = [...document.body.children].filter((element): element is HTMLElement => element instanceof HTMLElement && element !== root && !element.inert && !element.matches("script, style, next-route-announcer"));
+    for (const element of behind) element.inert = true;
+    root.focus({ preventScroll: true });
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (event: KeyboardEvent) => {
@@ -270,18 +294,28 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
     };
     window.addEventListener("keydown", onKey);
     return () => {
+      for (const element of behind) element.inert = false;
       document.body.style.overflow = previous;
       window.removeEventListener("keydown", onKey);
     };
   }, [expanded]);
+  // Al salir, el foco vuelve al botón con el que se entró
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const wasExpanded = useRef(false);
+  useEffect(() => {
+    if (wasExpanded.current && !expanded) toggleRef.current?.focus({ preventScroll: true });
+    wasExpanded.current = expanded;
+  }, [expanded]);
 
   const view = (
     <section
+      ref={rootRef}
       id="documentos"
       aria-label="Documentos del expediente"
+      {...(expanded ? { role: "dialog", "aria-modal": true, tabIndex: -1 } : {})}
       className={cn(
         "scroll-mt-24 rounded-card border border-border bg-card shadow-card",
-        expanded ? "fixed inset-0 z-50 flex flex-col overflow-hidden rounded-none border-0" : cn("flex flex-col", className),
+        expanded ? "fixed inset-0 z-50 flex flex-col overflow-hidden rounded-none border-0 outline-none" : cn("flex flex-col", className),
       )}
     >
       <div className="flex items-start gap-2 border-b border-border px-3 py-2 sm:px-4">
@@ -306,6 +340,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
           ))}
         </div>
         <button
+          ref={toggleRef}
           type="button"
           aria-label={expanded ? "Salir de la pantalla completa" : "Ver a pantalla completa"}
           title={expanded ? "Salir de la pantalla completa" : "Ver a pantalla completa"}
@@ -377,9 +412,7 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
         <ol tabIndex={0} aria-label="Páginas del documento" className={cn(expanded ? "mx-auto max-w-4xl space-y-3" : "-mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-1 sm:-mx-4 sm:px-4 lg:mx-0 lg:block lg:space-y-3 lg:overflow-visible lg:px-0 lg:pb-0")}>
           {activeFile.pages.map((page, index) => (
             <li key={index} className={cn(!expanded && activeFile.pages.length > 1 && "w-[88%] shrink-0 snap-center lg:w-auto", !expanded && activeFile.pages.length === 1 && "w-full shrink-0")}>
-              <div className="overflow-hidden rounded-[3px] border border-border shadow-card">
-                <PagePreview page={page} assetBase={assetBase} unbranded={ownBranding} />
-              </div>
+              <SheetPreview page={page} assetBase={assetBase} unbranded={ownBranding} />
               <p className="mt-1 text-center text-xs text-muted-foreground">
                 {activeFile.title} · página {index + 1} de {activeFile.pages.length}
               </p>

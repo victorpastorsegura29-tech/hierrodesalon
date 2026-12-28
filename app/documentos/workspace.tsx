@@ -27,6 +27,7 @@ import { sha256Hex } from "@/lib/cuentas/limites";
 import { DOSSIER_DRAFT_KEY, emptyDossier, exampleDossier, makeId, parseDossier, todayIso, type ExampleName } from "@/lib/documentos/expediente";
 import { applyHandoff, MEMORIA_HANDOFF_KEY, parseHandoff, type MemoriaHandoff } from "@/lib/documentos/traer";
 import { dossierIdentity, isExampleDossier } from "@/lib/documentos/huella";
+import { claimDraft } from "@/lib/documentos/pestana";
 import { KIND_NAMES } from "@/lib/documentos/modelos/hojas";
 import type { Dossier } from "@/lib/documentos/tipos";
 import {
@@ -36,6 +37,7 @@ import {
   REPORT_TO_DOSSIER_KEY,
   reportFromDossier,
   REPORTS_STORAGE_KEY,
+  reportIssues,
   reportToVerification,
   upsertReport,
   type TestReport,
@@ -335,7 +337,8 @@ export function DocumentWorkspace({ assetBase = "" }: DocumentWorkspaceProps) {
   );
   if (!inBrowser) {
     return (
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+      // La altura es la del expediente en blanco: si es menos, lo de debajo salta al montarlo
+      <div className="grid min-h-[210rem] content-start gap-5 lg:min-h-[120rem] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <Skeleton className="h-[32rem] rounded-card" />
         <Skeleton className="hidden h-[32rem] rounded-card lg:block" />
       </div>
@@ -365,9 +368,17 @@ function Editor({ assetBase }: { assetBase: string }) {
         `Diferenciales: ${v.rcdTripOk ? "todos correctos" : "alguno sin probar o que no cumple"}`,
         `Continuidad de los conductores de protección: ${v.continuityOk ? "correcta" : "falta alguna o hay un fallo"}`,
       ].filter((line): line is string => Boolean(line));
+      const review = reportIssues(report);
+      if (report.conductiveLocation !== dossier.link.earth.conductiveLocation) {
+        review.push(
+          report.conductiveLocation
+            ? "El acta está hecha para un emplazamiento conductor (24 V) y esta memoria no. Si lo es, márcalo en la puesta a tierra."
+            : "Esta memoria está marcada como emplazamiento conductor (24 V) y el acta no. Comprueba cuál es el bueno.",
+        );
+      }
       return {
         dossier,
-        planImport: { title: `Datos traídos del acta de pruebas${report.title ? `: ${report.title}` : ""}`, filled, review: [], previous: draft },
+        planImport: { title: `Datos traídos del acta de pruebas${report.title ? `: ${report.title}` : ""}`, filled, review, previous: draft },
         pendingPlan: null,
         obraOpened,
       };
@@ -399,6 +410,8 @@ function Editor({ assetBase }: { assetBase: string }) {
       obraOpened,
     };
   });
+  // Después de abrir: el borrador que se acaba de dejar guardado ya es de esta pestaña
+  const [draftClaim] = useState(claimDraft);
   const [obraOpened, setObraOpened] = useState<ObraOpened | null>(initial.obraOpened);
   const router = useRouter();
   const [dossier, setDossier] = useState<Dossier>(initial.dossier);
@@ -457,13 +470,21 @@ function Editor({ assetBase }: { assetBase: string }) {
   // Borrador en el dispositivo
   const [draftError, setDraftError] = useState<LocalSaveProblem | null>(null);
   const [savedDraft, setSavedDraft] = useState<Dossier | null>(null);
+  /** Otra pestaña ha abierto o cambiado un expediente: aquí no se guarda hasta que se elija. */
+  const [draftTaken, setDraftTaken] = useState(false);
   const saveDraft = useCallback(() => {
+    if (draftClaim.lost()) {
+      setDraftTaken(true);
+      return false;
+    }
     // Si es de una obra de la agenda, se guarda también con ella (para abrirla desde su ficha)
     const problem = saveLocal(STORAGE_KEY, JSON.stringify(dossier)) ?? saveObraDossier(dossier, readLink());
+    draftClaim.claim();
+    setDraftTaken(false);
     setDraftError(problem);
     if (problem === null) setSavedDraft(dossier);
     return problem === null;
-  }, [dossier]);
+  }, [dossier, draftClaim]);
   // Leer un borrador no es editarlo. Otra pestaña puede haberlo cambiado al salir.
   const untouched = dossier === initial.dossier && !initial.planImport;
   const { flush } = usePendingSave(untouched ? null : saveDraft);
@@ -544,9 +565,16 @@ function Editor({ assetBase }: { assetBase: string }) {
     setOpenCircuits(new Set());
     setPlanImport(null);
   }, []);
-  const project = useProjectLink(dossier, loadFromAccount, initial.planImport !== null);
+  const project = useProjectLink(dossier, loadFromAccount, draftClaim, initial.planImport !== null);
   const installation = dossier.agenda?.installationId;
   const historyId = project.link ? "proyecto-" + project.link.id : installation ? "obra-" + installation : "local";
+
+  /** Este expediente vuelve a ser el que se guarda en el dispositivo, con su proyecto si lo tiene. */
+  const keepThisDraft = () => {
+    writeLink(project.link);
+    draftClaim.claim();
+    saveDraft();
+  };
 
   /** Empieza otro expediente (ejemplo, copia o en blanco): el proyecto abierto se queda como estaba. */
   const startOther = (next: Dossier, open?: SectionId[]) => {
@@ -649,6 +677,10 @@ function Editor({ assetBase }: { assetBase: string }) {
 
   /** Vuelve al expediente que había antes de abrir la memoria de una obra (la de la obra se queda guardada con ella). */
   const backToPrevious = () => {
+    if (draftClaim.lost()) {
+      setDraftTaken(true);
+      return;
+    }
     const previous = parsePreviousDossier(readStorage(PREVIOUS_DOSSIER_KEY));
     if (!previous) {
       setObraOpened(null);
@@ -817,7 +849,17 @@ function Editor({ assetBase }: { assetBase: string }) {
           ) : null}
         </div>
       </div>
-      {!draftError && (
+      {draftTaken ? (
+        <div role="alert" className="sticky top-16 z-20 mb-4 rounded-card border border-border bg-card p-3 text-sm shadow-raised">
+          <strong>Has abierto o cambiado un expediente en otra pestaña.</strong> Lo que escribes aquí no se está guardando en este dispositivo, para no borrar lo de la otra. Solo se guarda uno: elige con cuál sigues. Si quieres los dos, guarda antes una copia de este.
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="compact" onClick={keepThisDraft}>Seguir con este</Button>
+            <Button variant="outline" size="compact" onClick={() => window.location.reload()}>Abrir el de la otra pestaña</Button>
+            <Button variant="ghost" size="compact" onClick={saveCopy}>Guardar copia de este</Button>
+          </div>
+        </div>
+      ) : null}
+      {!draftError && !draftTaken && (
         <DeviceSaveStatus className="mb-4" state={untouched ? "automatic" : savedDraft === dossier ? "saved" : "saving"} />
       )}
       {draftError && (

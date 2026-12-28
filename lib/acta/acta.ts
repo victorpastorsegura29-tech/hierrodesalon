@@ -331,7 +331,9 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
 /**
  * Lo que pasa a las verificaciones del expediente (certificado y memoria):
  * el aislamiento más bajo medido, la tierra, si todos los diferenciales y
- * todas las continuidades están bien, y una nota con la fecha del acta.
+ * todas las continuidades están bien, y una nota con la fecha del acta. Van
+ * también los límites con los que las ha juzgado el acta: una medida que aquí
+ * no cumple no puede salir «cumple» en la memoria.
  */
 export function reportToVerification(report: TestReport, current: Verification): Verification {
   const evaluation = evaluateReport(report);
@@ -347,7 +349,21 @@ export function reportToVerification(report: TestReport, current: Verification):
     rcdTripOk: report.rcds.length > 0 && rcdChecks.length > 0 && rcdChecks.every((check) => check.status === "cumple"),
     continuityOk: continuity.length > 0 && continuity.every((value) => value === "ok"),
     notes: current.notes.includes(note) ? current.notes : [current.notes.trim(), note].filter(Boolean).join("\n").slice(0, 2000),
+    reportLimits: {
+      insulationMohm: evaluation.minInsulationMohm,
+      earthOhm: report.earthOhm !== null ? evaluation.maxEarthOhm : null,
+      unmeasuredCircuits: measured.length > 0 ? report.circuits.length - measured.length : 0,
+    },
   };
+}
+
+/** Lo que el acta deja sin cumplir o sin probar, en frases para la lista «Revisa» de la memoria. */
+export function reportIssues(report: TestReport): string[] {
+  const { checks } = evaluateReport(report);
+  const list = (status: TestStatus) => checks.filter((check) => check.status === status).map((check) => check.subject);
+  const sentence = (subjects: string[], text: string) =>
+    subjects.length === 0 ? [] : [`${text}: ${subjects.slice(0, 6).join("; ")}${subjects.length > 6 ? ` y ${subjects.length - 6} más` : ""}.`];
+  return [...sentence(list("no-cumple"), "En el acta de pruebas no cumple"), ...sentence(list("pendiente"), "En el acta de pruebas falta por probar")];
 }
 
 // ---------------------------------------------------------------------------

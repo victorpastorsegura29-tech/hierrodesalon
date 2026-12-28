@@ -139,10 +139,16 @@ export function buildCertificateMurcia(dossier: Dossier, result: DossierResult, 
   const [year, month, day] = dossier.signature.date.split("-");
   const longDate = year && month && day ? `${Number(day)} de ${MONTHS[Number(month) - 1] ?? ""} de ${year}` : "";
   cross(project ? C.certProject : C.certMtd, true);
-  put(C.documentDate, "Fecha de la memoria", longDate, centre);
-  put(C.author, "Redactada por", designer.signs ? designer.name : installer.installerName);
-  cross(designer.signs ? C.authorTechnician : C.authorInstaller, true);
-  if (!designer.signs) put(C.authorCategory, "Categoría del autor", category, centre);
+  // Un proyecto lo redacta un técnico titulado, con su propia fecha (ITC-BT-04, apdo. 2.1): si no se conoce, en blanco
+  if (!project) put(C.documentDate, "Fecha de la memoria", longDate, centre);
+  if (designer.signs) {
+    put(C.author, "Redactada por", designer.name);
+    cross(C.authorTechnician, true);
+  } else if (!project) {
+    put(C.author, "Redactada por", installer.installerName);
+    cross(C.authorInstaller, true);
+    put(C.authorCategory, "Categoría del autor", category, centre);
+  }
 
   // CUPS: un carácter en cada rayita
   const cups = supply.cups.replace(/\s+/g, "").toUpperCase();

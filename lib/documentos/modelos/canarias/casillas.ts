@@ -191,7 +191,12 @@ export const P4 = {
 } as const;
 
 /** Hojas 5 a 10: recuadros grandes y la casilla «Se adjuntan hojas complementarias». */
-export const P5 = { memory: F["Text1040"], moreSheets: F["Button158"] } as const;
+export const P5 = {
+  memory: F["Text1040"],
+  /** El recuadro lleva 22 renglones de puntos cada 23 pt: caben dos líneas de texto por renglón sin pisarlos. */
+  memoryLines: { top: 152.9, pitch: 11.5, count: 44 },
+  moreSheets: F["Button158"],
+} as const;
 export const P7 = { layout: F["Text1041"], moreSheets: F["Button672"], attachedSheets: F["Button673"] } as const;
 export const P8 = { unifilar: F["Text1043"], moreSheets: F["Button666"] } as const;
 export const P9 = { location: F["Text1042"], moreSheets: F["Button665"] } as const;

@@ -4,6 +4,7 @@
 // y los circuitos: los campos de una línea y su resultado en una frase.
 
 import { formatCompact, formatNumber } from "@/lib/formato";
+import type { ComplianceStatus } from "@/lib/calc/tipos";
 import type { Check, LineResult } from "@/lib/documentos/calculo";
 import { LINE_METHOD_IDS, LINE_METHODS } from "@/lib/documentos/metodos";
 import type { Line, LineMethod } from "@/lib/documentos/tipos";
@@ -86,6 +87,12 @@ function amps(value: number | null): string {
   return value === null ? "—" : `${formatCompact(value, 1)} A`;
 }
 
+/** Estado que se enseña de una línea: sin su intensidad admisible o su caída calculadas, todavía no se puede decir «Cumple». */
+export function shownLineStatus(result: LineResult): ComplianceStatus {
+  const incomplete = result.ampacityA === null || result.dropPercent === null;
+  return result.status === "cumple" && incomplete ? "informativo" : result.status;
+}
+
 /** Resultado de una línea en una frase, con los avisos que no cumplen debajo. */
 export function LineSummary({ result, totalDropPercent, className }: { result: LineResult; totalDropPercent?: number | null; className?: string }) {
   const problems: Check[] = result.checks.filter((check) => check.status === "no-cumple" || check.status === "limite");
@@ -95,7 +102,7 @@ export function LineSummary({ result, totalDropPercent, className }: { result: L
   return (
     <div className={cn("rounded-control bg-muted px-3 py-2.5", className)}>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[0.8125rem] font-medium text-foreground">
-        <StatusDot status={result.status} />
+        <StatusDot status={shownLineStatus(result)} />
         <span>Ib {amps(result.designCurrentA)}</span>
         <span>Iz {amps(result.ampacityA)}</span>
         <span>

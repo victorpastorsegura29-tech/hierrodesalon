@@ -14,7 +14,7 @@ import { isDwelling, type DossierResult } from "@/lib/documentos/calculo";
 import { provinceFromPostalCode, provinceToFill } from "@/lib/documentos/codigo-postal";
 import { REGIONS } from "@/lib/documentos/documentos";
 import { usualRcdRating } from "@/lib/calc/reparto-diferenciales";
-import { gradeDefaults, newRcd } from "@/lib/documentos/expediente";
+import { gradeDefaults, newRcd, setInsulation, setMeasuredEarth } from "@/lib/documentos/expediente";
 import { KIND_NAMES, METER_NAMES, OTHER_INSTALLATION_NAMES, SPECIAL_PREMISES_NAMES, WORK_NAMES } from "@/lib/documentos/modelos/hojas";
 import type { DocFile } from "@/lib/documentos/pagina";
 import type { DocumentationResult } from "@/lib/documentos/requisitos";
@@ -392,13 +392,13 @@ export function InstallerSection({ dossier, update }: SectionProps) {
 // 5 · Instalación de enlace y puesta a tierra
 // ---------------------------------------------------------------------------
 
-function LinkLineFields({ line, onChange, fuseLabel }: { line: LinkLine; onChange: (recipe: (line: LinkLine) => void) => void; fuseLabel: string }) {
+function LinkLineFields({ line, onChange, fuse }: { line: LinkLine; onChange: (recipe: (line: LinkLine) => void) => void; fuse: { label: string; value: number | null; onChange: (value: number | null) => void } | null }) {
   return (
     <FieldGrid>
       <NumberInput label="Sección de fase" unit="mm²" value={line.sectionMm2} onChange={(value) => onChange((draft) => void (draft.sectionMm2 = value))} suggestions={SECTION_SUGGESTIONS} />
       <NumberInput label="Longitud" unit="m" value={line.lengthM} onChange={(value) => onChange((draft) => void (draft.lengthM = value))} />
       <NumberInput label="Tubo" unit="mm" value={line.conduitMm} onChange={(value) => onChange((draft) => void (draft.conduitMm = value))} />
-      <NumberInput label={fuseLabel} unit="A" value={line.protectionA} onChange={(value) => onChange((draft) => void (draft.protectionA = value))} suggestions={BREAKER_SUGGESTIONS} />
+      {fuse ? <NumberInput label={fuse.label} unit="A" value={fuse.value} onChange={fuse.onChange} suggestions={BREAKER_SUGGESTIONS} /> : null}
       <TextInput label="Sistema de instalación" value={line.system} onChange={(value) => onChange((draft) => void (draft.system = value))} suggestions={SYSTEM_SUGGESTIONS} className="col-span-2" />
       <LineAdvancedFields line={line} onChange={(recipe) => onChange((draft) => recipe(draft as Line))} />
     </FieldGrid>
@@ -411,7 +411,11 @@ export function LinkSection({ dossier, update, result }: SectionProps & { result
   return (
     <div>
       <GroupTitle detail="Se calcula con la potencia prevista y la protege el interruptor general del cuadro.">Derivación individual</GroupTitle>
-      <LinkLineFields line={link.di} onChange={(recipe) => update((draft) => recipe(draft.link.di))} fuseLabel="Fusibles de seguridad" />
+      <LinkLineFields
+        line={link.di}
+        onChange={(recipe) => update((draft) => recipe(draft.link.di))}
+        fuse={{ label: "Fusibles de seguridad", value: link.di.protectionA, onChange: (value) => update((draft) => void (draft.link.di.protectionA = value)) }}
+      />
       <LineSummary result={result.di} className="mt-3" />
 
       <GroupTitle detail="De dónde salen los contadores decide el límite de caída de tensión de la derivación individual.">Contadores</GroupTitle>
@@ -495,7 +499,12 @@ export function LinkSection({ dossier, update, result }: SectionProps & { result
               className="col-span-2"
             />
           </FieldGrid>
-          <LinkLineFields line={link.lga} onChange={(recipe) => update((draft) => recipe(draft.link.lga))} fuseLabel="Fusibles de la CGP" />
+          {/* La protegen los fusibles de la CGP: solo se piden aquí si la caja no se instala con esta memoria */}
+          <LinkLineFields
+            line={link.lga}
+            onChange={(recipe) => update((draft) => recipe(draft.link.lga))}
+            fuse={link.cgp.present ? null : { label: "Fusibles de la CGP", value: link.cgp.fuseA, onChange: (value) => update((draft) => void (draft.link.cgp.fuseA = value)) }}
+          />
           {result.lga ? <LineSummary result={result.lga} className="mt-3" /> : null}
         </div>
       ) : null}
@@ -804,8 +813,8 @@ export function VerificationSection({ dossier, update, onMakeReport }: SectionPr
         )}
       </Notice>
       <FieldGrid>
-        <NumberInput label="Resistencia de aislamiento" unit="MΩ" value={verification.insulationMohm} onChange={(value) => update((draft) => void (draft.verification.insulationMohm = value))} className="col-span-2" />
-        <NumberInput label="Resistencia de tierra medida" unit="Ω" value={verification.earthResistanceOhm} onChange={(value) => update((draft) => void (draft.verification.earthResistanceOhm = value))} className="col-span-2" />
+        <NumberInput label="Resistencia de aislamiento" unit="MΩ" value={verification.insulationMohm} onChange={(value) => update((draft) => setInsulation(draft.verification, value))} className="col-span-2" />
+        <NumberInput label="Resistencia de tierra medida" unit="Ω" value={verification.earthResistanceOhm} onChange={(value) => update((draft) => setMeasuredEarth(draft.verification, value))} className="col-span-2" />
       </FieldGrid>
       <CheckInput label="Los diferenciales disparan correctamente" checked={verification.rcdTripOk} onChange={(checked) => update((draft) => void (draft.verification.rcdTripOk = checked))} className="mt-1" />
       <CheckInput label="Hay continuidad de los conductores de protección" checked={verification.continuityOk} onChange={(checked) => update((draft) => void (draft.verification.continuityOk = checked))} />

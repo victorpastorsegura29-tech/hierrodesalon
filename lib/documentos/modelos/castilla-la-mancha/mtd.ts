@@ -24,10 +24,12 @@ import {
   electrodeKind,
   kw,
   kw2,
+  lgaWithFuse,
   linkLineKind,
   material,
   mostSignificant,
   num,
+  rcdSensitivities,
   SERVICE_ROW_PATTERNS,
   splitAddress,
 } from "../comunes";
@@ -155,7 +157,7 @@ export function buildMtdCastillaLaMancha(dossier: Dossier, result: DossierResult
   // Protecciones
   put(P1.mainBreakerA, "Interruptor general", board.mainBreakerA, centre);
   put(P1.rcdA, "Interruptor diferencial", distinct(rcds.map((rcd) => rcd.ratedA)), centre);
-  put(P1.rcdMa, "Sensibilidad", distinct(rcds.map((rcd) => rcd.sensitivityMa)), centre);
+  put(P1.rcdMa, "Sensibilidad", rcdSensitivities(board), centre);
 
   // Puesta a tierra: número y tipo de electrodos si el texto lo dice; la sección en la casilla de la línea que se describe
   const earth = electrodeKind(link.earth.electrode);
@@ -217,7 +219,8 @@ export function buildMtdCastillaLaMancha(dossier: Dossier, result: DossierResult
     put(rcd, "Enlace: diferencial", values.rcdA ?? null, small);
   };
   if (link.lga.present && link.lga.sectionMm2 !== null) {
-    linkRow(P3.lga[0], link.lga, result.lga, { power: link.lga.powerW, admissible: admissiblePowerW(link.lga, result.lga), installed: null });
+    const lga = lgaWithFuse(dossier);
+    linkRow(P3.lga[0], lga, result.lga, { power: lga.powerW, admissible: admissiblePowerW(lga, result.lga), installed: null });
   }
   if (link.di.sectionMm2 !== null) {
     // Fila de la derivación: la de su clase de instalación (vivienda básica o elevada, servicios generales, garaje, local u otra)

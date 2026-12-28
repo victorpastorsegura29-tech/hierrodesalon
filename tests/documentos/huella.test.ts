@@ -39,6 +39,13 @@ describe("huella del expediente", () => {
     expect(dossierIdentity(b)).not.toBe(dossierIdentity(a));
   });
 
+  it("un borrador de antes de guardar los límites del acta sigue siendo el mismo", () => {
+    const now = emptyDossier("2026-12-16");
+    const before = structuredClone(now) as unknown as { verification: Record<string, unknown> };
+    delete before.verification.reportLimits;
+    expect(dossierIdentity(now)).toBe(dossierIdentity(before as unknown as typeof now));
+  });
+
   it("reconoce los ejemplos, pero no si se les pone otra obra", () => {
     expect(isExampleDossier(exampleDossier("dwelling"))).toBe(true);
     expect(isExampleDossier(exampleDossier("premises"))).toBe(true);

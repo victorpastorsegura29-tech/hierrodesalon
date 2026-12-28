@@ -18,7 +18,7 @@ import { isDwelling, type CircuitResult, type DossierResult, type LineResult } f
 import { fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
 import type { Dossier, InstallationKind, Line, LinkLine } from "../../tipos";
 import { conduitColumn } from "../cataluna/mtd";
-import { circuitWithPoints, circuitsByNumber, conductorsText, electrodeKind, kw, material, mostSignificant, num, TRUNKING } from "../comunes";
+import { circuitWithPoints, circuitsByNumber, conductorsText, electrodeKind, kw, material, mostSignificant, num, surgeProtector, TRUNKING } from "../comunes";
 import { descriptionSheet, descriptiveText } from "../descripcion";
 import { KIND_NAMES } from "../hojas";
 import { P1, P2, P3, P4, P5, type CalcRow } from "./casillas";
@@ -161,7 +161,7 @@ export function buildMtdNavarra(dossier: Dossier, result: DossierResult): MtdNav
   lineCells(link.di, P1.diCable, P1.diConductors, "Derivación individual");
   put(P1.maxAdmissibleKw, "Potencia máxima admisible", result.maxAdmissiblePowerW !== null ? `${kw(result.maxAdmissiblePowerW)} kW` : "", centre);
   // Sobretensiones: si el cuadro lleva protección, la situación es «controlada» (ITC-BT-23)
-  if (board.surge.trim()) {
+  if (surgeProtector(dossier)) {
     put(P1.surge, "Protección contra sobretensiones", "Sí", centre);
     put(P1.surgeSituation, "Situación de sobretensiones", "Controlada", centre);
   }
@@ -300,7 +300,7 @@ export function buildMtdNavarra(dossier: Dossier, result: DossierResult): MtdNav
   };
   let next = 0;
   if (link.lga.present) {
-    calcRow(table[next++], "Línea general", "LGA", link.lga, link.lga.powerW, result.lga, result.lga?.dropPercent ?? null, link.lga.protectionA);
+    calcRow(table[next++], "Línea general", "LGA", link.lga, link.lga.powerW, result.lga, result.lga?.dropPercent ?? null, link.cgp.fuseA);
   }
   calcRow(table[next++], "Derivación individual", "DI", link.di, result.diPowerW, result.di, result.di.dropPercent, link.di.protectionA);
   const { shown, rest } = mostSignificant(circuits, table.length - next, result);

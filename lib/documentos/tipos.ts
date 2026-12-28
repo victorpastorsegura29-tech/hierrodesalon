@@ -208,6 +208,9 @@ export interface Board {
 
 export type CircuitUse = "lighting" | "power";
 
+/** Lo que alimenta un circuito cuando cambia lo que pide la norma: un solo motor (ITC-BT-47) o la recarga de un coche (ITC-BT-52). */
+export type CircuitLoad = "motor" | "ev" | "other";
+
 /** Circuito interior. */
 export interface Circuit extends Line {
   id: string;
@@ -222,6 +225,8 @@ export interface Circuit extends Line {
   /** Diferencial del que cuelga. */
   rcdId: string;
   conduitMm: number | null;
+  /** Qué alimenta. Sin poner (también en los expedientes de antes), se deduce del nombre: ver `circuitLoad`. */
+  load?: CircuitLoad;
 }
 
 /** Volúmenes de un local con bañera o ducha (ITC-BT-27). */
@@ -293,6 +298,16 @@ export interface EvCharging {
   mode4: boolean;
 }
 
+/** Con qué se compararon las medidas en el acta de pruebas de la que vienen. */
+export interface ReportLimits {
+  /** Aislamiento mínimo según la tensión de la instalación (ITC-BT-19, tabla 3), en MΩ. */
+  insulationMohm: number;
+  /** Resistencia de tierra máxima con los diferenciales y el emplazamiento del acta, en Ω. */
+  earthOhm: number | null;
+  /** Circuitos del acta que quedaron sin medir. */
+  unmeasuredCircuits: number;
+}
+
 /** Verificaciones previas a la puesta en servicio, para el certificado. */
 export interface Verification {
   /** Resistencia de aislamiento medida, en MΩ. */
@@ -304,6 +319,8 @@ export interface Verification {
   /** Referencia del certificado del organismo de control, si hubo inspección inicial. */
   inspectionReference: string;
   notes: string;
+  /** Límites del acta de pruebas de la que vienen las medidas; `null` si se han escrito a mano. */
+  reportLimits: ReportLimits | null;
 }
 
 export interface Signature {

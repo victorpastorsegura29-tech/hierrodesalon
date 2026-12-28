@@ -21,7 +21,8 @@ export const P1 = {
   establishment: F["Cuadro combinado7"],
   category: F["Cuadro combinado5"],
   buildingClass: F["Cuadro combinado8"],
-  use: F.Texto14,
+  // La casilla del impreso pasa por encima de su «(Carpintería, textil, bar,…)»: se escribe hasta donde empieza
+  use: { ...F.Texto14, w: 120 },
   grade: F["Cuadro combinado13"],
   // Características eléctricas principales
   supplyAt: F["Cuadro combinado15"],
