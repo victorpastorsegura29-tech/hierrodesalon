@@ -17,6 +17,7 @@ import { generatePlan, type SpecKind } from "@/lib/planos/generador";
 import { convertPdf, extractPdf, PdfError, type PdfJsLib } from "@/lib/planos/pdf";
 import { convertPdfPage, scaleFromTexts, type PdfPage, type PdfPath } from "@/lib/planos/pdf-geometria";
 import { randomPlanSpec } from "./aleatorio";
+import { homeDxf, homeSpec } from "./casa-sencilla";
 import { printDxfToPdf, type PrintOptions } from "./escribir-pdf";
 
 const lib = pdfjs as unknown as PdfJsLib;
@@ -113,6 +114,7 @@ async function roundTrip(seed: number, hard = false): Promise<RoundTrip> {
   const scaleKnown = print.titleBlock && print.writeScale;
   if (page.scale !== scale && (scaleKnown || doorArcs)) problems.push(`${where}: escala 1:${page.scale} (${page.scaleSource}) y es 1:${scale}`);
   if (page.scale !== scale) return { problems, scale: page.scale, scaleSource: page.scaleSource };
+  if (page.scaleDispute) problems.push(`${where}: las puertas desmienten una escala que está bien`);
 
   const truth = generated.truth.rooms;
   if (analysis.rooms.length !== truth.length) {
@@ -152,6 +154,61 @@ describe("planos en PDF contra su medida exacta", () => {
     for (let seed = from; seed <= until(8); seed++) problems.push(...(await roundTrip(seed, true)).problems);
     expect(problems).toEqual([]);
   }, LONG);
+});
+
+// ---------------------------------------------------------------------------
+// La vivienda de prueba, con la escala equivocada o con la hoja girada
+// ---------------------------------------------------------------------------
+
+const HOME_LEGEND = Object.fromEntries((Object.entries(homeSpec().naming.blocks) as Array<[SpecKind, string]>).map(([kind, name]) => [name, LEGEND[kind]]));
+const HOME_PRINT: PrintOptions = { scale: 100, unitM: 0.01, layers: true, tessellateArcs: false, titleBlock: true, writeScale: true, legend: HOME_LEGEND, wallWidthMm: 0.5, thinWidthMm: 0.18 };
+
+/** Las opciones de impresión se cambian caso a caso; `scale` es la que se elige a mano al leerlo. */
+async function printedHome(print: Partial<PrintOptions> = {}, scale: number | null = null) {
+  const bytes = printDxfToPdf(homeDxf(), { ...HOME_PRINT, ...print });
+  return convertPdf(await extractPdf(bytes, lib, FONTS), scale).pages[0];
+}
+
+describe("la escala escrita contra lo que miden las puertas", () => {
+  it("si las puertas la desmienten se dice, pero no se cambia sola", async () => {
+    const page = await printedHome({ writtenScale: 50 });
+    expect(page).toMatchObject({ scale: 50, scaleSource: "text", scaleText: "ESCALA 1:50" });
+    expect(page.scaleDispute?.scale).toBe(100);
+    expect(page.scaleDispute?.doorM).toBeCloseTo(0.4, 2);
+  });
+
+  it("no se dice nada si cuadra, si se elige a mano o si no hay puertas claras", async () => {
+    expect((await printedHome()).scaleDispute).toBeNull();
+    expect((await printedHome({ writtenScale: 50 }, 50)).scaleDispute).toBeNull();
+    // Un cuarto de círculo sin hoja (la curva de un lavabo) no es una puerta
+    const arc: PdfPath = stroke([{ start: { x: 340, y: 300 }, segments: [{ type: "curve", c1: { x: 340, y: 322.1 }, c2: { x: 322.1, y: 340 }, to: { x: 300, y: 340 } }], closed: false }]);
+    const texts: PdfPage["texts"] = [{ text: "ESCALA 1:20", x: 100, y: 100, height: 10, width: 60, angleDeg: 0, layer: null }];
+    const leaf: PdfPath = stroke([{ start: { x: 300, y: 300 }, segments: [{ type: "line", to: { x: 340, y: 300 } }], closed: false }]);
+    expect(convertPdfPage(pageWith([arc], texts), { scale: null }).scaleDispute).toBeNull();
+    expect(convertPdfPage(pageWith([arc, leaf], texts), { scale: null }).scaleDispute).not.toBeNull();
+  });
+});
+
+describe("hojas guardadas tumbadas, con su giro aparte", () => {
+  const measured = (page: Awaited<ReturnType<typeof printedHome>>) => {
+    const analysis = analyzePlan(page.dxf);
+    const kinds: Record<string, number> = {};
+    for (const point of analysis.points) kinds[point.kind] = (kinds[point.kind] ?? 0) + 1;
+    return { kinds, size: [analysis.sizeM.width.toFixed(1), analysis.sizeM.height.toFixed(1)], rooms: analysis.rooms.map((room) => room.name).sort(), circuits: analysis.circuits.length };
+  };
+
+  it.each([90, 180, 270] as const)("girada %i° se lee igual que derecha", async (rotate) => {
+    const straight = await printedHome({ shxText: "SALA" });
+    const turned = await printedHome({ rotate, shxText: "SALA" });
+    expect(measured(turned)).toEqual(measured(straight));
+    expect(measured(straight).kinds).toMatchObject({ panel: 1, socket: 8, light: 6 });
+    // También los textos que AutoCAD guarda como comentarios
+    const shx = [straight, turned].map((page) => page.drawing.items.find((item) => item.type === "text" && item.text === "SALA"));
+    if (shx[0]?.type !== "text" || shx[1]?.type !== "text") throw new Error("Falta el texto SHX");
+    expect(shx[1].rotationDeg ?? 0).toBe(shx[0].rotationDeg ?? 0);
+    expect(shx[1].position.x).toBeCloseTo(shx[0].position.x, 0);
+    expect(shx[1].position.y).toBeCloseTo(shx[0].position.y, 0);
+  });
 });
 
 // ---------------------------------------------------------------------------

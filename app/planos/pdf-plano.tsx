@@ -60,6 +60,7 @@ export function pdfToPlanFiles(
       scale: page.scale,
       scaleSource: page.scaleSource,
       scaleText: page.scaleText,
+      scaleDispute: page.scaleDispute,
       hasLayers: page.hasLayers,
       wallWidthsMm: page.wallWidthsMm,
       symbols: page.symbols,
@@ -138,6 +139,13 @@ export function PdfSummary({ files, choice, other, onChoice, onOther, sizeM }: P
           );
         })}
       </ul>
+      {pages.map(({ id, name, pdf }) =>
+        pdf?.scaleDispute ? (
+          <Notice key={id} tone="warn" title="La escala escrita no cuadra con las puertas">
+            {pages.length > 1 ? `«${name}» dice` : "El plano dice"} que está a {scaleLabel(pdf.scale)}, pero así sus puertas medirían {formatNumber(pdf.scaleDispute.doorM, 2)} m de ancho. A {scaleLabel(pdf.scaleDispute.scale)} medirían lo normal. Pasa cuando el plano se ha impreso en otro tamaño de papel: si es el caso, elige {scaleLabel(pdf.scaleDispute.scale)} arriba.
+          </Notice>
+        ) : null,
+      )}
       {guessed ? (
         <Notice tone="warn" title="Comprueba la escala">
           El PDF no dice a qué escala está dibujado y no hay puertas para deducirla, así que se ha supuesto 1:100. Mira el tamaño del plano y las superficies de las estancias: si no cuadran, elige la escala buena arriba.

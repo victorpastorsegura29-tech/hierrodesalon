@@ -26,6 +26,12 @@ export interface PrintOptions {
   /** Grosor de los muros y del resto, en mm de papel. */
   wallWidthMm: number;
   thinWidthMm: number;
+  /** Escala que se escribe en el cajetín, si no es la del dibujo (un plano impreso en otro papel). */
+  writtenScale?: number;
+  /** Guardar la hoja tumbada con su giro aparte (`/Rotate`): en pantalla se ve igual. */
+  rotate?: 90 | 180 | 270;
+  /** Texto de letra SHX, que AutoCAD guarda aparte como comentario, a 40 mm de la esquina de abajo. */
+  shxText?: string;
 }
 
 const PT_PER_MM = 72 / 25.4;
@@ -189,7 +195,7 @@ export function printDxfToPdf(dxf: string, options: PrintOptions): Uint8Array {
     out("MARCO", `${f(0.35 * PT_PER_MM)} w ${f(bx)} ${f(m)} ${f(180 * PT_PER_MM)} ${f(30 * PT_PER_MM)} re S`);
     out("MARCO", `${f(0.35 * PT_PER_MM)} w ${f(bx)} ${f(m + 15 * PT_PER_MM)} m ${f(W - m)} ${f(m + 15 * PT_PER_MM)} l S`);
     text("MARCO", { x: bx + 5 * PT_PER_MM, y: m + 20 * PT_PER_MM }, 3.5 * PT_PER_MM, "PROYECTO DE INSTALACION ELECTRICA", false);
-    if (options.writeScale) text("MARCO", { x: bx + 5 * PT_PER_MM, y: m + 5 * PT_PER_MM }, 3 * PT_PER_MM, `ESCALA 1:${options.scale}`, false);
+    if (options.writeScale) text("MARCO", { x: bx + 5 * PT_PER_MM, y: m + 5 * PT_PER_MM }, 3 * PT_PER_MM, `ESCALA 1:${options.writtenScale ?? options.scale}`, false);
   }
 
   // ----- Archivo -----
@@ -207,13 +213,38 @@ export function printDxfToPdf(dxf: string, options: PrintOptions): Uint8Array {
     content.push(...(byLayer.get(name) ?? []));
     if (useLayers) content.push("EMC");
   }
+  // La hoja como se guarda: tumbada si lleva giro, y entonces con la esquina fuera del origen.
+  const [W, H] = [pageW * PT_PER_MM, pageH * PT_PER_MM];
+  const [left, bottom] = options.rotate ? [30, -40] : [0, 0];
+  const lying = options.rotate === 90 || options.rotate === 270;
+  const stored = {
+    0: (x: number, y: number) => [x, y],
+    90: (x: number, y: number) => [H - y, x],
+    180: (x: number, y: number) => [W - x, H - y],
+    270: (x: number, y: number) => [y, W - x],
+  }[options.rotate ?? 0];
+  const place = (x: number, y: number) => stored(x, y).map((value, axis) => value + [left, bottom][axis]);
+  if (options.rotate) {
+    const [e, g] = place(0, 0);
+    const [ax, ay] = place(1, 0);
+    const [cx, cy] = place(0, 1);
+    content.unshift(`${[ax - e, ay - g, cx - e, cy - g, e, g].map(f).join(" ")} cm`);
+  }
+  let annotations = "";
+  if (options.shxText) {
+    const [height, width] = [3 * PT_PER_MM, 0.6 * 3 * PT_PER_MM * options.shxText.length];
+    const [x, y] = [40 * PT_PER_MM, 40 * PT_PER_MM];
+    const id = add(`<< /Type /Annot /Subtype /Square /Rect [${[...place(x, y), ...place(x + width, y + height)].map(f).join(" ")}] /T (AutoCAD SHX Text) /Contents ${pdfString(options.shxText)} >>`);
+    annotations = `/Annots [${id} 0 R]`;
+  }
+  const sheet = `/MediaBox [${[left, bottom, left + (lying ? H : W), bottom + (lying ? W : H)].map(f).join(" ")}]${options.rotate ? ` /Rotate ${options.rotate}` : ""}`;
   const stream = `0 0 0 RG 0 0 0 rg 1 J 1 j\n${content.join("\n")}\n`;
   const contentId = add(`<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
   const fontId = add("<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>");
   const properties = useLayers ? `/Properties << ${[...ocgIds].map(([, id]) => `/oc${id} ${id} 0 R`).join(" ")} >>` : "";
   const pagesId = objects.length + 2;
   const pageId = add(
-    `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${f(pageW * PT_PER_MM)} ${f(pageH * PT_PER_MM)}] /Contents ${contentId} 0 R /Resources << /Font << /F1 ${fontId} 0 R >> ${properties} >> >>`,
+    `<< /Type /Page /Parent ${pagesId} 0 R ${sheet} ${annotations} /Contents ${contentId} 0 R /Resources << /Font << /F1 ${fontId} 0 R >> ${properties} >> >>`,
   );
   add(`<< /Type /Pages /Kids [${pageId} 0 R] /Count 1 >>`);
   const ocProperties = useLayers ? `/OCProperties << /OCGs [${[...ocgIds.values()].map((id) => `${id} 0 R`).join(" ")}] /D << /Order [${[...ocgIds.values()].map((id) => `${id} 0 R`).join(" ")}] >> >>` : "";

@@ -10,7 +10,7 @@ import { countError } from "@/lib/medida/cliente";
 import type { PreviewId } from "@/lib/planos/portada";
 import { DxfError, type DxfDocument } from "@/lib/planos/dxf";
 import type { BuildingAnalysis, BuildingOptionsInput } from "@/lib/planos/edificio";
-import type { PdfSymbol, ScaleSource } from "@/lib/planos/pdf-geometria";
+import type { PdfSymbol, ScaleDispute, ScaleSource } from "@/lib/planos/pdf-geometria";
 import type { AnalysisRequest, AnalysisResponse, WorkerFile } from "./analisis-worker";
 import { forgetWorker, linkBuildingToWorker, receiveFloorData, type GeometryWorker } from "./visor/fuente";
 
@@ -37,6 +37,7 @@ export interface PdfFileInfo {
   scale: number;
   scaleSource: ScaleSource;
   scaleText: string | null;
+  scaleDispute: ScaleDispute | null;
   hasLayers: boolean;
   wallWidthsMm: number[];
   symbols: PdfSymbol[];
