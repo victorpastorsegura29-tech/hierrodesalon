@@ -288,8 +288,8 @@ export function BackupApp() {
           <p className="mt-2 text-sm text-muted-foreground">Última copia desde aquí: {when(shownLast)}.</p>
         ) : null}
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          La copia lleva tu trabajo, con las firmas de tus clientes, y nunca tu contraseña ni tu sesión. Las tarifas importadas de Excel y los planos no van dentro: vuelve a
-          importarlos si cambias de dispositivo.
+          La copia lleva tu trabajo, con las firmas de tus clientes, y nunca tu contraseña ni tu sesión. Los planos que dibujas sí van. No van dentro las
+          tarifas importadas de Excel, los planos subidos en DXF o PDF ni la imagen que calcas: vuelve a cargarlos si cambias de dispositivo.
         </p>
       </Card>
 

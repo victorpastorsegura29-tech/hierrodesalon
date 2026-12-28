@@ -21,12 +21,14 @@ const BASIC: DwellingCircuitCode[] = ["C1", "C2", "C3", "C4", "C5"];
 /** Diferenciales mínimos para un número de circuitos (uno por cada cinco o fracción). */
 const rcdsFor = (circuits: number) => Math.ceil(circuits / DWELLING_RCD.circuitsPerRcd);
 const EXAMPLES = [5, 7, 10, 12];
+/** Ejemplo de vivienda que además lleva el C13. */
+const WITH_EV = 9;
 const height = PANEL_ENCLOSURE.dwellingHeightM;
 
 export const faqs: Faq[] = [
   {
     question: "¿Cuántos diferenciales lleva el cuadro de una vivienda?",
-    answer: `Uno de ${DWELLING_RCD.sensitivityMa} mA como mínimo por cada ${DWELLING_RCD.circuitsPerRcd} circuitos (ITC-BT-25): con ${EXAMPLES[0]} circuitos, ${rcdsFor(EXAMPLES[0])}; con ${EXAMPLES[1]}, ${rcdsFor(EXAMPLES[1])}; con ${EXAMPLES[3]}, ${rcdsFor(EXAMPLES[3])}.`,
+    answer: `Uno de ${DWELLING_RCD.sensitivityMa} mA como mínimo por cada ${DWELLING_RCD.circuitsPerRcd} circuitos (ITC-BT-25): con ${EXAMPLES[0]} circuitos, ${rcdsFor(EXAMPLES[0])}; con ${EXAMPLES[1]}, ${rcdsFor(EXAMPLES[1])}; con ${EXAMPLES[3]}, ${rcdsFor(EXAMPLES[3])}. El circuito de recarga del coche (C13) no entra en la cuenta: lleva el suyo aparte.`,
   },
   {
     question: "¿A qué altura se pone el cuadro eléctrico de una vivienda?",
@@ -96,8 +98,20 @@ export function Content() {
       <h2>Cuántos diferenciales hacen falta</h2>
       <p>
         La ITC-BT-25 pide, como mínimo, un diferencial por cada {DWELLING_RCD.circuitsPerRcd} circuitos instalados. Se
-        cuenta cada circuito, también los adicionales:
+        cuenta cada circuito, también los adicionales, con dos salvedades:
       </p>
+      <ul>
+        <li>
+          <strong>El C13, de recarga del coche eléctrico, va aparte</strong>: lleva un diferencial solo para él (ITC-BT-25,
+          apdo. 2.3.2). Con {WITH_EV} circuitos y además el C13 hacen falta {rcdsFor(WITH_EV)} para los {WITH_EV} y otro para
+          el C13: {rcdsFor(WITH_EV) + 1} en total.
+        </li>
+        <li>
+          <strong>El C4 partido cuenta como un solo circuito</strong>. Si pones la lavadora, el lavavajillas y el termo cada
+          uno con su automático de 16 A, la norma no te pide otro diferencial por eso (nota 8 de la tabla 1).
+        </li>
+      </ul>
+      <p>La cuenta, sin el C13:</p>
       <div className="tabla" tabIndex={0} role="group" aria-label="Tabla">
         <table>
           <thead>
@@ -152,7 +166,7 @@ export function Content() {
       <h2>Montarlo antes de ir a la obra</h2>
       <p>
         En el <Link href="/cuadro">simulador de cuadros</Link> eliges la vivienda por estancias, un local o tu plano medido y
-        salen el IGA, los diferenciales y los PIA. Cableas tocando las bornas, comprueba el reparto y te llevas el
+        salen el IGA, los diferenciales y los PIA. Cableas tocando las bornas, compruebas el reparto y te llevas el
         presupuesto, las etiquetas y la hoja del cuadro.
       </p>
     </>

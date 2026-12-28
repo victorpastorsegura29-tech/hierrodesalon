@@ -52,3 +52,12 @@ describe("enlaces entre guías", () => {
     for (const [slug, links] of received) expect(links, slug).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe("lo que promete el botón de la herramienta", () => {
+  it("solo las calculadoras prometen el paso a paso con su norma; las demás dicen qué sale", () => {
+    for (const guide of guides) {
+      const calculator = /^\/(electricidad|ict)\//.test(guide.tool.href);
+      expect(guide.tool.outcome === undefined, guide.slug).toBe(calculator);
+    }
+  });
+});

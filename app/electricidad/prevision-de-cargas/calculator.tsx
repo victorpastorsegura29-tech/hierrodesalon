@@ -416,7 +416,7 @@ export function LoadForecastCalculator() {
                 unit="m²"
                 value={garageSurface}
                 onChange={setGarageSurface}
-                help={`Déjalo vacío o en 0 si el edificio no tiene garaje. El mínimo que se prevé para un garaje es de ${watts(GARAGE_LOAD.minW)}.`}
+                help={`Si tiene varias plantas, suma las de todas. Déjalo vacío o en 0 si el edificio no tiene garaje. El mínimo que se prevé para un garaje es de ${watts(GARAGE_LOAD.minW)}.`}
                 warning={garageM2 !== null && garageM2 < 0 ? "No puede ser negativa." : undefined}
               />
 
