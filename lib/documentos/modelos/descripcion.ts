@@ -9,6 +9,7 @@ import type { LineType } from "@/lib/normativa/rebt";
 import { isDwelling, type DossierResult } from "../calculo";
 import { A4, Flow, type DocPage } from "../pagina";
 import type { Dossier, Line } from "../tipos";
+import { surgeProtector } from "./comunes";
 import { decorate, KIND_NAMES, MARGIN, METER_NAMES, OTHER_INSTALLATION_NAMES, SPECIAL_PREMISES_NAMES } from "./hojas";
 
 function num(value: number | null | undefined, maxDecimals = 2): string {
@@ -77,11 +78,12 @@ export function descriptiveText(dossier: Dossier, result: DossierResult): string
       `Derivación individual ${[link.di.cable.trim(), `${conductorsText(link.di, supply.lineType)} mm² ${material(link.di)}`, link.di.system.trim().toLowerCase(), link.di.conduitMm !== null ? `tubo de ${num(link.di.conduitMm)} mm` : "", link.di.lengthM !== null ? `${num(link.di.lengthM)} m` : "", link.di.protectionA !== null ? `fusibles de seguridad de ${num(link.di.protectionA)} A` : ""].filter(Boolean).join(", ")}.`,
     );
   }
+  const surge = surgeProtector(dossier);
   const boardParts = [
     board.mainBreakerA !== null ? `interruptor general automático de ${num(board.mainBreakerA)} A${board.mainBreakingKa !== null ? ` y ${num(board.mainBreakingKa)} kA` : ""}` : "",
     board.mainRcd.present ? `diferencial general de ${num(board.mainRcd.ratedA)} A y ${num(board.mainRcd.sensitivityMa)} mA` : "",
     board.rcds.length > 0 ? `${board.rcds.length} ${board.rcds.length === 1 ? "interruptor diferencial" : "interruptores diferenciales"} de ${[...new Set(board.rcds.map((rcd) => num(rcd.sensitivityMa)))].join(" / ")} mA` : "",
-    board.surge.trim() ? `protección contra sobretensiones (${board.surge.trim()})` : "",
+    surge ? `protección contra sobretensiones (${surge})` : "",
   ].filter(Boolean);
   if (boardParts.length > 0 || board.location.trim()) {
     sentences.push(`Cuadro general de mando y protección${board.location.trim() ? ` en ${lowerFirst(board.location.trim())}` : ""}${boardParts.length > 0 ? `${board.location.trim() ? "," : ""} con ${joinList(boardParts)}` : ""}.`);
