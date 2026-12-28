@@ -88,7 +88,18 @@ export function freeNumber(list: ReadonlyArray<Pick<WorkOrder, "number">>, order
   return nextNumber(list, Number(year));
 }
 
-export function emptyWorkOrder(list: ReadonlyArray<WorkOrder>, today: string): WorkOrder {
+/** El número más alto de un parte borrado: su PDF puede estar ya entregado, así que no se vuelve a dar. */
+export const DELETED_NUMBER_STORAGE_KEY = "instalacalc:partes:numero-borrado";
+
+/** Número que hay que recordar al borrar un parte: el del último año y, dentro de él, el mayor. */
+export function numberToRemember(remembered: string | null, deleted: string): string {
+  const parts = (number: string | null) => /^P-(\d{4})-(\d+)$/.exec(number ?? "")?.slice(1).map(Number) ?? [0, 0];
+  const [oldYear, oldValue] = parts(remembered);
+  const [year, value] = parts(deleted);
+  return remembered && (oldYear > year || (oldYear === year && oldValue >= value)) ? remembered : deleted;
+}
+
+export function emptyWorkOrder(list: ReadonlyArray<Pick<WorkOrder, "number">>, today: string): WorkOrder {
   return {
     id: newId("parte"),
     number: nextNumber(list, Number(today.slice(0, 4))),
@@ -199,7 +210,7 @@ export interface BudgetForOrder {
 }
 
 /** Parte nuevo de un presupuesto: con su cliente, su obra y su referencia. El trabajo, las horas y el material se apuntan en la obra. */
-export function workOrderFromBudget(list: ReadonlyArray<WorkOrder>, budget: BudgetForOrder, today: string): WorkOrder {
+export function workOrderFromBudget(list: ReadonlyArray<Pick<WorkOrder, "number">>, budget: BudgetForOrder, today: string): WorkOrder {
   const { settings } = budget;
   return {
     ...emptyWorkOrder(list, today),

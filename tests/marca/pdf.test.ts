@@ -15,7 +15,7 @@ import { workOrderPdf } from "@/lib/partes/pdf";
 import { budgetPdf } from "@/lib/presupuesto/pdf";
 import { buildBudget, parseBudgetSettings } from "@/lib/presupuesto/presupuesto";
 import { TEST_LOGO } from "./imagenes";
-import { hex, pdfDrawing, pdfImageCount } from "./leer-pdf";
+import { hex, pdfDrawing, pdfImageCount, pdfStrings } from "./leer-pdf";
 
 const DATE = "2026-12-17";
 const NOW = new Date("2026-12-17T10:00:00Z");
@@ -38,6 +38,45 @@ const BRAND: Brand = {
 
 const images = (file: DocFile) => file.pages.flatMap((page) => page.items.filter((item): item is ImageItem => item.kind === "image"));
 const texts = (file: DocFile) => file.pages.flatMap((page) => page.items.filter((item): item is TextItem => item.kind === "text"));
+
+describe("textos largos en el parte, el acta y el presupuesto", () => {
+  // Entre los márgenes de 48 puntos
+  const SHEET = 595.28 - 48 * 2;
+  const LONG = "Comunidad de propietarios del edificio de la avenida de la Constitución número ciento veintisiete, escalera derecha";
+  const fits = (bytes: Uint8Array) => {
+    const drawn = pdfStrings(bytes);
+    for (const { text, x, size } of drawn) {
+      expect(x, text).toBeGreaterThanOrEqual(47.5);
+      expect(x + textWidth(text, size), text).toBeLessThanOrEqual(48 + SHEET + 0.5);
+    }
+    return drawn;
+  };
+
+  it("un nombre o una dirección largos siguen en la línea de abajo", async () => {
+    const order = { ...emptyWorkOrder([], DATE), client: LONG, address: LONG, work: "Revisión", budgetReference: "R".repeat(80) };
+    fits(await workOrderPdf(order, LONG));
+    const report = emptyReport(DATE);
+    fits(await testReportPdf({ ...report, title: LONG, address: LONG, tester: LONG }, LONG));
+  });
+
+  it("en el presupuesto, la referencia larga no se mete en el margen y el precio lleva sus decimales", async () => {
+    const settings = parseBudgetSettings(JSON.stringify({ reference: "OBRA ".repeat(15).trim(), extras: [{ id: "x", description: "Cable", unit: "m", quantity: 80, price: 0.345 }] }));
+    const drawn = fits(await budgetPdf({ budget: buildBudget(null, settings), settings, extract: null, date: NOW }));
+    const values = drawn.map((item) => item.text.replace(/\xa0/g, " "));
+    expect(values).toContain("27,60 \x80");
+    expect(values).toContain("0,345 \x80");
+  });
+
+  it("el nombre largo de un circuito o de un diferencial no se monta en la medida", async () => {
+    const report = emptyReport(DATE);
+    report.circuits = [{ ...report.circuits[0], name: LONG, insulationMohm: 200 }];
+    report.rcds = [{ ...report.rcds[0], name: LONG }];
+    const [circuit, rcd] = fits(await testReportPdf(report)).filter((item) => item.size === 9 && item.x === 48 && item.text.startsWith("Comunidad"));
+    // La medida del aislamiento acaba en x = 380 y la sensibilidad, en 290
+    expect(circuit.x + textWidth(circuit.text, 9)).toBeLessThan(305);
+    expect(rcd.x + textWidth(rcd.text, 9)).toBeLessThan(240);
+  });
+});
 
 describe("logo en la memoria y sus anexos", () => {
   const dossier = exampleDossier("dwelling", DATE);

@@ -211,6 +211,8 @@ export interface TestCheck {
   status: TestStatus;
   message: string;
   reference: string;
+  /** Casilla de la que sale: `<id del circuito o diferencial>:<dato>`, o «tierra». */
+  field?: string;
   /** `true` si el límite viene de una norma no leída (VERIFICAR). */
   unverified?: boolean;
 }
@@ -225,6 +227,17 @@ export interface ReportEvaluation {
   worstSensitivityMa: number | null;
   /** Resistencia de tierra máxima para que RA · IΔn ≤ U, en Ω. */
   maxEarthOhm: number | null;
+}
+
+/**
+ * Escribe la medida y su límite con los decimales que hagan falta para que se
+ * vea cuál es mayor: 0,499 frente a 0,5 no puede salir «0,5 < 0,5».
+ */
+function comparedValues(value: number, valueDecimals: number, limit: number, limitDecimals: number): [string, string] {
+  const rounded = (number: number, decimals: number) => Number(number.toFixed(decimals));
+  let extra = 0;
+  while (extra < 6 && Math.sign(rounded(value, valueDecimals + extra) - rounded(limit, limitDecimals + extra)) !== Math.sign(value - limit)) extra += 1;
+  return [formatCompact(value, valueDecimals + extra), formatCompact(limit, limitDecimals + extra)];
 }
 
 export function evaluateReport(report: TestReport): ReportEvaluation {
@@ -242,10 +255,12 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
       checks.push({ subject: `Aislamiento · ${name}`, status: "pendiente", message: "Sin medir.", reference: "ITC-BT-19, apdo. 2.9" });
     } else {
       const ok = circuit.insulationMohm >= insulation.minMegaohm;
+      const [measured, minimum] = comparedValues(circuit.insulationMohm, 2, insulation.minMegaohm, 3);
       checks.push({
         subject: `Aislamiento · ${name}`,
         status: ok ? "cumple" : "no-cumple",
-        message: `${formatCompact(circuit.insulationMohm, 2)} MΩ ${ok ? "≥" : "<"} ${formatCompact(insulation.minMegaohm)} MΩ (ensayo a ${insulation.testVoltageV} V c.c.)`,
+        message: `${measured} MΩ ${ok ? "≥" : "<"} ${minimum} MΩ (ensayo a ${insulation.testVoltageV} V c.c.)`,
+        field: `${circuit.id}:aislamiento`,
         reference: "ITC-BT-19, apdo. 2.9, tabla 3",
       });
     }
@@ -281,10 +296,12 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
     });
   } else {
     const ok = report.earthOhm <= maxEarthOhm;
+    const [measured, maximum] = comparedValues(report.earthOhm, 1, maxEarthOhm, 0);
     checks.push({
       subject: "Resistencia de tierra",
       status: ok ? "cumple" : "no-cumple",
-      message: `${formatCompact(report.earthOhm, 1)} Ω ${ok ? "≤" : ">"} ${formatCompact(maxEarthOhm, 0)} Ω (RA · IΔn ≤ ${touchVoltageV} V con ${formatCompact(worstSensitivityMa)} mA)`,
+      message: `${measured} Ω ${ok ? "≤" : ">"} ${maximum} Ω (RA · IΔn ≤ ${touchVoltageV} V con ${formatCompact(worstSensitivityMa)} mA)`,
+      field: "tierra",
       reference: "ITC-BT-24, apdo. 4.1.2 e ITC-BT-18, apdo. 9",
     });
   }
@@ -293,12 +310,16 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
     const name = rcd.name || "Diferencial";
     if (rcd.tripTimeMs === null) {
       checks.push({ subject: `Tiempo de disparo · ${name}`, status: "pendiente", message: "Sin medir.", reference: "UNE-EN 61008-1", unverified: true });
+    } else if (rcd.tripTimeMs <= 0) {
+      // Ningún diferencial salta en 0 ms: la casilla se rellenó sin medir
+      checks.push({ subject: `Tiempo de disparo · ${name}`, status: "pendiente", message: "0 ms no es una medida: apunta lo que marcó el comprobador.", reference: "UNE-EN 61008-1", unverified: true });
     } else {
       const ok = rcd.tripTimeMs <= RCD_MAX_TRIP_TIME_MS;
       checks.push({
         subject: `Tiempo de disparo · ${name}`,
         status: ok ? "cumple" : "no-cumple",
         message: `${formatCompact(rcd.tripTimeMs)} ms ${ok ? "≤" : ">"} ${RCD_MAX_TRIP_TIME_MS} ms con 1 × IΔn`,
+        field: `${rcd.id}:tiempo`,
         reference: "UNE-EN 61008-1 / 61009-1 (valor pendiente de comprobar)",
         unverified: true,
       });
@@ -311,7 +332,12 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
       checks.push({
         subject: `Corriente de disparo · ${name}`,
         status: ok ? "cumple" : "no-cumple",
-        message: `${formatCompact(rcd.tripCurrentMa, 1)} mA, ${ok ? "dentro" : "fuera"} de ${formatCompact(low, 1)}–${formatCompact(high, 1)} mA`,
+        message: ok
+          ? `${formatCompact(rcd.tripCurrentMa, 1)} mA, dentro de ${formatCompact(low, 1)}–${formatCompact(high, 1)} mA`
+          : rcd.tripCurrentMa <= low
+            ? `${comparedValues(rcd.tripCurrentMa, 1, low, 1)[0]} mA: con ${formatCompact(low, 1)} mA o menos no debe saltar`
+            : `${comparedValues(rcd.tripCurrentMa, 1, high, 1).join(" mA > ")} mA`,
+        field: `${rcd.id}:corriente`,
         reference: "UNE-EN 61008-1 / 61009-1 (valor pendiente de comprobar)",
         unverified: true,
       });
