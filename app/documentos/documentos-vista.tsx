@@ -250,7 +250,8 @@ export function DocumentsView({ set, dossier, assetBase, logo = null, ownBrandin
       const bytes = await renderPdf(
         files,
         async (url) => {
-          const response = await fetch(`${assetBase}${url}`);
+          // Se pregunta siempre si ha cambiado: un impreso viejo guardado no casa con las casillas nuevas
+          const response = await fetch(`${assetBase}${url}`, { cache: "no-cache" });
           if (!response.ok) throw new Error(`No se ha podido leer el impreso (${response.status})`);
           return new Uint8Array(await response.arrayBuffer());
         },

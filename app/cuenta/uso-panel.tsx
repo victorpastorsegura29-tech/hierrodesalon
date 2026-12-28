@@ -170,6 +170,11 @@ export function UsagePanel({ supabase }: { supabase: SupabaseClient }) {
               ? "Todavía no hay ninguna copia guardada."
               : `La última es del ${when(stats.backup.created_at)} y ocupa ${formatCompact(stats.backup.bytes / 1024, 0)} KB.${backupStale ? " Debería haber una cada noche: revisa la tarea." : ""}`}
           </p>
+          {stats.unsent_withdrawals ? (
+            <p role="alert" className="mt-4 text-[0.9375rem] font-medium text-bad-text">
+              {stats.unsent_withdrawals === 1 ? "Hay 1 desistimiento" : `Hay ${stats.unsent_withdrawals} desistimientos`} sin confirmar por correo al cliente. Míralo en Supabase, tabla «withdrawals»: el plazo para devolver el dinero es de 14 días.
+            </p>
+          ) : null}
         </>
       ) : null}
     </div>

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { onRequestPost, type KvStore } from "../../functions/api/avisame";
+import { features } from "@/config/sitio";
 import { CONSENT_VERSION, parseWaitlistRequest, waitlistKey } from "@/lib/aviso-pro/datos";
 
 /** Almacén KV de mentira, en memoria. */
@@ -70,6 +71,22 @@ describe("parseWaitlistRequest", () => {
 });
 
 describe("/api/avisame", () => {
+  // La lista solo admite altas mientras no se puede pagar
+  const payments = features.payments;
+  const setPayments = (value: boolean) => Object.assign(features, { payments: value });
+  beforeEach(() => setPayments(false));
+  afterEach(() => setPayments(payments));
+
+  it("con los pagos abiertos no apunta a nadie, pero deja borrarse", async () => {
+    setPayments(true);
+    const kv = fakeKv();
+    kv.data.set(waitlistKey("a@b.es"), "{}");
+    expect((await onRequestPost({ request: post({ action: "alta", email: "otro@b.es", consent: true }), env: { AVISOS_PRO: kv } })).status).toBe(410);
+    expect(kv.data.size).toBe(1);
+    expect((await onRequestPost({ request: post({ action: "baja", email: "a@b.es" }), env: { AVISOS_PRO: kv } })).status).toBe(200);
+    expect(kv.data.size).toBe(0);
+  });
+
   it("guarda el correo con el consentimiento y la fecha", async () => {
     const kv = fakeKv();
     const response = await onRequestPost({ request: post({ action: "alta", email: "Pepe@Ejemplo.es", consent: true, interest: "proPlanos" }), env: { AVISOS_PRO: kv } });

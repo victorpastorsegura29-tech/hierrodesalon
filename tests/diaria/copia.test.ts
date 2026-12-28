@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { onRequestPost } from "@/functions/api/diaria";
 import { BACKUP_DAYS, backupKey, isWholeBackup, runDaily, type BackupStore } from "@/lib/diaria/tareas";
 import { createTestDatabase, type TestDatabase } from "@/tests/base/base";
@@ -173,6 +173,37 @@ describe("cuando algo falla", () => {
     expect(emails[0].subject).toBe("Un fallo nuevo en la web");
     expect(emails[0].text).toContain("/planos: TypeError. x <b>y</b>\n1 vez · Safari 18 en iPhone · a.js:1:2 · versión 2026");
     expect(await runDaily(env, await newTicket(base), { to: OWNER, now: NOW, fetchImpl })).toMatchObject({ notified: 0 });
+  });
+});
+
+describe("lo que nadie vería", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("un desistimiento sin confirmar al cliente llega al titular cada noche hasta que se contesta", async () => {
+    const night = async () => {
+      const { fetchImpl, env, emails } = setup(base);
+      await runDaily(env, await newTicket(base), { to: OWNER, now: NOW, fetchImpl });
+      return emails.map((email) => email.subject);
+    };
+    await base.admin("update public.withdrawals set emailed_at = null, created_at = now()");
+    expect(await night()).toEqual([]);
+    await base.admin("update public.withdrawals set created_at = now() - interval '2 days'");
+    expect(await night()).toEqual(["Desistimientos sin confirmar al cliente"]);
+    await base.admin("update public.withdrawals set emailed_at = now()");
+    expect(await night()).toEqual([]);
+  });
+
+  it("si la web no puede entrar en la base, avisa de que no hay copia", async () => {
+    const emails: SentEmail[] = [];
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).startsWith("https://api.resend.com/")) return new Response("clave caducada", { status: 401 });
+      emails.push(JSON.parse(String(init?.body)) as SentEmail);
+      return new Response("{}");
+    }) as typeof fetch);
+    const request = () => new Request("https://instalacalc.es/api/diaria", { method: "POST", body: '{"ticket":"22222222-2222-4222-8222-222222222222"}' });
+    expect((await onRequestPost({ request: request(), env: { SUPABASE_SECRET_KEY: "vieja", RESEND_API_KEY: "re" } })).status).toBe(500);
+    expect((await onRequestPost({ request: request(), env: { RESEND_API_KEY: "re" } })).status).toBe(503);
+    expect(emails.map((email) => email.subject)).toEqual(Array(2).fill("La copia de seguridad de hoy no se ha hecho"));
   });
 });
 

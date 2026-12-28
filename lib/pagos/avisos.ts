@@ -31,6 +31,7 @@ export interface StripeCheckoutSession {
   payment_status: string;
   customer: string | null;
   subscription: string | null;
+  payment_intent?: string | null;
   metadata?: Record<string, string>;
 }
 
@@ -114,7 +115,7 @@ export function currentSubscription(updated: StripeSubscription, others: Readonl
 
 export type WebhookAction =
   | { type: "syncSubscription"; subscriptionId: string }
-  | { type: "grantPack"; sessionId: string; userId: string; documents: number; customerId: string | null }
+  | { type: "grantPack"; sessionId: string; userId: string; documents: number; customerId: string | null; paymentIntentId: string | null }
   | { type: "refundPack"; paymentIntentId: string; amountCents: number; refundedCents: number }
   | { type: "ignore" };
 
@@ -138,7 +139,7 @@ export function actionForEvent(event: StripeEvent): WebhookAction {
       if (session.metadata?.kind !== "pack" || !userId || !Number.isInteger(documents) || documents <= 0) {
         return { type: "ignore" };
       }
-      return { type: "grantPack", sessionId: session.id, userId, documents, customerId: session.customer };
+      return { type: "grantPack", sessionId: session.id, userId, documents, customerId: session.customer, paymentIntentId: session.payment_intent ?? null };
     }
     case "charge.refunded": {
       // Devolución (total o parcial). Si el cobro era de un pack, se quitan los

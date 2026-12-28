@@ -5,6 +5,7 @@
 // con el nombre AVISOS_PRO (Configuración → Enlaces). Solo los ve el titular
 // desde su panel de Cloudflare.
 
+import { features } from "../../config/sitio";
 import {
   CONSENT_TEXT,
   CONSENT_VERSION,
@@ -75,6 +76,9 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
     await store.delete(key);
     return json(200, { ok: true });
   }
+
+  // Con los pagos abiertos la lista está cerrada (lo dice /privacidad): solo admite bajas
+  if (features.payments) return json(410, { ok: false, error: "La lista ya está cerrada: los planes se pueden contratar en Precios." });
 
   // Si ya estaba apuntado, se conserva la fecha de la primera alta.
   const previous = await store.get(key);

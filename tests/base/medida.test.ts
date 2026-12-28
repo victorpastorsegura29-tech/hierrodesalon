@@ -93,6 +93,7 @@ describe("admin_stats", () => {
     subscribers: number;
     errors: { name: string; hits: number }[];
     backup: { day: string; bytes: number } | null;
+    unsent_withdrawals: number;
   }
 
   it("solo contesta a un administrador", async () => {
@@ -121,6 +122,15 @@ describe("admin_stats", () => {
     await base.serverRpc("backup_done", { p_key: "copia/2026-12-25.json", p_bytes: 1234 });
     await base.serverRpc("backup_done", { p_key: "copia/2026-12-25.json", p_bytes: 2345 });
     expect((await base.rpc<Stats>(owner, "admin_stats", { p_days: 30 })).backup).toMatchObject({ bytes: 2345 });
+
+    // Un desistimiento cuenta cuando ya no se reintenta su correo, y deja de contar al contestarlo
+    const unsent = async () => (await base.rpc<Stats>(owner, "admin_stats", { p_days: 30 })).unsent_withdrawals;
+    await base.serverRpc("withdrawal_add", { p_id: "33333333-3333-4333-8333-333333333333", p_name: "Luis", p_contract: "packs", p_purchased_on: "2026-12-01", p_account_email: "luis@example.test", p_receipt_email: "luis@example.test", p_ip_hash: null });
+    expect(await unsent()).toBe(0);
+    await base.admin("update public.withdrawals set created_at = now() - interval '24 hours'");
+    expect(await unsent()).toBe(1);
+    await base.admin("update public.withdrawals set emailed_at = now()");
+    expect(await unsent()).toBe(0);
   });
 });
 

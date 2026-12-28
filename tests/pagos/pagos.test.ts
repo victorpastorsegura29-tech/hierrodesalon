@@ -207,6 +207,7 @@ describe("avisos de Stripe", () => {
       userId: USER,
       documents: 3,
       customerId: "cus_3",
+      paymentIntentId: null,
     });
     expect(actionForEvent(ev("checkout.session.completed", { ...pack, payment_status: "unpaid" }))).toEqual({ type: "ignore" });
     expect(actionForEvent(ev("checkout.session.async_payment_succeeded", pack)).type).toBe("grantPack");

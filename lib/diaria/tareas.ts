@@ -61,7 +61,8 @@ export interface OwnerEmail {
 
 const P = 'style="margin:0 0 16px 0;font-size:16px;line-height:1.5;"';
 
-function build(subject: string, title: string, paragraphs: ReadonlyArray<string>): OwnerEmail {
+/** Correo al titular, con el aspecto de los demás. */
+export function ownerEmail(subject: string, title: string, paragraphs: ReadonlyArray<string>): OwnerEmail {
   return {
     subject: plain(subject).slice(0, 150),
     html: emailPage(title, paragraphs.map((paragraph) => `        <p ${P}>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`).join("\n")),
@@ -72,7 +73,7 @@ function build(subject: string, title: string, paragraphs: ReadonlyArray<string>
 const PANEL = `Lo tienes con más detalle en ${siteConfig.url}/cuenta, en Administración.`;
 
 export function backupFailedEmail(reason: string): OwnerEmail {
-  return build("La copia de seguridad de hoy no se ha hecho", "La copia de hoy no se ha hecho", [
+  return ownerEmail("La copia de seguridad de hoy no se ha hecho", "La copia de hoy no se ha hecho", [
     "La copia diaria de la base de datos ha fallado. Las de los días anteriores siguen guardadas y mañana se vuelve a intentar.",
     `Motivo: ${plain(reason).slice(0, 300)}`,
     PANEL,
@@ -81,7 +82,7 @@ export function backupFailedEmail(reason: string): OwnerEmail {
 
 export function errorsEmail(errors: ReadonlyArray<PendingError>): OwnerEmail {
   const one = errors.length === 1;
-  return build(one ? "Un fallo nuevo en la web" : `${errors.length} fallos nuevos en la web`, one ? "Ha salido un fallo nuevo" : `Han salido ${errors.length} fallos nuevos`, [
+  return ownerEmail(one ? "Un fallo nuevo en la web" : `${errors.length} fallos nuevos en la web`, one ? "Ha salido un fallo nuevo" : `Han salido ${errors.length} fallos nuevos`, [
     "A alguien le ha fallado algo al usar la web. De cada fallo solo se avisa una vez.",
     ...errors.map((error) =>
       [
@@ -95,7 +96,17 @@ export function errorsEmail(errors: ReadonlyArray<PendingError>): OwnerEmail {
   ]);
 }
 
-async function sendToOwner(env: DailyEnv, to: string | null, email: OwnerEmail, idempotencyKey: string, fetchImpl: typeof fetch): Promise<boolean> {
+/** Desistimientos cuyos correos no han salido en un día: ya no se reintentan solos. */
+export function withdrawalsEmail(count: number): OwnerEmail {
+  const one = count === 1;
+  return ownerEmail("Desistimientos sin confirmar al cliente", one ? "Hay un desistimiento sin confirmar" : `Hay ${count} desistimientos sin confirmar`, [
+    `${one ? "Un cliente ha" : "Varios clientes han"} desistido de su compra y el correo de confirmación no ha salido. Hay que contestar a mano, y el plazo para devolver el dinero es de 14 días desde que lo ${one ? "pidió" : "pidieron"}.`,
+    "Está en Supabase, tabla «withdrawals», en las filas con «emailed_at» vacío. Cuando contestes, pon ahí la fecha y este aviso deja de llegar.",
+    PANEL,
+  ]);
+}
+
+export async function sendToOwner(env: Pick<DailyEnv, "RESEND_API_KEY">, to: string | null, email: OwnerEmail, idempotencyKey: string, fetchImpl: typeof fetch): Promise<boolean> {
   if (!env.RESEND_API_KEY || !to) return false;
   try {
     const response = await fetchImpl("https://api.resend.com/emails", {
@@ -109,6 +120,14 @@ async function sendToOwner(env: DailyEnv, to: string | null, email: OwnerEmail, 
     console.error("diaria: Resend", error);
     return false;
   }
+}
+
+/**
+ * La web no ha podido ni entrar en la base (clave cambiada, base parada): hoy no
+ * hay copia. Un correo al día como mucho, aunque se llame muchas veces.
+ */
+export function notifyNoAccess(env: DailyEnv, { to, now = new Date(), fetchImpl = fetch }: Options): Promise<boolean> {
+  return sendToOwner(env, to, backupFailedEmail("la web no ha podido entrar en la base de datos"), `diaria/${now.toISOString().slice(0, 10)}/copia`, fetchImpl);
 }
 
 interface Options {
@@ -155,6 +174,13 @@ export async function runDaily(env: DailyEnv & { SUPABASE_SECRET_KEY: string }, 
     }
   } catch (error) {
     console.error("diaria: fallos", error);
+  }
+
+  try {
+    const unsent = (await (await rpc("withdrawals_unsent", {})).json()) as unknown;
+    if (typeof unsent === "number" && unsent > 0) await sendToOwner(env, to, withdrawalsEmail(unsent), `diaria/${day}/desistimientos`, fetchImpl);
+  } catch (error) {
+    console.error("diaria: desistimientos", error);
   }
 
   return { ok: true, backup, backupError, notified };
