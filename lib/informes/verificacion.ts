@@ -136,10 +136,31 @@ export function parseVerifiedReport(value: unknown): VerifiedReport | null {
 }
 
 /**
+ * De una dirección IPv6, la parte que identifica a la conexión (los cuatro
+ * primeros grupos): cada casa recibe miles de millones de direcciones, y
+ * contándolas de una en una el tope no frenaría a nadie. Una IPv4 queda igual.
+ */
+export function networkOf(ip: string): string {
+  const address = ip.trim().toLowerCase();
+  if (!address.includes(":")) return address;
+  // «::ffff:1.2.3.4» es una IPv4 escrita como IPv6
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(address);
+  if (mapped) return mapped[1];
+  const [head, tail] = address.split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const rest = tail ? tail.split(":") : [];
+    while (groups.length + rest.length < 8) groups.push("0");
+    groups.push(...rest);
+  }
+  return groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":");
+}
+
+/**
  * Huella de la IP para frenar abusos (muchos registros seguidos desde el mismo
  * sitio). Cambia cada día y la base la borra al día siguiente.
  */
 export async function ipFingerprint(ip: string, day: string): Promise<string> {
-  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`instalacalc-informes|${day}|${ip}`)));
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`instalacalc-informes|${day}|${networkOf(ip)}`)));
   return Array.from(bytes.slice(0, 12), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

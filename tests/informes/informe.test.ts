@@ -7,8 +7,10 @@ import { calcReportPdf } from "@/lib/informes/pdf";
 import {
   CODE_ALPHABET,
   formatReportCode,
+  ipFingerprint,
   isReportCode,
   MAX_SUMMARY_CHARS,
+  networkOf,
   newReportCode,
   normalizeReportCode,
   parseRegisterRequest,
@@ -311,5 +313,24 @@ describe("PDF del informe", () => {
     const { text } = await pdfText(bytes);
     for (const step of result.steps) expect(text).toContain(step.title);
     expect(text).not.toContain("?");
+  });
+});
+
+describe("huella del sitio", () => {
+  it("las direcciones IPv6 de una misma conexión cuentan como una", () => {
+    expect(networkOf("2001:db8:12:34:aaaa:bbbb:cccc:dddd")).toBe("2001:db8:12:34");
+    expect(networkOf("2001:0DB8:0012:0034::1")).toBe("2001:db8:12:34");
+    expect(networkOf("2001:db8::1")).toBe("2001:db8:0:0");
+    expect(networkOf("2001:db8:12:35::1")).not.toBe(networkOf("2001:db8:12:34::1"));
+  });
+  it("una IPv4 queda igual, también escrita como IPv6", () => {
+    expect(networkOf("203.0.113.7")).toBe("203.0.113.7");
+    expect(networkOf("::ffff:203.0.113.7")).toBe("203.0.113.7");
+  });
+  it("la huella no enseña la dirección y cambia cada día", async () => {
+    const one = await ipFingerprint("2001:db8:12:34::1", "2026-12-28");
+    expect(one).toMatch(/^[0-9a-f]{24}$/);
+    expect(await ipFingerprint("2001:db8:12:34:9::7", "2026-12-28")).toBe(one);
+    expect(await ipFingerprint("2001:db8:12:34::1", "2026-12-29")).not.toBe(one);
   });
 });
