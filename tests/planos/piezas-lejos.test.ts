@@ -7,6 +7,7 @@ import { findWallOpenings } from "@/lib/planos/huecos";
 import { buildRouteGraph } from "@/lib/planos/trazado";
 import type { PlanSpec } from "@/lib/planos/generador";
 import type { Segment } from "@/lib/planos/aplanar";
+import { buildFloorData, SceneCache } from "@/app/planos/visor/datos";
 import { homeDrawing, homeSpec } from "./casa-sencilla";
 
 type Line = [number, number, number, number];
@@ -97,6 +98,20 @@ describe("tope de memoria y de tiempo", () => {
     expect(normal.xs.length).toBeGreaterThan(200);
     expect(Math.max(...Array.from(normal.xs).slice(1).map((x, index) => x - normal.xs[index]))).toBeLessThan(0.101);
   });
+
+  it("la imagen de la luz del modelo 3D tampoco crece sin límite", () => {
+    const lightOf = (building: ReturnType<typeof analyzeBuilding>) => {
+      const data = buildFloorData(building, { floorIndex: 0, part: "base" }, new SceneCache(building));
+      if (data.part !== "base") throw new Error("No es la base");
+      return data.base.light;
+    };
+    const parcel = homeWith([[-10_000, -10_000, 50_000, -10_000], [50_000, -10_000, 50_000, 30_000], [50_000, 30_000, -10_000, 30_000], [-10_000, 30_000, -10_000, -10_000]], {}, 5);
+    expect(parcel.analysis.sizeM.width).toBeCloseTo(600, 0);
+    const light = lightOf(parcel.building);
+    expect(Math.max(light.width, light.height)).toBeLessThanOrEqual(2050);
+    expect(light.width * light.texel).toBeGreaterThan(600);
+    expect(lightOf(homeWith([]).building).texel).toBe(0.08);
+  }, 60_000);
 
   it("un tramo largo en diagonal no llena la memoria al buscar huecos", () => {
     const openings = findWallOpenings([{ a: { x: 0, y: 0 }, b: { x: 1900, y: 1900 } }, { a: { x: 0, y: 0 }, b: { x: 1900, y: 1899 } }]);

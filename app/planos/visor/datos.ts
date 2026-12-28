@@ -199,6 +199,8 @@ export const SUN_DIRECTION = { x: -0.38, y: 1, z: 0.3 };
 const INDOOR_SUN_SLOPE = 0.95;
 /** Lado de cada casilla de la imagen de la luz: en una vivienda y en un edificio. */
 const LIGHT_TEXEL_M = { dwelling: 0.08, building: 0.14 };
+/** Tope de píxeles por lado de la imagen de la luz: en una planta de cientos de metros llenaría la memoria. */
+const LIGHT_MAX_PX = 2048;
 /**
  * Lado en pantalla (píxeles CSS) del recuadro del símbolo de un mecanismo, de
  * un cuadro y de las piezas comunes del edificio. El símbolo con su borde
@@ -716,6 +718,8 @@ function buildBase(building: BuildingAnalysis, floorIndex: number, frame: Buildi
   const scene = scenes.of(floor);
   const bake = scenes.lightOf(floor);
   const place = placerOf(floor, frame);
+  const { grid } = floor.analysis.floor;
+  const longestM = Math.max(grid.nx, grid.ny) * grid.cell;
   const work: FloorWork = { floor, floorIndex, scene, bake, place, detailed: building.single, entrances: entrancesOf(building, floor) };
   const instances = new InstanceSet();
   const doors = buildJoinery(work, instances);
@@ -732,7 +736,7 @@ function buildBase(building: BuildingAnalysis, floorIndex: number, frame: Buildi
     routeLevel: scene.routeLevel,
     bounds,
     surface: buildSurface(floor, scene, place),
-    light: bake.map(building.single ? LIGHT_TEXEL_M.dwelling : LIGHT_TEXEL_M.building),
+    light: bake.map(Math.max(building.single ? LIGHT_TEXEL_M.dwelling : LIGHT_TEXEL_M.building, longestM / LIGHT_MAX_PX)),
     walls: buildWalls(work, copies),
     lines: buildLines(work),
     glass: buildGlass(work),

@@ -480,13 +480,14 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
     };
     if (candidates.length <= 1) {
       const region = candidates[0] ? singleFloorRegion(prepared, candidates[0]) : null;
+      const reading = readFloor(prepared, region);
       if (region) {
-        warnings.push({
+        reading.warnings.push({
           code: "far-pieces",
-          message: `${files.length > 1 ? `En ${file.name} hay` : "Hay"} líneas sueltas muy lejos de la planta y no se han tenido en cuenta. Si alguna es parte del edificio, acércala a su planta en tu programa de CAD.`,
+          message: "Hay líneas sueltas muy lejos de la planta y no se han tenido en cuenta. Si alguna es parte de ella, acércala en tu programa de CAD y sube el archivo otra vez.",
         });
       }
-      add(candidates[0] ?? null, 0, readFloor(prepared, region));
+      add(candidates[0] ?? null, 0, reading);
       // Con un solo dibujo, la región es todo el archivo (como en una vivienda suelta).
       floors[floors.length - 1].candidate = null;
       if (candidates[0]?.title && !floors[floors.length - 1].title.text) {
