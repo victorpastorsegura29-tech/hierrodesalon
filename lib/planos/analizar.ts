@@ -275,6 +275,18 @@ function pathSegments(points: Point2[]): Segment[] {
   return segments;
 }
 
+/** Rectángulo que encierra unos tramos (infinito y al revés si no hay ninguno). */
+function boxOf(segments: Segment[]): FloorRegion {
+  const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const { a, b } of segments) {
+    box.minX = Math.min(box.minX, a.x, b.x);
+    box.maxX = Math.max(box.maxX, a.x, b.x);
+    box.minY = Math.min(box.minY, a.y, b.y);
+    box.maxY = Math.max(box.maxY, a.y, b.y);
+  }
+  return box;
+}
+
 /** Valor central de una lista de números, o `null` si está vacía. */
 function medianOf(values: number[]): number | null {
   if (values.length === 0) return null;
@@ -316,6 +328,67 @@ function typicalWallSpacing(walls: Segment[]): number | null {
     if (Number.isFinite(best)) nearest.push(best);
   }
   return nearest.length >= 3 ? medianOf(nearest) : null;
+}
+
+/** Un grupo de hasta estos tramos no cierra ninguna estancia: no puede ser otra planta. */
+const STRAY_MAX_LINES = 2;
+/** Un trazo suelto está «lejos» a partir de estas veces lo que mide todo lo demás. */
+const STRAY_GAP = 2;
+/** Un tramo tantas veces más largo que todo lo demás junto no es un muro: es un vértice mal puesto (que estira dos). */
+const STRAY_LENGTH = 20;
+
+/**
+ * Trazos sueltos que no son de la planta: una o dos rayas perdidas muy lejos, o
+ * una raya larguísima. No cuentan para saber cuánto mide el plano, en qué unidad
+ * está ni si está girado. Devuelve sus posiciones en `walls`.
+ */
+export function strayLines(walls: Segment[]): Set<number> {
+  const stray = new Set<number>();
+  const extent = (list: number[], axis: "x" | "y"): [number, number] => {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const index of list) {
+      min = Math.min(min, walls[index].a[axis], walls[index].b[axis]);
+      max = Math.max(max, walls[index].a[axis], walls[index].b[axis]);
+    }
+    return [min, max];
+  };
+  const sideOf = (list: number[]): number => Math.max(...(["x", "y"] as const).map((axis) => extent(list, axis)).map(([min, max]) => max - min));
+  const remaining = () => walls.map((_, index) => index).filter((index) => !stray.has(index));
+  for (let before = -1; before !== stray.size; ) {
+    before = stray.size;
+    // Rayas larguísimas: la más larga, o las dos, si dejan muy pequeño a todo el resto
+    const longest = remaining()
+      .map((index) => ({ index, size: Math.hypot(walls[index].b.x - walls[index].a.x, walls[index].b.y - walls[index].a.y) }))
+      .sort((a, b) => b.size - a.size);
+    for (let count = Math.min(2, longest.length - 3); count > 0; count--) {
+      if (longest[count - 1].size <= STRAY_LENGTH * sideOf(longest.slice(count).map(({ index }) => index))) continue;
+      for (const { index } of longest.slice(0, count)) stray.add(index);
+      break;
+    }
+    // Rayas perdidas: grupos de uno o dos tramos separados de los demás en horizontal o en vertical
+    for (const axis of ["x", "y"] as const) {
+      const low = (index: number) => Math.min(walls[index].a[axis], walls[index].b[axis]);
+      const groups: Array<{ lines: number[]; min: number; max: number }> = [];
+      for (const index of remaining().sort((a, b) => low(a) - low(b))) {
+        const high = Math.max(walls[index].a[axis], walls[index].b[axis]);
+        const last = groups.at(-1);
+        if (last && low(index) <= last.max) {
+          last.lines.push(index);
+          last.max = Math.max(last.max, high);
+        } else groups.push({ lines: [index], min: low(index), max: high });
+      }
+      const body = groups.filter((group) => group.lines.length > STRAY_MAX_LINES);
+      if (body.length === 0) continue;
+      const far = STRAY_GAP * sideOf(body.flatMap((group) => group.lines));
+      for (const group of groups) {
+        if (!body.includes(group) && body.every((other) => group.min - other.max > far || other.min - group.max > far)) {
+          for (const index of group.lines) stray.add(index);
+        }
+      }
+    }
+  }
+  return stray;
 }
 
 /** Puertas que se miran para contrastar la unidad que dice el archivo. */
@@ -655,24 +728,19 @@ export function preparePlan(source: string | DxfDocument, partialOptions: Partia
   };
 
   // ----- Unidad -----
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const segment of raw.segments) {
-    if (pieceRole(segment.layer, segment.owner) !== "wall") continue;
-    minX = Math.min(minX, segment.a.x, segment.b.x);
-    maxX = Math.max(maxX, segment.a.x, segment.b.x);
-    minY = Math.min(minY, segment.a.y, segment.b.y);
-    maxY = Math.max(maxY, segment.a.y, segment.b.y);
-  }
-  const hasWalls = Number.isFinite(minX);
-  const rawSize = hasWalls ? Math.max(maxX - minX, maxY - minY) : 0;
+  const wallsOf = (flat: FlatPlan) => flat.segments.filter((segment) => pieceRole(segment.layer, segment.owner) === "wall");
+  const rawWalls = wallsOf(raw);
+  const hasWalls = rawWalls.length > 0;
+  const stray = strayLines(rawWalls);
+  const isMain = (_: Segment, index: number) => !stray.has(index);
+  const rawBox = boxOf(rawWalls);
+  const mainBox = boxOf(rawWalls.filter(isMain));
+  const rawSize = hasWalls ? Math.max(mainBox.maxX - mainBox.minX, mainBox.maxY - mainBox.minY) : 0;
   const doorArcs = raw.arcs.filter((arc) => {
     const role = pieceRole(arc.layer, arc.owner);
     return (role === "wall" || role === "opening") && arc.sweep >= DOOR_ARC.minSweep && arc.sweep <= DOOR_ARC.maxSweep;
   });
-  const wallSpacing = options.unit === "auto" ? typicalWallSpacing(raw.segments.filter((segment) => pieceRole(segment.layer, segment.owner) === "wall")) : null;
+  const wallSpacing = options.unit === "auto" ? typicalWallSpacing(rawWalls.filter(isMain)) : null;
   const textHeight = medianOf(raw.texts.map((text) => text.height).filter((height) => height > 0));
   const detected = detectUnit(document, rawSize, doorArcs.map((arc) => arc.radius), () => clearDoorRadius(doorArcs, raw.segments), wallSpacing, textHeight, options.unit);
   const factor = UNIT_FACTORS[detected.unit];
@@ -683,23 +751,16 @@ export function preparePlan(source: string | DxfDocument, partialOptions: Partia
   // vertical. Si el plano está dibujado girado, se endereza antes de medir.
   const alignment = { angleDeg: 0, pivot: { x: 0, y: 0 } };
   if (hasWalls) {
-    const angle = dominantAngle(plan.segments.filter((segment) => pieceRole(segment.layer, segment.owner) === "wall"));
+    const angle = dominantAngle(wallsOf(plan).filter(isMain));
     if (Math.abs(angle) > MIN_STRAIGHTEN_RAD) {
       alignment.angleDeg = (angle * 180) / Math.PI;
-      alignment.pivot = { x: ((minX + maxX) / 2) * factor, y: ((minY + maxY) / 2) * factor };
+      alignment.pivot = { x: ((rawBox.minX + rawBox.maxX) / 2) * factor, y: ((rawBox.minY + rawBox.maxY) / 2) * factor };
       plan = rotatePlan(plan, -angle, alignment.pivot);
     }
   }
   const sizeM = { width: 0, height: 0 };
   if (hasWalls) {
-    const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-    for (const segment of plan.segments) {
-      if (pieceRole(segment.layer, segment.owner) !== "wall") continue;
-      box.minX = Math.min(box.minX, segment.a.x, segment.b.x);
-      box.maxX = Math.max(box.maxX, segment.a.x, segment.b.x);
-      box.minY = Math.min(box.minY, segment.a.y, segment.b.y);
-      box.maxY = Math.max(box.maxY, segment.a.y, segment.b.y);
-    }
+    const box = boxOf(wallsOf(plan).filter(isMain));
     sizeM.width = box.maxX - box.minX;
     sizeM.height = box.maxY - box.minY;
   }
@@ -735,6 +796,12 @@ export function preparePlan(source: string | DxfDocument, partialOptions: Partia
     warnings.push({
       code: "file-truncated",
       message: "El archivo está cortado: se acaba antes de tiempo y falta parte del dibujo, así que la medición no está completa. Vuelve a descargarlo o a exportarlo y súbelo de nuevo.",
+    });
+  }
+  if (raw.brokenPieces > 0) {
+    warnings.push({
+      code: "broken-pieces",
+      message: `El archivo tiene ${countOf(raw.brokenPieces, "pieza con una posición imposible, que no se ha", "piezas con una posición imposible, que no se han")} leído. Comprueba que no falta ningún muro.`,
     });
   }
   // Lo que no se sabe leer y puede ser un muro, en el dibujo y en los bloques que usa
@@ -821,6 +888,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
   const middleOf = (segment: Segment): Point2 => ({ x: (segment.a.x + segment.b.x) / 2, y: (segment.a.y + segment.b.y) / 2 });
 
   // ----- Geometría: muros, carpintería y cierres de hueco -----
+  const gap = (a: Point2, b: Point2): number => Math.hypot(a.x - b.x, a.y - b.y);
   const walls: Segment[] = [];
   const openings: Segment[] = [];
   const doorClosures: Segment[] = [];
@@ -835,6 +903,8 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
       declared.push({ a: segment.a, b: segment.b, declared: { kind, opening: declared.length >> 1 } });
       continue;
     }
+    // Un tramo de kilómetros no es un muro: es un vértice mal puesto.
+    if (gap(segment.a, segment.b) > PLAUSIBLE_SIZE_M.max) continue;
     const role = pieceRole(segment.layer, segment.owner);
     if (role === "wall") walls.push({ a: segment.a, b: segment.b });
     else if (role === "opening") openings.push({ a: segment.a, b: segment.b });
@@ -850,7 +920,6 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
    * línea que va justo de un punto al otro (y su paralela, si la hoja está
    * dibujada con grosor), nunca los demás tramos que pasen por ahí.
    */
-  const gap = (a: Point2, b: Point2): number => Math.hypot(a.x - b.x, a.y - b.y);
   /** Lo lejos que queda un tramo de ir de `from` a `to` (en cualquiera de los dos sentidos). */
   const leafMismatch = (segment: Segment, from: Point2, to: Point2): number =>
     Math.min(Math.max(gap(segment.a, from), gap(segment.b, to)), Math.max(gap(segment.b, from), gap(segment.a, to)));
@@ -1243,13 +1312,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
   // Tamaño de lo dibujado en esta planta.
   let sizeM = prepared.sizeM;
   if (region !== null) {
-    const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-    for (const wall of walls) {
-      box.minX = Math.min(box.minX, wall.a.x, wall.b.x);
-      box.maxX = Math.max(box.maxX, wall.a.x, wall.b.x);
-      box.minY = Math.min(box.minY, wall.a.y, wall.b.y);
-      box.maxY = Math.max(box.maxY, wall.a.y, wall.b.y);
-    }
+    const box = boxOf(walls);
     sizeM = Number.isFinite(box.minX) ? { width: box.maxX - box.minX, height: box.maxY - box.minY } : { width: 0, height: 0 };
   }
 

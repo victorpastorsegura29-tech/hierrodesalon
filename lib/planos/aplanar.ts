@@ -82,6 +82,8 @@ export interface FlatPlan {
   missingBlocks: string[];
   /** Capas apagadas o inutilizadas que tenían dibujo (no se ha leído). */
   hiddenLayers: string[];
+  /** Piezas con coordenadas imposibles (ver `MAX_COORDINATE`), que no se han leído. */
+  brokenPieces: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -186,6 +188,11 @@ function counterclockwiseSweep(from: number, to: number): number {
 const MAX_DEPTH = 12;
 /** Tope de inserciones, para que un archivo mal hecho no bloquee el navegador. */
 const MAX_INSERTS = 200_000;
+/**
+ * Ningún plano llega a esta coordenada: ni uno en milímetros con coordenadas de
+ * topógrafo, que se queda en unos miles de millones. Es un archivo estropeado.
+ */
+const MAX_COORDINATE = 1e12;
 
 export interface FlattenOptions {
   /** Leer también las capas apagadas o inutilizadas. Por defecto, no. */
@@ -203,6 +210,7 @@ export function flattenDxf(document: DxfDocument, options: FlattenOptions = {}):
     inserts: [],
     missingBlocks: [],
     hiddenLayers: [],
+    brokenPieces: 0,
   };
   const missing = new Set<string>();
   const hidden = new Set<string>();
@@ -215,12 +223,20 @@ export function flattenDxf(document: DxfDocument, options: FlattenOptions = {}):
     return true;
   };
 
+  /** `true` si los puntos caen en un sitio posible; si no, apunta la pieza como estropeada. */
+  const readable = (...points: Point2[]): boolean => {
+    const fine = points.every((point) => Math.abs(point.x) <= MAX_COORDINATE && Math.abs(point.y) <= MAX_COORDINATE);
+    if (!fine) plan.brokenPieces++;
+    return fine;
+  };
+
   /** Añade los tramos rectos de una lista de puntos. */
   const pushPath = (points: Point2[], matrix: Matrix, layer: string, owner: number) => {
     for (let i = 0; i + 1 < points.length; i++) {
       const a = apply(matrix, points[i]);
       const b = apply(matrix, points[i + 1]);
       if (a.x === b.x && a.y === b.y) continue;
+      if (!readable(a, b)) continue;
       plan.segments.push({ a, b, layer, owner });
     }
   };
@@ -239,8 +255,10 @@ export function flattenDxf(document: DxfDocument, options: FlattenOptions = {}):
     const det = determinant(matrix);
     // Un reflejo invierte el sentido de giro: se intercambian los extremos.
     const flipped = det < 0;
+    const middle = apply(matrix, center);
+    if (!readable(middle, first, last)) return;
     plan.arcs.push({
-      center: apply(matrix, center),
+      center: middle,
       radius: radius * Math.sqrt(Math.abs(det)),
       start: flipped ? last : first,
       end: flipped ? first : last,
@@ -306,12 +324,11 @@ export function flattenDxf(document: DxfDocument, options: FlattenOptions = {}):
         case "CIRCLE":
           if (!(entity.radius > 0)) break;
           if (isUniform(local)) {
-            plan.circles.push({
-              center: apply(local, entity.center),
-              radius: entity.radius * Math.sqrt(Math.abs(determinant(local))),
-              layer,
-              owner,
-            });
+            const center = apply(local, entity.center);
+            const radius = entity.radius * Math.sqrt(Math.abs(determinant(local)));
+            if (readable({ x: center.x - radius, y: center.y - radius }, { x: center.x + radius, y: center.y + radius })) {
+              plan.circles.push({ center, radius, layer, owner });
+            }
           } else {
             pushPath(arcPoints(entity.center, entity.radius, 0, Math.PI * 2), local, layer, owner);
           }
@@ -343,13 +360,14 @@ export function flattenDxf(document: DxfDocument, options: FlattenOptions = {}):
           const along = (-entity.anchor.h * width) / 2;
           const across = (-entity.anchor.v * entity.height) / 2;
           const turn = (entity.rotation * Math.PI) / 180;
-          const center = {
+          const position = apply(local, {
             x: entity.position.x + along * Math.cos(turn) - across * Math.sin(turn),
             y: entity.position.y + along * Math.sin(turn) + across * Math.cos(turn),
-          };
+          });
+          if (!readable(position)) break;
           plan.texts.push({
             text: entity.text,
-            position: apply(local, center),
+            position,
             height: entity.height * Math.sqrt(Math.abs(determinant(local))),
             layer,
             owner,
@@ -357,9 +375,11 @@ export function flattenDxf(document: DxfDocument, options: FlattenOptions = {}):
           break;
         }
 
-        case "POINT":
-          plan.points.push({ position: apply(local, entity.position), layer, owner });
+        case "POINT": {
+          const position = apply(local, entity.position);
+          if (readable(position)) plan.points.push({ position, layer, owner });
           break;
+        }
 
         case "INSERT":
           visitInsert(entity, local, layer, owner, stack);
@@ -389,11 +409,13 @@ export function flattenDxf(document: DxfDocument, options: FlattenOptions = {}):
           ),
         );
         const full = compose(matrix, placement);
+        const position = apply(full, block.base);
+        if (!readable(position)) continue;
         const id = plan.inserts.length;
         const instance: FlatInsert = {
           name: insert.name,
           layer,
-          position: apply(full, block.base),
+          position,
           attributes: insert.attributes,
           parent: owner,
           ranges: {

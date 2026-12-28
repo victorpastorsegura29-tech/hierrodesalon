@@ -3,7 +3,7 @@
 // Lanza el análisis de los planos en un trabajador aparte (la página no se
 // queda parada mientras se mide un edificio) y, si el navegador no puede, en
 // la propia página. Si se piden cambios mientras se calcula, solo se hace el
-// último.
+// último; y si lo que llega es otro plano, no se espera a que acabe el de antes.
 
 import { useEffect, useRef, useState } from "react";
 import { countError } from "@/lib/medida/cliente";
@@ -70,6 +70,9 @@ export interface AnalysisState {
   busy: boolean;
 }
 
+/** Lo que se espera al plano de antes, en ms, antes de cortarlo porque se ha abierto otro. */
+const CUT_AFTER_MS = 1000;
+
 const failureOf = (problem: unknown, fileId: number | null): AnalysisFailure => ({
   message: problem instanceof Error ? problem.message : String(problem),
   dxf: problem instanceof DxfError,
@@ -86,11 +89,14 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
     // El mismo trabajador prepara las piezas del visor 3D de lo que ha medido.
     let geometry: GeometryWorker | null = null;
     let broken = typeof Worker === "undefined";
+    /** El trabajador ha llegado a arrancar. */
+    let ready = false;
     let sentFiles: PlanFile[] | null = null;
     let running: (Job & { id: number }) | null = null;
     let pending: Job | null = null;
     let nextId = 1;
     let timer = 0;
+    let cutTimer = 0;
     // Planos ya leídos, para el cálculo en la propia página.
     const documents = new Map<number, DxfDocument>();
 
@@ -146,6 +152,10 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
     };
     const onMessage = (event: MessageEvent<AnalysisResponse>) => {
       const response = event.data;
+      if ("ready" in response) {
+        ready = true;
+        return;
+      }
       if ("geometry" in response) {
         receiveFloorData(response);
         return;
@@ -160,20 +170,28 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
       else finish(job, null, { message: response.error, dxf: response.dxf, fileId: response.fileId });
       next();
     };
-    const onError = (event: Event) => {
-      // El trabajador no ha podido arrancar o se ha roto: se sigue en la página.
-      event.preventDefault();
-      broken = true;
+    const closeWorker = () => {
       worker?.terminate();
       worker = null;
       if (geometry) forgetWorker(geometry);
       geometry = null;
       sentFiles = null;
-      if (running) {
-        const job = running;
-        running = null;
-        pending ??= job;
+      ready = false;
+    };
+    const onError = (event: Event) => {
+      event.preventDefault();
+      const job = running;
+      running = null;
+      if (ready) {
+        // Se ha roto a mitad de un plano (por ejemplo, sin memoria): repetirlo en
+        // la página la dejaría colgada. Se dice, y el siguiente empieza de cero.
+        if (job) finish(job, null, { message: "El trabajador se ha cerrado a mitad del análisis.", dxf: false, fileId: null });
+      } else {
+        // El trabajador no ha podido arrancar: se sigue en la página.
+        broken = true;
+        if (job) pending ??= job;
       }
+      closeWorker();
       next();
     };
     const start = (job: Job) => {
@@ -211,14 +229,27 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
 
     engineRef.current = {
       request(job) {
-        if (running) pending = job;
-        else start(job);
+        if (!running) {
+          start(job);
+          return;
+        }
+        pending = job;
+        const late = running;
+        window.clearTimeout(cutTimer);
+        if (!worker || job.files === late.files) return;
+        cutTimer = window.setTimeout(() => {
+          if (running !== late || !worker) return;
+          running = null;
+          closeWorker();
+          next();
+        }, CUT_AFTER_MS);
       },
     };
     return () => {
       disposed = true;
       engineRef.current = null;
       if (timer) window.clearTimeout(timer);
+      window.clearTimeout(cutTimer);
       worker?.terminate();
       if (geometry) forgetWorker(geometry);
     };

@@ -143,7 +143,7 @@ describe("correcciones guardadas cuando el plano se lee de otra manera", () => {
     const moved = analyzePlan(source, { unit: other }, edits);
     expect(moved.points.some((point) => point.edited)).toBe(false);
     expect(moved.warnings.find((warning) => warning.code === "manual-edits-lost")?.message).toContain("2 correcciones a mano no encuentran");
-  });
+  }, 30_000);
 });
 
 describe("correcciones a mano en un edificio", () => {

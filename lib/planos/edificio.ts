@@ -49,7 +49,7 @@ import type { DxfDocument, Point2 } from "./dxf";
 import { roomAt, roomNameOf } from "./estancias";
 import { calculateLinks, DEFAULT_LINK_OPTIONS, type BuildingLinks, type LinkOptions } from "./enlace";
 import { DEFAULT_FLOOR_HEIGHT_M, DEFAULT_TELECOM_HEIGHTS_M, PREMISES_CIRCUITS, type PlanOptions, type PlanUnit } from "./parametros";
-import { alignWalls, findFloorCandidates, floorNameOf, floorTitleFromFileName, TOP_RANKS, type FloorCandidate, type FloorTitle } from "./plantas";
+import { alignWalls, findFloorCandidates, floorNameOf, floorTitleFromFileName, singleFloorRegion, TOP_RANKS, type FloorCandidate, type FloorTitle } from "./plantas";
 import { classifyBuildingSymbol, isEmergencySymbol, isMetersPanel, type BuildingSymbolKind } from "./simbolos-edificio";
 import { calculateTelecom, type TelecomModel } from "./teleco";
 import { classifyUnitText, detectFloorUnits, guessUnitType, UNIT_TYPE_NAMES, type FloorUnitDraft, type FloorUnits, type RoomLink, type UnitType } from "./unidades";
@@ -479,7 +479,14 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
       });
     };
     if (candidates.length <= 1) {
-      add(candidates[0] ?? null, 0, readFloor(prepared, null));
+      const region = candidates[0] ? singleFloorRegion(prepared, candidates[0]) : null;
+      if (region) {
+        warnings.push({
+          code: "far-pieces",
+          message: `${files.length > 1 ? `En ${file.name} hay` : "Hay"} líneas sueltas muy lejos de la planta y no se han tenido en cuenta. Si alguna es parte del edificio, acércala a su planta en tu programa de CAD.`,
+        });
+      }
+      add(candidates[0] ?? null, 0, readFloor(prepared, region));
       // Con un solo dibujo, la región es todo el archivo (como en una vivienda suelta).
       floors[floors.length - 1].candidate = null;
       if (candidates[0]?.title && !floors[floors.length - 1].title.text) {

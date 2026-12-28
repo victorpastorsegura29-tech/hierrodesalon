@@ -847,7 +847,7 @@ export function PlanWorkspace() {
                 {drawing ? "Editar el dibujo" : "Dibujar el plano"}
               </Link>
             ) : null}
-            <Button onClick={() => replaceRef.current?.click()} loading={busy}>
+            <Button onClick={() => replaceRef.current?.click()} loading={reading || planToSpend !== null}>
               <FileUp aria-hidden />
               {files.length > 0 ? "Cambiar de plano" : "Elegir DXF o PDF"}
             </Button>

@@ -627,6 +627,28 @@ export function findFloorCandidates(prepared: PreparedPlan): FloorCandidate[] {
   return candidates;
 }
 
+/** Por debajo de esta superficie, en m², se lee todo el dibujo aunque haya restos lejos: cabe con todo detalle. */
+const FAR_PIECES_AREA_M2 = 1000;
+/** Y por encima, si todo el dibujo ocupa más de tantas veces lo que ocupa la planta. */
+const FAR_PIECES_RATIO = 4;
+
+/**
+ * Zona que se lee en un archivo con una sola planta: `null` (todo el dibujo) o,
+ * si hay restos tan lejos que la planta quedaría minúscula en la cuadrícula, la
+ * de la planta. Esos restos no son otra planta: si lo fueran, habría dos.
+ */
+export function singleFloorRegion(prepared: PreparedPlan, { box }: FloorCandidate): FloorRegion | null {
+  const all = emptyBox();
+  for (const segment of prepared.plan.segments) {
+    const role = prepared.pieceRole(segment.layer, segment.owner);
+    if (role !== "wall" && role !== "opening") continue;
+    growBox(all, segment.a.x, segment.a.y);
+    growBox(all, segment.b.x, segment.b.y);
+  }
+  if (boxArea(all) <= Math.max(FAR_PIECES_AREA_M2, FAR_PIECES_RATIO * boxArea(box))) return null;
+  return { minX: box.minX - REGION_MARGIN_M, minY: box.minY - REGION_MARGIN_M, maxX: box.maxX + REGION_MARGIN_M, maxY: box.maxY + REGION_MARGIN_M };
+}
+
 // ---------------------------------------------------------------------------
 // Superponer plantas
 // ---------------------------------------------------------------------------
