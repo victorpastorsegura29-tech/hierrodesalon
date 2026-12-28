@@ -357,10 +357,14 @@ export class Flow {
     this.lastHeading = { title, size, rule };
   }
 
-  /** Párrafo que se corta solo al ancho de la hoja. */
-  paragraph(value: string, size = 8.5, options: { font?: FontStyle; color?: Rgb; indent?: number; gap?: number } = {}): void {
+  /**
+   * Párrafo que se corta solo al ancho de la hoja. Con `keepWith`, el párrafo y
+   * los puntos que se digan debajo van en la misma hoja (la firma no se queda sola).
+   */
+  paragraph(value: string, size = 8.5, options: { font?: FontStyle; color?: Rgb; indent?: number; gap?: number; keepWith?: number } = {}): void {
     const indent = options.indent ?? 0;
     const lines = fitText(value, { width: this.contentWidth - indent, height: 10000 }, { size, minSize: size, multiline: true, font: options.font }).lines;
+    if (options.keepWith) this.ensure(lines.length * size * 1.3 + (options.gap ?? 3) + options.keepWith);
     for (const line of lines) {
       this.ensure(size * 1.3);
       this.add({ kind: "text", x: this.left + indent, y: this.y + size, text: line, size, font: options.font, color: options.color });

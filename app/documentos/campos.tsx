@@ -108,6 +108,11 @@ function numberText(value: number | null): string {
   return String(Number(value.toFixed(4))).replace(".", ",");
 }
 
+/** Lo que se puede escribir en un campo numérico. Sin el signo menos: ninguno de estos datos puede ser negativo. */
+export function numberCharacters(text: string): string {
+  return text.replace(/[^\d.,\s]/g, "");
+}
+
 interface NumberInputProps {
   label: string;
   /** Unidad visible dentro del campo. */
@@ -157,7 +162,7 @@ export function NumberInput({ label, unit, value, onChange, hint, placeholder, c
           }}
           onBlur={() => setDraft(null)}
           onChange={(event) => {
-            const text = event.target.value.replace(/[^\d.,\s-]/g, "");
+            const text = numberCharacters(event.target.value);
             setDraft(text);
             onChange(parseDecimal(text));
           }}

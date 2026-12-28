@@ -612,7 +612,7 @@ export function buildCertificateDraft(dossier: Dossier, result: DossierResult, d
           .map((speciality) => `IBTE ${speciality} (${INSTALLER_SPECIALITIES[speciality - 1].toLowerCase()})`)
           .join("; ")
       : "";
-  flow.paragraph(installer.category === "IBTB" ? "IBTB · Categoría básica." : `IBTE · Categoría especialista. ${specialities}`, 8.5);
+  flow.paragraph(installer.category === "IBTB" ? "IBTB · Categoría básica." : `IBTE · Categoría especialista. ${specialities}`, 8.5, { keepWith: 70 });
 
   flow.ensure(70);
   flow.space(10);
@@ -844,6 +844,7 @@ export function buildGeneralMtd(dossier: Dossier, result: DossierResult, documen
   flow.paragraph(
     `${designer.signs ? "El técnico competente" : "El instalador habilitado"} que suscribe declara haber diseñado la instalación objeto de esta memoria conforme al Reglamento electrotécnico para baja tensión (Real Decreto 842/2002, de 2 de agosto) y sus instrucciones técnicas complementarias, así como a las normas de la empresa suministradora oficialmente aprobadas que sean de aplicación.`,
     8.5,
+    { keepWith: 64 },
   );
   flow.ensure(64);
   flow.space(6);
