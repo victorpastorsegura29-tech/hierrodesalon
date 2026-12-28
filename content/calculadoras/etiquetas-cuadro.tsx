@@ -24,7 +24,7 @@ export const panelLabelsFaqs: Faq[] = [
   },
   {
     question: "¿Cómo se reparten los circuitos entre los diferenciales?",
-    answer: `Con un diferencial como mínimo por cada ${DWELLING_RCD.circuitsPerRcd} circuitos. De partida, los que más lo hacen saltar (lavadora, calefacción, aire acondicionado y secadora) van juntos en el último, igual que en Cuadro y en Memorias: así, si salta ese, no se va la luz. Si añades o quitas circuitos o cambias el número de diferenciales, se reparten en orden, lo más igualados posible.`,
+    answer: `Con un diferencial como mínimo por cada ${DWELLING_RCD.circuitsPerRcd} circuitos. De partida, los que más lo hacen saltar (lavadora, calefacción, aire acondicionado y secadora) van juntos en el último, igual que en Cuadro y en Memorias: así, si salta ese, no se va la luz. Si añades o quitas circuitos o cambias el número de diferenciales, se reparten en orden, lo más igualados posible. La recarga de coche (C13) va siempre sola en su diferencial.`,
   },
 ];
 

@@ -8,7 +8,9 @@ import { DWELLING_CIRCUITS } from "@/lib/normativa/rebt";
 import { newBudget, withTotal, type SavedBudget } from "@/lib/presupuesto/guardados";
 import { defaultPrice, type ExtraLine } from "@/lib/presupuesto/presupuesto";
 import { CONTROL_NAMES, recommendEnclosure } from "./material";
+import { DEVICES } from "./aparatos";
 import type { Panel } from "./modelo";
+import { buildFeedTree, type Wire } from "./red";
 
 // ---------------------------------------------------------------------------
 // Al presupuesto
@@ -88,26 +90,61 @@ const cut = (text: string, max: number) => (text.length > max ? text.slice(0, ma
 /**
  * El cuadro para la herramienta de etiquetas: los circuitos en el orden del
  * carril, con el mismo reparto por diferencial (el de la recarga, el último).
- * Los PIA añadidos a mano salen detrás, en un grupo aparte.
+ * Detrás va lo añadido a mano o con un ejemplo, también en el orden del carril:
+ * un diferencial solo si se ha añadido, y los aparatos de mando con su PIA. De
+ * qué diferencial cuelga cada PIA añadido lo dicen los cables.
  */
-export function labelsLink(panel: Panel, breakerModules: 1 | 2): PanelLink {
+export function labelsLink(panel: Panel, breakerModules: 1 | 2, wires: readonly Wire[] = []): PanelLink {
   const circuits: LabelCircuit[] = [];
   const groupSizes: number[] = [];
   const push = (code: string, label: string, breakerA: number, sectionMm2: number) =>
     circuits.push({ id: `cuadro-${circuits.length + 1}`, code: cut(code, 12), label: cut(label, 60), breakerA, sectionMm2 });
+  /** Número de grupo de cada diferencial que ya ha salido. */
+  const groupOf = new Map<string, number>();
   const groups: Array<number | "VE"> = [...Array.from({ length: panel.rcdCount }, (_, index) => index + 1), "VE"];
   for (const group of groups) {
     const own = panel.setup.circuits.filter((circuit) => circuit.rcd === group);
     if (group === "VE" && own.length === 0) continue;
     for (const circuit of own) push(circuit.name, (circuit.base && SHORT_CIRCUIT_NAMES[circuit.base]) || circuit.use, circuit.breakerA, circuit.sectionMm2);
     groupSizes.push(own.length);
+    groupOf.set(`ID${group}`, groupSizes.length);
   }
   // De un PIA añadido a mano no se sabe la sección: sale la de la tabla 1 para ese calibre y se cambia en Etiquetas
   const tableSection = (ratingA: number) => Object.values(DWELLING_CIRCUITS).find((spec) => spec.breakerA === ratingA)?.sectionMm2 ?? DWELLING_CIRCUITS.C2.sectionMm2;
-  const added = panel.devices.filter((device) => device.kind === "pia" && device.extra);
-  if (added.length) {
-    for (const device of added) push(device.name, "", device.ratingA, tableSection(device.ratingA));
-    groupSizes.push(added.length);
+  const { parent } = buildFeedTree(panel, wires);
+  const isRcd = new Set(panel.devices.flatMap((device) => (device.kind === "id" ? [device.id] : [])));
+  /** Diferencial del que recibe la fase, subiendo por los cables. */
+  const rcdAbove = (id: string): string | null => {
+    const seen = new Set<string>();
+    for (let up = parent[id]; up && !seen.has(up); up = parent[up]) {
+      if (isRcd.has(up)) return up;
+      seen.add(up);
+    }
+    return null;
+  };
+  /** El último diferencial añadido, si es lo último que ha salido (sin contar los PIA que cuelgan de él). */
+  let current: string | null = null;
+  let hung = false;
+  for (const device of panel.devices.filter((item) => item.extra)) {
+    if (device.kind === "id") {
+      groupSizes.push(0);
+      groupOf.set(device.id, groupSizes.length);
+      current = device.id;
+      hung = false;
+    } else if (device.kind === "pia") {
+      const above = rcdAbove(device.id);
+      push(device.name, "", device.ratingA, tableSection(device.ratingA));
+      if (!current || hung || (above !== null && above !== current)) {
+        circuits[circuits.length - 1].hostRcd = (above && groupOf.get(above)) || 0;
+        if (!hung) groupSizes.push(0);
+        hung = true;
+      }
+      groupSizes[groupSizes.length - 1]++;
+    } else if (circuits.length) {
+      const last = circuits[circuits.length - 1];
+      const { name, modules } = DEVICES[device.kind];
+      last.controls = [...(last.controls ?? []), { code: device.name, label: name, modules }];
+    }
   }
   return { circuits, groupSizes, mainBreakerA: panel.setup.mainBreakerA, rcdRatingA: panel.setup.rcdRatingA, breakerModules };
 }
