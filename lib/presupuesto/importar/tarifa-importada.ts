@@ -5,7 +5,7 @@
 // un BC3. El precio de compra de cada artículo es el de tarifa menos el
 // descuento; el de venta, el de compra más el margen del catálogo.
 
-import { guessFamily, saleFromCost, searchText, unitFromText, type CatalogFamily } from "../catalogo";
+import { guessFamily, saleFromCost, searchText, unitFromText, unitLot, type CatalogFamily } from "../catalogo";
 import type { BudgetUnit } from "../presupuesto";
 import type { Bc3File } from "./bc3";
 import type { Cell } from "./xlsx";
@@ -237,6 +237,23 @@ export interface ConvertResult {
   skipped: number;
   /** Había más artículos de los que se guardan. */
   truncated: boolean;
+  /** Líneas con algo escrito en su descuento que no se entiende: usan el de la tarifa. */
+  unreadDiscounts: number;
+}
+
+/**
+ * Descuento de una línea, en %. «40+10» son dos seguidos: el segundo se aplica
+ * a lo que queda, así que hacen un 46 %. Un 0,45 a secas es un 45 %. `null` si
+ * no se entiende.
+ */
+export function parseDiscount(raw: Cell, style: DecimalStyle): number | null {
+  if (typeof raw === "number") return raw < 0 ? null : raw > 0 && raw < 1 ? raw * 100 : Math.min(100, raw);
+  const steps = raw.split("+").map((step) => parseMoney(step.replace("%", ""), style));
+  if (steps.some((step) => step === null || step < 0 || step > 100)) return null;
+  const values = steps as number[];
+  if (values.length === 1) return values[0] > 0 && values[0] < 1 && !raw.includes("%") ? values[0] * 100 : values[0];
+  const left = values.reduce((rest, step) => rest * (1 - step / 100), 1);
+  return Math.round((1 - left) * 1e6) / 1e4;
 }
 
 /**
@@ -244,7 +261,7 @@ export interface ConvertResult {
  * y canales van por metros (así se miden en el plano) y lo demás por unidades.
  */
 function itemUnit(unitText: string, description: string, family: CatalogFamily): BudgetUnit {
-  if (unitText.trim() !== "") return unitFromText(unitText);
+  if (unitText.trim() !== "") return unitLot(unitText)?.unit ?? unitFromText(unitText);
   if (family === "cable" || family === "conduit") return "m";
   return /\b(cable|manguera|tubo|canal|canaleta|bandeja|hilo)\b/.test(searchText(description)) ? "m" : "ud";
 }
@@ -258,13 +275,14 @@ const text = (cell: Cell | undefined) => (cell === undefined ? "" : typeof cell 
  */
 export function rowsToItems(rows: ReadonlyArray<ReadonlyArray<Cell>>, mapping: ColumnMapping, per = 1): ConvertResult {
   const { columns } = mapping;
-  if (columns.description === undefined || columns.price === undefined) return { items: [], skipped: rows.length, truncated: false };
+  if (columns.description === undefined || columns.price === undefined) return { items: [], skipped: rows.length, truncated: false, unreadDiscounts: 0 };
   const data = rows.slice(mapping.headerRow === null ? 0 : mapping.headerRow + 1);
   const priceStyle = decimalStyle(data.map((row) => row[columns.price!] ?? ""));
   const discountStyle = columns.discount !== undefined ? decimalStyle(data.map((row) => row[columns.discount!] ?? "")) : "comma";
   const items: ImportedItem[] = [];
   let skipped = 0;
   let truncated = false;
+  let unreadDiscounts = 0;
   for (const row of data) {
     const description = text(row[columns.description]).slice(0, 160);
     const listed = parseMoney(row[columns.price] ?? "", priceStyle);
@@ -277,27 +295,28 @@ export function rowsToItems(rows: ReadonlyArray<ReadonlyArray<Cell>>, mapping: C
       break;
     }
     const rowPer = columns.per !== undefined ? parsePer(row[columns.per] ?? "") : null;
-    const divisor = rowPer ?? per;
+    const unit = text(columns.unit !== undefined ? row[columns.unit] : "");
+    // Manda la columna «Precio por»; si no, el lote de la unidad («100M») y, si no, lo elegido para toda la tarifa
+    const divisor = rowPer ?? unitLot(unit)?.per ?? per;
     let discount: number | null = null;
     if (columns.discount !== undefined) {
-      const raw = row[columns.discount];
-      const value = raw === undefined ? null : parseMoney(typeof raw === "string" ? raw.replace("%", "") : raw, discountStyle);
-      // Un 0,45 en una columna de descuento es un 45 %
-      if (value !== null && value >= 0) discount = value > 0 && value < 1 && typeof raw === "number" ? value * 100 : Math.min(100, value);
+      const raw = row[columns.discount] ?? "";
+      discount = parseDiscount(raw, discountStyle);
+      if (discount === null && text(raw) !== "") unreadDiscounts += 1;
     }
     const group = text(columns.group !== undefined ? row[columns.group] : "").slice(0, 60);
     const family = guessFamily(description, group);
     items.push({
       code: text(columns.code !== undefined ? row[columns.code] : "").slice(0, 40),
       description,
-      unit: itemUnit(text(columns.unit !== undefined ? row[columns.unit] : ""), description, family),
+      unit: itemUnit(unit, description, family),
       listPrice: cents4(listed / (divisor > 0 ? divisor : 1)),
       group,
       discountPercent: discount,
       family,
     });
   }
-  return { items, skipped, truncated };
+  return { items, skipped, truncated, unreadDiscounts };
 }
 
 /** Familia de un concepto BC3: la mano de obra por su tipo; lo demás, por su texto. */
@@ -328,11 +347,11 @@ export function bc3ToItems(file: Bc3File): ConvertResult & { composite: number }
       code: concept.code.slice(0, 40),
       description,
       unit: itemUnit(concept.unit, description, family),
-      listPrice: cents4(concept.price),
+      listPrice: cents4(concept.price / (unitLot(concept.unit)?.per ?? 1)),
       group: concept.chapter.slice(0, 60),
       discountPercent: null,
       family,
     });
   }
-  return { items, skipped, truncated, composite };
+  return { items, skipped, truncated, unreadDiscounts: 0, composite };
 }

@@ -204,6 +204,14 @@ export function canonicalPriceId(lineId: string): string {
   return lineId;
 }
 
+/** En qué se mide una partida del plano: cable, tubo y tendidos, en metros; lo demás, por unidades. */
+export function planLineUnit(lineId: string): BudgetUnit {
+  const base = BASE_BY_ID.get(canonicalPriceId(lineId));
+  if (base) return base.unit;
+  // Secciones y diámetros que no trae la lista básica
+  return /^(cable|conduit|di-[a-z]+):/.test(lineId) ? "m" : "ud";
+}
+
 /** Nombre de una partida del plano fuera del presupuesto (en «Tu catálogo», junto al material elegido para ella). */
 export function planLineName(lineId: string): string {
   const at = lineId.lastIndexOf(":");
@@ -335,7 +343,8 @@ export function catalogStart(prices: Readonly<Prices>, catalog: CatalogData): { 
     const article = linkedArticle(lineId, prices, catalog);
     if (!article) continue;
     materials[lineId] = lineMaterial(article);
-    if (article.origin !== "none") start[lineId] = article.price;
+    // El precio de un rollo no vale para una partida en metros
+    if (article.origin !== "none" && article.unit === planLineUnit(lineId)) start[lineId] = article.price;
   }
   return { prices: start, materials, conditions: catalog.conditions ?? "" };
 }
@@ -539,6 +548,22 @@ export function unitFromText(value: string): BudgetUnit {
   if (/^(h|hr|hrs|hora|horas)$/.test(text)) return "h";
   if (/^(kg|kgs|kilo|kilos|kilogramo|kilogramos)$/.test(text)) return "kg";
   return "ud";
+}
+
+/**
+ * Unidad con lote de una tarifa: «100M», «1.000 ud» o «KM» dicen que el precio
+ * es el de esa cantidad. `null` si no lo dice: un «rollo» puede traer los
+ * metros que sea, y «C» o «M» a secas no son siempre cien y mil.
+ */
+export function unitLot(value: string): { unit: BudgetUnit; per: number } | null {
+  const text = searchText(value).replace(/[.\s]/g, "");
+  if (text === "km") return { unit: "m", per: 1000 };
+  if (/^(mu|mud|muds|millar|millares)$/.test(text)) return { unit: "ud", per: 1000 };
+  if (/^(ciento|cientos)$/.test(text)) return { unit: "ud", per: 100 };
+  const lot = /^(?:c\/|por|x)?(\d{2,6})(m|ml|mt|mts|metros|u|ud|uds|un|unid|unidades|pza|pzas|piezas)$/.exec(text);
+  const per = lot ? Number(lot[1]) : 0;
+  if (!lot || per < 2) return null;
+  return { unit: unitFromText(lot[2]), per };
 }
 
 // Palabras de cada familia, de la más concreta a la más general (un

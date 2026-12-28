@@ -57,8 +57,12 @@ export interface Margin {
 export const isLabour = (line: Pick<BudgetLine, "chapter" | "unit">): boolean => line.chapter === "labour" || line.unit === "h";
 
 /** Precio de compra de una partida según el catálogo; null si no se sabe. */
-export function catalogCost(line: Pick<BudgetLine, "id" | "catalogId">, prices: Readonly<Prices>, catalog: CatalogData): number | null {
-  if (line.catalogId) return findArticle(line.catalogId, prices, catalog)?.cost ?? null;
+export function catalogCost(line: Pick<BudgetLine, "id" | "catalogId" | "unit">, prices: Readonly<Prices>, catalog: CatalogData): number | null {
+  if (line.catalogId) {
+    const article = findArticle(line.catalogId, prices, catalog);
+    // Lo que cuesta un rollo no es lo que cuesta un metro
+    return article && article.unit === line.unit ? article.cost : null;
+  }
   return catalog.costs[canonicalPriceId(line.id)] ?? null;
 }
 

@@ -137,8 +137,9 @@ export function adoptImported(catalog: CatalogData, item: ImportedItem, tariff: 
   const cost = netCost(item, tariff.discountPercent);
   const existing = catalog.items.find((own) => own.source === tariff.name && (item.code !== "" ? own.code === item.code : own.description === item.description));
   if (existing) {
-    if (existing.cost === cost) return { catalog, article: existing };
-    const article = { ...existing, cost, updatedAt: now };
+    if (existing.cost === cost && existing.unit === item.unit) return { catalog, article: existing };
+    // La unidad va con el precio: el mismo cable puede haber entrado antes como «ud»
+    const article = { ...existing, cost, unit: item.unit, updatedAt: now };
     return { catalog: { ...catalog, items: catalog.items.map((own) => (own.id === existing.id ? article : own)) }, article };
   }
   if (catalog.items.length >= MAX_OWN_ARTICLES) return null;
@@ -174,9 +175,9 @@ export function refreshFromTariff(catalog: CatalogData, tariff: Pick<ImportedTar
     const match = own.code !== "" ? byCode.get(own.code) : byDescription.get(own.description);
     if (!match) return own;
     const cost = netCost(match, tariff.discountPercent);
-    if (cost === own.cost && own.source === tariff.name) return own;
+    if (cost === own.cost && match.unit === own.unit && own.source === tariff.name) return own;
     updated += 1;
-    return { ...own, cost, source: tariff.name, updatedAt: now };
+    return { ...own, cost, unit: match.unit, source: tariff.name, updatedAt: now };
   });
   return { catalog: updated > 0 ? { ...catalog, items } : catalog, updated };
 }

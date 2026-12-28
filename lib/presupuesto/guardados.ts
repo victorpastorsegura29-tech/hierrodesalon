@@ -56,7 +56,8 @@ export const SEEN_EXTRACT_KEY = "instalacalc:presupuesto:plano-visto:v1";
 /** Lo más largo que puede ser el nombre de una plantilla. */
 export const MAX_TEMPLATE_NAME = 80;
 /** Partidas añadidas que caben en un presupuesto. */
-const MAX_EXTRAS = 500;
+/** Partidas escritas a mano que caben en un presupuesto: al volver a abrirlo se quitan las que pasen, así que no se dejan añadir más. */
+export const MAX_EXTRAS = 500;
 
 /** Si llega mal, se pierde esta parte pero no la firma. */
 const withdrawalSchema = z

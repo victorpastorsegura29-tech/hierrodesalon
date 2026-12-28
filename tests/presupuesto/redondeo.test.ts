@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { roundCents } from "@/lib/presupuesto/redondeo";
+import { roundCents, shownDecimals } from "@/lib/presupuesto/redondeo";
 
 describe("roundCents", () => {
   it("el medio céntimo sube aunque el ordenador lo guarde un poco por debajo", () => {
@@ -20,5 +20,13 @@ describe("roundCents", () => {
 
   it("no toca lo que ya son céntimos, también con importes grandes o negativos", () => {
     for (const value of [0, 0.01, 19.99, 1234.56, 9_999_999.99, -12.34]) expect(roundCents(value)).toBe(value);
+  });
+});
+
+describe("shownDecimals", () => {
+  it("enseña los decimales que tiene el precio, entre dos y cuatro", () => {
+    expect([12, 0.5, 1.21, 0.345, 0.004, 1.005, 0.0125, 1 / 3].map((value) => shownDecimals(value))).toEqual([2, 2, 2, 3, 3, 3, 4, 4]);
+    // Cantidades: 1,125 h
+    expect([1.5, 1.125].map((value) => shownDecimals(value, 2, 3))).toEqual([2, 3]);
   });
 });
