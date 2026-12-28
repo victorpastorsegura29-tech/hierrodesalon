@@ -11,8 +11,11 @@ export function savedLineQuery(line: LinePrefill, fields: Record<string, string>
   return params.toString();
 }
 
+/** Con estos orígenes la dirección trae todos los datos del cálculo: el historial y el informe PDF. */
+const SAVED_ORIGINS: ReadonlySet<string | null> = new Set(["Cálculo guardado", "informe PDF"]);
+
 export function savedLineOptions(params: URLSearchParams) {
-  if (params.get("de") !== "Cálculo guardado" || !params.has("lin")) return undefined;
+  if (!SAVED_ORIGINS.has(params.get("de")) || !params.has("lin")) return undefined;
   const number = (key: string) => {
     const text = params.get(key);
     return text && text.length <= 32 && parseDecimal(text) !== null ? text : undefined;

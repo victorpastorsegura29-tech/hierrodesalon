@@ -507,7 +507,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   }
 
   if (withFuses) {
-    // La LGA lleva fases y neutro: el conductor de protección no forma parte de ella
+    // En la tabla 1 van fases, neutro y tubo; el conductor de protección se avisa aparte cuando hay contadores por plantas
     if (generalLine) {
       steps.push({
         title: "Neutro y tubo de la LGA (ITC-BT-14, tabla 1)",
@@ -538,6 +538,12 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
     warnings.push({
       code: "general-line-beyond-table",
       message: `La tabla 1 de la ITC-BT-14 llega hasta ${LGA_TABLE[LGA_TABLE.length - 1].phaseMm2} mm²: el neutro y el tubo de esta LGA hay que justificarlos aparte.`,
+    });
+  }
+  if (input.stretch === "lgaPartial") {
+    warnings.push({
+      code: "general-line-protective-conductor",
+      message: `Con los contadores repartidos por plantas, la línea general lleva también el conductor de protección, en la misma canalización, desde la primera centralización hasta las siguientes: ${formatCompact(protectiveConductorMm2)} mm² como mínimo (ITC-BT-14, apdo. 1, y su guía técnica; ITC-BT-18).`,
     });
   }
   if (isIndividualLine(input.stretch)) {

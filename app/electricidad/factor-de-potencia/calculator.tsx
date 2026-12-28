@@ -10,7 +10,7 @@ import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-f
 import { calculateCompensation, compensationInputSchema, type CompensationResult } from "@/lib/calc/factor-potencia";
 import { readSavedFields, savedFieldsQuery, savedOption } from "@/lib/enlaces/campos-guardados";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
-import { CAPACITOR_RULES } from "@/lib/normativa/reactiva";
+import { CAPACITOR_RULES, REACTIVE_BILLING } from "@/lib/normativa/reactiva";
 
 const lineOptions = [
   { value: "threePhase", label: "Trifásica", detail: "400 V" },
@@ -197,8 +197,8 @@ function secondaryValues(result: CompensationResult, threePhase: boolean): Secon
   const { bill, switchgearA } = result;
   const billing = bill
     ? [
-        { label: "Reactiva que pagas ahora", value: `${formatNumber(bill.before.cost, 2)} €/mes` },
-        ...(result.bankKvar > 0 ? [{ label: "Reactiva con la batería", value: `${formatNumber(bill.after.cost, 2)} €/mes` }] : []),
+        { label: `Reactiva que pagas ahora (precios de ${REACTIVE_BILLING.year})`, value: `${formatNumber(bill.before.cost, 2)} €/mes` },
+        ...(result.bankKvar > 0 ? [{ label: `Reactiva con la batería (precios de ${REACTIVE_BILLING.year})`, value: `${formatNumber(bill.after.cost, 2)} €/mes` }] : []),
       ]
     : [];
   if (result.bankKvar === 0) return [{ label: "cos φ actual", value: formatNumber(result.powerFactor, 2) }, ...billing];

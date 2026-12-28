@@ -140,7 +140,8 @@ export function CableSectionContent() {
         </li>
         <li>
           <strong>Conductor de protección.</strong> Su sección mínima sale de la sección de fase. En la línea general de
-          alimentación se dan en su lugar el neutro y el tubo de la tabla 1 de la ITC-BT-14.
+          alimentación se dan en su lugar el neutro y el tubo de la tabla 1 de la ITC-BT-14; con los contadores repartidos
+          por plantas, un aviso da también el conductor de protección, que va en la misma canalización.
         </li>
       </ol>
 
