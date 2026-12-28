@@ -27,6 +27,7 @@ import {
   countOf,
   dwellingSummary,
   finishFloorAnalysis,
+  missingCircuitWarnings,
   preparePlan,
   readFloor,
   resolvePlanOptions,
@@ -776,7 +777,8 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
       type = guessUnitType(main.draft);
       typeSource = "guessed";
     }
-    const area = unit.parts.reduce((sum, part) => sum + part.draft.areaM2, 0);
+    // Como en una vivienda suelta: la terraza no cuenta en la superficie útil
+    const area = unit.parts.reduce((sum, part) => sum + (type === "dwelling" ? usefulAreaOf(part.floor.reading, part.draft.rooms) : part.draft.areaM2), 0);
     // Nombre: el del plano, el elegido a mano o uno por planta y posición.
     let name = settings.name ?? unit.parts.map((part) => part.draft.labeledName).find((value) => value !== null) ?? null;
     if (!name) {
@@ -1044,7 +1046,7 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
       dwelling: unitDwelling,
       copies: unit.common ? 1 : copies,
       counts,
-      warnings: unitWarnings.get(unit) ?? [],
+      warnings: [...(unitWarnings.get(unit) ?? []), ...missingCircuitWarnings(unitDwelling, circuits)],
     };
   });
   if (single && legacy) {

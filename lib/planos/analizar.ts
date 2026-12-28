@@ -15,9 +15,19 @@
 
 import { calculateDwellingCircuits, type DwellingCircuitsResult } from "@/lib/calc/circuitos-vivienda";
 import { calculateVoltageDrop } from "@/lib/calc/caida-tension";
+import { GRADE_NAMES } from "@/lib/calc/grado-electrificacion";
 import type { CalcWarning, ComplianceStatus } from "@/lib/calc/tipos";
 import { formatCompact, formatNumber } from "@/lib/formato";
-import { ADDITIONAL_DWELLING_CIRCUITS, DWELLING_CIRCUITS, type DwellingCircuitCode } from "@/lib/normativa/rebt";
+import { minimumConduitDiameter } from "@/lib/normativa/itc-bt-21";
+import {
+  ADDITIONAL_DWELLING_CIRCUITS,
+  DWELLING_CIRCUITS,
+  DWELLING_RCD,
+  ELECTRIFICATION_MIN_POWER_W,
+  HIGH_ELECTRIFICATION_SURFACE_M2,
+  NOMINAL_VOLTAGE,
+  type DwellingCircuitCode,
+} from "@/lib/normativa/rebt";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import { dominantAngle, flattenDxf, rotatePlan, scalePlan, tessellateArc, tessellateCircle, type FlatArc, type FlatPlan, type Segment } from "./aplanar";
 import {
@@ -185,14 +195,14 @@ export interface PlanAnalysis {
    * resultado están en el plano ya enderezado.
    */
   alignment: { angleDeg: number; pivot: Point2 };
-  /** Superficie útil: suma de las estancias, en m². */
+  /** Superficie útil: suma de las estancias sin las terrazas ni los patios, en m². */
   usefulAreaM2: number;
   rooms: Room[];
   points: PlanPoint[];
   circuits: PlanCircuit[];
   totals: PlanTotals;
   /** Circuitos mínimos, grado de electrificación y diferenciales según la ITC-BT-25. `null` si no hay datos suficientes. */
-  dwelling: DwellingCircuitsResult | null;
+  dwelling: DwellingSummary | null;
   /** Recuento de puntos por tipo. */
   counts: Partial<Record<PointKind, number>>;
   layers: LayerInfo[];
@@ -515,14 +525,12 @@ export interface FloorReading {
   sizeM: { width: number; height: number };
   /** `true` si hay muros dibujados. */
   hasWalls: boolean;
-  /** `true` si el plano se ha dibujado en la web («Dibuja tu plano»). */
-  drawnHere: boolean;
 }
 
-/** Superficie útil de una planta. En un plano dibujado en la web no cuentan las terrazas ni los patios, igual que en el propio dibujo. */
-export function usefulAreaOf({ floor, drawnHere }: Pick<FloorReading, "floor" | "drawnHere">): number {
-  const outdoors = drawnHere ? openAirRooms(floor.rooms) : null;
-  return floor.rooms.reduce((sum, room) => (outdoors?.has(room.id) ? sum : sum + room.areaM2), 0);
+/** Superficie útil de una planta, o de algunas de sus estancias. No cuentan las terrazas, los balcones ni los patios. */
+export function usefulAreaOf({ floor }: Pick<FloorReading, "floor">, roomIds?: number[]): number {
+  const outdoors = openAirRooms(floor.rooms);
+  return floor.rooms.reduce((sum, room) => (outdoors.has(room.id) || (roomIds && !roomIds.includes(room.id)) ? sum : sum + room.areaM2), 0);
 }
 
 /** Opciones completas a partir de las que se cambian. */
@@ -1261,7 +1269,6 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
     warnings,
     sizeM,
     hasWalls,
-    drawnHere: declares,
   };
 }
 
@@ -1417,6 +1424,7 @@ export function wireFloor(reading: FloorReading, options: PlanOptions): { circui
       message: `${formatNumber(outside, 1)} m de recorrido caen fuera de la planta detectada (puntos dibujados fuera de los muros, o muros sin cerrar). Revisa esos circuitos.`,
     });
   }
+  warnings.push(...missingCircuitWarnings(dwellingSummary(usefulAreaOf(reading), circuits, false), circuits));
   return { circuits, warnings };
 }
 
@@ -1436,27 +1444,73 @@ export function totalsOf(circuits: PlanCircuit[]): PlanTotals {
   };
 }
 
+/** Lo que pide la ITC-BT-25 para una vivienda medida en el plano. */
+export type DwellingSummary = Pick<DwellingCircuitsResult, "circuits" | "grade" | "gradeName" | "minPowerW" | "mainBreakerA" | "rcdCount" | "rcdSensitivityMa">;
+
 /**
  * Circuitos mínimos, grado de electrificación y diferenciales de una vivienda
  * según la ITC-BT-25, a partir de su superficie y de sus circuitos medidos.
  * `null` si no hay datos suficientes.
  */
-export function dwellingSummary(usefulAreaM2: number, circuits: PlanCircuit[], evCharging: boolean): DwellingCircuitsResult | null {
+export function dwellingSummary(usefulAreaM2: number, circuits: PlanCircuit[], evCharging: boolean): DwellingSummary | null {
   const inCircuit = (base: DwellingCircuitCode) =>
     circuits.filter((circuit) => circuit.baseCode === base).reduce((sum, circuit) => sum + circuit.countedPoints, 0);
-  return usefulAreaM2 > 0 && circuits.length > 0
-    ? calculateDwellingCircuits({
-        surfaceM2: usefulAreaM2,
-        lightPoints: inCircuit("C1"),
-        generalSockets: inCircuit("C2"),
-        wetSockets: inCircuit("C5"),
-        electricHeating: inCircuit("C8") > 0,
-        airConditioning: inCircuit("C9") > 0,
-        dryer: inCircuit("C10") > 0,
-        automation: inCircuit("C11") > 0,
-        evCharging,
-      })
-    : null;
+  if (usefulAreaM2 <= 0 || circuits.length === 0) return null;
+  const minimum = calculateDwellingCircuits({
+    surfaceM2: usefulAreaM2,
+    lightPoints: inCircuit("C1"),
+    generalSockets: inCircuit("C2"),
+    wetSockets: inCircuit("C5"),
+    electricHeating: inCircuit("C8") > 0,
+    airConditioning: inCircuit("C9") > 0,
+    dryer: inCircuit("C10") > 0,
+    automation: inCircuit("C11") > 0,
+    evCharging,
+  });
+  // La calculadora no pregunta por las tomas de C3, C4 y C10: si no caben en un
+  // circuito hacen falta más. Con más de un C3 o C4 la electrificación es elevada
+  // (apdo. 2.3.2). La excepción de la nota 8 de la tabla 1 (un circuito de 16 A
+  // para cada aparato del C4) no se da aquí: el C4 se mide con uno de 20 A.
+  const rows = minimum.circuits.map((row) =>
+    row.code === "C3" || row.code === "C4" || row.code === "C10" ? { ...row, count: Math.max(1, Math.ceil(inCircuit(row.code) / (row.maxPoints ?? Infinity))) } : row,
+  );
+  const high = minimum.grade === "high" || rows.some((row) => (row.code === "C3" || row.code === "C4") && row.count > 1);
+  const minPowerW = high ? ELECTRIFICATION_MIN_POWER_W.high : minimum.minPowerW;
+  // Un diferencial por cada cinco circuitos instalados: también los que el plano reparte en más de los necesarios
+  const installed = Math.max(circuits.length, rows.reduce((sum, row) => sum + row.count, 0));
+  return {
+    circuits: rows,
+    grade: high ? "high" : "basic",
+    gradeName: GRADE_NAMES[high ? "high" : "basic"],
+    minPowerW,
+    mainBreakerA: minPowerW / NOMINAL_VOLTAGE.singlePhase,
+    rcdCount: Math.ceil(installed / DWELLING_RCD.circuitsPerRcd),
+    rcdSensitivityMa: minimum.rcdSensitivityMa,
+  };
+}
+
+/** Aviso con los circuitos que pide la ITC-BT-25 y no están en el plano (lista vacía si no falta ninguno). */
+export function missingCircuitWarnings(dwelling: DwellingSummary | null, circuits: PlanCircuit[]): CalcWarning[] {
+  const left = new Map<string, number>();
+  for (const circuit of circuits) left.set(circuit.baseCode, (left.get(circuit.baseCode) ?? 0) + 1);
+  const missing: string[] = [];
+  for (const row of dwelling?.circuits ?? []) {
+    const base = baseCodeOf(row.code)!;
+    const drawn = left.get(base) ?? 0;
+    left.set(base, drawn - row.count);
+    if (drawn >= row.count) continue;
+    const name = row.name.replace(/ \(tipo C\d+\)$/, "").toLowerCase();
+    const bySurface = row.code === "C7" ? `, por pasar de ${formatCompact(HIGH_ELECTRIFICATION_SURFACE_M2)} m²` : "";
+    missing.push(`${row.code} (${name}${bySurface})`);
+  }
+  if (missing.length === 0) return [];
+  const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(", ")} y ${missing[missing.length - 1]}`;
+  return [
+    {
+      code: "circuits-missing",
+      message: `En el plano no ${missing.length === 1 ? "está un circuito que pide" : "están todos los circuitos que pide"} la ITC-BT-25 para esta vivienda: ${missing.length === 1 ? "falta" : "faltan"} ${list}. No ${missing.length === 1 ? "se ha medido ni cuenta" : "se han medido ni cuentan"} en el material: dibuja sus puntos o añádelo${missing.length === 1 ? "" : "s"} aparte.`,
+    },
+  ];
 }
 
 /** Junta lo leído y lo medido de una planta en el resultado completo. */
@@ -1493,6 +1547,11 @@ export function routeTreeCost(graph: RouteGraph, root: Point2, target: Point2): 
   const tree = routeTree(graph, root, [target]);
   // Lo que cae fuera de la planta pesa mucho más.
   return tree.pathM[0] + tree.outsideM * 1000;
+}
+
+/** Diámetro del tubo de un circuito, en mm: el de su tabla o, si la sección ha subido, el que pide la ITC-BT-21 (empotrado, tabla 5). */
+export function conduitFor(tableMm: number, sectionMm2: number): number {
+  return Math.max(tableMm, minimumConduitDiameter("embedded", sectionMm2, SINGLE_PHASE_CONDUCTORS) ?? 0);
 }
 
 /** Traza un circuito, lo mide y comprueba su sección. */
@@ -1555,7 +1614,7 @@ function measureCircuit(
     sectionRaised = true;
     warnings.push({
       code: "section-raised",
-      message: `Con ${formatCompact(spec.sectionMm2)} mm² la caída de tensión supera el ${formatCompact(drop.limit?.value ?? 3)} % a ${formatNumber(farthestM, 1)} m. Se sube a ${formatCompact(sectionMm2)} mm²; revisa también el diámetro del tubo (ITC-BT-21).`,
+      message: `Con ${formatCompact(spec.sectionMm2)} mm² la caída de tensión supera el ${formatCompact(drop.limit?.value ?? 3)} % a ${formatNumber(farthestM, 1)} m. Se sube a ${formatCompact(sectionMm2)} mm², con tubo de ${conduitFor(spec.conduitMm, sectionMm2)} mm (ITC-BT-21).`,
     });
   } else if (!drop.compliant) {
     warnings.push({
@@ -1592,7 +1651,7 @@ function measureCircuit(
     tableSectionMm2: spec.sectionMm2,
     sectionMm2,
     sectionRaised,
-    conduitMm: spec.conduitMm,
+    conduitMm: conduitFor(spec.conduitMm, sectionMm2),
     horizontalM: tree.lengthM,
     verticalM,
     conduitM,
