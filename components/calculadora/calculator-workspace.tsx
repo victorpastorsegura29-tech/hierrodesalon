@@ -67,9 +67,9 @@ export function CalculatorWorkspace({ figure, form, result, notice, detail, deta
                 </button>
               )}
             </div>
-            {/* Los márgenes de desplazamiento dejan el campo enfocado entre el dibujo (o la cabecera) y la barra del resultado */}
+            {/* El margen de desplazamiento deja el campo enfocado por debajo del dibujo (o de la cabecera); el de la barra del resultado está en app/globals.css */}
             <div ref={fields} {...{ [FORM_ATTRIBUTE]: "" }}
-              className={cn("line-form grid gap-5 max-sm:**:[input,select,button]:scroll-mb-28", figure ? "max-sm:**:[input,select,button]:scroll-mt-60" : "max-sm:**:[input,select,button]:scroll-mt-12")}>
+              className={cn("line-form grid gap-5", figure ? "max-sm:**:[input,select,button]:scroll-mt-60" : "max-sm:**:[input,select,button]:scroll-mt-12")}>
               {form}
             </div>
           </Card>

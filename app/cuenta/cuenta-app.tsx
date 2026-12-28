@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { CreditCard, Eye, EyeOff, LogOut, Trash2 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
@@ -32,9 +32,13 @@ type View = "entrar" | "registro" | "olvido" | "nueva";
 type Notice = { kind: "error" | "ok"; text: string } | null;
 
 function NoticeBox({ notice }: { notice: Notice }) {
+  const box = useRef<HTMLParagraphElement>(null);
+  // Sale encima del formulario: en un móvil pequeño, el botón que se acaba de pulsar puede estar una pantalla más abajo
+  useEffect(() => box.current?.scrollIntoView({ block: "nearest" }), [notice]);
   if (!notice) return null;
   return (
     <p
+      ref={box}
       role={notice.kind === "error" ? "alert" : "status"}
       className={cn(
         "rounded-control border px-3 py-2.5 text-sm leading-snug font-medium",
@@ -332,14 +336,10 @@ function AuthForms({ supabase, view, setView }: { supabase: SupabaseClient; view
       </form>
 
       <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2">
-        {view === "entrar" ? (
-          <button type="button" onClick={() => go("olvido")} className={LINK}>
-            He olvidado mi contraseña
-          </button>
-        ) : null}
-        {view === "olvido" || view === "nueva" ? (
-          <button type="button" onClick={() => go("entrar")} className={LINK}>
-            Volver a entrar
+        {/* Es el mismo botón en las dos vistas: así, al pulsarlo, no se pierde el foco */}
+        {view !== "registro" ? (
+          <button type="button" onClick={() => go(view === "entrar" ? "olvido" : "entrar")} className={cn(LINK, "min-h-11")}>
+            {view === "entrar" ? "He olvidado mi contraseña" : "Volver a entrar"}
           </button>
         ) : null}
       </div>

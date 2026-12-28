@@ -1086,7 +1086,7 @@ function Editor({ assetBase }: { assetBase: string }) {
       </div>
 
       {/* En el móvil, el resultado y el acceso a los documentos van siempre a la vista, abajo */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-raised lg:hidden">
+      <div data-bottom-bar className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-raised lg:hidden">
         <div className="mx-auto flex max-w-6xl items-center gap-3">
           <button type="button" onClick={() => scrollTo(isExample || showTechnicalStatus ? "resultado" : "papeleo-titulo")} className="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center gap-1 text-left">
             <span className="text-sm font-semibold">{isExample ? "Ejemplo" : missing.length ? missingText : "Comprobaciones"}</span>
