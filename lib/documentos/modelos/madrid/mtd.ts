@@ -18,8 +18,8 @@ import type { LineType } from "@/lib/normativa/rebt";
 import { isDwelling, type CircuitResult, type DossierResult, type LineResult } from "../../calculo";
 import { INK, fieldCross, fieldText, text, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
 import { sanitizeText, wrapText } from "../../texto";
-import type { Dossier, LinkLine } from "../../tipos";
-import { admissiblePowerW, bt20Code, cableRatedKv, circuitsByNumber, conductorsText, insulationText, kw, kw2, material, num, phases, SERVICE_ROW_PATTERNS } from "../comunes";
+import type { Dossier, InstallationKind, LinkLine } from "../../tipos";
+import { admissiblePowerW, bt20Code, cableRatedKv, circuitsByNumber, conductorsText, electrodeKind, insulationText, kw, kw2, lgaWithFuse, material, num, phases, SERVICE_ROW_PATTERNS } from "../comunes";
 import { descriptiveText } from "../descripcion";
 
 export { bt20Code, cableRatedKv };
@@ -197,9 +197,13 @@ export const P5_LAYOUT = {
 } as const;
 
 
-// ---------------------------------------------------------------------------
-// Textos
-// ---------------------------------------------------------------------------
+/** Clases de instalación que no caben enteras en «Uso de inst.» (61 pt): el nombre lo pone la web, no se puede acortar a mano. */
+const SHORT_KIND_NAMES: Partial<Record<InstallationKind, string>> = {
+  publicPremises: "Pública concurrencia",
+  commonServices: "Servicios generales",
+  garageNatural: "Garaje, vent. natural",
+  garageForced: "Garaje, vent. forzada",
+};
 
 // ---------------------------------------------------------------------------
 // Relleno del impreso
@@ -243,6 +247,7 @@ export function buildMtdMadrid(dossier: Dossier, result: DossierResult): MtdMadr
   };
 
   const { holder, site, supply, link, board, installer, designer } = dossier;
+  const lga = lgaWithFuse(dossier);
   const supplyType = supply.lineType;
   const dwelling = isDwelling(dossier.kind);
   const centre: FieldTextOptions = { align: "center" };
@@ -269,7 +274,7 @@ export function buildMtdMadrid(dossier: Dossier, result: DossierResult): MtdMadr
   put(P1.voltage, supplyType === "singlePhase" ? "230" : "3×230/400", right);
   if (dwelling) put(P1.grade, supply.grade === "basic" ? "Básica" : "Elevada", centre);
   put(P1.work, dossier.work === "new" ? "N" : "A", centre);
-  put(P1.installationUse, KIND_NAMES[dossier.kind]);
+  put(P1.installationUse, SHORT_KIND_NAMES[dossier.kind] ?? KIND_NAMES[dossier.kind]);
   put(P1.surface, site.surfaceM2, right);
 
   if (link.cgp.present) {
@@ -309,14 +314,14 @@ export function buildMtdMadrid(dossier: Dossier, result: DossierResult): MtdMadr
   // Puesta a tierra: se marca el tipo de electrodo (picas, placas o mallas) con
   // su número si se dice; la descripción entera va en la memoria descriptiva
   const electrode = link.earth.electrode.trim();
-  const electrodeTypes: Array<{ pattern: RegExp; count: RegExp; field: string }> = [
-    { pattern: /pica/i, count: /(\d+)\s*picas?/i, field: P1.earthRods },
-    { pattern: /placa/i, count: /(\d+)\s*placas?/i, field: P1.earthPlates },
-    { pattern: /malla|anillo/i, count: /(\d+)\s*mallas?/i, field: P1.earthMesh },
+  const kind = electrodeKind(electrode);
+  const electrodeTypes: Array<{ name: string; pattern: RegExp; field: string }> = [
+    { name: "Picas", pattern: /pica/i, field: P1.earthRods },
+    { name: "Placas", pattern: /placa/i, field: P1.earthPlates },
+    { name: "Mallas", pattern: /malla|anillo/i, field: P1.earthMesh },
   ];
   for (const type of electrodeTypes) {
-    if (!type.pattern.test(electrode)) continue;
-    put(type.field, type.count.exec(electrode)?.[1] ?? "Sí", centre);
+    if (type.pattern.test(electrode)) put(type.field, (kind.type === type.name && kind.count) || "Sí", centre);
   }
   const bondSection = /(\d+(?:[.,]\d+)?)\s*mm/i.exec(link.earth.bondConductor);
   put(P1.bondSection, bondSection ? bondSection[1].replace(".", ",") : link.earth.bondConductor, right);
@@ -388,14 +393,14 @@ export function buildMtdMadrid(dossier: Dossier, result: DossierResult): MtdMadr
   // ===== Página 3 · Resumen de datos técnicos =====
   if (link.lga.present && result.lga && link.lga.sectionMm2 !== null) {
     put(P3.lga.power, kw(link.lga.powerW), right);
-    put(P3.lga.admissible, kw2(admissiblePowerW(link.lga, result.lga)), right);
+    put(P3.lga.admissible, kw2(admissiblePowerW(lga, result.lga)), right);
     put(P3.lga.phases, phases(link.lga.lineType), right);
     put(P3.lga.section, num(link.lga.sectionMm2), centre);
     put(P3.lga.material, material(link.lga), centre);
     put(P3.lga.insulation, insulationText(link.lga), centre);
     put(P3.lga.length, link.lga.lengthM, right);
     put(P3.lga.dropV, num(result.lga.dropV, 2), right);
-    put(P3.lga.protection, link.lga.protectionA, right);
+    put(P3.lga.protection, lga.protectionA, right);
   }
 
   // Punto de medida: número de suministros según tensión y potencia
@@ -484,7 +489,7 @@ export function buildMtdMadrid(dossier: Dossier, result: DossierResult): MtdMadr
     put(rcd, extra.rcdA ?? null, centre);
   };
   if (link.lga.present && result.lga && link.lga.sectionMm2 !== null) {
-    linkRow(p4[P4_LAYOUT.row.lga], link.lga, link.lga.lineType, result.lga, { power: link.lga.powerW, admissible: admissiblePowerW(link.lga, result.lga), installed: "" });
+    linkRow(p4[P4_LAYOUT.row.lga], lga, lga.lineType, result.lga, { power: lga.powerW, admissible: admissiblePowerW(lga, result.lga), installed: "" });
   }
   if (hasDi) {
     const rowIndex = dwelling

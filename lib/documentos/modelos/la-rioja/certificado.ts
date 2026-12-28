@@ -160,7 +160,8 @@ export function buildCertificateLaRioja(dossier: Dossier, result: DossierResult,
   put(C.generationW, "Potencia instalada en generación", generationKw !== null ? formatCompact(Math.round(generationKw * 1000)) : "", right);
 
   // Proyecto o memoria: quién la redactó
-  put(C.author, "Redactado por", designer.signs ? designer.name : installer.installerName);
+  // El instalador puede redactar una memoria, no un proyecto (ITC-BT-04, apdo. 2.1): si falta el técnico, en blanco
+  if (designer.signs || !project) put(C.author, "Redactado por", designer.signs ? designer.name : installer.installerName);
   if (designer.signs) put(C.authorCollege, "Colegio oficial", [designer.college.trim(), designer.collegiateNumber.trim() ? `n.º ${designer.collegiateNumber.trim()}` : ""].filter(Boolean).join(", "));
 
   // Empresa instaladora (el n.º de registro del instalador, en blanco) y organismo de control

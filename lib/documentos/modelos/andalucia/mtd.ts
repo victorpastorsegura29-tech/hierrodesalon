@@ -155,7 +155,8 @@ export function buildMtdAndalucia(dossier: Dossier, result: DossierResult, docum
       put(P2.lgaSection, "Sección de la LGA", `${s} / ${s} / ${formatCompact(protectiveConductorSection(link.lga.sectionMm2))}`);
     }
   }
-  put(P2.lgaPowerKw, "Potencia prevista", result.installedPowerW > 0 ? kw(result.installedPowerW) : "", centre);
+  // La potencia de este apartado es la de la LGA, la misma que en G-1: sin LGA, en blanco
+  put(P2.lgaPowerKw, "Potencia prevista", link.lga.present ? kw(link.lga.powerW) : "", centre);
 
   // E.3 · Contadores
   if (link.meters.inScope) {

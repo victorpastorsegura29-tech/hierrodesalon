@@ -15,7 +15,7 @@ import { fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOption
 import type { DocumentationResult } from "../../requisitos";
 import type { Dossier, EvScheme, Line, OtherInstallationType } from "../../tipos";
 import { compactUnifilarFits, drawBlockDiagram, drawUnifilar } from "../../unifilar";
-import { kw, material, num, splitAddress } from "../comunes";
+import { kw, material, num, splitAddress, surgeProtector } from "../comunes";
 import { sketchInField } from "../croquis";
 import { layoutText } from "../descripcion";
 import { KIND_NAMES, WORK_NAMES } from "../hojas";
@@ -59,7 +59,9 @@ export function laRiojaItcs(dossier: Dossier): string {
   }
   if (dossier.bathroom.present) itcs.add(27);
   if (kind === "publicPremises") itcs.add(28);
-  if (dossier.fireRisk) itcs.add(29);
+  // Los garajes son locales con riesgo de incendio o explosión, salvo los privados de 5 vehículos o menos (ITC-BT-29, apdo. 4.2)
+  const garage = kind === "garageNatural" || kind === "garageForced";
+  if (dossier.fireRisk || (garage && (dossier.site.parkingSpaces ?? Infinity) > 5)) itcs.add(29);
   if (dossier.specialPremises.length > 0) itcs.add(30);
   if (dossier.pool.present) itcs.add(31);
   if (kind === "temporaryWorks") itcs.add(33);
@@ -244,7 +246,8 @@ export function buildMtdLaRioja(dossier: Dossier, result: DossierResult, documen
 
   // Otros: lo que no tiene sitio arriba
   const others: string[] = [];
-  if (board.surge.trim()) others.push(`Protección contra sobretensiones: ${board.surge.trim()}.`);
+  const surge = surgeProtector(dossier);
+  if (surge) others.push(`Protección contra sobretensiones: ${surge}.`);
   if (dossier.bathroom.present) others.push("Cuarto de baño con volúmenes según la ITC-BT-27.");
   others.push("Esquema unifilar en la hoja 4 y cálculos en la hoja de cálculos adjunta.");
   put(P2.others, "Otros", others.join(" "), { valign: "top" });

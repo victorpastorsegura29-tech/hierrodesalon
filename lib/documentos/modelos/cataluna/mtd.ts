@@ -12,7 +12,7 @@
 import { protectiveConductorSection } from "@/lib/calc/seccion-cable";
 import { formatCompact } from "@/lib/formato";
 import { isDwelling, type CircuitResult, type DossierResult, type LineResult } from "../../calculo";
-import { INK, fieldCross, fieldText, text, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
+import { INK, fieldCross, fieldText, measure, text, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
 import { fitText, sanitizeText } from "../../texto";
 import type { Circuit, Dossier, Line } from "../../tipos";
 import { admissiblePowerW, cableRatedKv, conductorsText, kw, kw2, num, splitAddress } from "../comunes";
@@ -211,7 +211,10 @@ export function buildMtdCataluna(dossier: Dossier, result: DossierResult): MtdCa
     const centreX = xs.length > 0 ? (Math.min(...xs) + Math.max(...xs)) / 2 : ELEC2.mainX;
     const rating = `${group.count > 1 ? `${group.count} × ` : ""}${group.ratedA ?? ""} A / ${group.sensitivityMa ?? ""} mA`;
     const label = group.general ? `General ${rating}` : rating;
-    scheme.push(text(centreX, ELEC2.band.rcds.top + 10 + (index % 6) * 9.5, label, 6.5, { color: INK, align: "center" }));
+    // En el centro, el texto se aparta de la línea general para que no lo tache
+    const clear = measure(label, 6.5) / 2 + 4;
+    const x = Math.abs(centreX - ELEC2.mainX) >= clear ? centreX : ELEC2.mainX + (centreX > ELEC2.mainX ? clear : -clear);
+    scheme.push(text(x, ELEC2.band.rcds.top + 10 + (index % 6) * 9.5, label, 6.5, { color: INK, align: "center" }));
   });
   if (board.mainBreakerA !== null) {
     scheme.push(text(ELEC2.mainBreakerBox.right + 5, (ELEC2.mainBreakerBox.top + ELEC2.mainBreakerBox.bottom) / 2 + 3, `${num(board.mainBreakerA)} A`, 9, { color: INK }));

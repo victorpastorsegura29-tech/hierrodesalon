@@ -276,6 +276,8 @@ function rowLayout(cells: ReadonlyArray<string>, widths: ReadonlyArray<number>, 
 export class Flow {
   readonly pages: DocPage[] = [];
   private current: DocPage;
+  /** Último título puesto. Su raya es lo último de la hoja mientras no tenga nada debajo. */
+  private lastHeading: { title: string; size: number; rule: LineItem } | null = null;
   y: number;
 
   constructor(
@@ -320,10 +322,14 @@ export class Flow {
     this.current.items.push(...items);
   }
 
-  /** Abre página nueva. */
+  /** Abre página nueva. Un título que se quedaría solo al pie se va con lo que le sigue. */
   breakPage(): void {
+    const alone = this.lastHeading && this.current.items.at(-1) === this.lastHeading.rule ? this.lastHeading : null;
+    if (alone) this.current.items.splice(-2);
+    this.lastHeading = null;
     this.current = this.newPage();
     this.y = this.options.decorate(this.current, this.pages.length);
+    if (alone) this.drawHeading(alone.title, alone.size);
   }
 
   /** Abre página nueva si no caben `height` puntos más. */
@@ -338,11 +344,17 @@ export class Flow {
   /** Título de apartado con una línea debajo. */
   heading(title: string, size = 10.5): void {
     this.ensure(size + 26);
+    this.drawHeading(title, size);
+  }
+
+  private drawHeading(title: string, size: number): void {
     this.y += 8;
     this.add(text(this.left, this.y + size, title, size, { font: "bold" }));
     this.y += size + 4;
-    this.add({ kind: "line", x1: this.left, y1: this.y, x2: this.left + this.contentWidth, y2: this.y, width: 0.8, color: BLACK });
+    const rule: LineItem = { kind: "line", x1: this.left, y1: this.y, x2: this.left + this.contentWidth, y2: this.y, width: 0.8, color: BLACK };
+    this.add(rule);
     this.y += 6;
+    this.lastHeading = { title, size, rule };
   }
 
   /** Párrafo que se corta solo al ancho de la hoja. */
