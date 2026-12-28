@@ -8,6 +8,7 @@
 // Pasada larga:
 //   PDF_DESDE=1 PDF_HASTA=300 npx vitest run tests/planos/pdf.test.ts
 
+import { readFileSync } from "node:fs";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { describe, expect, it } from "vitest";
 import { analyzePlan } from "@/lib/planos/analizar";
@@ -292,6 +293,14 @@ describe("piezas del lector de PDF", () => {
     ];
     const result = convertPdfPage(pageWith([], texts), { scale: 50 });
     expect(result.drawing.items.filter((item) => item.type === "text").map((item) => item.type === "text" && item.text)).toEqual(["DORMITORIO 1", "SALÓN"]);
+  });
+});
+
+describe("la librería en el navegador", () => {
+  // La versión normal usa funciones que solo tienen los navegadores de los últimos meses.
+  it("es la «legacy», y su trabajador también", () => {
+    const used = readFileSync("app/planos/leer-pdf.ts", "utf8").match(/"pdfjs-dist[^"]*"/g);
+    expect(used).toEqual(['"pdfjs-dist/legacy/build/pdf.mjs"', '"pdfjs-dist/legacy/build/pdf.worker.min.mjs"']);
   });
 });
 
