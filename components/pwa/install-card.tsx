@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Download, Share, SquarePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatNumber } from "@/lib/formato";
-import { keepFormsOffline } from "@/lib/offline/impresos-cliente";
+import { keepFormsOffline, postToServiceWorker } from "@/lib/offline/impresos-cliente";
 import { promptInstall, useInstallState } from "./install-store";
 
 interface FormsStatus {
@@ -19,44 +19,110 @@ interface FormsStatus {
   failed: number;
 }
 
-interface OfflineStatus {
-  pages: number;
-  total: number;
-  forms: FormsStatus | null;
+type OfflineStatus =
+  /** Primera vez: descargando la web. */
+  | { phase: "guardando"; files: number }
+  /** La primera descarga se cortó: aún no sirve sin cobertura. */
+  | { phase: "a-medias" }
+  /** Esta página es más nueva que lo guardado, y lo guardado no sabe decir si está entero. */
+  | { phase: "version-nueva" }
+  | { phase: "guardada"; pages: number; total: number; missing: number; forms: FormsStatus | null };
+
+/** Lo que contesta el service worker (lib/offline/service-worker.ts). */
+interface WorkerMessage {
+  type?: string;
+  files?: number;
+  pages?: number;
+  total?: number;
+  missing?: number;
+  forms?: { saved: number; total: number; bytes: number };
+  saved?: number;
+  failed?: number;
+  done?: boolean;
 }
 
-/** Pregunta al service worker cuántas páginas e impresos tiene guardados. */
+/** Pregunta al service worker qué tiene guardado; si aún no hay ninguno, mira si la descarga está en marcha o a medias. */
 function useOfflineStatus(): OfflineStatus | null {
   const [status, setStatus] = useState<OfflineStatus | null>(null);
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
+    const container = navigator.serviceWorker;
+    const watched = new WeakSet<ServiceWorker>();
+    const asked = new WeakSet<ServiceWorker>();
+    let cancelled = false;
+
+    const askAgain = () => void ask().catch(() => undefined);
+    const ask = async () => {
+      const registration = await container.getRegistration();
+      if (cancelled) return;
+      const next = registration?.installing;
+      if (next && !watched.has(next)) {
+        watched.add(next);
+        next.addEventListener("statechange", askAgain);
+      }
+      if (registration?.active) {
+        if (asked.has(registration.active)) return;
+        asked.add(registration.active);
+        await postToServiceWorker("estado");
+      } else if (registration) {
+        setStatus((current) => (current?.phase === "guardando" ? current : { phase: "guardando", files: 0 }));
+      } else {
+        const started = (await caches.keys()).some((name) => name.startsWith("instalacalc-"));
+        if (!cancelled) setStatus(started ? { phase: "a-medias" } : null);
+      }
+    };
+
     const onMessage = (event: MessageEvent) => {
-      const data = event.data as {
-        type?: string;
-        pages?: number;
-        total?: number;
-        forms?: { saved: number; total: number; bytes: number };
-        saved?: number;
-        failed?: number;
-        done?: boolean;
-      };
+      const data = event.data as WorkerMessage | null;
       if (data?.type === "estado" && typeof data.pages === "number" && typeof data.total === "number") {
-        const forms = data.forms && typeof data.forms.total === "number" && data.forms.total > 0 ? { ...data.forms, busy: false, failed: 0 } : null;
-        setStatus({ pages: data.pages, total: data.total, forms });
+        if (typeof data.missing !== "number") {
+          setStatus({ phase: "version-nueva" });
+          return;
+        }
+        const forms = data.forms && data.forms.total > 0 ? { ...data.forms, busy: false, failed: 0 } : null;
+        setStatus({ phase: "guardada", pages: data.pages, total: data.total, missing: data.missing, forms });
+      }
+      if (data?.type === "instalando") {
+        const files = data.files ?? 0;
+        // Con una versión ya guardada, la que se descarga por detrás no cambia lo que se dice
+        setStatus((current) => (current?.phase === "guardada" || current?.phase === "version-nueva" ? current : { phase: "guardando", files }));
+        if (files === 0) askAgain();
       }
       if (data?.type === "impresos" && typeof data.saved === "number") {
         setStatus((current) =>
-          current?.forms
+          current?.phase === "guardada" && current.forms
             ? { ...current, forms: { ...current.forms, saved: data.saved ?? current.forms.saved, failed: data.failed ?? 0, busy: data.done !== true } }
             : current,
         );
       }
     };
-    navigator.serviceWorker.addEventListener("message", onMessage);
-    navigator.serviceWorker.ready.then((registration) => registration.active?.postMessage("estado"));
-    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+    container.addEventListener("message", onMessage);
+    container.addEventListener("controllerchange", askAgain);
+    askAgain();
+    return () => {
+      cancelled = true;
+      container.removeEventListener("message", onMessage);
+      container.removeEventListener("controllerchange", askAgain);
+    };
   }, []);
   return status;
+}
+
+function offlineText(status: OfflineStatus | null): string {
+  switch (status?.phase) {
+    case "guardada":
+      return status.pages >= status.total && status.missing === 0
+        ? `Listo para usar sin cobertura: ${status.pages} páginas guardadas en este dispositivo.`
+        : `Casi listo para usar sin cobertura: ${status.pages} de ${status.total} páginas guardadas en este dispositivo, pero algún archivo no se ha podido descargar. Se intenta otra vez al abrir esta página con conexión.`;
+    case "guardando":
+      return `Guardando la web para usarla sin cobertura${status.files > 0 ? `: ${status.files} archivos hasta ahora` : ""}. Espera con esta página abierta.`;
+    case "a-medias":
+      return "Todavía no se puede usar sin cobertura: la descarga se ha cortado a medias. Con buena conexión, abre esta página otra vez y sigue por donde iba.";
+    case "version-nueva":
+      return "Hay una versión nueva y todavía no está guardada en este dispositivo. Deja esta página abierta con conexión para poder usarla sin cobertura.";
+    default:
+      return "Al abrir la web con conexión, se guarda sola para poder usarla sin cobertura.";
+  }
 }
 
 /** Tarjeta con el botón de instalar o los pasos según el móvil y navegador. */
@@ -65,7 +131,7 @@ export function InstallCard() {
   const offline = useOfflineStatus();
   const [busy, setBusy] = useState(false);
   const [savingForms, setSavingForms] = useState(false);
-  const forms = offline?.forms ?? null;
+  const forms = offline?.phase === "guardada" ? offline.forms : null;
   const formsBusy = savingForms && (forms === null || forms.busy || forms.saved < forms.total) && forms?.failed === 0;
 
   return (
@@ -139,11 +205,7 @@ export function InstallCard() {
       )}
 
       <p className="mt-5 border-t border-border pt-4 text-sm text-muted-foreground" aria-live="polite">
-        {offline
-          ? offline.pages >= offline.total
-            ? `Listo para usar sin cobertura: ${offline.pages} páginas guardadas en este dispositivo.`
-            : `Guardando para usar sin cobertura: ${offline.pages} de ${offline.total} páginas.`
-          : "Al abrir la web con conexión, se guarda sola para poder usarla sin cobertura."}
+        {offlineText(offline)}
       </p>
       {forms ? (
         <div className="mt-3 text-sm text-muted-foreground" aria-live="polite">

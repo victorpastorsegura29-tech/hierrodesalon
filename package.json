@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest"
   },
+  "browserslist": ["chrome 111", "edge 111", "firefox 111", "safari 15.4"],
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",
     "class-variance-authority": "^0.7.1",
