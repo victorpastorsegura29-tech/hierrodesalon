@@ -8,7 +8,7 @@ import { useId, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { statusMeta } from "@/components/calculadora/status";
 import type { ComplianceStatus } from "@/lib/calc/tipos";
-import { parseDecimal } from "@/lib/formato";
+import { parseDecimal, thousandsNotice } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 
 const CONTROL =
@@ -133,6 +133,9 @@ export function NumberInput({ label, unit, value, onChange, hint, placeholder, c
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? numberText(value);
   const invalid = draft !== null && draft.trim() !== "" && parseDecimal(draft) === null;
+  // «1.500» se lee 1,5: el aviso sigue al salir del campo, mientras valga ese número
+  const [doubt, setDoubt] = useState<{ notice: string; value: number | null } | null>(null);
+  const notice = doubt !== null && (draft !== null || doubt.value === value) ? doubt.notice : null;
   return (
     <div className={className}>
       <label htmlFor={id} className={hideLabel ? "sr-only" : LABEL}>
@@ -150,16 +153,23 @@ export function NumberInput({ label, unit, value, onChange, hint, placeholder, c
           placeholder={placeholder}
           list={suggestions ? `${id}-list` : undefined}
           aria-invalid={invalid || undefined}
-          aria-describedby={hint ? `${id}-hint` : undefined}
+          aria-describedby={[hint ? `${id}-hint` : null, notice ? `${id}-notice` : null].filter(Boolean).join(" ") || undefined}
           onFocus={(event) => {
             setDraft(numberText(value));
             event.target.select();
           }}
-          onBlur={() => setDraft(null)}
+          onBlur={() => {
+            setDraft(null);
+            // El que ha quedado: quien usa el campo puede redondear lo escrito
+            if (doubt) setDoubt({ ...doubt, value });
+          }}
           onChange={(event) => {
             const text = event.target.value.replace(/[^\d.,\s-]/g, "");
             setDraft(text);
-            onChange(parseDecimal(text));
+            const number = parseDecimal(text);
+            const thousands = thousandsNotice(text);
+            setDoubt(thousands ? { notice: thousands, value: number } : null);
+            onChange(number);
           }}
           className={cn(CONTROL, "font-mono", unit && (unit.length <= 2 ? "pr-8" : "pr-12"), invalid && "border-bad focus:border-bad focus:ring-bad/25")}
         />
@@ -175,6 +185,11 @@ export function NumberInput({ label, unit, value, onChange, hint, placeholder, c
             <option key={suggestion} value={numberText(suggestion)} />
           ))}
         </datalist>
+      ) : null}
+      {notice ? (
+        <p id={`${id}-notice`} role="status" className="mt-1 text-xs leading-snug font-medium text-warn-text">
+          {notice}
+        </p>
       ) : null}
       {hint ? <Hint id={`${id}-hint`}>{hint}</Hint> : null}
     </div>

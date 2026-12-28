@@ -28,15 +28,28 @@ function cached(cache: Map<number, Intl.NumberFormat>, decimals: number, minimum
  * Acepta coma y punto como separador decimal ("2,5" y "2.5" valen lo mismo)
  * e ignora los espacios. Devuelve `null` si el texto está vacío o no es un número.
  *
- * No se admiten separadores de miles: "1.500" se lee como 1,5 para que el
- * punto del teclado numérico del móvil funcione siempre como decimal.
+ * "1.500" se lee como 1,5 para que el punto del teclado numérico del móvil
+ * funcione siempre como decimal (`thousandsNotice` avisa de ello). Los puntos
+ * solo son de miles cuando no puede ser otra cosa: "1.500,00" y "1.500.000".
  */
 export function parseDecimal(raw: string): number | null {
-  const text = raw.replace(/\s/g, "").replace(",", ".");
+  const typed = raw.replace(/\s/g, "");
+  const thousands = /^-?[1-9]\d{0,2}(\.\d{3})+,\d*$/.test(typed) || /^-?[1-9]\d{0,2}(\.\d{3}){2,}$/.test(typed);
+  const text = (thousands ? typed.replaceAll(".", "") : typed).replace(",", ".");
   if (text === "" || text === "." || text === "-") return null;
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(text)) return null;
   const value = Number(text);
   return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Aviso para quien escribe «1.500» queriendo decir mil quinientos: se lee como
+ * 1,5. `null` si lo escrito no se presta a confusión.
+ */
+export function thousandsNotice(raw: string): string | null {
+  const typed = raw.replace(/\s/g, "");
+  if (!/^-?[1-9]\d{0,2}\.\d{3}$/.test(typed)) return null;
+  return `«${typed}» se lee como ${formatCompact(Number(typed))}: el punto separa los decimales. Si querías poner ${formatNumber(Number(typed) * 1000, 0)}, escribe ${typed.replace(".", "")}.`;
 }
 
 /**
