@@ -503,23 +503,28 @@ export function buildNetwork(context: NetworkContext): TelecomNetwork {
   const meanM = feeds.length > 0 ? usersM / feeds.length : 0;
   const longestM = feeds.reduce((best, value) => Math.max(best, value), 0);
   const { twistedPair, coax } = OPERATOR_DEMAND;
-  const pairsTotal = pau > 0 ? Math.ceil((pau + twistedPair.common) * twistedPair.spareFactor - 1e-9) : 0;
+  // Sin viviendas es un edificio de locales u oficinas: cada uno lleva dos acometidas de pares y dos de fibra
+  // (Anexo II, apdos. 3.1.1.a.iii y 3.1.4.a.iii), igual que en la calculadora de fibra. El coaxial sigue con una.
+  const offices = withPau.every((unit) => unit.type !== "dwelling");
+  const pairDrops = pau * (offices ? twistedPair.perPremisesInOfficeBuilding : twistedPair.perPremises);
+  const fiberDrops = pau * (offices ? FIBER_DEMAND.officeBuilding.drops : FIBER_DEMAND.premises.drops);
+  const pairsTotal = pau > 0 ? Math.ceil((pairDrops + twistedPair.common) * twistedPair.spareFactor - 1e-9) : 0;
   const star = pau <= coax.starMaxPau;
   // Lo que recorre por la vertical un cable común (coaxial en árbol o multifibra): hasta el registro más alto y, si los
   // hay por debajo del recinto, también hasta el más bajo.
   const reach = (side: 1 | -1) => levels.reduce((best, level) => Math.max(best, side * (level.z - originZ)), 0);
   const farthest = reach(1) + reach(-1);
   const fiberDirect = pau <= FIBER_DEMAND.directDropsMaxPau.flats;
-  const fiberTotal = pau > 0 ? Math.ceil((pau + FIBER_DEMAND.commonDrops) * FIBER_DEMAND.spareFactor - 1e-9) : 0;
+  const fiberTotal = pau > 0 ? Math.ceil((fiberDrops + FIBER_DEMAND.commonDrops) * FIBER_DEMAND.spareFactor - 1e-9) : 0;
   const dropsM = users.reduce((sum, user) => sum + user.dropM * user.copies, 0);
   const registerLevels = levels.filter((level) => level.part === 0);
   const operators: OperatorNetworks = {
     twistedPair: {
-      users: pau,
+      users: pairDrops,
       common: pau > 0 ? twistedPair.common : 0,
       total: pairsTotal,
-      usersM,
-      spareM: Math.max(0, pairsTotal - pau) * meanM,
+      usersM: (usersM * pairDrops) / Math.max(1, pau),
+      spareM: Math.max(0, pairsTotal - pairDrops) * meanM,
       longestM,
     },
     coax: {
@@ -538,12 +543,12 @@ export function buildNetwork(context: NetworkContext): TelecomNetwork {
     },
     fiber: {
       topology: fiberDirect ? "direct" : "riser",
-      users: pau,
+      users: fiberDrops,
       common: pau > 0 ? FIBER_DEMAND.commonDrops : 0,
       total: fiberTotal,
       fibersPerDrop: FIBER_DEMAND.fibersPerDrop,
-      usersM: fiberDirect ? usersM : dropsM,
-      spareM: fiberDirect ? Math.max(0, fiberTotal - pau) * meanM : 0,
+      usersM: ((fiberDirect ? usersM : dropsM) * fiberDrops) / Math.max(1, pau),
+      spareM: fiberDirect ? Math.max(0, fiberTotal - fiberDrops) * meanM : 0,
       riserFibers: fiberDirect ? 0 : fiberTotal * FIBER_DEMAND.fibersPerDrop,
       riserM: fiberDirect ? 0 : feedBaseM + farthest,
       boxes: fiberDirect ? 0 : registerLevels.length,

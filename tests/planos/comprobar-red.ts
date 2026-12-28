@@ -100,7 +100,10 @@ export function checkNetwork(building: BuildingAnalysis): string[] {
   const { twistedPair, coax, fiber } = network.operators;
   if (network.pau > 0) {
     if (twistedPair.total < twistedPair.users + twistedPair.common) fail("pares: el total con reserva es menor que la demanda");
-    if (twistedPair.total !== Math.ceil((network.pau + OPERATOR_DEMAND.twistedPair.common) * OPERATOR_DEMAND.twistedPair.spareFactor - 1e-9)) fail("pares: la reserva no es del 20 %");
+    // En un edificio sin viviendas, dos acometidas de pares y dos de fibra por local (Anexo II, 3.1.1.a.iii y 3.1.4.a.iii)
+    const perPau = telecom.units.some((unit) => unit.type === "dwelling" && unit.pau) ? 1 : 2;
+    if (twistedPair.users !== network.pau * perPau || fiber.users !== network.pau * perPau) fail(`operadores: ${twistedPair.users} acometidas de pares y ${fiber.users} de fibra para ${network.pau} PAU`);
+    if (twistedPair.total !== Math.ceil((network.pau * perPau + OPERATOR_DEMAND.twistedPair.common) * OPERATOR_DEMAND.twistedPair.spareFactor - 1e-9)) fail("pares: la reserva no es del 20 %");
     if ((coax.topology === "star") !== network.pau <= OPERATOR_DEMAND.coax.starMaxPau) fail("coaxial: la topología no es la del número de PAU");
     if (coax.topology === "tree" && coax.taps.some((tap) => tap.outputs < tap.used)) fail("coaxial: derivador sin salidas para todos");
     if (fiber.total < fiber.users + fiber.common) fail("fibra: el total con reserva es menor que la demanda");

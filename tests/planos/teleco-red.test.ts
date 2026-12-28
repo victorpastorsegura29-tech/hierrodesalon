@@ -515,6 +515,22 @@ describe("otros edificios", () => {
     expect(new Set(unit.filter((item) => item.unitKey === unit[0].unitKey).map((item) => item.copy)).size).toBeGreaterThan(1);
   }, 600_000);
 
+  it("un edificio sin viviendas lleva dos acometidas de pares y dos de fibra por oficina", () => {
+    // Anexo II, apdos. 3.1.1.a.iii.1 y 3.1.4.a.iii.1. El coaxial sigue con una por usuario.
+    const building = analyzeBuilding(randomBuilding(964, { kind: "offices" }).generated.files.map((file) => ({ name: file.name, source: writeDxf(file.drawing) })));
+    const network = building.telecom.network!;
+    const { twistedPair, coax, fiber } = network.operators;
+    expect(building.telecom.units.some((unit) => unit.type === "dwelling")).toBe(false);
+    const total = Math.ceil((2 * network.pau + 2) * 1.2 - 1e-9);
+    expect(twistedPair).toMatchObject({ users: 2 * network.pau, common: 2, total });
+    expect(fiber).toMatchObject({ users: 2 * network.pau, common: 2, total });
+    expect(coax.users).toBe(network.pau);
+    // Los metros de usuario son los de las dos acometidas: el doble que con una sola.
+    expect(twistedPair.usersM).toBeCloseTo(2 * network.users.reduce((sum, user) => sum + user.feedM.reduce((part, metres) => part + metres, 0), 0), 6);
+    const material = networkMaterial(building.telecom, calculateRtvLevels(building.telecom), 10)!;
+    expect(material.items.find((item) => item.id === "fiber-pau")!.quantity).toBe(2 * network.pau);
+  }, 120_000);
+
   it("edificios al azar de cada tipo cumplen las reglas de la red", () => {
     const failures: string[] = [];
     for (const [kind, seeds] of [

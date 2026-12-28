@@ -97,6 +97,8 @@ export const OPERATOR_DEMAND = {
     perDwelling: 1,
     /** Local u oficina con la distribución en planta definida, en un edificio de viviendas. */
     perPremises: 1,
+    /** El mismo, en un edificio destinado sobre todo a locales u oficinas. Apdo. 3.1.1.a.iii.1. */
+    perPremisesInOfficeBuilding: 2,
     /** Para las estancias o instalaciones comunes, en todo el edificio. */
     common: 2,
     /** Reserva: la demanda se multiplica por este factor. Apdo. 3.3.1.a. */

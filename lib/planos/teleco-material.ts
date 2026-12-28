@@ -145,7 +145,7 @@ export function networkMaterial(model: TelecomModel, levels: RtvLevels | null, m
   add("operators", "principal-registers", "Registro principal", 3, "ud", `En el ${origin.source === "ritu" ? "recinto único" : "recinto inferior"}: uno de pares, uno de coaxial y uno óptico.`);
   add("operators", "pairs-cable", "Cable de pares trenzados de categoría 6 o superior", (pairs.usersM + pairs.spareM) * margin, "m", `${pairs.total} acometidas: ${pairs.users} de usuarios, ${pairs.common} de zonas comunes y ${pairs.total - pairs.users - pairs.common} de reserva. Las que no son de un usuario cuentan con la longitud media.`);
   add("operators", "pairs-panel", "Conector RJ45 hembra del panel de salida de pares", pairs.total, "ud", "Uno por acometida, en el registro principal.");
-  add("operators", "pairs-pau", "Roseta RJ45 y multiplexor pasivo en el PAU", network.pau, "ud", "El multiplexor, con una boca por estancia como mínimo.");
+  add("operators", "pairs-pau", "Roseta RJ45 y multiplexor pasivo en el PAU", network.pau, "ud", pairs.users > network.pau ? "La roseta, con un conector por acometida: dos en cada local u oficina. El multiplexor, con una boca por estancia como mínimo." : "El multiplexor, con una boca por estancia como mínimo.");
   const coax = operators.coax;
   if (coax.topology === "star") {
     add("operators", "tba-cable", "Cable coaxial de banda ancha", (coax.usersM + coax.spareM) * margin, "m", `En estrella: ${coax.users + coax.common} acometidas desde el registro principal, ${coax.users} de usuarios y ${coax.common} de zonas comunes. Las de zonas comunes cuentan con la longitud media.`);
@@ -161,10 +161,10 @@ export function networkMaterial(model: TelecomModel, levels: RtvLevels | null, m
   } else {
     add("operators", "fiber-riser", `Cable multifibra de ${fiber.riserFibers} fibras como mínimo, por la vertical`, fiber.riserM * margin, "m", `${fiber.total} acometidas de ${fiber.fibersPerDrop} fibras, con la reserva.`);
     add("operators", "fiber-boxes", "Caja de segregación de fibra", fiber.boxes, "ud", "Una en cada registro secundario con usuarios.");
-    add("operators", "fiber-cable", `Cable de acometida de ${fiber.fibersPerDrop} fibras, del registro al PAU`, fiber.usersM * margin, "m", "Una acometida por usuario.");
+    add("operators", "fiber-cable", `Cable de acometida de ${fiber.fibersPerDrop} fibras, del registro al PAU`, fiber.usersM * margin, "m", fiber.users > network.pau ? "Dos acometidas por local u oficina." : "Una acometida por usuario.");
   }
   add("operators", "fiber-panel", "Conector SC/APC del panel de salida óptico", fiber.total * fiber.fibersPerDrop, "ud", `Uno por fibra. En el registro hace falta sitio para ${FIBER_ENTRY_PANEL_FACTOR} veces más en la entrada.`);
-  add("operators", "fiber-pau", `Roseta óptica de ${fiber.fibersPerDrop} conectores SC/APC en el PAU`, network.pau, "ud", "Una por usuario.");
+  add("operators", "fiber-pau", `Roseta óptica de ${fiber.fibersPerDrop} conectores SC/APC en el PAU`, fiber.users, "ud", fiber.users > network.pau ? "Dos por local u oficina, una por acometida." : "Una por usuario.");
 
   // ----- Canalizaciones -----
   // De un recinto a otro: la vertical y lo que hay de ella a cada recinto. Si el recinto es único, su tramo cuenta una vez.
