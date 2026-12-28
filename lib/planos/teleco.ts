@@ -478,8 +478,14 @@ export function calculateTelecom(input: TelecomInput): TelecomModel {
         const position = common.length > 0 ? nearestInside(zone, toFloor(floor, riserXY), RISER_REACH_M) : toFloor(floor, riserXY);
         riserFloors.push({ floorKey: floor.key, position });
         if (!hasUnits) continue;
-        // Registro secundario: el dibujado o en la vertical.
+        // Registro secundario: el dibujado o en la vertical. La parte alta de un dúplex no lleva: su PAU está en la otra planta.
         const drawn = floor.symbols.filter((symbol) => symbol.kind === "secondaryRegister");
+        const servedElsewhere = floor.unitKeys.every((key) => {
+          if (key === "common") return true;
+          const pau = unitModels.find((model) => model.unitKey === key)?.pau;
+          return pau !== undefined && pau !== null && pau.floorKey !== floor.key;
+        });
+        if (servedElsewhere && drawn.length === 0) continue;
         if (drawn.length > 0) {
           const nearest = [...drawn].sort((a, b) => Math.hypot(a.position.x - position.x, a.position.y - position.y) - Math.hypot(b.position.x - position.x, b.position.y - position.y))[0];
           secondaryRegisters.push({ floorKey: floor.key, position: nearest.position, source: "drawn" });

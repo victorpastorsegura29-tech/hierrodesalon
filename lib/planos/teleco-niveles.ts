@@ -198,8 +198,10 @@ interface OutletDraft {
 
 /**
  * Elige el derivador de cada planta para que las tomas queden lo más parejas
- * posible: se prueba, planta a planta, el que más estrecha la diferencia entre
- * el camino con más pérdida y el de menos, hasta que ningún cambio mejora.
+ * posible. Primero se prueba, planta a planta, el que más estrecha la
+ * diferencia entre el camino con más pérdida y el de menos, hasta que ningún
+ * cambio suelto mejora. En edificios altos puede hacer falta cambiar varios a
+ * la vez: lo busca `evenestTaps`, y su elección se queda si es más pareja.
  * A igual diferencia, gana la red con menos pérdida.
  */
 function chooseTaps(
@@ -255,7 +257,98 @@ function chooseTaps(
   // Dos puntos de partida: todos con la mayor pérdida de derivación y todos con la menor.
   const starts = [0, 1].map((end) => levels.map((_, index) => (fixed[index] !== null ? fixed[index]! : end === 0 ? 0 : options[index].length - 1)));
   const results = starts.map(descend);
-  return (better(results[1].score, results[0].score) ? results[1] : results[0]).choice;
+  let found = better(results[1].score, results[0].score) ? results[1] : results[0];
+  for (;;) {
+    const evener = evenestTaps(levels, options, fixed, bounds, found.score[0]);
+    if (!evener) return found.choice;
+    const next = { choice: evener, score: score(evener) };
+    if (next.score[0] > found.score[0] - 1e-6) return found.choice;
+    found = next;
+  }
+}
+
+/**
+ * Una elección con menos diferencia que `spreadDb`, o `null` si no la hay.
+ *
+ * Con un mínimo de pérdida para todas las tomas ya puesto, lo que queda por
+ * saber de las plantas anteriores es cuánto se ha perdido de paso: basta
+ * guardar, para cada pérdida de paso, el camino cuyo máximo es menor. Ese
+ * mínimo se va subiendo; subirlo nunca baja el máximo, así que se salta de una
+ * vez hasta donde la diferencia pueda mejorar.
+ */
+function evenestTaps(levels: NetworkLevel[], options: TapModel[][], fixed: Array<number | null>, bounds: Array<{ high: number; low: number } | null>, spreadDb: number): number[] | null {
+  interface Path {
+    throughDb: number;
+    min: number;
+    max: number;
+    option: number;
+    previous: Path | null;
+  }
+  const branches = [...new Set(levels.map((level) => level.branch))].map((branch) => levels.flatMap((level, index) => (level.branch === branch ? [index] : [])).sort((a, b) => levels[a].order - levels[b].order));
+  const allowed = options.map((list, index) => list.flatMap((_, option) => (fixed[index] === null || fixed[index] === option ? [option] : [])));
+  /** De los caminos de una rama con todas las tomas entre `floor` y `ceiling`, el de menor máximo. */
+  const narrowest = (branch: number[], floor: number, ceiling: number): Path | null => {
+    let paths = new Map<number, Path>([[0, { throughDb: 0, min: Infinity, max: -Infinity, option: -1, previous: null }]]);
+    for (const index of branch) {
+      const bound = bounds[index];
+      const next = new Map<number, Path>();
+      for (const path of paths.values()) {
+        for (const option of allowed[index]) {
+          const tap = options[index][option];
+          let { min, max } = path;
+          if (bound) {
+            const low = bound.low + path.throughDb + tap.tapDb;
+            const high = bound.high + path.throughDb + tap.tapDb;
+            if (low < floor || high > ceiling) continue;
+            min = Math.min(min, low);
+            max = Math.max(max, high);
+          }
+          const throughDb = path.throughDb + tap.throughDb;
+          // Las pérdidas de catálogo van a la décima: a la centésima no se juntan dos distintas
+          const key = Math.round(throughDb * 100);
+          const known = next.get(key);
+          if (!known || max < known.max || (max === known.max && min > known.min)) next.set(key, { throughDb, min, max, option, previous: path });
+        }
+      }
+      paths = next;
+    }
+    let best: Path | null = null;
+    for (const path of paths.values()) if (!best || path.max < best.max || (path.max === best.max && path.min > best.min)) best = path;
+    return best;
+  };
+
+  // El mínimo no puede pasar de lo que da la primera planta con usuarios de cada rama con su mayor derivación
+  const first = branches.flatMap((branch) => {
+    const index = branch[0];
+    const bound = bounds[index];
+    return bound ? [{ least: bound.low + Math.min(...allowed[index].map((option) => options[index][option].tapDb)), most: bound.low + Math.max(...allowed[index].map((option) => options[index][option].tapDb)) }] : [];
+  });
+  if (first.length !== branches.length) return null;
+  const highestFloor = Math.min(...first.map((item) => item.most));
+  const STEP_DB = 2;
+  let floor = Math.min(...first.map((item) => item.least)) - spreadDb;
+  while (floor <= highestFloor + 1e-9) {
+    const found = branches.map((branch) => narrowest(branch, floor - 1e-9, floor + spreadDb + STEP_DB));
+    if (found.some((path) => path === null)) {
+      floor += STEP_DB;
+      continue;
+    }
+    const max = Math.max(...found.map((path) => path!.max));
+    const min = Math.min(...found.map((path) => path!.min));
+    if (max - min < spreadDb - 1e-6) {
+      const choice = levels.map(() => 0);
+      branches.forEach((branch, at) => {
+        let path = found[at];
+        for (let position = branch.length - 1; position >= 0 && path; position--) {
+          choice[branch[position]] = path.option;
+          path = path.previous;
+        }
+      });
+      return choice;
+    }
+    floor = Math.max(min + 1e-6, max - spreadDb);
+  }
+  return null;
 }
 
 /**

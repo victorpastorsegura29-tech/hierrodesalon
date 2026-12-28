@@ -20,7 +20,8 @@
 
 import { calculateIctConduits, type IctConduitInput, type IctConduitItem, type MainConduits } from "@/lib/calc/canalizaciones-ict";
 import type { CalcWarning } from "@/lib/calc/tipos";
-import { EXTENDED_SINGLE_ROOM, SINGLE_ROOM } from "@/lib/normativa/ict-canalizaciones";
+import { SECONDARY_CANALIZATION } from "@/lib/normativa/ict";
+import { BRANCH_REGISTER_WAIVER, EXTENDED_SINGLE_ROOM, SINGLE_ROOM } from "@/lib/normativa/ict-canalizaciones";
 import { FIBER_DEMAND } from "@/lib/normativa/ict-fibra";
 import { OPERATOR_DEMAND, RTV_CAPTURE, RTV_NETWORK } from "@/lib/normativa/ict-rtv";
 import type { Segment } from "./aplanar";
@@ -32,6 +33,7 @@ import { TOP_RANKS, floorNameOf } from "./plantas";
 import type { TelecomModel, TelecomUnitModel } from "./teleco";
 import { DISTRIBUTOR_OUTPUTS, TAP_OUTPUTS, commercialSize } from "./teleco-catalogo";
 import { buildRouteGraph, routeTree } from "./trazado";
+import { isCommunityRoom } from "./unidades";
 
 // ---------------------------------------------------------------------------
 // Criterios de la herramienta (no son de norma)
@@ -80,6 +82,11 @@ export interface NetworkCapture {
   heightAboveGroundM: number;
   /** Viento que debe soportar el conjunto, en km/h (Anexo I, apdo. 4.2.1). */
   windKmh: number;
+  /**
+   * Con plano de la cubierta, el mástil se cuenta en lo alto de lo construido en ella (el casetón). Esto es lo que
+   * saldría a ras de cubierta. No está si la última planta no es la cubierta.
+   */
+  roofLevel?: { heightAboveGroundM: number; windKmh: number };
   /** Metros de cada cable, de su antena a la cabecera (uno por antena). */
   cableM: number;
   /** `true` si los cables bajan por la vertical hasta una cabecera que no está en la última planta. */
@@ -204,6 +211,9 @@ export interface NetworkConduits {
   floors: number;
   main: MainConduits;
   externalConduits: number;
+  /** Hace falta registro de paso entre el registro secundario y algún usuario, y cuántos hacen falta como mínimo. */
+  branchRegister: boolean;
+  passRegisters: number;
   /** Medidas de cada canalización, registro y recinto, con su apartado. */
   items: IctConduitItem[];
 }
@@ -315,6 +325,9 @@ function nearestExit(map: FloorMap, point: Point2, maxM: number, offsetM: number
 // ---------------------------------------------------------------------------
 // Construcción
 // ---------------------------------------------------------------------------
+
+/** Viento que debe aguantar la captación según su altura sobre el suelo (Anexo I, apdo. 4.2.1). */
+const windKmhAt = (heightM: number): number => (heightM > RTV_CAPTURE.wind.heightM ? RTV_CAPTURE.wind.aboveKmh : RTV_CAPTURE.wind.belowKmh);
 
 const LIFT_ROOM = /\b(ascensor\w*|montacargas)\b/;
 
@@ -466,6 +479,15 @@ export function buildNetwork(context: NetworkContext): TelecomNetwork {
   }
   const pau = users.reduce((sum, user) => sum + user.copies, 0);
 
+  // Las estancias comunes de uso general también llevan PAU (Anexo III, nota 1): no se miden, se avisa de que faltan
+  const communal = floors.flatMap((floor) => floor.analysis.floor.rooms.filter((room) => floor.roomUnits[room.id] === "common" && isCommunityRoom(room.name)).map((room) => room.name));
+  if (pau > 0 && communal.length > 0) {
+    warnings.push({
+      code: "common-rooms-without-pau",
+      message: `Se han contado ${pau} usuarios (PAU): viviendas, locales y oficinas. Falta sumar ${communal.length === 1 ? "la estancia común" : "las estancias comunes"} (${[...new Set(communal)].join(", ")}): el reglamento pide un PAU en cada estancia común de uso general, y eso puede añadir tubos, acometidas y material (RD 346/2011, Anexo III, nota 1).`,
+    });
+  }
+
   // ----- Captación: mástil sobre un muro de la última planta, junto a la cabecera -----
   const topFloor = floors[floors.length - 1];
   const roofZ = topFloor.elevationM + topFloor.repeat * topFloor.heightM;
@@ -490,7 +512,8 @@ export function buildNetwork(context: NetworkContext): TelecomNetwork {
     antennas: [...ASSUMED_ANTENNAS],
     satelliteReserve: SATELLITE_RESERVE,
     heightAboveGroundM,
-    windKmh: heightAboveGroundM > RTV_CAPTURE.wind.heightM ? RTV_CAPTURE.wind.aboveKmh : RTV_CAPTURE.wind.belowKmh,
+    windKmh: windKmhAt(heightAboveGroundM),
+    ...(topFloor.rank === TOP_RANKS.roof ? { roofLevel: { heightAboveGroundM: topFloor.elevationM + ASSUMED_MAST_M, windKmh: windKmhAt(topFloor.elevationM + ASSUMED_MAST_M) } } : {}),
     cableM: ASSUMED_MAST_M + manhattan(mast, captureTarget) + captureDropM,
     viaRiser: !headOnTop,
     run: elbow(mast, captureTarget),
@@ -563,6 +586,12 @@ export function buildNetwork(context: NetworkContext): TelecomNetwork {
 
   // ----- Entrada: arqueta, canalización externa y de enlace inferior -----
   const entry = findEntry(floors, origin, originFloor, toBuilding, toFloor);
+  if (!entry) {
+    warnings.push({
+      code: "entry-not-found",
+      message: "No se ha podido situar la arqueta de entrada: en el plano de la planta baja no se encuentra una fachada cerca del recinto de los registros principales. En la lista de material faltan la arqueta, la canalización externa y la de enlace inferior: mídelas en el proyecto.",
+    });
+  }
 
   // ----- Tubos, registros y recintos del Anexo III -----
   // Plantas sobre el suelo, con la baja: ni los sótanos ni el plano de la cubierta son alturas del edificio.
@@ -592,6 +621,11 @@ export function buildNetwork(context: NetworkContext): TelecomNetwork {
     });
   }
 
+  // Registros de paso de la secundaria (Anexo III, apdo. 5.9): uno en la derivación a cada usuario si en la planta hay seis
+  // viviendas o más, y siempre los que hagan falta para no dejar más de 15 m entre dos registros.
+  const manyPerFloor = conduitInput.pauPerFloor >= BRANCH_REGISTER_WAIVER.lessThanPerFloor;
+  const passRegisters = users.reduce((sum, user) => sum + Math.max(manyPerFloor ? 1 : 0, Math.ceil(user.dropM / SECONDARY_CANALIZATION.passRegisterEveryM - 1e-9) - 1) * user.copies, 0);
+
   const lift = floors.some((floor) => floor.analysis.floor.rooms.some((room) => LIFT_ROOM.test(normalizeName(room.name))));
 
   return {
@@ -606,7 +640,7 @@ export function buildNetwork(context: NetworkContext): TelecomNetwork {
     origin,
     operators,
     entry,
-    conduits: { pau: conduitInput.pau, pauPerFloor: conduitInput.pauPerFloor, floors: conduitInput.floors, main: sized.main, externalConduits: sized.externalConduits, items: sized.items },
+    conduits: { pau: conduitInput.pau, pauPerFloor: conduitInput.pauPerFloor, floors: conduitInput.floors, main: sized.main, externalConduits: sized.externalConduits, branchRegister: sized.branchRegister, passRegisters, items: sized.items },
     lift,
     warnings,
   };

@@ -115,6 +115,8 @@ export interface IctConduitResult extends CalcResult {
   externalConduits: number;
   secondary: SecondaryConduits;
   secondaryRegister: Size;
+  /** Hace falta registro de paso en la derivación a cada vivienda (seis o más por planta, o más de 15 m). */
+  branchRegister: boolean;
   rooms: RoomOptions;
   items: IctConduitItem[];
 }
@@ -442,6 +444,7 @@ export function calculateIctConduits(input: IctConduitInput): IctConduitResult {
     externalConduits,
     secondary,
     secondaryRegister: register,
+    branchRegister: !waived,
     rooms,
     items,
   };

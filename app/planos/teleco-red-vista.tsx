@@ -289,7 +289,9 @@ export function TelecomLevelsCard({ building, levels, settings, onSettings, onSh
     levels.status === "no-cumple"
       ? levels.feasible
         ? `Con la cabecera a ${formatCompact(levels.headLevelDbuv, 1)} dBµV hay tomas fuera del margen: pon un nivel entre ${decibels(levels.window.minDbuv)} y ${decibels(levels.window.maxDbuv)} dBµV.`
-        : `Entre la toma con más nivel y la que menos hay ${decibels(levels.spreadDb)} dB, más de los ${formatCompact(levels.range.max - levels.range.min)} dB que caben en el margen: no hay nivel de cabecera que las deje todas dentro.`
+        : levels.spreadDb <= levels.range.max - levels.range.min
+          ? `Las tomas caben en el margen, pero para que llegue la más desfavorable la cabecera tendría que dar ${decibels(levels.window.minDbuv)} dBµV, más de los ${RTV_HEADEND.maxOutputDbuv.digital} dBµV que admite el reglamento a su salida.`
+          : `Entre la toma con más nivel y la que menos hay ${decibels(levels.spreadDb)} dB, más de los ${formatCompact(levels.range.max - levels.range.min)} dB que caben en el margen: no hay nivel de cabecera que las deje todas dentro.`
       : `Con la cabecera a ${formatCompact(levels.headLevelDbuv, 1)} dBµV, las ${levels.outlets} tomas quedan entre ${decibels(lowest)} y ${decibels(highest)} dBµV.`;
   const setTap = (levelId: string, value: string) => {
     const tapChoice = { ...settings.tapChoice };

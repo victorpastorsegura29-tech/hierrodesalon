@@ -7,8 +7,9 @@
 // una; los metros llevan el margen de pedido de la medición.
 
 import { formatCompact, formatNumber } from "@/lib/formato";
-import { RTV_IMPEDANCE_OHM } from "@/lib/normativa/ict";
-import { EXTERNAL_CONDUIT, LINK_CONDUIT, MAIN_CONDUIT } from "@/lib/normativa/ict-canalizaciones";
+import { SECONDARY_CANALIZATION, RTV_IMPEDANCE_OHM } from "@/lib/normativa/ict";
+import { BRANCH_REGISTER_WAIVER, EXTERNAL_CONDUIT, LINK_CONDUIT, MAIN_CONDUIT, PASS_REGISTERS } from "@/lib/normativa/ict-canalizaciones";
+import { sizeText } from "@/lib/calc/canalizaciones-ict";
 import { FIBER_ENTRY_PANEL_FACTOR, RTV_CAPTURE, TBA_PAU_SPLITTER_OUTPUTS } from "@/lib/normativa/ict-rtv";
 import type { TelecomModel } from "./teleco";
 import type { RtvLevels } from "./teleco-niveles";
@@ -171,6 +172,7 @@ export function networkMaterial(model: TelecomModel, levels: RtvLevels | null, m
   const riserM = shownLength((model.riser?.lengthM ?? 0) + headend.toRiserM + (sameRoom(headend, origin) ? 0 : origin.toRiserM));
   add("conduits", "main", `Tubo de ${MAIN_CONDUIT.diameterMm} mm de la canalización principal`, conduits.main.total * riserM * margin, "m", `${conduits.main.total} tubos de ${round1(riserM)} m, ${sameRoom(headend, origin) && headend.source === "ritu" ? "del recinto único a lo largo de la vertical" : "de un recinto a otro"}.`);
   add("conduits", "registers", "Registro secundario", network.registers, "ud", "Uno en cada planta con usuarios.");
+  add("conduits", "pass-registers", `Registro de paso tipo A, de ${sizeText(PASS_REGISTERS.a)}`, conduits.passRegisters, "ud", `En la canalización secundaria, como mínimo: en la derivación a cada usuario si hay ${BRANCH_REGISTER_WAIVER.lessThanPerFloor} o más viviendas por planta, y para no dejar más de ${SECONDARY_CANALIZATION.passRegisterEveryM} m entre dos registros.`);
   // El tubo de la secundaria no va aquí: se mide con las plantas elegidas, junto a las redes interiores.
   add("conduits", "upper-link", `Tubo de ${LINK_CONDUIT.upper.diameterMm} mm de la canalización de enlace superior`, LINK_CONDUIT.upper.conduits * toHeadendM * margin, "m", `${LINK_CONDUIT.upper.conduits} tubos de ${round1(toHeadendM)} m, de las antenas a la cabecera.`);
   if (entry) {

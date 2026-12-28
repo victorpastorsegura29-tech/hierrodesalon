@@ -6,9 +6,10 @@
 // se dice que hay que hacer sale del reglamento, y cada paso lleva su
 // apartado; donde es costumbre del oficio y no norma, se dice.
 
+import { sizeText } from "@/lib/calc/canalizaciones-ict";
 import { formatCompact, formatNumber } from "@/lib/formato";
-import { RTV_IMPEDANCE_OHM, RTV_OUTLET_LEVEL_DBUV } from "@/lib/normativa/ict";
-import { SINGLE_ROOM } from "@/lib/normativa/ict-canalizaciones";
+import { SECONDARY_CANALIZATION, RTV_IMPEDANCE_OHM, RTV_OUTLET_LEVEL_DBUV } from "@/lib/normativa/ict";
+import { BRANCH_REGISTER_WAIVER, PASS_REGISTERS, SINGLE_ROOM } from "@/lib/normativa/ict-canalizaciones";
 import {
   GUIDE_WIRE,
   MODIFIED_PROJECT,
@@ -89,12 +90,12 @@ export function telecomProcedure(model: TelecomModel, levels: RtvLevels | null, 
   });
 
   // ----- 2. Canalizaciones -----
-  const guide = `Deja hilo guía en todos los tubos, también en los de reserva: alambre de acero galvanizado de ${GUIDE_WIRE.steelMm} mm o cuerda plástica de ${GUIDE_WIRE.ropeMm} mm, que sobresalga ${GUIDE_WIRE.overhangMm} mm por cada extremo.`;
+  const guide = `Deja hilo guía en todos los tubos, también en los de reserva: alambre de acero galvanizado de ${GUIDE_WIRE.steelMm} mm o cuerda plástica de ${GUIDE_WIRE.ropeMm} mm, que sobresalga ${GUIDE_WIRE.overhangMm} mm por cada extremo. En los tubos que ya llevan cables, la guía tiene que ser de plástico, nunca metálica.`;
   const conduitTasks: string[] = [];
   const entryItem = item("entry");
   if (entryItem) {
     conduitTasks.push(
-      `Arqueta de entrada de ${entryItem.minimum}, en el exterior${entry?.source === "drawn" ? ", donde la dibuja el plano" : ". Aquí se ha supuesto frente a la fachada más cercana al recinto: su sitio lo fija el proyecto"}.`,
+      `Arqueta de entrada de ${entryItem.minimum}, en el exterior${entry === null ? ". No se ha podido situar en este plano: su sitio lo fija el proyecto, y en la lista de material faltan la arqueta y los tubos de entrada" : entry.source === "drawn" ? ", donde la dibuja el plano" : ". Aquí se ha supuesto frente a la fachada más cercana al recinto: su sitio lo fija el proyecto"}.`,
     );
   }
   const external = item("external");
@@ -113,7 +114,15 @@ export function telecomProcedure(model: TelecomModel, levels: RtvLevels | null, 
   }
   const dwelling = item("dwelling");
   const termination = item("termination");
-  if (dwelling && termination) conduitTasks.push(`Canalización secundaria: ${dwelling.minimum} hasta el registro de terminación de red de cada usuario, de ${termination.minimum}.`);
+  const secondary = item("secondary");
+  if (dwelling && termination) {
+    const last = `${dwelling.minimum} hasta el registro de terminación de red de cada usuario, de ${termination.minimum}`;
+    conduitTasks.push(
+      conduits.branchRegister && secondary
+        ? `Canalización secundaria: en el tramo común de cada planta, ${secondary.minimum}. En la derivación a cada usuario, un registro de paso tipo A (${sizeText(PASS_REGISTERS.a)}), y de él ${last}. Entre dos registros no puede haber más de ${SECONDARY_CANALIZATION.passRegisterEveryM} m. A quien esté a menos de esa distancia, en edificios de menos de ${BRANCH_REGISTER_WAIVER.lessThanPerFloor} viviendas por planta, los tubos le pueden llegar directos.`
+        : `Canalización secundaria: ${last}.`,
+    );
+  }
   conduitTasks.push(guide);
   steps.push({
     id: "conduits",
@@ -122,7 +131,7 @@ export function telecomProcedure(model: TelecomModel, levels: RtvLevels | null, 
     tasks: conduitTasks,
     figures: [
       { label: "Tubos de la canalización principal", value: String(conduits.main.total) },
-      { label: "Tubo de la principal, con margen", value: meters(quantity("main")) },
+      { label: "Tubo de la principal, con margen", value: quantity("main") > 0 ? meters(quantity("main")) : "Sin medir: los recintos se han supuesto junto al registro" },
       { label: "Tubo de la secundaria, con margen", value: meters(model.totals.secondaryConduitOrderM) },
     ],
     reference: "RD 346/2011, Anexo III, apdos. 5 y 6.2.1",
@@ -166,7 +175,9 @@ export function telecomProcedure(model: TelecomModel, levels: RtvLevels | null, 
     tasks: [
       `Fija el mástil a un elemento de fábrica resistente y accesible, lejos de chimeneas${capture.source === "drawn" ? ", donde lo dibuja el plano" : ". Aquí se ha supuesto junto al recinto de la cabecera, para que los cables sean cortos"}. Hasta ${RTV_CAPTURE.maxMastM} m vale un mástil; por encima, torreta.`,
       `Distancias: ${RTV_CAPTURE.minObstacleDistanceM} m como mínimo al obstáculo o mástil más cercano y ${formatCompact(RTV_CAPTURE.powerLineMastLengths)} veces la longitud del mástil a las líneas eléctricas.`,
-      `El conjunto debe aguantar un viento de ${capture.windKmh} km/h: queda a unos ${formatNumber(capture.heightAboveGroundM, 0)} m del suelo (${RTV_CAPTURE.wind.belowKmh} km/h hasta ${RTV_CAPTURE.wind.heightM} m de altura y ${RTV_CAPTURE.wind.aboveKmh} km/h por encima).`,
+      `El conjunto debe aguantar un viento de ${capture.windKmh} km/h: queda a unos ${formatNumber(capture.heightAboveGroundM, 0)} m del suelo (${RTV_CAPTURE.wind.belowKmh} km/h hasta ${RTV_CAPTURE.wind.heightM} m de altura y ${RTV_CAPTURE.wind.aboveKmh} km/h por encima).${
+        capture.roofLevel ? ` Se cuenta con que va en lo alto de lo construido en la cubierta; a ras de cubierta serían unos ${formatNumber(capture.roofLevel.heightAboveGroundM, 0)} m y ${capture.roofLevel.windKmh} km/h.` : ""
+      }`,
       `Une el mástil a la toma de tierra del edificio por el camino más corto, con cable de ${RTV_CAPTURE.earthSectionMm2} mm² como mínimo.`,
       `Baja un cable coaxial de intemperie por antena hasta la cabecera${capture.viaRiser ? ", por la vertical" : ""}: ${plural(capture.antennas.length, "cable", "cables")} de unos ${meters(shownLength(capture.cableM))}.`,
       `Deja sitio libre y accesible en la cubierta para ${plural(capture.satelliteReserve, "antena parabólica", "antenas parabólicas")}, aunque no se monten ahora.`,
@@ -180,7 +191,8 @@ export function telecomProcedure(model: TelecomModel, levels: RtvLevels | null, 
   });
 
   // ----- 5. Cabecera -----
-  const served = counts.rtvOutlets > 0 ? counts.rtvOutlets : network.users.reduce((sum, user) => sum + user.neededOutputs * user.copies, 0);
+  // Las dibujadas y, en la unidad que no tiene ninguna, las que necesita
+  const served = network.users.reduce((sum, user) => sum + (user.rtvOutlets > 0 ? user.rtvOutlets : user.neededOutputs) * user.copies, 0);
   const headTasks = [
     `Monta el equipo de cabecera en el ${upperName}, con ${plural(network.trunks, "salida", "salidas")}: una por bajante. En cada salida, la mezcla para añadir más adelante la señal de un satélite.`,
     served < RTV_HEADEND.broadbandBelowOutlets
@@ -188,9 +200,13 @@ export function telecomProcedure(model: TelecomModel, levels: RtvLevels | null, 
       : `Con ${served} tomas, una central de banda ancha solo vale si garantiza menos de ${RTV_HEADEND.maxChannelDifferenceDb} dB entre canales: en general el reglamento la limita a menos de ${RTV_HEADEND.broadbandBelowOutlets} tomas. Lo habitual es una cabecera de amplificadores monocanal.`,
     `Iguala los canales: a la salida de la cabecera no puede haber más de ${RTV_HEADEND.maxChannelDifferenceDb} dB entre canales de la misma naturaleza.`,
   ];
+  /** Nivel puesto a mano que deja tomas fuera de margen o pasa del máximo de la norma. */
+  const wrongHead = levels !== null && levels.feasible && !levels.headAuto && (levels.headLevelDbuv < levels.window.minDbuv - 0.05 || levels.headLevelDbuv > levels.window.maxDbuv + 0.05);
   if (levels) {
     headTasks.push(
-      levels.feasible
+      wrongHead
+        ? `No ajustes la salida a los ${formatCompact(levels.headLevelDbuv, 1)} dBµV que has puesto: ${levels.status === "no-cumple" ? "hay tomas que quedan fuera de margen" : "pasa del máximo que admite el reglamento"}. Con los derivadores elegidos tiene que estar entre ${formatNumber(levels.window.minDbuv, 1)} y ${formatNumber(levels.window.maxDbuv, 1)} dBµV en los canales de TDT; el máximo que admite el reglamento en digital es de ${RTV_HEADEND.maxOutputDbuv.digital} dBµV.`
+        : levels.feasible
         ? `Ajusta la salida a unos ${formatCompact(levels.headLevelDbuv, 1)} dBµV en los canales de TDT. Con los derivadores elegidos vale cualquier nivel entre ${formatNumber(levels.window.minDbuv, 1)} y ${formatNumber(levels.window.maxDbuv, 1)} dBµV; el máximo que admite el reglamento en digital es de ${RTV_HEADEND.maxOutputDbuv.digital} dBµV.`
         : "Con los valores de catálogo de los ajustes no hay un nivel de salida que deje todas las tomas dentro de margen: revisa los derivadores o reparte la red antes de montar.",
     );
@@ -202,7 +218,7 @@ export function telecomProcedure(model: TelecomModel, levels: RtvLevels | null, 
     summary: "La cabecera amplifica, iguala y mezcla, y entrega la misma señal a las dos bajantes.",
     tasks: headTasks,
     figures: [
-      ...(levels ? [{ label: "Nivel de salida propuesto", value: `${formatCompact(levels.headLevelDbuv, 1)} dBµV` }] : []),
+      ...(levels ? [{ label: levels.headAuto ? "Nivel de salida propuesto" : "Nivel de salida que has puesto", value: `${formatCompact(levels.headLevelDbuv, 1)} dBµV${wrongHead ? " (no vale)" : ""}` }] : []),
       { label: "Tomas de RTV que alimenta", value: String(served) },
       ...(network.split ? [{ label: "Repartidores de 2 salidas", value: String(counts.splitters) }] : []),
     ],
@@ -300,7 +316,7 @@ export function telecomProcedure(model: TelecomModel, levels: RtvLevels | null, 
     ],
     figures: [
       { label: "Tomas dibujadas", value: String(totals.outlets) },
-      { label: "Tomas de RTV", value: String(counts.rtvOutlets) },
+      { label: served === counts.rtvOutlets ? "Tomas de RTV" : "Tomas de RTV dibujadas", value: String(counts.rtvOutlets) },
       { label: "Tubo de la red interior, con margen", value: meters(totals.interiorConduitOrderM) },
     ],
     reference: "RD 346/2011, Anexo I, apdo. 3.5, y Anexo II, apdo. 3.5",
