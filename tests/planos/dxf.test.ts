@@ -143,6 +143,24 @@ describe("parseDxf · lectura", () => {
     expect(document.entities[0]).toMatchObject({ type: "TEXT", text: "SALÓN 22,50 m²", anchor: { h: 0, v: 0 } });
   });
 
+  it("quita el formato de párrafo de los MTEXT (centrado, sangrías) sin perder los saltos de línea", () => {
+    const read = (text: string) => parseDxf(dxf(entities([0, "MTEXT"], [8, "TEXTOS"], [10, 1], [20, 2], [40, 0.2], [1, text]))).entities[0];
+    expect(read("\\pxqc;BAÑO")).toMatchObject({ text: "BAÑO" });
+    expect(read("\\pi0,l0,xqc;CUARTO DE BAÑO\\P4,20 m²")).toMatchObject({ text: "CUARTO DE BAÑO 4,20 m²" });
+    expect(read("SALÓN\\PCOMEDOR; 20 m²")).toMatchObject({ text: "SALÓN COMEDOR; 20 m²" });
+  });
+
+  it("apunta las piezas que no lee y podrían ser muros, con su capa", () => {
+    const document = parseDxf(
+      dxf(
+        blocks([0, "BLOCK"], [8, "0"], [2, "NÚCLEO"], [70, 0], [10, 0], [20, 0], [0, "3DSOLID"], [8, "MUROS"], [0, "ENDBLK"]),
+        entities([0, "MLINE"], [8, "TABIQUES"], [10, 0], [20, 0], [0, "HATCH"], [8, "TRAMA"], [0, "ACAD_PROXY_ENTITY"], [8, "MUROS"], [0, "MLINE"], [8, "TABIQUES"], [60, 1], ...LINE),
+      ),
+    );
+    expect(document.unread).toEqual([{ type: "MLINE", layer: "TABIQUES" }, { type: "ACAD_PROXY_ENTITY", layer: "MUROS" }]);
+    expect(document.blocks.get("NÚCLEO")?.unread).toEqual([{ type: "3DSOLID", layer: "MUROS" }]);
+  });
+
   it("traduce los códigos especiales de los textos", () => {
     const document = parseDxf(dxf(entities([0, "TEXT"], [8, "TEXTOS"], [10, 0], [20, 0], [40, 0.2], [1, "BA\\U+00D1O 45%%d"])));
     expect(document.entities[0]).toMatchObject({ text: "BAÑO 45°" });
@@ -177,6 +195,26 @@ describe("parseDxf · lectura", () => {
   });
 });
 
+describe("parseDxf · archivos cortados", () => {
+  const whole = dxf(entities(...LINE, ...LINE, ...LINE));
+
+  it("un archivo entero no está cortado, tenga o no la marca del final", () => {
+    expect(parseDxf(whole).truncated).toBe(false);
+    expect(parseDxf(whole.replace("\n0\nEOF\n", "\n")).truncated).toBe(false);
+  });
+
+  it("si se corta en mitad del dibujo, lo dice y no usa la pieza que quedó a medias", () => {
+    const document = parseDxf(whole.slice(0, whole.lastIndexOf("21\n3")));
+    expect(document.truncated).toBe(true);
+    expect(document.entities).toHaveLength(2);
+  });
+
+  it("si se corta antes de llegar al dibujo, el error lo explica", () => {
+    const cut = dxf(header([9, "$ACADVER"], [1, "AC1027"]), blocks([0, "BLOCK"], [8, "0"], [2, "B"], [0, "LINE"], [8, "0"])).replace("\n0\nENDSEC\n0\nEOF\n", "\n");
+    expect(() => parseDxf(cut)).toThrow(/está cortado/);
+  });
+});
+
 describe("decodeDxfBytes", () => {
   it("lee UTF-8", () => {
     expect(decodeDxfBytes(new TextEncoder().encode("0\nSECTION\n8\nILUMINACIÓN\n"))).toContain("ILUMINACIÓN");
@@ -186,6 +224,17 @@ describe("decodeDxfBytes", () => {
     // "BAÑO" en Windows-1252: la Ñ es el byte 0xD1, que no es UTF-8 válido.
     const bytes = Uint8Array.from([0x42, 0x41, 0xd1, 0x4f]);
     expect(decodeDxfBytes(bytes)).toBe("BAÑO");
+  });
+
+  it("lee la codificación de MS-DOS cuando la cabecera la dice", () => {
+    const file = (page: string, enye: number) => {
+      const [before, after] = dxf(header([9, "$DWGCODEPAGE"], [3, page]), entities([0, "TEXT"], [8, "T"], [1, "BA~O"])).split("~");
+      return Uint8Array.from([...new TextEncoder().encode(before), enye, ...new TextEncoder().encode(after)]);
+    };
+    // La Ñ es el byte 0xA5 en las páginas 850 y 437, y el 0xD1 en la de Windows.
+    expect(decodeDxfBytes(file("dos850", 0xa5))).toContain("BAÑO");
+    expect(decodeDxfBytes(file("dos437", 0xa5))).toContain("BAÑO");
+    expect(decodeDxfBytes(file("ansi_1252", 0xd1))).toContain("BAÑO");
   });
 });
 
@@ -312,6 +361,26 @@ describe("flattenDxf · arcos", () => {
     expect(arc.start.y).toBeCloseTo(1, 12);
     expect(arc.end.x).toBeCloseTo(1, 12);
     expect(arc.end.y).toBeCloseTo(1.8, 12);
+  });
+
+  describe("elipse dibujada del revés (extrusión hacia abajo)", () => {
+    // El centro y el eje mayor de una ELLIPSE van en coordenadas del dibujo, no se reflejan
+    const ellipse = (...pairs: Array<[number, string | number]>) =>
+      flattenDxf(parseDxf(dxf(entities([0, "ELLIPSE"], [8, "MUROS"], [10, 100], [20, 5], [11, 0.3], [21, 0], [210, 0], [220, 0], [230, -1], [40, 0.5], ...pairs))));
+
+    it("entera, se queda en su sitio", () => {
+      const xs = ellipse([41, 0], [42, 2 * Math.PI]).segments.flatMap(({ a, b }) => [a.x, b.x]);
+      expect(Math.min(...xs)).toBeCloseTo(99.7, 2);
+      expect(Math.max(...xs)).toBeCloseTo(100.3, 2);
+    });
+
+    it("en arco, el eje menor queda al otro lado: de la punta derecha a la de abajo", () => {
+      const { segments } = ellipse([41, 0], [42, Math.PI / 2]);
+      const points = segments.flatMap(({ a, b }) => [a, b]);
+      expect(points.some((point) => Math.hypot(point.x - 100.3, point.y - 5) < 1e-9)).toBe(true);
+      expect(points.some((point) => Math.hypot(point.x - 100, point.y - 4.85) < 1e-9)).toBe(true);
+      expect(Math.max(...points.map((point) => point.y))).toBeCloseTo(5, 9);
+    });
   });
 
   it("el tramo curvo de una polilínea sale como arco con su centro", () => {

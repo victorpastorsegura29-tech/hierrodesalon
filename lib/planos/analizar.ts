@@ -219,6 +219,8 @@ const DOOR_LEAF_SAME_M = 0.015;
 /** Tamaño razonable del dibujo de una planta, en metros. Fuera de aquí, la unidad está mal. */
 const PLAUSIBLE_SIZE_M = { min: 2, max: 2000 };
 // Para adivinar la unidad cuando el archivo no la dice (criterios de la herramienta):
+/** Radio de la hoja de una puerta normal, en metros. */
+const USUAL_DOOR_M = { min: 0.55, max: 1.1 };
 /** Tamaño normal de una planta, en metros. */
 const USUAL_SIZE_M = { min: 2, max: 150 };
 /** Lo que separa un muro del paralelo más cercano: desde un tabique fino hasta el ancho de una estancia muy grande. */
@@ -306,46 +308,50 @@ function typicalWallSpacing(walls: Segment[]): number | null {
   return nearest.length >= 3 ? medianOf(nearest) : null;
 }
 
+/** Puertas que se miran para contrastar la unidad que dice el archivo. */
+const DOOR_SAMPLE = 100;
+
+/**
+ * Radio típico de las puertas que se ven sin duda: un cuarto de círculo con su
+ * hoja (una línea del centro a una punta). Una esquina redondeada o la curva de
+ * un lavabo no la tienen. En unidades del dibujo; `null` si no hay ninguna.
+ */
+function clearDoorRadius(arcs: FlatArc[], segments: Segment[]): number | null {
+  const near = (a: Point2, b: Point2, reach: number) => Math.hypot(a.x - b.x, a.y - b.y) <= reach;
+  const doors = arcs.slice(0, DOOR_SAMPLE).filter((arc) => {
+    const reach = arc.radius * 0.1;
+    const isTip = (point: Point2) => near(point, arc.start, reach) || near(point, arc.end, reach);
+    return segments.some(({ a, b }) => (near(a, arc.center, reach) && isTip(b)) || (near(b, arc.center, reach) && isTip(a)));
+  });
+  return medianOf(doors.map((arc) => arc.radius));
+}
+
+/** Por qué no se acepta la unidad que dice el archivo. */
+type UnitRejection = { unit: PlanUnit; reason: "size" | "drawing"; doorM?: undefined } | { unit: PlanUnit; reason: "doors"; doorM: number };
+
 /**
  * Unidad del dibujo a partir de lo que dice el archivo y, si no lo dice, de lo
  * que mide lo dibujado: las puertas, los muros (`wallSpacing`, ver
  * `typicalWallSpacing`), los textos (`textHeight`, su altura típica) y el
- * tamaño total (`rawSize`). Todo en unidades del dibujo.
+ * tamaño total (`rawSize`). `clearDoor` da el radio de las puertas que se ven
+ * sin duda (ver `clearDoorRadius`). Todo en unidades del dibujo.
  */
 function detectUnit(
   document: DxfDocument,
   rawSize: number,
   doorRadii: number[],
+  clearDoor: () => number | null,
   wallSpacing: number | null,
   textHeight: number | null,
   requested: PlanOptions["unit"],
-): { unit: PlanUnit; source: PlanAnalysis["unitSource"]; declaredRejected: PlanUnit | null } {
+): { unit: PlanUnit; source: PlanAnalysis["unitSource"]; declaredRejected: UnitRejection | null; doubtful?: boolean } {
   if (requested !== "auto") return { unit: requested, source: "manual", declaredRejected: null };
 
-  const plausible = (unit: PlanUnit) => {
-    const size = rawSize * UNIT_FACTORS[unit];
-    return size >= PLAUSIBLE_SIZE_M.min && size <= PLAUSIBLE_SIZE_M.max;
-  };
-  const declared = document.insUnits !== null ? INSUNITS_CODES[document.insUnits] : undefined;
-  if (declared && (rawSize === 0 || plausible(declared))) return { unit: declared, source: "file", declaredRejected: null };
-
-  // Si hay puertas dibujadas, su hoja (60 a 100 cm) delata la unidad.
-  const candidates: PlanUnit[] = ["mm", "cm", "m"];
-  if (doorRadii.length > 0) {
-    const sorted = [...doorRadii].sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)];
-    const byDoor = candidates.find((unit) => {
-      const radius = median * UNIT_FACTORS[unit];
-      return radius >= 0.55 && radius <= 1.1;
-    });
-    if (byDoor && plausible(byDoor)) return { unit: byDoor, source: "guessed", declaredRejected: declared ?? null };
-  }
-  // Si no, por el tamaño: una vivienda mide metros, cientos de centímetros o miles de milímetros.
-  const bySize: PlanUnit = rawSize >= 2500 ? "mm" : rawSize >= 250 ? "cm" : "m";
-  // El tamaño solo no distingue una planta grande en centímetros de una pequeña
-  // en milímetros. Entre las unidades que dan un tamaño normal, gana la que deja
-  // muros y textos con medidas creíbles; a igualdad, la del tamaño.
   const within = (value: number, range: { min: number; max: number }) => value >= range.min && value <= range.max;
+  const plausible = (unit: PlanUnit) => within(rawSize * UNIT_FACTORS[unit], PLAUSIBLE_SIZE_M);
+  const candidates: PlanUnit[] = ["mm", "cm", "m"];
+  // Si hay puertas dibujadas, su hoja (60 a 100 cm) delata la unidad.
+  const unitOfDoor = (radius: number | null) => (radius === null ? undefined : candidates.find((unit) => within(radius * UNIT_FACTORS[unit], USUAL_DOOR_M)));
   const oddities = (unit: PlanUnit): number => {
     const scale = UNIT_FACTORS[unit];
     const oddWalls = wallSpacing !== null && !within(wallSpacing * scale, USUAL_WALL_SPACING_M);
@@ -353,9 +359,49 @@ function detectUnit(
     return Number(oddWalls) + Number(oddTexts);
   };
   const usual = candidates.filter((unit) => within(rawSize * UNIT_FACTORS[unit], USUAL_SIZE_M));
+
+  const declared = document.insUnits !== null ? INSUNITS_CODES[document.insUnits] : undefined;
+  let rejected: UnitRejection | null = null;
+  if (declared) {
+    if (rawSize !== 0 && !plausible(declared)) rejected = { unit: declared, reason: "size" };
+    else {
+      // Muchos archivos declaran una unidad que no es la del dibujo (la que traía
+      // la plantilla). Solo se les lleva la contraria si lo dibujado lo deja claro:
+      // las puertas no miden como una puerta y con otra unidad todo encaja, o los
+      // muros y los textos salen los dos mal y con otra salen los dos bien.
+      const radius = clearDoor();
+      const doorM = radius === null ? null : radius * UNIT_FACTORS[declared];
+      const doorsFit = doorM !== null && within(doorM, { min: DOOR_ARC.minRadiusM, max: DOOR_ARC.maxRadiusM });
+      const fits = (unit: PlanUnit) => usual.includes(unit) && oddities(unit) === 0;
+      const byClearDoor = unitOfDoor(radius);
+      if (doorM !== null && !doorsFit && byClearDoor && fits(byClearDoor)) {
+        return { unit: byClearDoor, source: "guessed", declaredRejected: { unit: declared, reason: "doors", doorM } };
+      }
+      const byDrawing = !doorsFit && oddities(declared) === 2 ? candidates.find(fits) : undefined;
+      if (byDrawing) return { unit: byDrawing, source: "guessed", declaredRejected: { unit: declared, reason: "drawing" } };
+      // Sin pruebas para llevarle la contraria, pero con algo raro: se avisa. En
+      // pulgadas o en pies no dibuja nadie aquí; es lo que traen las plantillas americanas.
+      const doubtful = !doorsFit && (declared === "in" || declared === "ft" || (oddities(declared) > 0 && candidates.some(fits)));
+      return { unit: declared, source: "file", declaredRejected: null, doubtful };
+    }
+  }
+
+  const byDoor = unitOfDoor(medianOf(doorRadii));
+  if (byDoor && plausible(byDoor)) return { unit: byDoor, source: "guessed", declaredRejected: rejected };
+  // Si no, por el tamaño: una vivienda mide metros, cientos de centímetros o miles de milímetros.
+  const bySize: PlanUnit = rawSize >= 2500 ? "mm" : rawSize >= 250 ? "cm" : "m";
+  // El tamaño solo no distingue una planta grande en centímetros de una pequeña
+  // en milímetros. Entre las unidades que dan un tamaño normal, gana la que deja
+  // muros y textos con medidas creíbles; a igualdad, la del tamaño.
   let unit: PlanUnit = usual.length === 0 || usual.includes(bySize) ? bySize : usual[0];
   for (const other of usual) if (oddities(other) < oddities(unit)) unit = other;
-  return { unit, source: "guessed", declaredRejected: declared ?? null };
+  return { unit, source: "guessed", declaredRejected: rejected };
+}
+
+/** Lo que no cuadra con la unidad que dice el archivo, para el aviso. */
+function rejectionReason(rejected: UnitRejection): string {
+  if (rejected.reason === "doors") return `las puertas medirían ${formatNumber(rejected.doorM, rejected.doorM < 0.1 ? 3 : 2)} m de ancho`;
+  return rejected.reason === "size" ? "el plano tendría un tamaño imposible" : "los muros y los textos no tendrían un tamaño normal";
 }
 
 /** Reparte los puntos en `groups` grupos compactos de tamaños parecidos, cortando por el lado más largo. */
@@ -614,15 +660,13 @@ export function preparePlan(source: string | DxfDocument, partialOptions: Partia
   }
   const hasWalls = Number.isFinite(minX);
   const rawSize = hasWalls ? Math.max(maxX - minX, maxY - minY) : 0;
-  const doorRadii = raw.arcs
-    .filter((arc) => {
-      const role = pieceRole(arc.layer, arc.owner);
-      return (role === "wall" || role === "opening") && arc.sweep >= DOOR_ARC.minSweep && arc.sweep <= DOOR_ARC.maxSweep;
-    })
-    .map((arc) => arc.radius);
+  const doorArcs = raw.arcs.filter((arc) => {
+    const role = pieceRole(arc.layer, arc.owner);
+    return (role === "wall" || role === "opening") && arc.sweep >= DOOR_ARC.minSweep && arc.sweep <= DOOR_ARC.maxSweep;
+  });
   const wallSpacing = options.unit === "auto" ? typicalWallSpacing(raw.segments.filter((segment) => pieceRole(segment.layer, segment.owner) === "wall")) : null;
   const textHeight = medianOf(raw.texts.map((text) => text.height).filter((height) => height > 0));
-  const detected = detectUnit(document, rawSize, doorRadii, wallSpacing, textHeight, options.unit);
+  const detected = detectUnit(document, rawSize, doorArcs.map((arc) => arc.radius), () => clearDoorRadius(doorArcs, raw.segments), wallSpacing, textHeight, options.unit);
   const factor = UNIT_FACTORS[detected.unit];
   let plan: FlatPlan = factor === 1 ? raw : scalePlan(raw, factor);
 
@@ -654,7 +698,12 @@ export function preparePlan(source: string | DxfDocument, partialOptions: Partia
   if (detected.declaredRejected) {
     warnings.push({
       code: "unit-declared-implausible",
-      message: `El archivo dice que está dibujado en ${UNIT_NAMES[detected.declaredRejected]}, pero con esa unidad el plano tendría un tamaño imposible. Se ha tomado ${UNIT_NAMES[detected.unit]}: compruébalo.`,
+      message: `El archivo dice que está dibujado en ${UNIT_NAMES[detected.declaredRejected.unit]}, pero con esa unidad ${rejectionReason(detected.declaredRejected)}. Se han tomado ${UNIT_NAMES[detected.unit]}: compruébalo.`,
+    });
+  } else if (detected.doubtful) {
+    warnings.push({
+      code: "unit-doubtful",
+      message: `El archivo dice que está dibujado en ${UNIT_NAMES[detected.unit]}. Con esa unidad el plano mide ${formatNumber(sizeM.width, 1)} × ${formatNumber(sizeM.height, 1)} m: si no es lo que mide de verdad, elige la unidad buena en los ajustes de la medición.`,
     });
   } else if (detected.source === "guessed") {
     warnings.push({
@@ -671,6 +720,31 @@ export function preparePlan(source: string | DxfDocument, partialOptions: Partia
     warnings.push({
       code: "walls-guessed",
       message: "No se ha reconocido ninguna capa de muros por su nombre. Se han tomado como muros las capas sin clasificar: revisa abajo la lista de capas.",
+    });
+  }
+
+  if (document.truncated) {
+    warnings.push({
+      code: "file-truncated",
+      message: "El archivo está cortado: se acaba antes de tiempo y falta parte del dibujo, así que la medición no está completa. Vuelve a descargarlo o a exportarlo y súbelo de nuevo.",
+    });
+  }
+  // Lo que no se sabe leer y puede ser un muro, en el dibujo y en los bloques que usa
+  const inserted = new Set(raw.inserts.map((insert) => insert.name));
+  const unread = [...document.unread, ...[...inserted].flatMap((name) => document.blocks.get(name)?.unread ?? [])].filter(({ layer }) => {
+    const role = roleOf(layer);
+    return (role === "wall" || role === "other") && document.layers.get(layer)?.visible !== false;
+  });
+  if (unread.length > 0) {
+    const multilines = unread.filter((piece) => piece.type === "MLINE").length;
+    const objects = unread.length - multilines;
+    const parts = [
+      ...(multilines > 0 ? [countOf(multilines, "línea múltiple (MLINE)", "líneas múltiples (MLINE)")] : []),
+      ...(objects > 0 ? [countOf(objects, "objeto especial del programa de CAD", "objetos especiales del programa de CAD")] : []),
+    ];
+    warnings.push({
+      code: "unread-pieces",
+      message: `El plano tiene ${parts.join(" y ")} que no se ${unread.length === 1 ? "puede" : "pueden"} leer. Si son muros o tabiques, faltan en la planta: descomponlos en tu programa de CAD (orden DESCOMP) y sube el archivo otra vez.`,
     });
   }
 
