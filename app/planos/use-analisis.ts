@@ -74,6 +74,9 @@ export interface AnalysisState {
 /** Lo que se espera al plano de antes, en ms, antes de cortarlo porque se ha abierto otro. */
 const CUT_AFTER_MS = 1000;
 
+/** ¿Son los mismos planos? Al volver a un ejemplo la lista es nueva, pero sus archivos no. */
+const samePlans = (a: PlanFile[], b: PlanFile[]) => a.length === b.length && a.every((file, index) => file.id === b[index].id);
+
 const failureOf = (problem: unknown, fileId: number | null): AnalysisFailure => ({
   message: problem instanceof Error ? problem.message : String(problem),
   dxf: problem instanceof DxfError,
@@ -237,7 +240,7 @@ export function useBuildingAnalysis(files: PlanFile[], options: BuildingOptionsI
         pending = job;
         const late = running;
         window.clearTimeout(cutTimer);
-        if (!worker || job.files === late.files) return;
+        if (!worker || samePlans(job.files, late.files)) return;
         cutTimer = window.setTimeout(() => {
           if (running !== late || !worker) return;
           running = null;
