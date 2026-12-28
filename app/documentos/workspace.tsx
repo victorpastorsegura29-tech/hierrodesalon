@@ -36,6 +36,7 @@ import {
   REPORT_TO_DOSSIER_KEY,
   reportFromDossier,
   REPORTS_STORAGE_KEY,
+  reportIssues,
   reportToVerification,
   upsertReport,
   type TestReport,
@@ -365,9 +366,17 @@ function Editor({ assetBase }: { assetBase: string }) {
         `Diferenciales: ${v.rcdTripOk ? "todos correctos" : "alguno sin probar o que no cumple"}`,
         `Continuidad de los conductores de protección: ${v.continuityOk ? "correcta" : "falta alguna o hay un fallo"}`,
       ].filter((line): line is string => Boolean(line));
+      const review = reportIssues(report);
+      if (report.conductiveLocation !== dossier.link.earth.conductiveLocation) {
+        review.push(
+          report.conductiveLocation
+            ? "El acta está hecha para un emplazamiento conductor (24 V) y esta memoria no. Si lo es, márcalo en la puesta a tierra."
+            : "Esta memoria está marcada como emplazamiento conductor (24 V) y el acta no. Comprueba cuál es el bueno.",
+        );
+      }
       return {
         dossier,
-        planImport: { title: `Datos traídos del acta de pruebas${report.title ? `: ${report.title}` : ""}`, filled, review: [], previous: draft },
+        planImport: { title: `Datos traídos del acta de pruebas${report.title ? `: ${report.title}` : ""}`, filled, review, previous: draft },
         pendingPlan: null,
         obraOpened,
       };

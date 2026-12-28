@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { calculateDossier } from "@/lib/documentos/calculo";
 import { emptyDossier, exampleDossier } from "@/lib/documentos/expediente";
 import {
   emptyReport,
@@ -7,6 +8,7 @@ import {
   parseReport,
   parseReports,
   reportFromDossier,
+  reportIssues,
   reportToVerification,
   testReportSchema,
   upsertReport,
@@ -78,6 +80,41 @@ describe("acta de pruebas", () => {
     const verification = reportToVerification(report, emptyDossier().verification);
     expect(verification.rcdTripOk).toBe(false);
     expect(verification.continuityOk).toBe(false);
+  });
+
+  /** Lo que dice la memoria de las medidas que le llegan del acta. */
+  const inDossier = (report: TestReport) => {
+    const dossier = exampleDossier("dwelling", "2026-12-15");
+    dossier.verification = reportToVerification(report, dossier.verification);
+    const status = (code: string) => calculateDossier(dossier).checks.find((check) => check.code === code)?.status;
+    return { insulation: status("insulation"), pending: status("insulation-pending"), earth: status("earth-measured") };
+  };
+
+  it("una medida que no cumple en el acta no sale «cumple» en la memoria", () => {
+    expect(inDossier(filled())).toEqual({ insulation: "cumple", pending: undefined, earth: "cumple" });
+
+    // Más de 500 V: el mínimo es 1 MΩ, no 0,5
+    const high: TestReport = { ...filled(), insulationClass: 2 };
+    high.circuits = high.circuits.map((circuit) => ({ ...circuit, insulationMohm: 0.7 }));
+    expect(evaluateReport(high).status).toBe("no-cumple");
+    expect(inDossier(high).insulation).toBe("no-cumple");
+
+    // Emplazamiento conductor y diferencial de 300 mA: 24 V / 0,3 A = 80 Ω
+    const wet = { ...filled(), conductiveLocation: true, earthOhm: 100 };
+    wet.rcds = [{ ...wet.rcds[0], sensitivityMa: 300 }];
+    expect(evaluateReport(wet).maxEarthOhm).toBeCloseTo(80, 6);
+    expect(inDossier(wet).earth).toBe("no-cumple");
+  });
+
+  it("los circuitos sin medir se dicen en la memoria, y lo que falla va a «Revisa»", () => {
+    const report = filled();
+    report.circuits[0].insulationMohm = null;
+    report.rcds[0].tripTimeMs = 900;
+    expect(inDossier(report).pending).toBe("limite");
+    const issues = reportIssues(report);
+    expect(issues.some((line) => line.startsWith("En el acta de pruebas no cumple"))).toBe(true);
+    expect(issues.some((line) => line.startsWith("En el acta de pruebas falta por probar"))).toBe(true);
+    expect(reportIssues(filled())).toEqual([]);
   });
 
   it("se guarda y se lee", () => {
