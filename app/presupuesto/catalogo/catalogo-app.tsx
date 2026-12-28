@@ -448,7 +448,9 @@ function ImportReview({
   const [error, setError] = useState<string | null>(null);
   // Aparece al elegir el archivo: el foco pasa a su título para seguir desde aquí
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
   const { file, mapping } = review;
   const sheet = file.kind === "sheet" ? file.sheets[review.sheetIndex] : null;
 

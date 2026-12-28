@@ -34,7 +34,10 @@ type Notice = { kind: "error" | "ok"; text: string } | null;
 function NoticeBox({ notice }: { notice: Notice }) {
   const box = useRef<HTMLParagraphElement>(null);
   // Sale encima del formulario: en un móvil pequeño, el botón que se acaba de pulsar puede estar una pantalla más abajo
-  useEffect(() => box.current?.scrollIntoView({ block: "nearest" }), [notice]);
+  // Con llaves: en los Chrome nuevos devuelve una promesa, y React la tomaría por la función de limpieza
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest" });
+  }, [notice]);
   if (!notice) return null;
   return (
     <p
