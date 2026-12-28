@@ -14,12 +14,12 @@ import { ToggleField } from "@/components/calculadora/toggle-field";
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
 import {
   calculateEvCharging,
-  buildingEvSchema,
-  dwellingEvSchema,
   evChargingInputSchema,
   SCHEME_NAMES,
   type BuildingEvScheme,
   type EvCheck,
+  buildingEvSchema,
+  dwellingEvSchema,
 } from "@/lib/calc/recarga-ve";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import { COLLECTIVE_EV_STEPS, EV_MIN_SECTION_MM2, REFERENCE_STATION_POWER_W } from "@/lib/normativa/itc-bt-52";
