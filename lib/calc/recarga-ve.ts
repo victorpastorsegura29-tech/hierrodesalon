@@ -33,6 +33,7 @@ import {
 } from "@/lib/normativa/itc-bt-52";
 import { CONDUCTIVITY, ELECTRIFICATION_MIN_POWER_W, INSULATION_MAX_TEMPERATURE, NOMINAL_VOLTAGE } from "@/lib/normativa/rebt";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
+import { cableCapacity, cableCurrentVerdict, minimumSectionInConduit } from "./intensidad-cable";
 import { countNumber, LIMIT_TOLERANCE, nonNegativeNumber, positiveNumber, SQRT3 } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning, ComplianceStatus } from "./tipos";
 
@@ -304,6 +305,8 @@ function calculateDwelling(input: DwellingEvInput): DwellingEvResult {
 
   // ----- Cable: sección mínima y caída de tensión -----
   let dropPercent: number | null = null;
+  /** No hay tabla para ese cable: no se puede decir que cumple. */
+  let ampacityUnknown = false;
   if (input.cable) {
     const { lengthM, sectionMm2, material, insulation } = input.cable;
     const temperature = INSULATION_MAX_TEMPERATURE[insulation];
@@ -341,9 +344,37 @@ function calculateDwelling(input: DwellingEvInput): DwellingEvResult {
         reference: "ITC-BT-52, apdo. 5",
       });
     }
+    // El cable tiene que aguantar el automático, no solo la corriente del cargador (ITC-BT-22)
+    const breakerOrCurrentA = step ? step.breakerA : currentA;
+    const what = step ? `el automático de ${step.breakerA} A` : `${formatNumber(currentA, 1)} A`;
+    const loaded = supply === "singlePhase" ? 2 : 3;
+    const capacity = cableCapacity(material, insulation, loaded, sectionMm2);
+    const verdict = cableCurrentVerdict(breakerOrCurrentA, capacity);
+    const enough = minimumSectionInConduit(breakerOrCurrentA, insulation, loaded);
+    const useInstead = enough !== null ? ` En tubo hacen falta ${formatCompact(enough)} mm².` : "";
+    const section = `${formatCompact(sectionMm2)} mm²`;
+    ampacityUnknown = verdict === "unknown";
+    checks.push({
+      code: "ampacity",
+      label:
+        verdict === "ok"
+          ? `Cable de ${section} en tubo: admite ${formatCompact(capacity.conduitA!)} A y aguanta ${what}`
+          : verdict === "too-small"
+            ? `Cable de ${section}: admite ${formatCompact(capacity.maxA!)} A como mucho y no aguanta ${what}.${useInstead}`
+            : verdict === "not-in-conduit"
+              ? `Cable de ${section}: en tubo admite ${formatCompact(capacity.conduitA!)} A y no aguanta ${what}.${useInstead}`
+              : `Cable de ${section}: aquí no se puede comprobar si aguanta ${what}`,
+      ok: verdict === "ok" ? true : verdict === "unknown" ? null : false,
+      reference: "ITC-BT-19, tabla 1, e ITC-BT-22",
+    });
     warnings.push({
-      code: "ampacity-not-checked",
-      message: `Comprueba también que la sección aguanta ${formatNumber(currentA, 1)} A con la intensidad admisible de la ITC-BT-19 (calculadora de sección de cable).`,
+      code: "ampacity-method",
+      message:
+        verdict === "not-in-conduit" || verdict === "unknown"
+          ? `Si el cable no va en tubo (enterrado, en bandeja o sobre la pared), puede que admita ${formatNumber(breakerOrCurrentA, 1)} A: compruébalo en la calculadora de sección de cable.`
+          : verdict === "too-small"
+            ? "Sube la sección: ninguna forma de instalar este cable admite tanta intensidad."
+            : "La intensidad del cable se compara con la de un circuito solo, en tubo empotrado en obra o en superficie. Si va en una pared aislante, junto a otros circuitos o con más de 40 °C, admite menos: compruébalo en la calculadora de sección de cable.",
     });
   }
 
@@ -389,7 +420,13 @@ function calculateDwelling(input: DwellingEvInput): DwellingEvResult {
   }
 
   const failed = checks.some((check) => check.ok === false);
-  const status: ComplianceStatus = failed ? "no-cumple" : checks.some((check) => check.ok === true) ? "cumple" : "informativo";
+  const status: ComplianceStatus = failed
+    ? "no-cumple"
+    : ampacityUnknown
+      ? "informativo"
+      : checks.some((check) => check.ok === true)
+        ? "cumple"
+        : "informativo";
 
   return {
     mode: "dwelling",

@@ -203,11 +203,12 @@ export function SelfConsumptionCalculator() {
         ? [{ label: "Sección mínima por caída", value: `${formatCompact(connection.minimumSectionMm2)} mm²` }]
         : []),
     ];
-    const minimum = connection.minimumSectionMm2;
-    if (minimum !== null && sectionMm2 !== null && minimum > sectionMm2) {
-      const text = formatCompact(minimum);
+    // La sección propuesta cumple la caída y además aguanta la intensidad en tubo
+    const suggested = connection.suggestedSectionMm2;
+    if (suggested !== null && sectionMm2 !== null && suggested > sectionMm2) {
+      const text = formatCompact(suggested);
       recommendation = {
-        text: `Con ${text} mm² la caída bajaría del 1,5 %.`,
+        text: `Con ${text} mm² la caída no pasa del 1,5 % y el cable aguanta la intensidad en tubo.`,
         actionLabel: `Usar ${text} mm²`,
         onAction: () => setSection(text),
       };

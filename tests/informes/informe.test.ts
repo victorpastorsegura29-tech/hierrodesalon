@@ -170,6 +170,16 @@ describe("conclusión", () => {
     expect(ranged).not.toContain("no tiene un límite");
   });
 
+  it("si no cumple por otra cosa, no dice que pasa del límite", () => {
+    const report = sampleReport();
+    const other = conclusionText(sampleReport({ result: { ...report.result, status: "no-cumple", valueText: "0,49" } }));
+    expect(other).toContain("dentro del límite de 3 %");
+    expect(other).toContain("no cumple otra de las comprobaciones");
+    // Con punto de miles también se compara bien
+    const big = { ...report.result, status: "no-cumple" as const, valueText: "1.200", limit: { ...report.result.limit!, valueText: "800" } };
+    expect(conclusionText(sampleReport({ result: big }))).toContain("por encima del límite");
+  });
+
   it("el archivo se llama como la calculadora y el día", () => {
     expect(reportFileName(sampleReport())).toBe("informe-caida-de-tension-2026-12-17.pdf");
   });

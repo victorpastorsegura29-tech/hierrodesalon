@@ -80,6 +80,12 @@ export const STATUS_TEXT: Record<ComplianceStatus, string> = {
   informativo: "RESULTADO INFORMATIVO",
 };
 
+/** Número tal como sale impreso («1.234,5») o `null` si el texto no es un número. */
+function printedNumber(text: string): number | null {
+  const match = /^-?\d{1,3}(\.\d{3})*(,\d+)?$|^-?\d+(,\d+)?$/.exec(text.trim());
+  return match ? Number(match[0].replaceAll(".", "").replace(",", ".")) : null;
+}
+
 /** Explicación corta de la conclusión, bajo el recuadro de color. */
 export function conclusionText(report: Pick<CalcReport, "result">): string {
   const { result } = report;
@@ -97,6 +103,16 @@ export function conclusionText(report: Pick<CalcReport, "result">): string {
     }
   }
   const limit = `${result.limit.valueText} ${result.limit.unit}`.trim();
+  // El estado puede venir de otra comprobación (la intensidad del cable, un requisito), no de este límite
+  const amount = printedNumber(result.valueText);
+  const maximum = printedNumber(result.limit.valueText);
+  const known = amount !== null && maximum !== null;
+  if (known && amount <= maximum && result.status === "no-cumple") {
+    return `${result.label}: ${value}, dentro del límite de ${limit} (${result.limit.reference}), pero no cumple otra de las comprobaciones de la norma del desarrollo del cálculo.`;
+  }
+  if (known && amount < maximum * 0.9 && result.status === "limite") {
+    return `${result.label}: ${value}, dentro del límite de ${limit} (${result.limit.reference}), pero hay otra comprobación que mirar en el desarrollo del cálculo.`;
+  }
   switch (result.status) {
     case "cumple":
       return `${result.label}: ${value}, dentro del límite de ${limit} (${result.limit.reference}).`;
