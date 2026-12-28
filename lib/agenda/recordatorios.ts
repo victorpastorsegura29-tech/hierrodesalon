@@ -40,6 +40,16 @@ function keyPart(id: string): string {
 
 const later = (a: string, b: string): string => (a > b ? a : b);
 
+/**
+ * Qué avisos de una serie quedan y qué día se mandan, con su número. Los que
+ * ya deberían haber salido se juntan en el último de ellos: nunca van dos el
+ * mismo día, y el segundo no se pierde por abrir la agenda el día que le toca.
+ */
+function noticesFrom(days: ReadonlyArray<string>, today: string): Array<{ number: number; sendOn: string }> {
+  const reached = days.filter((day) => day <= today).length;
+  return days.map((day, index) => ({ number: index + 1, sendOn: later(day, today) })).slice(Math.max(0, reached - 1));
+}
+
 /** Quita saltos de línea y espacios repetidos, y recorta. */
 function oneLine(text: string, max: number): string {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -66,23 +76,19 @@ export function buildReminders(data: AgendaData, today: string): ReminderItem[] 
     if (plan.nextDue && plan.nextDue >= today) {
       const due = plan.nextDue;
       const detail = `${where}. La inspección periódica vence el ${longDate(due)}.${phone}`;
-      const first = later(addMonths(due, -data.settings.noticeMonths), today);
-      items.push({ key: `insp:${id}:${due}:1`, send_on: first, kind: "inspeccion", title: `Inspección periódica: ${who}`, detail });
-      const last = addDays(due, -INSPECTION_LAST_NOTICE_DAYS);
-      // El segundo aviso solo si queda después del primero (no dos el mismo día)
-      if (last > first) items.push({ key: `insp:${id}:${due}:2`, send_on: last, kind: "inspeccion", title: `Inspección periódica: ${who}`, detail });
+      const days = [addMonths(due, -data.settings.noticeMonths), addDays(due, -INSPECTION_LAST_NOTICE_DAYS)];
+      for (const { number, sendOn } of noticesFrom(days, today)) {
+        items.push({ key: `insp:${id}:${due}:${number}`, send_on: sendOn, kind: "inspeccion", title: `Inspección periódica: ${who}`, detail });
+      }
     }
 
     if (plan.fixDeadline && plan.fixDeadline >= today) {
       const deadline = plan.fixDeadline;
       const detail = `${where}. El plazo para corregir los defectos de la inspección termina el ${longDate(deadline)}.${phone}`;
-      let previous: string | null = null;
-      FIX_NOTICE_DAYS.forEach((days, index) => {
-        const sendOn = later(addDays(deadline, -days), today);
-        if (previous !== null && sendOn <= previous) return;
-        previous = sendOn;
-        items.push({ key: `fix:${id}:${deadline}:${index + 1}`, send_on: sendOn, kind: "subsanar", title: `Corregir defectos: ${who}`, detail });
-      });
+      const days = FIX_NOTICE_DAYS.map((before) => addDays(deadline, -before));
+      for (const { number, sendOn } of noticesFrom(days, today)) {
+        items.push({ key: `fix:${id}:${deadline}:${number}`, send_on: sendOn, kind: "subsanar", title: `Corregir defectos: ${who}`, detail });
+      }
     }
   }
 

@@ -19,6 +19,7 @@ import {
   readBackup,
   restoreBackup,
   summarize,
+  unreadableIn,
   type BackupFile,
   type BackupPart,
   type BackupSummary,
@@ -235,6 +236,11 @@ export function BackupApp() {
     }
   };
 
+  const lost = loaded ? unreadableIn(loaded.backup) : {};
+  const unreadable = BACKUP_PARTS.filter((part) => lost[part]).map((part) => {
+    const missing = lost[part] ?? 0;
+    return part === "agenda" ? `${formatNumber(missing, 0)} ${missing === 1 ? "ficha" : "fichas"} de la agenda` : count(part, missing);
+  });
   const shownLast = savedAt ?? last;
   const parts = work ? BACKUP_PARTS.filter((part) => work[part] > 0) : [];
   const reportLines = report ? BACKUP_PARTS.map((part) => reportLine(part, report)).filter((line): line is string => line !== null) : [];
@@ -328,8 +334,13 @@ export function BackupApp() {
                 {loaded.versions.length > 0 ? <li>{versionsText(loaded.versions.length)}</li> : null}
               </ul>
             ) : (
-              <p className="mt-1 text-[0.9375rem] text-muted-foreground">La copia está vacía.</p>
+              <p className="mt-1 text-[0.9375rem] text-muted-foreground">{unreadable.length > 0 ? "No hay nada que se pueda cargar." : "La copia está vacía."}</p>
             )}
+            {unreadable.length > 0 ? (
+              <p className="mt-2 text-[0.9375rem] leading-relaxed font-medium text-warn-text">
+                No se ha podido leer una parte de la copia y no se cargará: {unreadable.join(", ")}. Guarda el archivo por si hace falta.
+              </p>
+            ) : null}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="compact" onClick={restore} loading={busy} disabled={!hasWork(loaded.summary)} className="flex-1">
                 Cargar la copia

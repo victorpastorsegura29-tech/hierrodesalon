@@ -81,14 +81,16 @@ export interface PeriodicInspectionPlan {
   /** Último resultado y, si fue condicionada, el plazo para corregir. */
   last: Inspection | null;
   fixDeadline: string | null;
+  /** Fecha de la última inspección si salió negativa: hasta que se anote otra, está sin corregir. */
+  failedOn: string | null;
   missing: MissingData | null;
 }
 
-/** Última inspección por fecha. */
+/** Última inspección por fecha; si hay varias el mismo día, la última anotada. */
 export function lastInspection(inspections: ReadonlyArray<Inspection>): Inspection | null {
   let last: Inspection | null = null;
   for (const inspection of inspections) {
-    if (!last || inspection.date > last.date) last = inspection;
+    if (!last || inspection.date >= last.date) last = inspection;
   }
   return last;
 }
@@ -98,6 +100,8 @@ export function periodicInspection(installation: Installation): PeriodicInspecti
   const initial = initialInspection(installation);
   const last = lastInspection(installation.inspections);
   const fixDeadline = last?.result === "condicionada" ? addMonths(last.date, CONDITIONAL_FIX_MONTHS) : null;
+
+  const failedOn = last?.result === "negativa" ? last.date : null;
 
   let everyYears: number | null = null;
   let reason: string;
@@ -123,15 +127,18 @@ export function periodicInspection(installation: Installation): PeriodicInspecti
   }
 
   if (everyYears === null) {
-    return { everyYears, reason, baseDate: null, baseLabel: null, nextDue: null, last, fixDeadline, missing };
+    return { everyYears, reason, baseDate: null, baseLabel: null, nextDue: null, last, fixDeadline, failedOn, missing };
   }
+
+  // Con una negativa no empieza a contar el plazo siguiente: primero hay que corregir y volver a pasarla
+  if (failedOn) return { everyYears, reason, baseDate: null, baseLabel: null, nextDue: null, last, fixDeadline, failedOn, missing: null };
 
   // El plazo se cuenta desde la última inspección; si no hay ninguna anotada,
   // desde el certificado (la inspección inicial va justo antes de tramitarlo).
   const baseDate = last?.date ?? installation.certificateDate;
   const baseLabel = last ? "la última inspección" : installation.certificateDate ? "el certificado" : null;
   if (!baseDate) {
-    return { everyYears, reason, baseDate: null, baseLabel: null, nextDue: null, last, fixDeadline, missing: "fecha" };
+    return { everyYears, reason, baseDate: null, baseLabel: null, nextDue: null, last, fixDeadline, failedOn, missing: "fecha" };
   }
-  return { everyYears, reason, baseDate, baseLabel, nextDue: addYears(baseDate, everyYears), last, fixDeadline, missing: null };
+  return { everyYears, reason, baseDate, baseLabel, nextDue: addYears(baseDate, everyYears), last, fixDeadline, failedOn, missing: null };
 }

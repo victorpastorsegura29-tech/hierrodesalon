@@ -44,8 +44,11 @@ function withoutBrokenLinks(data: AgendaData): AgendaData {
   return { ...data, installations, appointments };
 }
 
-/** De una agenda dañada, las fichas que están bien. `null` si no se salva ninguna. */
-function salvageAgenda(text: string): AgendaData | null {
+/**
+ * Lee una agenda ficha a ficha: las que están bien y cuántas no se han
+ * podido leer. `null` si no se salva ninguna.
+ */
+export function salvageAgenda(text: string): { data: AgendaData; lost: number } | null {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -68,7 +71,12 @@ function salvageAgenda(text: string): AgendaData | null {
     appointments: valid(appointmentSchema, source.appointments),
     ...(settings.success ? { settings: settings.data } : {}),
   });
-  return data.clients.length + data.appointments.length > 0 ? data : null;
+  if (data.clients.length + data.appointments.length === 0) return null;
+  const lost = (["clients", "installations", "appointments"] as const).reduce((sum, key) => {
+    const list = source[key];
+    return sum + (Array.isArray(list) ? list.length : 0) - data[key].length;
+  }, 0);
+  return { data, lost };
 }
 
 export function serializeAgenda(data: AgendaData): string {
@@ -89,7 +97,7 @@ export function loadAgenda(storage: Pick<Storage, "getItem"> | null): { data: Ag
   if (result.ok) return { data: result.data, error: null };
   const salvaged = salvageAgenda(text);
   return salvaged
-    ? { data: salvaged, error: "Una parte de la agenda guardada estaba dañada. Se ha recuperado el resto: revisa que no falte nada." }
+    ? { data: salvaged.data, error: "Una parte de la agenda guardada estaba dañada. Se ha recuperado el resto: revisa que no falte nada." }
     : { data: emptyAgenda(), error: "La agenda guardada estaba dañada y no se ha podido leer." };
 }
 

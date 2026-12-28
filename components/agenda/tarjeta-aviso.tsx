@@ -35,14 +35,14 @@ const urgencyChips = {
   pronto: { label: "Pronto", Icon: Clock, className: "bg-warn-soft text-warn-text", dot: "bg-warn" },
 } as const;
 
-function UrgencyChip({ urgency }: { urgency: AlertItem["urgency"] }) {
+function UrgencyChip({ urgency, text }: { urgency: AlertItem["urgency"]; text?: string }) {
   if (urgency === "despues") return null;
   const { label, Icon, className, dot } = urgencyChips[urgency];
   return (
     <span className={cn("inline-flex items-center gap-1.5 rounded-tag px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap", className)}>
       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dot)} />
       <Icon aria-hidden className="size-3.5" />
-      {label}
+      {text ?? label}
     </span>
   );
 }
@@ -97,10 +97,13 @@ export function AlertCard({ alert, today, actions }: { alert: AlertItem; today: 
         </Button>
       </>
     );
-  } else if (alert.type === "subsanar") {
+  } else if (alert.type === "subsanar" || alert.type === "negativa") {
     badge = <Badge variant="primary">Defectos</Badge>;
-    title = "Fin del plazo para corregir defectos";
-    detail = `${alert.installation.address} · inspección condicionada, 6 meses como máximo`;
+    title = alert.type === "negativa" ? "Inspección negativa sin corregir" : "Fin del plazo para corregir defectos";
+    detail =
+      alert.type === "negativa"
+        ? `${alert.installation.address} · corrige los defectos y vuelve a pasar la inspección`
+        : `${alert.installation.address} · inspección condicionada, 6 meses como máximo`;
     buttons = (
       <>
         <Button size="compact" variant="outline" className="min-h-11" onClick={() => actions.scheduleFor(alert)}>
@@ -127,7 +130,7 @@ export function AlertCard({ alert, today, actions }: { alert: AlertItem; today: 
   return (
     <li className="rounded-card border border-border bg-card p-3.5 shadow-card sm:p-4">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <UrgencyChip urgency={alert.urgency} />
+        <UrgencyChip urgency={alert.urgency} text={alert.type === "negativa" ? "Pendiente" : undefined} />
         {badge}
         {alert.date ? (
           <span className="text-sm font-medium text-muted-foreground">

@@ -77,7 +77,7 @@ export function CalendarView({ today, month, onMonthChange, selected, onSelect, 
             </span>
           ))}
         </div>
-        <div className="grid grid-cols-7 gap-1" role="grid">
+        <div className="grid grid-cols-7 gap-1">
           {cells.map((date, index) =>
             date ? (
               <button

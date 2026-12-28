@@ -24,6 +24,9 @@ import { emptyAgenda, type AgendaData } from "@/lib/agenda/tipos";
 import { countUse } from "@/lib/medida/cliente";
 import { cn } from "@/lib/utils";
 
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+const contents = (data: AgendaData) => `${plural(data.clients.length, "cliente", "clientes")} y ${plural(data.appointments.length, "cita", "citas")}`;
+
 type Tab = "proximo" | "calendario" | "clientes";
 
 /** Ventana abierta encima de la agenda (formularios y ficha). */
@@ -117,6 +120,8 @@ function AgendaInner() {
   const selectedDay = chosenDay ?? today;
   const [showLater, setShowLater] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  /** Copia elegida que espera a que se confirme cambiar lo que hay por ella. */
+  const [pendingBackup, setPendingBackup] = useState<AgendaData | null>(null);
 
   const alerts = useMemo(() => buildAlerts(data, today), [data, today]);
   const exampleAllowed = sync.state === "guest" || (sync.planKnown && !sync.included);
@@ -156,6 +161,13 @@ function AgendaInner() {
   }, [ready, data.installations]);
   const top = overlays.at(-1) ?? null;
 
+  // Al cerrar la última ventana, si el botón que la abrió ya no está («Añadir el primer cliente»), el foco va a la vista de la agenda
+  const hadOverlay = useRef(false);
+  useEffect(() => {
+    if (hadOverlay.current && !top && document.activeElement === document.body) document.getElementById(`pestana-${tab}`)?.focus();
+    hadOverlay.current = top !== null;
+  }, [top, tab]);
+
   const installationById = (id: string) => data.installations.find((installation) => installation.id === id) ?? null;
 
   const alertActions: AlertActions = {
@@ -166,7 +178,7 @@ function AgendaInner() {
       toast.show(done ? "Cita marcada como hecha" : "Cita pendiente otra vez");
     },
     scheduleFor: (alert: AlertItem) => {
-      if (alert.type !== "inspeccion" && alert.type !== "subsanar") return;
+      if (alert.type !== "inspeccion" && alert.type !== "subsanar" && alert.type !== "negativa") return;
       open({
         kind: "appointment-form",
         appointmentId: null,
@@ -189,8 +201,14 @@ function AgendaInner() {
   const importBackup = async (file: File) => {
     const result = parseAgenda(await file.text());
     if (!result.ok) return toast.show(result.error, "info");
-    update(() => result.data);
-    toast.show(`Copia cargada: ${result.data.clients.length} clientes`);
+    // Con algo apuntado aquí se pregunta antes: la copia lo sustituye
+    if (data.clients.length + data.appointments.length > 0) setPendingBackup(result.data);
+    else loadBackup(result.data);
+  };
+  const loadBackup = (backup: AgendaData) => {
+    setPendingBackup(null);
+    update(() => backup);
+    toast.show(`Copia cargada: ${plural(backup.clients.length, "cliente", "clientes")}`);
   };
 
   const counts = { proximo: groups.vencido.length + groups.pronto.length, calendario: 0, clientes: data.clients.length };
@@ -287,7 +305,7 @@ function AgendaInner() {
             {groups.vencido.length ? (
               <section aria-labelledby="g-vencido">
                 <h2 id="g-vencido" className="panel-title">
-                  Vencido ({groups.vencido.length})
+                  {groups.vencido.some((alert) => alert.type === "negativa") ? "Vencido y pendiente" : "Vencido"} ({groups.vencido.length})
                 </h2>
                 {renderList(groups.vencido)}
               </section>
@@ -398,6 +416,21 @@ function AgendaInner() {
               }}
             />
           </div>
+          {pendingBackup ? (
+            <div role="alertdialog" aria-label="Cargar la copia de la agenda" className="mt-3 rounded-control border border-border bg-warn-soft p-3.5">
+              <p className="text-[0.9375rem] leading-snug font-medium text-warn-text">
+                Ahora tienes {contents(data)}. Si cargas la copia, se borran y se queda solo lo de la copia: {contents(pendingBackup)}.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button size="compact" autoFocus variant="outline" onClick={() => setPendingBackup(null)}>
+                  Dejar lo que tengo
+                </Button>
+                <Button size="compact" variant="ghost" onClick={() => loadBackup(pendingBackup)}>
+                  Cambiarlo por la copia
+                </Button>
+              </div>
+            </div>
+          ) : null}
           <p className="mt-2 text-sm text-muted-foreground">
             «Pasar al calendario» descarga un archivo .ics con las citas pendientes y las fechas de inspección; ábrelo en el móvil para añadirlas a
             Google Calendar o al calendario del iPhone. Cargar una copia sustituye lo que hay ahora

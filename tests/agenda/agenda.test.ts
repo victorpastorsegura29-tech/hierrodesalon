@@ -116,6 +116,33 @@ describe("inspecciones periódicas (ITC-BT-05, 4.2)", () => {
     );
     expect(plan.fixDeadline).toBe("2027-02-28");
   });
+  it("negativa: queda pendiente ya, sin contar otros 5 años, hasta que se anote otra inspección", () => {
+    const failed = installation({ kind: "publica-concurrencia", inspections: [{ id: "a", date: "2026-12-01", result: "negativa", body: "", notes: "" }] });
+    const plan = periodicInspection(failed);
+    expect(plan.failedOn).toBe("2026-12-01");
+    expect(plan.nextDue).toBeNull();
+    const client = { id: "c1", name: "Bar Pepe", phone: "", email: "", idNumber: "", address: "", postalCode: "", town: "", province: "", notes: "", createdAt: "2026-01-01" };
+    const alerts = buildAlerts({ ...emptyAgenda(), clients: [client], installations: [failed] }, "2026-12-15");
+    expect(alerts).toEqual([expect.objectContaining({ type: "negativa", urgency: "vencido", date: "2026-12-01" })]);
+    // No hay una fecha límite que llevar al calendario
+    expect(buildIcs(alerts)).not.toContain("BEGIN:VEVENT");
+    // También en una vivienda, que no tiene periódicas
+    expect(periodicInspection({ ...failed, kind: "vivienda" }).failedOn).toBe("2026-12-01");
+    const passed = periodicInspection({ ...failed, inspections: [...failed.inspections, { id: "b", date: "2026-12-10", result: "favorable", body: "", notes: "" }] });
+    expect(passed.failedOn).toBeNull();
+    expect(passed.nextDue).toBe("2031-12-10");
+  });
+  it("dos inspecciones el mismo día: vale la última anotada", () => {
+    const both = (first: "condicionada" | "favorable", second: "condicionada" | "favorable") =>
+      periodicInspection(
+        installation({
+          kind: "publica-concurrencia",
+          inspections: [first, second].map((result, index) => ({ id: `p${index}`, date: "2026-08-31", result, body: "", notes: "" })),
+        }),
+      ).fixDeadline;
+    expect(both("condicionada", "favorable")).toBeNull();
+    expect(both("favorable", "condicionada")).toBe("2027-02-28");
+  });
   it("falta la fecha", () => {
     const plan = periodicInspection(installation({ kind: "quirofano", certificateDate: null }));
     expect(plan.everyYears).toBe(5);
