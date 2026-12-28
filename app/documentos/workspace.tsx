@@ -337,7 +337,8 @@ export function DocumentWorkspace({ assetBase = "" }: DocumentWorkspaceProps) {
   );
   if (!inBrowser) {
     return (
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+      // La altura es la del expediente en blanco: si es menos, lo de debajo salta al montarlo
+      <div className="grid min-h-[210rem] content-start gap-5 lg:min-h-[120rem] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <Skeleton className="h-[32rem] rounded-card" />
         <Skeleton className="hidden h-[32rem] rounded-card lg:block" />
       </div>

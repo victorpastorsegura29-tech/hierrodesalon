@@ -77,6 +77,7 @@ function check(name, ok, detail = "") {
   check("Avisa de que los datos son de ejemplo", await page.getByText("Datos de ejemplo").isVisible());
   const memoryPages = await page.locator("#panel-documento svg[role=img]").count();
   check("La memoria valenciana tiene 6 páginas", memoryPages === 6, `${memoryPages}`);
+  await page.locator("#panel-documento svg[role=img]").first().scrollIntoViewIfNeeded();
   const background = await page.locator("#panel-documento svg[role=img] image").first().getAttribute("href");
   const backgroundOk = background ? await page.evaluate(async (href) => (await fetch(href)).ok, background) : false;
   check("El impreso oficial se ve de fondo", backgroundOk, String(background));
@@ -246,6 +247,9 @@ function check(name, ok, detail = "") {
     await page.getByRole("tab", { name: "Memoria" }).click();
     await settle();
     const sheets = await page.locator("#panel-documento svg[role=img]").count();
+    // El fondo de cada hoja se pide al acercarse a ella
+    for (let index = 0; index < sheets; index++) await page.locator("#panel-documento svg[role=img]").nth(index).scrollIntoViewIfNeeded();
+    await settle();
     const hrefs = await page.locator("#panel-documento svg[role=img] image").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href") ?? ""));
     const own = hrefs.filter((href) => href.includes(`/impresos/${region.folder}/`));
     const loaded = own.length > 0 && (await page.evaluate(async (list) => (await Promise.all(list.map((href) => fetch(href)))).every((response) => response.ok), own));
