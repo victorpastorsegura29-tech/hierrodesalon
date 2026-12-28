@@ -5,7 +5,7 @@ import { useAccount } from "@/components/cuentas/use-account";
 import { useProjects } from "@/components/proyectos/use-projects";
 import { canStoreInAccount } from "@/lib/cuentas/cuenta";
 import { storedUser } from "@/lib/cuentas/sesion-local";
-import { syncList, type ListAdapter, type ListSyncOutcome } from "@/lib/nube/listas";
+import { LIST_SYNC_EVENT, listChanges, syncList, type ListAdapter, type ListSyncOutcome } from "@/lib/nube/listas";
 import type { ProjectSummary } from "@/lib/proyectos/proyectos";
 
 const NOTHING = { owner: null, status: "syncing" as const, refused: new Set<string>() as ReadonlySet<string> };
@@ -52,6 +52,8 @@ export interface ListSync<T> {
  * Mantiene al día con la cuenta una lista guardada en este aparato: al abrir,
  * al cambiar algo, al recuperar la conexión y al volver a la pestaña. Cuando
  * la sincronización cambia la lista del aparato avisa con `LIST_SYNC_EVENT`.
+ * Avisa igual, haya cuenta o no, cuando la cambia otra pestaña de la web: sin
+ * eso, la pestaña que se quedó atrás guardaba su versión vieja encima.
  */
 export function useListSync<T>(adapter: ListAdapter<T>): ListSync<T> {
   const { user, account } = useAccount();
@@ -161,6 +163,16 @@ export function useListSync<T>(adapter: ListAdapter<T>): ListSync<T> {
       if (timer.current !== null) void run();
     };
   }, [run]);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== adapter.storageKey) return;
+      const detail = listChanges(adapter, event.oldValue, event.newValue);
+      if (detail) window.dispatchEvent(new CustomEvent(LIST_SYNC_EVENT, { detail }));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [adapter]);
 
   const changed = useCallback(
     (item?: T) => {

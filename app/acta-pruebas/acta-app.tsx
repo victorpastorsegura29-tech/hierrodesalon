@@ -45,6 +45,7 @@ import { deletePhotosOf } from "@/lib/fotos/almacen";
 import { photosForPdf } from "@/lib/fotos/para-pdf";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { countError } from "@/lib/medida/cliente";
+import { stamp } from "@/lib/nube/api";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
 import { BT19_INSULATION_RESISTANCE } from "@/lib/normativa/itc-bt-19";
@@ -168,7 +169,8 @@ function ActaEditor() {
     setReport((current) => {
       const next = structuredClone(current);
       recipe(next);
-      next.updatedAt = new Date().toISOString();
+      // Siempre después de la versión anterior, aunque la hubiera hecho otro con el reloj adelantado
+      next.updatedAt = stamp(current.updatedAt);
       return next;
     });
   const changeCircuit = (id: string, recipe: (circuit: CircuitTest) => void) =>
