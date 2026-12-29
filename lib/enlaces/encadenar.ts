@@ -17,6 +17,7 @@ import {
   DWELLING_CIRCUIT_CODES,
   DWELLING_CIRCUIT_LOAD,
   DWELLING_CIRCUITS,
+  dwellingCircuitSpec,
   STANDARD_BREAKER_RATINGS_A,
   VOLTAGE_DROP_LIMITS,
   type AnyDwellingCircuitCode,
@@ -98,6 +99,8 @@ export function lineFromQuery(search: string | URLSearchParams): LinePrefill | n
   const fromOrigin = prefill.stretch === "dwelling" ? /^Circuito (C\d+)\b/.exec(origin ?? "")?.[1] : undefined;
   const circuit = z.enum(DWELLING_CIRCUIT_CODES).safeParse((params.get("circ") ?? fromOrigin)?.toUpperCase());
   if (circuit.success) prefill.circuit = circuit.data;
+  // ...y los primeros ni siquiera el automático: el de su circuito, que es con el que se calcula la caída
+  if (circuit.success && !params.has("circ")) prefill.breakerA ??= dwellingCircuitSpec(circuit.data).breakerA;
   if (origin) prefill.origin = origin;
   return Object.keys(prefill).length > 0 ? prefill : null;
 }
