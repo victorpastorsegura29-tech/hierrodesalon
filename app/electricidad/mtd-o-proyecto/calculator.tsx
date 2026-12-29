@@ -60,6 +60,8 @@ export function DocRequirementCalculator() {
   const [power, setPower] = useState("9,2");
   const [spaces, setSpaces] = useState("");
   const [humidOrDusty, setHumidOrDusty] = useState(false);
+  const [pumps, setPumps] = useState(false);
+  const [pumpsPower, setPumpsPower] = useState("");
   const [wet, setWet] = useState(false);
   const [generators, setGenerators] = useState(false);
   const [generatorsPower, setGeneratorsPower] = useState("");
@@ -84,6 +86,7 @@ export function DocRequirementCalculator() {
     powerKw: optionalKw(power),
     parkingSpaces: isGarage && spaces.trim() !== "" ? parseDecimal(spaces) : null,
     humidOrDusty,
+    waterPumps: pumps ? { powerKw: optionalKw(pumpsPower) } : null,
     wet,
     generators,
     generatorsKw: generators ? optionalKw(generatorsPower) : null,
@@ -142,13 +145,23 @@ export function DocRequirementCalculator() {
           />
         ) : null}
         <ToggleGroup label="Tiene además">
-          <ToggleField label="Locales húmedos, polvorientos o corrosivos" detail="O bombas de agua · grupo b" checked={humidOrDusty} onChange={setHumidOrDusty} />
+          <ToggleField label="Locales húmedos, polvorientos o corrosivos" detail="Grupo b" checked={humidOrDusty} onChange={setHumidOrDusty} />
+          <ToggleField label="Bombas de agua" detail="De extracción o elevación · grupo b" checked={pumps} onChange={setPumps} />
           <ToggleField label="Locales mojados" detail="Grupo c" checked={wet} onChange={setWet} />
           <ToggleField label="Generadores o convertidores" detail="O cables calefactores fuera de vivienda · grupo c" checked={generators} onChange={setGenerators} />
           <ToggleField label="Riesgo de incendio o explosión" detail="Grupo l" checked={fireRisk} onChange={setFireRisk} />
           <ToggleField label="Piscina o fuente" detail="Grupo n" checked={pool} onChange={setPool} />
           <ToggleField label="Recarga de vehículo eléctrico" detail="Grupo z" checked={ev} onChange={setEv} />
         </ToggleGroup>
+        {pumps ? (
+          <NumberField
+            label="Potencia de las bombas de agua"
+            unit="kW"
+            value={pumpsPower}
+            onChange={setPumpsPower}
+            help="La de las bombas, no la de la vivienda o el local. Pide proyecto por encima de 10 kW."
+          />
+        ) : null}
         {generators ? (
           <NumberField
             label="Potencia de los generadores o convertidores"

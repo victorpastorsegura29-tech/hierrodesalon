@@ -301,6 +301,20 @@ export const ADDITIONAL_DWELLING_CIRCUITS = {
   C12: "C5",
 } as const satisfies Record<string, DwellingCircuitCode>;
 
+/** Cualquier circuito de la vivienda con características en la tabla 1, también los adicionales. */
+export type AnyDwellingCircuitCode = DwellingCircuitCode | keyof typeof ADDITIONAL_DWELLING_CIRCUITS;
+
+export const DWELLING_CIRCUIT_CODES = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12"] as const satisfies ReadonlyArray<AnyDwellingCircuitCode>;
+
+/** Circuito de la tabla 1 del que toma los datos: él mismo o, si es adicional, su tipo (C6 → C1, C7 → C2, C12 → C5). */
+export function baseDwellingCircuit(code: AnyDwellingCircuitCode): DwellingCircuitCode {
+  return code in ADDITIONAL_DWELLING_CIRCUITS
+    ? ADDITIONAL_DWELLING_CIRCUITS[code as keyof typeof ADDITIONAL_DWELLING_CIRCUITS]
+    : (code as DwellingCircuitCode);
+}
+
+export const dwellingCircuitSpec = (code: AnyDwellingCircuitCode): DwellingCircuitSpec => DWELLING_CIRCUITS[baseDwellingCircuit(code)];
+
 /** Protección diferencial de la vivienda. ITC-BT-25, apdos. 2.1 y 2.3 (uno por cada cinco circuitos instalados). */
 export const DWELLING_RCD = {
   /** Un interruptor diferencial, como mínimo, por cada este número de circuitos. */

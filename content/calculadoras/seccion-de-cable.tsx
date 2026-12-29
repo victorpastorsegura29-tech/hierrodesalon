@@ -106,8 +106,8 @@ export function CableSectionContent() {
       <p>
         La sección de un cable no se elige con un solo criterio. Tiene que cumplir <strong>varias condiciones a la vez</strong>:
         que el cable aguante la corriente sin calentarse de más, que la caída de tensión no supere el límite del
-        reglamento, que exista una protección que lo proteja de verdad y, en las líneas de enlace, que no baje del
-        mínimo del tramo. Esta calculadora lo comprueba todo y te da la sección más pequeña que lo cumple.
+        reglamento, que exista una protección que lo proteja de verdad y, en las líneas de enlace y en los circuitos de
+        una vivienda, que no baje del mínimo del reglamento. Esta calculadora lo comprueba todo y te da la sección más pequeña que lo cumple.
       </p>
 
       <h2>Los pasos del cálculo</h2>
@@ -130,7 +130,8 @@ export function CableSectionContent() {
           <strong>Mínimo del tramo.</strong> 6 mm² en una derivación individual (ITC-BT-15) y 10 mm² de cobre o 16 mm²
           de aluminio en la línea general de alimentación (ITC-BT-14). La derivación de aluminio enterrada bajo tubo
           sube a 16 mm², el mínimo de la ITC-BT-07. Estas dos líneas solo pueden ir en tubo, en canal o en conducto de
-          obra.
+          obra. En una vivienda, cada circuito tiene el suyo (ITC-BT-25, tabla 1): de 1,5 mm² en alumbrado a 6 mm² en
+          cocina y horno, calefacción y aire acondicionado. Para que cuente, indica qué circuito es.
         </li>
         <li>
           <strong>Se elige la mayor de todas.</strong>

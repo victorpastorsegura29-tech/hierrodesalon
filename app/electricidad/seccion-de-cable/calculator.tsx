@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { AUTO_BREAKER, BreakerField, chosenBreaker } from "@/components/calculadora/breaker-field";
+import { CircuitField } from "@/components/calculadora/circuit-field";
 import { FromQuery } from "@/components/calculadora/from-query";
 import { Notice } from "@/components/calculadora/notice";
 import { PrefillNotice } from "@/components/calculadora/prefill-notice";
@@ -134,6 +135,8 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
   const [material, setMaterial] = useState<ConductorMaterial>(saved?.material ?? "copper");
   const [insulationChoice, setInsulation] = useState<Insulation>(saved?.insulation ?? "PVC");
   const [stretch, setStretch] = useState<InstallationStretch>(prefill?.stretch ?? "dwelling");
+  const [circuitChoice, setCircuit] = useState(prefill?.circuit);
+  const circuit = stretch === "dwelling" ? circuitChoice : undefined;
   const [breaker, setBreaker] = useState(prefill?.breakerA !== undefined ? String(prefill.breakerA) : AUTO_BREAKER);
   const [method, setMethod] = useState<InstallationMethod>(INSTALLATION_METHODS.find(item => item === saved?.method) ?? "B1");
   const [ambient, setAmbient] = useState(saved?.ambient ?? REFERENCE);
@@ -249,6 +252,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
     arrangement: chosenArrangement?.id,
     loadRule: powerFactor.rule ?? undefined,
     breakerA: stretch === "dwelling" ? chosenBreaker(breaker) : undefined,
+    circuit,
     ...(conditions?.resistivity
       ? {
           buriedCable,
@@ -286,7 +290,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
     } else if (result.governing === "ampacity") {
       recommendation = { text: `Por caída de tensión bastaría con ${byDrop} mm², pero la intensidad admisible obliga a ${chosen} mm².` };
     } else if (result.governing === "stretchMinimum") {
-      const minimum = stretchMinimum(stretch, materialValue, buried);
+      const minimum = stretchMinimum(stretch, materialValue, buried, circuit);
       recommendation = {
         text: `Por el cálculo bastaría con ${formatCompact(Math.max(result.sectionByAmpacityMm2, result.sectionByVoltageDropMm2))} mm², pero la ${minimum?.reference} pide ${chosen} mm² como mínimo en ${minimum?.subject}.`,
       };
@@ -380,6 +384,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
           <PowerFactorField field={powerFactor} help="Entre 0 y 1. Viene en la placa o la ficha del aparato. Con 1 la intensidad sale más baja: si dudas, usa 0,9." />
           <LoadRuleNotice rule={powerFactor.rule} extra={ruleTip} />
 
+          {stretch === "dwelling" ? <CircuitField value={circuitChoice} onChange={setCircuit} /> : null}
           {stretch === "dwelling" ? <BreakerField value={breaker} onChange={setBreaker} autoA={autoBreakerA} /> : null}
 
           <NumberField
@@ -473,6 +478,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
             lengthM: lengthM ?? undefined,
             stretch,
             breakerA: stretch === "dwelling" ? chosenBreaker(breaker) : undefined,
+            circuit,
           }, {
             amp: loadKind === "current" ? current : "", pot: loadKind === "power" ? power.text : "",
             unidad: power.unit, cos: powerFactor.text, aparato: powerFactor.choice, mat: materialValue, ais: insulation,
@@ -483,7 +489,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
           secondary={
             result
               ? [
-                  { label: "Criterio que manda", value: GOVERNING_NAMES[result.governing] },
+                  { label: "Criterio que manda", value: circuit && result.governing === "stretchMinimum" ? `Sección mínima del ${circuit}` : GOVERNING_NAMES[result.governing] },
                   { label: "Tabla usada", value: result.tableReference },
                   { label: "Intensidad de cálculo (Ib)", value: `${formatNumber(result.designCurrentA, 2)} A` },
                   { label: "Intensidad admisible corregida (Iz)", value: `${formatNumber(result.correctedAmpacityA, 1)} A` },

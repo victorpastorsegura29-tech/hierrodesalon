@@ -21,6 +21,7 @@ import { formatCompact, formatNumber } from "@/lib/formato";
 import {
   CONDUCTIVITY,
   CONDUCTOR_REACTANCE,
+  DWELLING_CIRCUIT_CODES,
   INSULATION_MAX_TEMPERATURE,
   NOMINAL_VOLTAGE,
   STANDARD_BREAKER_RATINGS_A,
@@ -68,6 +69,8 @@ export const voltageDropInputSchema = z.object({
    * la caída se calcula con él. Sin este dato, se calcula con la carga.
    */
   breakerA: positiveNumber.optional(),
+  /** Qué circuito de la vivienda es: fija su sección mínima (ITC-BT-25, tabla 1). Solo cuenta en una vivienda. */
+  circuit: z.enum(DWELLING_CIRCUIT_CODES).optional(),
 });
 
 export type VoltageDropInput = z.infer<typeof voltageDropInputSchema>;
@@ -102,7 +105,7 @@ export interface VoltageDropResult extends CalcResult {
    * `null` si cumple o si no cumple ninguna sección normalizada.
    */
   minimumSection: MinimumSection | null;
-  /** Mínimo fijo del tramo (ITC-BT-14 y 15) cuando la sección escrita no llega; si no, `null`. */
+  /** Mínimo fijo del tramo (ITC-BT-14 y 15) o del circuito de vivienda (ITC-BT-25) cuando la sección escrita no llega; si no, `null`. */
   belowStretchMinimum: StretchMinimum | null;
   /** Lo que multiplica la caída por la reactancia del cable: 1 hasta 120 mm². */
   reactanceFactor: number;
@@ -244,7 +247,7 @@ export function calculateVoltageDrop(data: VoltageDropInput): VoltageDropResult 
   let status: ComplianceStatus = "no-cumple";
   if (compliant) status = dropPercent >= limit.percent * NEAR_LIMIT_RATIO ? "limite" : "cumple";
 
-  const required = stretchMinimum(stretch, material);
+  const required = stretchMinimum(stretch, material, false, data.circuit);
   const belowStretchMinimum = required && sectionMm2 < required.sectionMm2 ? required : null;
   const inductive = inductiveFactor(load, sectionMm2);
 
@@ -518,8 +521,8 @@ const ONLY_VOLTAGE_DROP: CalcWarning = {
 };
 
 /** Avisos del tramo en los cálculos al revés: mínimo fijo y material. */
-function minimumWarnings(stretch: InstallationStretch, material: VoltageDropInput["material"], sectionMm2: number): CalcWarning[] {
-  const minimum = stretchMinimum(stretch, material);
+function minimumWarnings({ stretch, material, sectionMm2, circuit }: Pick<VoltageDropInput, "stretch" | "material" | "sectionMm2" | "circuit">): CalcWarning[] {
+  const minimum = stretchMinimum(stretch, material, false, circuit);
   return [...(minimum && sectionMm2 < minimum.sectionMm2 ? [belowMinimumWarning(sectionMm2, minimum)] : []), ...aluminiumWarnings(stretch, material, sectionMm2)];
 }
 
@@ -578,7 +581,7 @@ export function calculateMaxLength(input: MaxLengthInput): MaxLengthResult {
     status: "informativo",
     steps: base.steps,
     warnings: [
-      ...minimumWarnings(input.stretch, input.material, sectionMm2),
+      ...minimumWarnings(input),
       ...(breakerA !== null ? belowLoadWarnings(breakerA, lineType, input.load) : []),
       ...(load.powerFactor === undefined && needsPowerFactorForDrop(sectionMm2) ? [REACTANCE_WITHOUT_POWER_FACTOR] : []),
       ONLY_VOLTAGE_DROP,
@@ -664,7 +667,7 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
     status: "informativo",
     steps: base.steps,
     warnings: [
-      ...minimumWarnings(input.stretch, input.material, sectionMm2),
+      ...minimumWarnings(input),
       ...(byBreaker && maxBreakerA === null
         ? [
             {

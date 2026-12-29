@@ -43,7 +43,7 @@ export function DocRequirementContent() {
       </p>
       <p>
         Las ampliaciones de ciertos tipos de instalación (locales húmedos, mojados, aparcamientos con ventilación
-        forzada, pública concurrencia, riesgo de incendio…) piden proyecto siempre. En las demás, si la instalación ya
+        forzada, pública concurrencia, bombas de agua, riesgo de incendio…) piden proyecto siempre. En las demás, si la instalación ya
         tenía proyecto, hace falta otro cuando lo ampliado supera el 50 % de la potencia de aquel. Una modificación
         solo lo pide si es de importancia y la instalación es de las que precisan proyecto (apdo. 3.2). Esta herramienta usa los mismos
         criterios que el generador de documentos de la web.

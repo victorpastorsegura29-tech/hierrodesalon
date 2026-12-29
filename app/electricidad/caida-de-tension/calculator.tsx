@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { VoltageLine, type VoltageLineData } from "@/components/esquemas/voltage-line";
 import { AUTO_BREAKER, BreakerField, chosenBreaker } from "@/components/calculadora/breaker-field";
+import { CircuitField } from "@/components/calculadora/circuit-field";
 import { FromQuery } from "@/components/calculadora/from-query";
 import { PrefillNotice } from "@/components/calculadora/prefill-notice";
 import { NumberField } from "@/components/calculadora/number-field";
@@ -163,6 +164,8 @@ export function VoltageDropCalculator({
   const [material, setMaterial] = useState<ConductorMaterial>(saved?.material ?? "copper");
   const [insulation, setInsulation] = useState<Insulation>(saved?.insulation ?? "PVC");
   const [stretch, setStretch] = useState<InstallationStretch>(prefill?.stretch ?? "dwelling");
+  const [circuitChoice, setCircuit] = useState(prefill?.circuit);
+  const circuit = stretch === "dwelling" ? circuitChoice : undefined;
   const [breaker, setBreaker] = useState(prefill?.breakerA !== undefined ? String(prefill.breakerA) : AUTO_BREAKER);
 
   const currentA = parseDecimal(current);
@@ -181,6 +184,7 @@ export function VoltageDropCalculator({
     load:
       loadKind === "power" ? { kind: "power", powerW: power.watts } : { kind: "current", currentA, powerFactor: cos },
     breakerA,
+    circuit,
     lengthM,
     sectionMm2,
     material,
@@ -297,6 +301,7 @@ export function VoltageDropCalculator({
       sectionMm2: sectionMm2 ?? undefined,
       stretch,
       breakerA: stretch === "dwelling" && question !== "power" ? chosenBreaker(breaker) : undefined,
+      circuit,
     }, {
       amp: loadKind === "current" && question !== "power" ? current : "",
       pot: loadKind === "power" && question !== "power" ? power.text : "",
@@ -307,8 +312,8 @@ export function VoltageDropCalculator({
     .filter(Boolean)
     .join("&");
 
-  // Mínimo fijo del tramo (derivación individual y línea general), que no depende de la caída
-  const required = stretchMinimum(stretch, material);
+  // Mínimo fijo del tramo (derivación individual y línea general) o del circuito de la vivienda, que no depende de la caída
+  const required = stretchMinimum(stretch, material, false, circuit);
   const belowMinimum = required && sectionMm2 !== null && sectionMm2 < required.sectionMm2 ? required : null;
 
   let recommendation: Recommendation | undefined;
@@ -436,6 +441,7 @@ export function VoltageDropCalculator({
             </>
           )}
 
+          {stretch === "dwelling" ? <CircuitField value={circuitChoice} onChange={setCircuit} /> : null}
           {stretch === "dwelling" && question !== "power" ? (
             <BreakerField
               value={breaker}

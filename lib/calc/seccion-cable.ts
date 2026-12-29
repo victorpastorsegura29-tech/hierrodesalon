@@ -35,6 +35,7 @@ import {
 import { BT07_MIN_SECTION_MM2 } from "@/lib/normativa/itc-bt-07";
 import { DISCHARGE_LAMP_VA_PER_W, MOTOR_CABLE_CURRENT_FACTOR } from "@/lib/normativa/receptores";
 import {
+  DWELLING_CIRCUIT_CODES,
   NOMINAL_VOLTAGE,
   OVERLOAD_PROTECTION,
   PROTECTIVE_CONDUCTOR,
@@ -86,6 +87,8 @@ export const cableSectionInputSchema = z.object({
    * calcula con él (ITC-BT-25, apdo. 3). Sin este dato, el que toca por la carga.
    */
   breakerA: positiveNumber.optional(),
+  /** Qué circuito de la vivienda es: fija su sección mínima (ITC-BT-25, tabla 1). Solo cuenta en una vivienda. */
+  circuit: z.enum(DWELLING_CIRCUIT_CODES).optional(),
   /** Enterrado directamente (D2): unipolares en contacto o un cable multiconductor. */
   buriedCable: z.enum(["singleCore", "multiCore"]).optional(),
   /** Enterrado directamente (D2): resistividad térmica del terreno, en K·m/W. Sin ella, la de la tabla. */
@@ -386,7 +389,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
 
   // ----- 4 y 5. Mínimo del tramo y la mayor de las tres -----
   const buried = conditions?.medium === "ground";
-  const minimum = stretchMinimum(input.stretch, input.material, buried);
+  const minimum = stretchMinimum(input.stretch, input.material, buried, input.circuit);
   const minimumIndex = minimum ? rows.findIndex((row) => row.sectionMm2 >= minimum.sectionMm2) : 0;
   let chosenIndex = Math.max(ampacityIndex, dropIndex, minimumIndex);
   let governing: GoverningCriterion =
@@ -581,7 +584,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
     });
   }
   const buriedMinimumMm2 = BT07_MIN_SECTION_MM2[input.material];
-  if (buried && !minimum && sectionMm2 < buriedMinimumMm2) {
+  if (buried && !isIndividualLine(input.stretch) && !isGeneralLine(input.stretch) && sectionMm2 < buriedMinimumMm2) {
     warnings.push({
       code: "buried-minimum",
       message:

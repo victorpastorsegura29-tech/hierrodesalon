@@ -36,8 +36,13 @@ export const docRequirementInputSchema = z.object({
   powerKw: z.number().finite().nonnegative().nullable(),
   /** Solo aparcamientos: número de plazas. */
   parkingSpaces: z.number().int().nonnegative().nullable(),
-  /** Locales húmedos, polvorientos o con riesgo de corrosión, o bombas de agua (grupo b). */
+  /** Locales húmedos, polvorientos o con riesgo de corrosión (grupo b). */
   humidOrDusty: z.boolean(),
+  /**
+   * Bombas de extracción o elevación de agua (grupo b), con su potencia en kW
+   * (`null` = sin saber todavía). No es la de la vivienda o el local.
+   */
+  waterPumps: z.object({ powerKw: z.number().finite().nonnegative().nullable() }).nullish(),
   /** Locales mojados (grupo c). */
   wet: z.boolean(),
   /** Generadores, convertidores o cables calefactores fuera de viviendas (grupo c). */
@@ -76,7 +81,10 @@ export function calculateDocRequirement(input: DocRequirementInput): Documentati
     ...(input.humidOrDusty ? [{ type: "humid" as const, description: "" }] : []),
     ...(input.wet ? [{ type: "wet" as const, description: "" }] : []),
   ];
-  dossier.otherInstallations = input.generators ? [{ type: "generating", description: "", powerKw: input.generatorsKw }] : [];
+  dossier.otherInstallations = [
+    ...(input.generators ? [{ type: "generating" as const, description: "", powerKw: input.generatorsKw }] : []),
+    ...(input.waterPumps ? [{ type: "waterPumps" as const, description: "", powerKw: input.waterPumps.powerKw }] : []),
+  ];
   dossier.pool = { ...dossier.pool, present: input.pool !== null, kind: input.pool ?? "pool", powerKw: input.poolKw };
   dossier.ev = input.ev
     ? { present: true, schemes: [], ...input.ev }
