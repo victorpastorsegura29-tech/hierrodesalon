@@ -138,6 +138,11 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
   const [circuitChoice, setCircuit] = useState(prefill?.circuit);
   const circuit = stretch === "dwelling" ? circuitChoice : undefined;
   const [breaker, setBreaker] = useState(prefill?.breakerA !== undefined ? String(prefill.breakerA) : AUTO_BREAKER);
+  // Cada circuito trae su automático: con el que toca por la carga, la caída saldría menor (ITC-BT-25, apdo. 3)
+  const chooseCircuit = (code: typeof circuitChoice, breakerA: number | undefined) => {
+    setCircuit(code);
+    setBreaker(breakerA === undefined ? AUTO_BREAKER : String(breakerA));
+  };
   const [method, setMethod] = useState<InstallationMethod>(INSTALLATION_METHODS.find(item => item === saved?.method) ?? "B1");
   const [ambient, setAmbient] = useState(saved?.ambient ?? REFERENCE);
   const [grouped, setGrouped] = useState(saved?.grouped ?? "1");
@@ -384,7 +389,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
           <PowerFactorField field={powerFactor} help="Entre 0 y 1. Viene en la placa o la ficha del aparato. Con 1 la intensidad sale más baja: si dudas, usa 0,9." />
           <LoadRuleNotice rule={powerFactor.rule} extra={ruleTip} />
 
-          {stretch === "dwelling" ? <CircuitField value={circuitChoice} onChange={setCircuit} /> : null}
+          {stretch === "dwelling" ? <CircuitField value={circuitChoice} onChange={chooseCircuit} /> : null}
           {stretch === "dwelling" ? <BreakerField value={breaker} onChange={setBreaker} autoA={autoBreakerA} /> : null}
 
           <NumberField

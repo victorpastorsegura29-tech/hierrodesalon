@@ -93,9 +93,11 @@ export function lineFromQuery(search: string | URLSearchParams): LinePrefill | n
   if (stretch.success) prefill.stretch = stretch.data;
   const breakerA = read("in");
   if (STANDARD_BREAKER_RATINGS_A.some((rating) => rating === breakerA)) prefill.breakerA = breakerA;
-  const circuit = z.enum(DWELLING_CIRCUIT_CODES).safeParse(params.get("circ"));
-  if (circuit.success) prefill.circuit = circuit.data;
   const origin = params.get("de")?.trim().slice(0, 80);
+  // Los enlaces de antes solo llevan el circuito en el origen: «Circuito C4 · Lavadora…»
+  const fromOrigin = prefill.stretch === "dwelling" ? /^Circuito (C\d+)\b/.exec(origin ?? "")?.[1] : undefined;
+  const circuit = z.enum(DWELLING_CIRCUIT_CODES).safeParse((params.get("circ") ?? fromOrigin)?.toUpperCase());
+  if (circuit.success) prefill.circuit = circuit.data;
   if (origin) prefill.origin = origin;
   return Object.keys(prefill).length > 0 ? prefill : null;
 }

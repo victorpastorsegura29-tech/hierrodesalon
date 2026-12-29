@@ -167,6 +167,11 @@ export function VoltageDropCalculator({
   const [circuitChoice, setCircuit] = useState(prefill?.circuit);
   const circuit = stretch === "dwelling" ? circuitChoice : undefined;
   const [breaker, setBreaker] = useState(prefill?.breakerA !== undefined ? String(prefill.breakerA) : AUTO_BREAKER);
+  // Cada circuito trae su automático: con el que toca por la carga, la caída saldría menor (ITC-BT-25, apdo. 3)
+  const chooseCircuit = (code: typeof circuitChoice, breakerA: number | undefined) => {
+    setCircuit(code);
+    setBreaker(breakerA === undefined ? AUTO_BREAKER : String(breakerA));
+  };
 
   const currentA = parseDecimal(current);
   const cos = powerFactor.value;
@@ -441,7 +446,7 @@ export function VoltageDropCalculator({
             </>
           )}
 
-          {stretch === "dwelling" ? <CircuitField value={circuitChoice} onChange={setCircuit} /> : null}
+          {stretch === "dwelling" ? <CircuitField value={circuitChoice} onChange={chooseCircuit} /> : null}
           {stretch === "dwelling" && question !== "power" ? (
             <BreakerField
               value={breaker}
