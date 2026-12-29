@@ -4,10 +4,11 @@
 // (también en modo oscuro): es papel.
 
 import { formatCompact } from "@/lib/formato";
-import type {
-  InstallerPlate,
-  PanelDevice,
-  PanelLayout,
+import {
+  circuitsOfRcd,
+  type InstallerPlate,
+  type PanelDevice,
+  type PanelLayout,
 } from "@/lib/etiquetas/cuadro";
 
 export interface StripSize {
@@ -19,6 +20,7 @@ const kindFill: Record<PanelDevice["kind"], string> = {
   main: "#d1d5db",
   rcd: "#e5e7eb",
   breaker: "#ffffff",
+  control: "#ffffff",
 };
 
 /** Una fila del cuadro: etiquetas pegadas, cada una del ancho de su aparato. */
@@ -178,7 +180,7 @@ export function PanelLegend({
           <GroupRows
             key={group.number}
             group={group}
-            many={layout.groups.length > 1}
+            groups={layout.groups}
             rcdDetail={rcdDetail}
             cell={cell}
           />
@@ -190,46 +192,62 @@ export function PanelLegend({
 
 function GroupRows({
   group,
-  many,
+  groups,
   rcdDetail,
   cell,
 }: {
   group: PanelLayout["groups"][number];
-  many: boolean;
+  groups: PanelLayout["groups"];
   rcdDetail: string;
   cell: React.CSSProperties;
 }) {
+  const count = circuitsOfRcd(group, groups).length;
+  const hostOf = (circuit: (typeof group.circuits)[number]) => {
+    const host = group.heading === null && groups.find((other) => other.number === circuit.hostRcd);
+    return host && host.heading ? ` (cuelga del ${host.heading})` : "";
+  };
   return (
     <>
-      <tr style={{ background: "#f3f4f6" }}>
-        <td style={{ ...cell, fontWeight: 700 }}>
-          {many ? `ID ${group.number}` : "ID"}
-        </td>
-        <td style={cell}>
-          Diferencial de{" "}
-          {group.circuits.length === 1
-            ? "1 circuito"
-            : `${group.circuits.length} circuitos`}
-        </td>
-        <td style={{ ...cell, textAlign: "right", whiteSpace: "nowrap" }}>
-          {rcdDetail}
-        </td>
-        <td style={cell} />
-      </tr>
-      {group.circuits.map((circuit) => (
+      {group.heading !== null ? (
+        <tr style={{ background: "#f3f4f6" }}>
+          <td style={{ ...cell, fontWeight: 700 }}>{group.heading}</td>
+          <td style={cell}>
+            Diferencial de {count === 1 ? "1 circuito" : `${count} circuitos`}
+          </td>
+          <td style={{ ...cell, textAlign: "right", whiteSpace: "nowrap" }}>
+            {rcdDetail}
+            {group.ev ? " · clase A" : ""}
+          </td>
+          <td style={cell} />
+        </tr>
+      ) : null}
+      {group.circuits.flatMap((circuit) => [
         <tr key={circuit.id}>
           <td style={{ ...cell, paddingLeft: "4mm", fontWeight: 700 }}>
             {circuit.code}
           </td>
-          <td style={cell}>{circuit.label.trim() || circuit.code}</td>
+          <td style={cell}>
+            {circuit.label.trim() || circuit.code}
+            {hostOf(circuit)}
+          </td>
           <td style={{ ...cell, textAlign: "right", whiteSpace: "nowrap" }}>
             {formatCompact(circuit.breakerA)} A
           </td>
           <td style={{ ...cell, textAlign: "right", whiteSpace: "nowrap" }}>
             {formatCompact(circuit.sectionMm2)} mm²
           </td>
-        </tr>
-      ))}
+        </tr>,
+        ...(circuit.controls ?? []).map((control) => (
+          <tr key={`${circuit.id}-${control.code}`}>
+            <td style={{ ...cell, paddingLeft: "4mm", fontWeight: 700 }}>
+              {control.code}
+            </td>
+            <td style={cell}>{control.label}</td>
+            <td style={cell} />
+            <td style={cell} />
+          </tr>
+        )),
+      ])}
     </>
   );
 }

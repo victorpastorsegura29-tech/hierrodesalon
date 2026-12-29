@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { isLoadError, serverAnswers, takeReload } from "@/lib/errores/carga";
+import { isLoadError, serverAnswers, tabStorage, takeReload } from "@/lib/errores/carga";
 
 /**
  * - `mirando`: comprobando si la web contesta para recargar sola.
@@ -22,7 +22,7 @@ export function useRecovery(error: unknown): { loadError: boolean; state: Recove
       const path = window.location.pathname;
       const answers = await serverAnswers(path);
       if (cancelled) return;
-      if (answers && takeReload(window.sessionStorage, path, Date.now())) {
+      if (answers && takeReload(tabStorage(), path, Date.now())) {
         window.location.reload();
         return;
       }

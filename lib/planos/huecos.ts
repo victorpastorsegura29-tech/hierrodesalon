@@ -228,12 +228,24 @@ class SegmentGrid {
     private readonly size: number,
   ) {
     walls.forEach((wall, index) => {
-      const x0 = Math.floor(Math.min(wall.a.x, wall.b.x) / size);
-      const x1 = Math.floor(Math.max(wall.a.x, wall.b.x) / size);
+      const [left, right] = wall.a.x <= wall.b.x ? [wall.a, wall.b] : [wall.b, wall.a];
+      const x0 = Math.floor(left.x / size);
+      const x1 = Math.floor(right.x / size);
       const y0 = Math.floor(Math.min(wall.a.y, wall.b.y) / size);
       const y1 = Math.floor(Math.max(wall.a.y, wall.b.y) / size);
+      const slope = (right.y - left.y) / (right.x - left.x);
       for (let x = x0; x <= x1; x++) {
-        for (let y = y0; y <= y1; y++) {
+        // En cada columna, solo las casillas por las que pasa el tramo: con todo
+        // su recuadro, una línea larga en diagonal llenaría la memoria.
+        let from = y0;
+        let to = y1;
+        if (x0 !== x1 && y0 !== y1) {
+          const enter = left.y + slope * (Math.max(left.x, x * size) - left.x);
+          const leave = left.y + slope * (Math.min(right.x, (x + 1) * size) - left.x);
+          from = Math.max(y0, Math.floor((Math.min(enter, leave) - SNAP) / size));
+          to = Math.min(y1, Math.floor((Math.max(enter, leave) + SNAP) / size));
+        }
+        for (let y = from; y <= to; y++) {
           const key = `${x}:${y}`;
           const list = this.cells.get(key);
           if (list) list.push(index);
@@ -243,7 +255,7 @@ class SegmentGrid {
     });
   }
 
-  /** Tramos cuya caja toca el rectángulo dado. */
+  /** Tramos que pasan por las casillas del rectángulo dado. */
   query(minX: number, minY: number, maxX: number, maxY: number): number[] {
     const found = new Set<number>();
     for (let x = Math.floor(minX / this.size); x <= Math.floor(maxX / this.size); x++) {

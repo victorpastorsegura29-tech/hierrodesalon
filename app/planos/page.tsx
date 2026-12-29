@@ -25,6 +25,8 @@ export default function PlanMeasurePage() {
       description={description}
       norm="REBT · ITC-BT-15, 25 y 28 · ICT"
       path={path}
+      // Los metros de tubo y de cable son de Pro con planos
+      free={false}
       breadcrumbs={[{ href: "/", label: "Inicio" }, { label: "Medición sobre plano" }]}
       content={<PlanMeasureContent />}
       faqs={planMeasureFaqs}

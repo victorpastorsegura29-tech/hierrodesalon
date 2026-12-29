@@ -16,10 +16,12 @@ import {
   ownPrice,
   parseCatalog,
   planLineName,
+  planLineUnit,
   saleFromCost,
   searchArticles,
   searchText,
   unitFromText,
+  unitLot,
   type CatalogData,
   type OwnArticle,
 } from "@/lib/presupuesto/catalogo";
@@ -144,6 +146,33 @@ describe("catálogo guardado", () => {
       ["own-c", null],
     ]);
     expect(merged.removed).toEqual({ "own-b": "2026-12-18T09:10:00.000Z" });
+  });
+});
+
+describe("unidad del artículo y de la partida", () => {
+  it("sabe en qué se mide cada partida del plano", () => {
+    for (const extract of [dwelling, premises]) for (const line of budgetQuantities(extract)) expect(planLineUnit(line.id), line.id).toBe(line.unit);
+    // Sección que no trae la lista básica
+    expect(planLineUnit("di-cable:70")).toBe("m");
+  });
+
+  it("el precio de un artículo por unidades no se pone en una partida en metros", () => {
+    const read = catalog({
+      items: [own({ id: "own-roll", unit: "ud", price: 39.9 }), own({ id: "own-meter", unit: "m", price: 0.6 })],
+      links: { "cable:2.5": "own-roll", "cable:1.5": "own-meter" },
+    });
+    const start = catalogStart({}, read);
+    expect(start.prices["cable:2.5"]).toBeUndefined();
+    expect(start.prices["cable:1.5"]).toBe(0.6);
+    // El material elegido sí se mantiene
+    expect(start.materials["cable:2.5"].catalogId).toBe("own-roll");
+  });
+
+  it("lee el lote que va escrito en la unidad, y no adivina el que no lo dice", () => {
+    expect(["100M", "100 m", "100ml", "100 Mts."].map(unitLot)).toEqual(Array(4).fill({ unit: "m", per: 100 }));
+    expect(["1000M", "1.000 m", "KM"].map(unitLot)).toEqual(Array(3).fill({ unit: "m", per: 1000 }));
+    expect(["100UD", "1.000 uds", "millar"].map(unitLot)).toEqual([{ unit: "ud", per: 100 }, { unit: "ud", per: 1000 }, { unit: "ud", per: 1000 }]);
+    expect(["M", "C", "ROLLO", "m", "ud", "", "m2", "1 m", "3G2,5"].map(unitLot)).toEqual(Array(9).fill(null));
   });
 });
 

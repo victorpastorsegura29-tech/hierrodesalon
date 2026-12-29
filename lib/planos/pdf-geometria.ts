@@ -93,6 +93,13 @@ export const PLAN_SCALES = [10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500] as
 
 export type ScaleSource = "manual" | "text" | "doors" | "default";
 
+export interface ScaleDispute {
+  /** Lo que medirían de ancho las puertas con la escala escrita, en metros. */
+  doorM: number;
+  /** Escala con la que miden lo que mide una puerta. */
+  scale: number;
+}
+
 export interface PdfConversion {
   /** El plano listo para escribir como DXF (en milímetros reales). */
   drawing: Drawing;
@@ -101,6 +108,8 @@ export interface PdfConversion {
   scaleSource: ScaleSource;
   /** Texto del plano del que sale la escala, si sale de un rótulo. */
   scaleText: string | null;
+  /** Las puertas del dibujo desmienten la escala escrita (ver `doorsAgainst`), o `null` si cuadran. */
+  scaleDispute: ScaleDispute | null;
   /** `true` si el PDF trae las capas del dibujo. */
   hasLayers: boolean;
   /** Grosor (mm de papel) de los trazos que se han tomado como muros, si se ha decidido por grosor. */
@@ -148,6 +157,10 @@ const MAX_SYMBOL_MM = 9;
 const SYMBOL_JOIN_MM = 0.25;
 /** Hoja de puerta habitual, en metros, para deducir la escala. */
 const DOOR_RADIUS_M = { min: 0.6, max: 1.05, usual: 0.8 };
+/** Fuera de estas medidas, en metros, no hay hoja de puerta que valga: la escala escrita no es la del dibujo. */
+const POSSIBLE_DOOR_M = { min: 0.45, max: 1.3 };
+/** Puertas que se miran para contrastar la escala escrita. */
+const DOOR_SAMPLE = 100;
 
 // ---------------------------------------------------------------------------
 // Piezas del dibujo, en milímetros de papel
@@ -1067,6 +1080,29 @@ function scaleFromDoors(arcs: Arc[]): number | null {
   return best;
 }
 
+/**
+ * Lo que dicen las puertas contra la escala escrita, o `null` si no la
+ * desmienten. Solo cuentan las que se ven sin duda (un cuarto de círculo con su
+ * hoja, una línea del eje a una punta): un arco suelto puede ser un lavabo.
+ */
+function doorsAgainst(written: number, pieces: Piece[]): ScaleDispute | null {
+  const lines = pieces.filter((piece): piece is Line => piece.kind === "line");
+  const doors = pieces
+    .filter((piece): piece is Arc => piece.kind === "arc" && !piece.style.fillOnly && piece.radius > 1 && Math.abs(sweepOf(piece) - 90) < 8)
+    .slice(0, DOOR_SAMPLE)
+    .filter(({ center, radius, start, end }) => {
+      const near = (a: Point2, b: Point2) => dist(a, b) <= radius * 0.1;
+      const tips = [start, end].map((deg) => ({ x: center.x + radius * Math.cos((deg * Math.PI) / 180), y: center.y + radius * Math.sin((deg * Math.PI) / 180) }));
+      return lines.some(({ a, b }) => tips.some((tip) => (near(a, center) && near(b, tip)) || (near(b, center) && near(a, tip))));
+    });
+  const scale = scaleFromDoors(doors);
+  if (scale === null) return null;
+  const radii = doors.map((door) => door.radius).sort((a, b) => a - b);
+  const doorAt = (denominator: number) => (radii[Math.floor(radii.length / 2)] * denominator) / 1000;
+  const within = (value: number, range: { min: number; max: number }) => value >= range.min && value <= range.max;
+  return !within(doorAt(written), POSSIBLE_DOOR_M) && within(doorAt(scale), DOOR_RADIUS_M) ? { doorM: doorAt(written), scale } : null;
+}
+
 // ---------------------------------------------------------------------------
 // Conversión
 // ---------------------------------------------------------------------------
@@ -1104,6 +1140,7 @@ export function convertPdfPage(page: PdfPage, options: ConvertOptions): PdfConve
   let scale = options.scale ?? 0;
   let scaleSource: ScaleSource = "manual";
   let scaleText: string | null = null;
+  let scaleDispute: ScaleDispute | null = null;
   if (!options.scale) {
     const written = scaleFromTexts(texts);
     const byDoors = scaleFromDoors(pieces.filter((piece): piece is Arc => piece.kind === "arc"));
@@ -1111,6 +1148,7 @@ export function convertPdfPage(page: PdfPage, options: ConvertOptions): PdfConve
       scale = written.scale;
       scaleSource = "text";
       scaleText = written.text;
+      scaleDispute = doorsAgainst(scale, pieces);
     } else if (byDoors) {
       scale = byDoors;
       scaleSource = "doors";
@@ -1241,5 +1279,5 @@ export function convertPdfPage(page: PdfPage, options: ConvertOptions): PdfConve
     blocks,
     items,
   };
-  return { drawing, scale, scaleSource, scaleText, hasLayers, wallWidthsMm: wallWidths, counts, symbols };
+  return { drawing, scale, scaleSource, scaleText, scaleDispute, hasLayers, wallWidthsMm: wallWidths, counts, symbols };
 }

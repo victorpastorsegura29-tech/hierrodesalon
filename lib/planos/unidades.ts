@@ -111,6 +111,19 @@ const BUILDING_COMMON =
 /** Pueden ser zonas comunes o estar dentro de una vivienda. */
 const WEAK_COMMON = /\b(escaleras?|escalera comun|vestibulo\w*|hall|pasillo\w*|distribuidor\w*|entrada|recibidor\w*|acceso|caja de escalera)\b/;
 
+/**
+ * Salas de uso de toda la comunidad. «Sala de reuniones» no está: también la
+ * tienen las oficinas.
+ */
+const COMMUNITY_ROOM =
+  /\b(sala|salon|local|cuarto) (de (la )?comunidad|comunitari[ao]|de (la )?comunidad de (propietarios|vecinos)|de (los )?vecinos|social|de usos multiples)\b/;
+
+/** Estancias comunes de uso general, que llevan su propio punto de acceso a la ICT: las de la comunidad y el gimnasio. */
+export function isCommunityRoom(name: string): boolean {
+  const text = normalizeName(name);
+  return COMMUNITY_ROOM.test(text) || /\bgimnasio\b/.test(text);
+}
+
 const STAIR_WORDS = /\b(escaleras?|caja de escalera)\b/;
 
 const DWELLING_WORDS = /\b(vivienda\w*|viv|piso|apartamento\w*|apto|duplex|triplex|unifamiliar|chalet)\b/;
@@ -143,7 +156,7 @@ export function classifyUnitText(raw: string): UnitTextInfo {
   info.meters = /\b(contadores|centralizacion)\b/.test(text);
   info.telecom = /\britu\b/.test(text) ? "ritu" : /\brits\b/.test(text) ? "rits" : /\briti\b/.test(text) ? "riti" : null;
   info.shaft = /\b(patinillo\w*|canaladura|montante\w*|shunt|hueco (de )?instalaciones)\b/.test(text);
-  if (STRONG_COMMON.test(text)) {
+  if (STRONG_COMMON.test(text) || COMMUNITY_ROOM.test(text)) {
     info.building = BUILDING_COMMON.test(text);
     info.common = "strong";
     info.type = "common";

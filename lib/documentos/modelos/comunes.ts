@@ -4,8 +4,10 @@
 import { protectiveConductorSection } from "@/lib/calc/seccion-cable";
 import { formatCompact } from "@/lib/formato";
 import type { LineType } from "@/lib/normativa/rebt";
-import { powerFromCurrent, type CircuitResult, type DossierResult, type LineResult } from "../calculo";
-import type { Circuit, Line, LinkLine, OtherInstallationType, SpecialPremisesType } from "../tipos";
+import { powerFromCurrent, surgeProtector, type CircuitResult, type DossierResult, type LineResult } from "../calculo";
+import type { Circuit, Dossier, Line, LinkLine, OtherInstallationType, SpecialPremisesType } from "../tipos";
+
+export { surgeProtector };
 
 export function num(value: number | null | undefined, maxDecimals = 2): string {
   return value === null || value === undefined ? "" : formatCompact(value, maxDecimals);
@@ -70,8 +72,11 @@ export function bt20Code(line: Pick<LinkLine, "system" | "method">): string {
   if (/enterrad|subterr/.test(system)) return "ENTR.";
   if (/hueco/.test(system)) return "I.H.C.";
   if (/a[eé]re|posad|tensad/.test(system)) return "AERO";
-  if (/directamente|sobre (la )?pared|grapad/.test(system)) return "F.D.P.";
+  // «Tubo sobre pared» o «tubo grapado» son tubos: van antes que los cables fijados a la pared
   if (/tubo/.test(system)) return "T.P.";
+  if (/directamente|sobre (la )?pared|grapad/.test(system)) return "F.D.P.";
+  // Un conducto continuo de obra es un hueco de la construcción (ITC-BT-20, apdo. 2.2.6)
+  if (/conducto.*(obra|f[aá]brica)/.test(system)) return "I.H.C.";
   if (!system.trim()) {
     if (line.method === "A" || line.method === "A2" || line.method === "B") return "T.P.";
     if (line.method === "C") return "F.D.P.";
@@ -83,6 +88,28 @@ export function bt20Code(line: Pick<LinkLine, "system" | "method">): string {
 export function admissiblePowerW(line: Pick<Line, "lineType" | "protectionA">, result: LineResult | null): number | null {
   const limits = [line.protectionA, result?.ampacityA ?? null].filter((value): value is number => value !== null && value > 0);
   return limits.length > 0 ? powerFromCurrent(Math.min(...limits), line.lineType) : null;
+}
+
+/** La LGA con la protección que lleva de verdad: los fusibles de la CGP. */
+export function lgaWithFuse(dossier: Dossier): Dossier["link"]["lga"] {
+  return { ...dossier.link.lga, protectionA: dossier.link.cgp.fuseA };
+}
+
+/** Sensibilidades de los diferenciales para una casilla única: la del general y, detrás, las de los que cuelgan de él. */
+export function rcdSensitivities(board: Dossier["board"]): string {
+  const distinct = [...new Set(board.rcds.map((rcd) => rcd.sensitivityMa).filter((value): value is number => value !== null))].sort((a, b) => a - b);
+  const general = board.mainRcd.present ? board.mainRcd.sensitivityMa : null;
+  const values = general !== null ? [general, ...distinct.filter((value) => value !== general)] : distinct;
+  return values.map((value) => formatCompact(value)).join(" / ");
+}
+
+/**
+ * Industria con un riesgo que tiene su propia fila en las tablas de usos
+ * (incendio o explosión, polvo, humedad, agua, corrosión): no vale el código
+ * de «industria en general».
+ */
+export function industryWithRisk(dossier: Dossier): boolean {
+  return dossier.kind === "industry" && (dossier.fireRisk || dossier.specialPremises.some((item) => ["humid", "wet", "dusty", "corrosion"].includes(item.type)));
 }
 
 /** Nombre de cada local de características especiales (ITC-BT-30). */
@@ -154,12 +181,12 @@ export function linkLineKind(system: string): string {
   return "Interior";
 }
 
-/** Tipo de toma de tierra (picas, placas o mallas) y número de electrodos, si el texto del electrodo lo dice. */
+/** Tipo de toma de tierra (picas, placas o mallas, que la ITC-BT-18, apdo. 3.1, pone junto a los anillos) y número de electrodos, si el texto del electrodo lo dice. */
 export function electrodeKind(electrode: string): { type: string; count: string } {
   const value = electrode.toLowerCase();
   const words: Record<string, string> = { una: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6" };
   const count = /(\d+|una|dos|tres|cuatro|cinco|seis)\s+(picas?|placas?)/.exec(value);
-  const type = /pica/.test(value) ? "Picas" : /placa/.test(value) ? "Placas" : /malla/.test(value) ? "Mallas" : "";
+  const type = /pica/.test(value) ? "Picas" : /placa/.test(value) ? "Placas" : /malla|anillo/.test(value) ? "Mallas" : "";
   return { type, count: count ? (words[count[1]] ?? count[1]) : "" };
 }
 

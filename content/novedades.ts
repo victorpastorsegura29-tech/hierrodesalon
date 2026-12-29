@@ -13,6 +13,31 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
+    date: "2026-12-28",
+    title: "Revisión a fondo de toda la web",
+    href: "/documentos",
+    items: [
+      "Memorias mira más cosas: el límite del 5 % en la recarga del coche, el cable de un motor al 125 % y si falta el protector contra sobretensiones. El unifilar dibuja también la línea general y sus fusibles. Si tienes una memoria a medias, ábrela y repásala.",
+      "Recarga de vehículo eléctrico y autoconsumo comprueban también que el cable aguante la intensidad, no solo la caída de tensión.",
+      "Presupuestos no pone a un metro el precio de un rollo, entiende descuentos como «40+10» al importar la tarifa y te avisa si escribes «1.500», que se lee como 1,5.",
+      "En la Agenda, una inspección negativa sigue pendiente hasta que apuntes la nueva, y se pregunta antes de cerrar un formulario sin guardar.",
+      "Planos lee mejor los archivos con la unidad equivocada, cortados o con líneas perdidas, las hojas giradas y las plantas que se repiten, y abre los PDF en más navegadores.",
+      "Con la web abierta en dos pestañas, lo que guardas en una no borra lo de la otra.",
+      "Sin cobertura: si la descarga se corta, sigues con la versión que ya tenías.",
+    ],
+  },
+  {
+    date: "2026-12-26",
+    title: "La teleco del edificio, de la antena al RITI",
+    href: "/planos",
+    items: [
+      "Con el plano de un edificio, Planos monta la red entera: antenas, cabecera, derivadores, PAU, distribuidores, arqueta y registros principales, con su recuento y en 3D.",
+      "Calcula el nivel de la TDT en cada toma, propone el derivador de cada planta y dibuja el esquema de principio, que se puede descargar.",
+      "Da la lista de material y el montaje paso a paso, y un índice te lleva a cada parte.",
+      "Guía nueva: cómo se hace una ICT paso a paso.",
+    ],
+  },
+  {
     date: "2026-12-25",
     title: "Instrucciones de uso para tu cliente",
     href: "/documentos",

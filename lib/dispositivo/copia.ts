@@ -24,7 +24,8 @@
 
 import { reportsAdapter } from "@/lib/acta/nube";
 import { mergeAgenda, isBlankAgenda } from "@/lib/agenda/fusion";
-import { parseAgenda, serializeAgenda, STORAGE_KEY as AGENDA_STORAGE_KEY } from "@/lib/agenda/almacen";
+import type { AgendaData } from "@/lib/agenda/tipos";
+import { parseAgenda, salvageAgenda, serializeAgenda, STORAGE_KEY as AGENDA_STORAGE_KEY } from "@/lib/agenda/almacen";
 import { CUADROS_STORAGE_KEY, MAX_CUADROS, readStore, serializeStore, type CuadroStore } from "@/lib/cuadro/almacen";
 import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { isExampleDossier } from "@/lib/documentos/huella";
@@ -98,10 +99,38 @@ export function isRealDossier(dossier: Dossier): boolean {
   return [dossier.holder.name, dossier.holder.idNumber, dossier.site.address, dossier.site.postalCode].some((value) => value.trim() !== "");
 }
 
+/** La agenda guardada; si una ficha está mal, las demás. `null` si no se salva ninguna. */
+function readableAgenda(raw: string): AgendaData | null {
+  const parsed = parseAgenda(raw);
+  return parsed.ok ? parsed.data : (salvageAgenda(raw)?.data ?? null);
+}
+
+/** Cuántas cosas trae la copia que no se entienden (se saltan al cargarla). Solo salen las partes en las que falta algo. */
+export function unreadableIn(backup: BackupFile): Partial<Record<BackupPart, number>> {
+  const missing: Partial<Record<BackupPart, number>> = {};
+  const listed = (raw: string): number => {
+    try {
+      const value: unknown = JSON.parse(raw);
+      return Array.isArray(value) ? value.length : 0;
+    } catch {
+      return 0;
+    }
+  };
+  const { presupuestos, partes, actas, planos, agenda, memoria } = backup.data;
+  if (presupuestos) missing.presupuestos = listed(presupuestos) - savedBudgetsAdapter.parseList(presupuestos).length;
+  if (partes) missing.partes = listed(partes) - workOrdersAdapter.parseList(partes).length;
+  if (actas) missing.actas = listed(actas) - reportsAdapter.parseList(actas).length;
+  if (planos) missing.planos = listed(planos) - drawingsBackup.parseList(planos).length;
+  if (agenda && !parseAgenda(agenda).ok) missing.agenda = salvageAgenda(agenda)?.lost ?? 1;
+  if (memoria && !parseDossier(memoria)) missing.memoria = 1;
+  for (const part of BACKUP_PARTS) if (!missing[part] || missing[part] < 0) delete missing[part];
+  return missing;
+}
+
 /** Cuánto hay de cada cosa en un almacenamiento (o en una copia). */
 export function summarize(read: (part: BackupPart) => string | null): BackupSummary {
   const agenda = read("agenda");
-  const parsedAgenda = agenda ? parseAgenda(agenda) : null;
+  const parsedAgenda = agenda ? readableAgenda(agenda) : null;
   const tariff = read("tarifa");
   let tariffCount = 0;
   if (tariff) {
@@ -118,7 +147,7 @@ export function summarize(read: (part: BackupPart) => string | null): BackupSumm
     presupuestos: savedBudgetsAdapter.parseList(read("presupuestos")).length,
     partes: workOrdersAdapter.parseList(read("partes")).length,
     actas: reportsAdapter.parseList(read("actas")).length,
-    agenda: parsedAgenda?.ok ? parsedAgenda.data.clients.length + parsedAgenda.data.appointments.length : 0,
+    agenda: parsedAgenda ? parsedAgenda.clients.length + parsedAgenda.appointments.length : 0,
     cuadros: cuadrosIn(read("cuadros"))?.items.length ?? 0,
     planos: drawingsBackup.parseList(read("planos")).length,
     calculos: parseHistory(read("calculos")).length,
@@ -244,25 +273,25 @@ function restoreList<T>(storage: WriteStorage, adapter: MergeAdapter<T>, raw: st
 }
 
 function restoreAgenda(storage: WriteStorage, raw: string): PartResult {
-  const incoming = parseAgenda(raw);
-  if (!incoming.ok) return none();
+  const incoming = readableAgenda(raw);
+  if (!incoming) return none();
   const localRaw = get(storage, AGENDA_STORAGE_KEY);
   const local = localRaw ? parseAgenda(localRaw) : null;
   const result = none();
-  let next = incoming.data;
+  let next = incoming;
   if (local?.ok && !isBlankAgenda(local.data)) {
     // Si una ficha está en los dos sitios, vale la de este dispositivo
-    next = mergeAgenda(null, incoming.data, local.data);
+    next = mergeAgenda(null, incoming, local.data);
     const known = new Set([...local.data.clients, ...local.data.installations, ...local.data.appointments].map((item) => item.id));
     result.added = [...next.clients, ...next.appointments].filter((item) => !known.has(item.id)).length;
     if (next.clients.length + next.installations.length + next.appointments.length === local.data.clients.length + local.data.installations.length + local.data.appointments.length) return none();
   } else {
     if (local !== null && !local.ok && localRaw) {
       // Lo de aquí no se entiende: no se pisa
-      return { ...none(), skipped: incoming.data.clients.length + incoming.data.appointments.length };
+      return { ...none(), skipped: incoming.clients.length + incoming.appointments.length };
     }
-    result.added = incoming.data.clients.length + incoming.data.appointments.length;
-    if (isBlankAgenda(incoming.data)) return none();
+    result.added = incoming.clients.length + incoming.appointments.length;
+    if (isBlankAgenda(incoming)) return none();
   }
   return write(storage, AGENDA_STORAGE_KEY, serializeAgenda(next)) ? result : { ...none(), failed: true };
 }

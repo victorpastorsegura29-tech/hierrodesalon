@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { ListChecks, Maximize2, Minus, Plug, Plus, Redo2, Route, Trash2, Undo2, Unplug, Wrench } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { DeviceSaveStatus } from "@/components/nube/device-save-status";
@@ -17,6 +18,7 @@ import {
   duplicateCuadro,
   findPlanCuadro,
   MAX_CUADROS,
+  mergeStores,
   putDesign,
   readStore,
   removeCuadro,
@@ -41,7 +43,7 @@ import { tallyChecks, type Verdict } from "@/lib/cuadro/veredicto";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import { browserStorage } from "@/lib/obras/agenda-obras";
-import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY, type PlanExtract } from "@/lib/planos/extracto";
+import { parsePlanExtract, planPanelProblem, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY, type PlanExtract } from "@/lib/planos/extracto";
 import { cn } from "@/lib/utils";
 import { AddTray } from "./anadir";
 import { HelpBar } from "./ayuda";
@@ -71,7 +73,10 @@ function isFirstVisit(): boolean {
   return [CUADROS_STORAGE_KEY, CUADRO_STORAGE_KEY, PLAN_EXTRACT_STORAGE_KEY].every((key) => (storage?.getItem(key) ?? null) === null);
 }
 
-const exampleStart = (): Start => ({ store: readStore(null, null, new Date()).store, problem: null, backup: null, extract: null, message: null });
+function exampleStart(): Start {
+  const { store } = readStore(null, null, new Date());
+  return { store, saved: store, problem: null, backup: null, extract: null, message: null };
+}
 
 /**
  * El piso de ejemplo ya viene dibujado en la página: con mala cobertura se ve
@@ -118,6 +123,8 @@ function arrivedFromPlan(): boolean {
 
 interface Start {
   store: CuadroStore;
+  /** Lo que había guardado, sin lo que se haya traído del plano. */
+  saved: CuadroStore;
   problem: StoreProblem | null;
   /** Lo guardado que no se ha podido leer: se aparta antes de escribir nada. */
   backup: string | null;
@@ -140,7 +147,9 @@ function loadStart(): Start {
   let message: EditorMessage | null = null;
   if (arrivedFromPlan() && extract && extract.circuits.length > 0) {
     const found = findPlanCuadro(store, extract.createdAt);
-    if (found) {
+    const blocked = planPanelProblem(extract);
+    if (blocked) message = { tone: "err", text: blocked };
+    else if (found) {
       store = selectCuadro(store, found.id);
       if (found.design.source !== "plan") store = putDesign(store, switchSource(found.design, "plan"), now);
       message = { tone: "ok", text: `El plano «${extract.unitName}» ya tenía su cuadro: sigue donde lo dejaste.` };
@@ -157,7 +166,14 @@ function loadStart(): Start {
       }
     }
   }
-  return { store, problem: read.problem, backup: read.backup, extract, message };
+  return { store, saved: read.store, problem: read.problem, backup: read.backup, extract, message };
+}
+
+/** Los cuadros que hay ahora en el dispositivo, por si otra pestaña los ha cambiado. `null` si no hay o no se entienden. */
+function storeOnDevice(raw: string | null): CuadroStore | null {
+  if (raw === null) return null;
+  const read = readStore(raw, null, new Date());
+  return read.problem === "ilegible" ? null : read.store;
 }
 
 /** Colores del próximo cable: el punto enseña el color y el texto lo nombra (las dos fases, por su color). */
@@ -221,7 +237,11 @@ function CuadroEditor({ load, ready }: CuadroEditorProps) {
   const [boardView, setBoardView] = useState(() => (ready ? readBoardView() : "esquema"));
   const [no3D, setNo3D] = useState(false);
   const [unsavable, setUnsavable] = useState(false);
+  /** Qué ha pasado con el cuadro abierto en otra pestaña de la web. */
+  const [otherTab, setOtherTab] = useState<"al-dia" | "copia" | "borrado" | null>(null);
   const backupPending = useRef(start.backup);
+  /** Lo último que esta pestaña ha leído o escrito: con ello se ve qué ha cambiado cada una. */
+  const synced = useRef(start.saved);
   const boardRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const [firstWidth] = useState(() => (ready ? Math.min(window.innerWidth - 32, 900) : PAGE_WIDTH));
@@ -263,6 +283,24 @@ function CuadroEditor({ load, ready }: CuadroEditorProps) {
   const open = currentCuadro(live);
   const name = cuadroName(open);
 
+  /** Trae lo que otra pestaña haya guardado, sin tocar lo que se ha hecho en esta. */
+  const bringOthers = useCallback(
+    (disk: CuadroStore): CuadroStore => {
+      const { store: merged, copied } = mergeStores(synced.current, live, disk);
+      if (merged === live) return live;
+      setStore(merged);
+      const before = currentCuadro(live);
+      const after = currentCuadro(merged);
+      if (copied) setOtherTab("copia");
+      else if (after.design !== before.design) {
+        dispatch({ type: "load", design: after.design, now: Date.now() });
+        setOtherTab(after.id === before.id ? "al-dia" : "borrado");
+      }
+      return merged;
+    },
+    [live],
+  );
+
   // Guarda en el dispositivo (al rato de cada cambio y al salir de la página)
   const [savedStore, setSavedStore] = useState<CuadroStore | null>(null);
   const save = useCallback(() => {
@@ -275,16 +313,37 @@ function CuadroEditor({ load, ready }: CuadroEditorProps) {
       }
       backupPending.current = null;
     }
-    const text = serializeStore(live);
+    // Otra pestaña puede haber guardado mientras tanto: se junta con lo suyo en vez de ponerse encima
+    const disk = storeOnDevice(browserStorage()?.getItem(CUADROS_STORAGE_KEY) ?? null);
+    const next = disk ? bringOthers(disk) : live;
+    const text = serializeStore(next);
     setUnsavable(text === null);
     // Nunca se escribe algo que luego no se pueda leer: lo último guardado bien sigue ahí
     if (text === null) return true;
     const problem = saveLocal(CUADROS_STORAGE_KEY, text);
-    if (problem === null) setSavedStore(live);
+    if (problem === null) {
+      synced.current = next;
+      setSavedStore(next);
+    }
     setSaveError(problem);
     return problem === null;
-  }, [live]);
+  }, [live, bringOthers]);
   usePendingSave(ready ? save : null);
+
+  // Lo que se guarda en otra pestaña se ve aquí al momento
+  useEffect(() => {
+    if (!ready) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== CUADROS_STORAGE_KEY) return;
+      const disk = storeOnDevice(event.newValue);
+      if (!disk) return;
+      // Se pinta antes de atender el siguiente aviso: si llegan varios seguidos, cada uno parte del anterior
+      flushSync(() => bringOthers(disk));
+      synced.current = disk;
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [ready, bringOthers]);
 
   // Quita el aviso y «?desde=plano»: recargar no vuelve a traer el plano
   useEffect(() => {
@@ -372,6 +431,7 @@ function CuadroEditor({ load, ready }: CuadroEditorProps) {
 
   // ----- Los cuadros guardados -----
   const openStore = (next: CuadroStore, message?: EditorMessage) => {
+    setOtherTab(null);
     setStore(next);
     dispatch({ type: "load", design: currentCuadro(next).design, now: Date.now(), message });
     setAdding(false);
@@ -486,6 +546,13 @@ function CuadroEditor({ load, ready }: CuadroEditorProps) {
           ) : null}
           {start.problem === "recortado" ? (
             <Notice tone="warn">Algún cuadro guardado tenía más circuitos, aparatos o cables de los que admite un cuadro y se ha recortado a lo que cabe.</Notice>
+          ) : null}
+          {otherTab === "al-dia" ? <Notice tone="info">Este cuadro se ha cambiado en otra pestaña. Aquí ya está al día.</Notice> : null}
+          {otherTab === "borrado" ? <Notice tone="info">El cuadro que tenías abierto se ha borrado en otra pestaña.</Notice> : null}
+          {otherTab === "copia" ? (
+            <Notice tone="warn" title="Este cuadro se ha cambiado a la vez en otra pestaña">
+              No se pierde nada: lo que has hecho aquí sigue en una copia, que es la que tienes abierta, y lo de la otra pestaña está en el cuadro de antes.
+            </Notice>
           ) : null}
           {unsavable ? <Notice tone="warn">Este cuadro no se puede guardar tal como está. Lo último que se guardó bien sigue en el dispositivo.</Notice> : null}
         </div>

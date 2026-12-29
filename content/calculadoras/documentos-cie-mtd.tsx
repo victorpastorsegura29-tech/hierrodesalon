@@ -3,6 +3,7 @@
 // BORRADOR pendiente de revisión por el titular (contenido técnico y redacción).
 
 import type { Faq } from "@/content/preguntas";
+import { METHOD_REFERENCES } from "@/lib/documentos/metodos";
 import { MTD_VALENCIA_SOURCE } from "@/lib/documentos/modelos/valencia/origen";
 import { BT19_AMBIENT_TEMPERATURE_C } from "@/lib/normativa/itc-bt-19";
 
@@ -33,7 +34,7 @@ export const documentFaqs: Faq[] = [
   },
   {
     question: "¿Cómo se calculan las secciones y las caídas de tensión?",
-    answer: `La intensidad admisible sale de la tabla 1 de la ITC-BT-19 (cobre, ${BT19_AMBIENT_TEMPERATURE_C} °C), según la forma de instalación y el aislamiento. Se comprueba que el automático protege al cable y la caída de tensión de cada línea con su límite. La intensidad de cortocircuito máxima en el cuadro sale por el método simplificado del Anexo 3 de la Guía Técnica de Aplicación del Ministerio (0,8 · 230 V / R, con la resistencia de la línea general y de la derivación a 20 °C) y se compara con el poder de corte del interruptor general. En las viviendas se siguen la tabla 1 y el apartado 3 de la ITC-BT-25: la caída se calcula con la intensidad del automático y hasta el punto más alejado.`,
+    answer: `La intensidad admisible sale de la tabla 1 de la ITC-BT-19 (cobre, ${BT19_AMBIENT_TEMPERATURE_C} °C), según la forma de instalación y el aislamiento. En los cables enterrados sale de otras tablas, también para aluminio: bajo tubo, ${METHOD_REFERENCES.D1}; sin tubo, ${METHOD_REFERENCES.D2}. Se comprueba que el automático protege al cable y la caída de tensión de cada línea con su límite. La intensidad de cortocircuito máxima en el cuadro sale por el método simplificado del Anexo 3 de la Guía Técnica de Aplicación del Ministerio (0,8 · 230 V / R, con la resistencia de la línea general y de la derivación a 20 °C) y se compara con el poder de corte del interruptor general. En las viviendas se siguen la tabla 1 y el apartado 3 de la ITC-BT-25: la caída se calcula con la intensidad del automático y hasta el punto más alejado.`,
   },
   {
     question: "¿Dónde se guardan los datos del titular?",
@@ -56,7 +57,7 @@ export function DocumentContent() {
         y prepara los documentos: la memoria técnica de diseño, el esquema unifilar, los cálculos justificativos y el certificado de instalación (sobre su modelo oficial en Cantabria, Castilla-La Mancha, La Rioja, Navarra, el País Vasco y la Región de Murcia; en las demás comunidades, un borrador). También las instrucciones de uso y mantenimiento que hay que dar al titular.
       </p>
       <p>
-        A la derecha ves cada documento tal como saldrá en el PDF, y cambia mientras escribes. Las comprobaciones que no se cumplen aparecen arriba: al pulsar una, se abre el apartado
+        Al lado del formulario (debajo, en el móvil) ves cada documento tal como saldrá en el PDF, y cambia mientras escribes. Las comprobaciones que no se cumplen aparecen arriba: al pulsar una, se abre el apartado
         del formulario donde se corrige.
       </p>
 

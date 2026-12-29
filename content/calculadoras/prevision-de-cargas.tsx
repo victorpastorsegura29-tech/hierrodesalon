@@ -128,12 +128,13 @@ P viviendas = potencia media por vivienda · coeficiente de simultaneidad`}</pre
           <strong>Servicios generales.</strong> La suma de sus potencias, sin reducción.
         </li>
         <li>
-          <strong>Locales comerciales y oficinas.</strong> {COMMERCIAL_LOAD.wPerM2} W por metro cuadrado, con un mínimo
+          <strong>Locales comerciales y oficinas.</strong> {COMMERCIAL_LOAD.wPerM2} W por metro cuadrado y planta, con un mínimo
           de {w(COMMERCIAL_LOAD.minPerPremisesW)} por local.
         </li>
         <li>
-          <strong>Garaje.</strong> {GARAGE_LOAD.naturalVentilationWPerM2} W/m² con ventilación natural y{" "}
-          {GARAGE_LOAD.forcedVentilationWPerM2} W/m² con ventilación forzada, con un mínimo de {w(GARAGE_LOAD.minW)}.
+          <strong>Garaje.</strong> {GARAGE_LOAD.naturalVentilationWPerM2} W/m² y planta con ventilación natural y{" "}
+          {GARAGE_LOAD.forcedVentilationWPerM2} W/m² y planta con ventilación forzada, con un mínimo de {w(GARAGE_LOAD.minW)}. Si
+          tiene varias plantas, se suman las superficies de todas.
         </li>
         <li>
           <strong>Recarga de vehículos.</strong> {w(BUILDING_EV_FORECAST.powerPerSpaceW)} por el{" "}

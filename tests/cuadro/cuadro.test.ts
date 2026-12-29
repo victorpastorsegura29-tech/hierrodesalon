@@ -12,7 +12,7 @@ import { layoutSingleLine } from "@/lib/cuadro/unifilar";
 import { roomMinimum } from "@/lib/normativa/itc-bt-25";
 import { analyzeBuilding } from "@/lib/planos/edificio";
 import { EXAMPLE_PLANS, exampleDxf } from "@/lib/planos/ejemplos";
-import { exportableUnits, extractUnit } from "@/lib/planos/extracto";
+import { exportableUnits, extractUnit, planPanelProblem } from "@/lib/planos/extracto";
 
 const NOW = 1_800_000_000_000;
 const base = defaultDesign();
@@ -86,6 +86,11 @@ describe("circuitos de partida", () => {
     const wires = autoWire(panel, []);
     expect(errors(panel, wires)).toEqual([]);
     expect(powered(panel, wires)).toHaveLength(setup.circuits.length);
+    // El cuadro es monofásico: con un suministro trifásico no se monta y se dice por qué
+    expect(planPanelProblem(extract)).toBeNull();
+    const line = { lengthM: 12, sectionMm2: 6, protectionMm2: 6, controlWireMm2: 1.5, conduitMm: 32, conduits: 1, powerW: 19389, dropPercent: 0.4 };
+    expect(planPanelProblem({ ...extract, individualLine: { ...line, phases: 1 } })).toBeNull();
+    expect(planPanelProblem({ ...extract, individualLine: { ...line, phases: 3 } })).toMatch(/suministro trifásico/);
   });
 
   it("los cambios a mano de calibre y diferencial se aplican", () => {
@@ -213,6 +218,66 @@ describe("ejemplos con telerruptor y automático de escalera", () => {
     expect(warnings(tele, wires).map((check) => check.text)).toContain(
       "La bobina tiene tensión sin pulsar: el telerruptor no cambiaría; al contacto 1 no le llega la fase; el contacto 2 no va a ningún sitio",
     );
+  });
+});
+
+describe("los circuitos de mando también se comprueban (ITC-BT-17, apdo. 1.2)", () => {
+  const kit = (kind: "tel" | "esc") => {
+    const start = buildPanel(dwelling(), []);
+    return addKit(start, [], autoWire(start, []), kind, 0);
+  };
+  const texts = (panel: Panel, wires: readonly Wire[]) => errors(panel, wires).map((check) => `${check.title}: ${check.text}`).join("\n");
+  /** Cambia de sitio la fase que llega a los pulsadores. */
+  const pushesFrom = (made: ReturnType<typeof kit>, to: string) => {
+    const pushes = new Set(made.panel.field.filter((item) => item.kind === "push").flatMap((item) => [`${item.id}.a`, `${item.id}.b`]));
+    const isFeed = (near: string, far: string) => pushes.has(near) && !pushes.has(far) && !/\.(A1|P)$/.test(far);
+    let changed = 0;
+    const wires = made.wires.map((wire) => {
+      const push = isFeed(wire.a, wire.b) ? wire.a : isFeed(wire.b, wire.a) ? wire.b : null;
+      if (push === null) return wire;
+      changed++;
+      return { ...wire, a: to, b: push };
+    });
+    expect(changed, "cables movidos").toBe(1);
+    return wires;
+  };
+
+  it.each(["tel", "esc"] as const)("la fase de los pulsadores cogida antes del PIA, del diferencial o del IGA es un fallo (%s)", (kind) => {
+    const made = kit(kind);
+    expect(errors(made.panel, made.wires)).toEqual([]);
+    const rcd = made.panel.devices.find((device) => device.kind === "id" && device.extra)!;
+    expect(texts(made.panel, pushesFrom(made, `${rcd.id}.Lb`))).toMatch(/no pasa por ningún PIA/);
+    expect(texts(made.panel, pushesFrom(made, `${rcd.id}.Lb`))).not.toMatch(/diferencial/);
+    expect(texts(made.panel, pushesFrom(made, "IGA.Lb"))).toMatch(/no pasa por ningún PIA.*no pasa por ningún diferencial/);
+    const fromSource = texts(made.panel, pushesFrom(made, "S.L"));
+    expect(fromSource).toMatch(/Hay aparatos que se saltan el IGA: .*S1.*aunque el IGA esté abierto/);
+  });
+
+  it("el neutro de la bobina, por el mismo PIA y el mismo diferencial que su fase", () => {
+    const made = kit("tel");
+    const coil = `${made.panel.devices.find((device) => device.kind === "tele")!.id}.A2`;
+    const breaker = made.panel.devices.find((device) => device.extra && device.kind === "pia")!;
+    // Las lámparas siguen con su neutro; solo se cambia el de la bobina
+    const wires = made.wires.map((wire) => (wire.a === coil ? { ...wire, a: `${breaker.id}.Nb` } : wire.b === coil ? { ...wire, a: "IGA.Nb" } : wire));
+    const found = errors(made.panel, wires);
+    expect(found).toHaveLength(1);
+    expect(found[0].title).toMatch(/Telerruptor/);
+    expect(found[0].text).toMatch(/^El neutro de la bobina no pasa por el mismo PIA que su fase.*no pasan por el mismo diferencial$/);
+  });
+});
+
+describe("el IGA corta fase y neutro (ITC-BT-25, apdo. 2.1)", () => {
+  const panel = buildPanel(dwelling(), []);
+  const wires = autoWire(panel, []);
+  const swap = (from: string, to: string) => {
+    const out = wires.map((wire) => (wire.a === from && wire.b.startsWith("ID1.") ? { ...wire, a: to } : wire.b === from && wire.a.startsWith("ID1.") ? { ...wire, b: to } : wire));
+    expect(out).not.toEqual(wires);
+    return errors(panel, out).filter((check) => check.title === "Hay aparatos que se saltan el IGA").map((check) => check.text);
+  };
+
+  it("un neutro que se salta el IGA es un fallo, igual que una fase", () => {
+    expect(swap("IGA.Nb", "S.N")).toEqual(["El neutro de ID1, C1, C2, C3, C4, C5 sigue unido a la llegada con el IGA abierto: el corte tiene que ser omnipolar."]);
+    expect(swap("IGA.Lb", "S.L")[0]).toMatch(/^ID1, .* reciben fase aunque el IGA esté abierto\.$/);
   });
 });
 

@@ -131,6 +131,11 @@ export function EvChargingContent() {
       <p>Además, el C13 tiene que cumplir:</p>
       <ul>
         <li>
+          <strong>Un cable que aguante el automático.</strong> La calculadora lo compara con la tabla 1 de la ITC-BT-19 para
+          un circuito solo, en tubo empotrado en obra o en superficie. Si va de otra forma, compruébalo en la calculadora de
+          sección de cable.
+        </li>
+        <li>
           <strong>Caída de tensión</strong> de {EV_MAX_VOLTAGE_DROP_PERCENT} % como máximo desde el origen del circuito
           hasta el punto de recarga.
         </li>

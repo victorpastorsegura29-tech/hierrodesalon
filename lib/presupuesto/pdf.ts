@@ -13,6 +13,7 @@ import type { PlanExtract } from "@/lib/planos/extracto";
 import { CONSUMER_LAW_URL, contractName, EARLY_START_TEXT, EMPTY_TRADER, GUARANTEE_REMINDER, withdrawalForm, withdrawalNotice, type TraderDetails } from "./desistimiento";
 import type { BudgetAcceptance } from "./guardados";
 import { budgetChapterName, deliverableBudget, unitLabel, type Budget, type BudgetSettings } from "./presupuesto";
+import { shownDecimals } from "./redondeo";
 
 const A4 = { width: 595.28, height: 841.89 };
 const MARGIN = 48;
@@ -103,7 +104,12 @@ export async function budgetPdf({ budget: full, settings, extract, date, issuer,
   text("PRESUPUESTO", MARGIN, 18, bold);
   text(date.toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }), A4.width - MARGIN, 10, regular, GREY, "right");
   y -= 16;
-  if (settings.reference) text(`Referencia: ${settings.reference}`, A4.width - MARGIN, 10, regular, GREY, "right");
+  if (settings.reference) {
+    for (const [index, piece] of wrap(`Referencia: ${settings.reference}`, A4.width - 2 * MARGIN, 10).entries()) {
+      if (index > 0) y -= 13;
+      text(piece, A4.width - MARGIN, 10, regular, GREY, "right");
+    }
+  }
   y -= 22;
   const header: Array<[string, string]> = [
     ["Empresa", hasLetterhead(branding) ? "" : (issuer ?? "")],
@@ -145,9 +151,9 @@ export async function budgetPdf({ budget: full, settings, extract, date, issuer,
       pieces.forEach((piece, index) => {
         text(piece, COLUMNS.description + 8, 9);
         if (index === 0) {
-          text(formatNumber(line.quantity, Number.isInteger(line.quantity) ? 0 : 2), COLUMNS.quantity, 9, regular, INK, "right");
+          text(formatNumber(line.quantity, Number.isInteger(line.quantity) ? 0 : shownDecimals(line.quantity, 2, 3)), COLUMNS.quantity, 9, regular, INK, "right");
           text(unitLabel(line.unit), COLUMNS.unit, 9, regular, GREY);
-          text(euros(line.price), COLUMNS.price, 9, regular, INK, "right");
+          text(`${formatNumber(line.price, shownDecimals(line.price))} €`, COLUMNS.price, 9, regular, INK, "right");
           text(euros(line.amount), COLUMNS.amount, 9, regular, INK, "right");
         }
         y -= 12;

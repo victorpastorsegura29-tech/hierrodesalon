@@ -90,7 +90,8 @@ const TITLE = "No se ha podido descargar esta parte";
   const programError = async () => {
     for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 900 }]) {
       const { context, page } = await open({ viewport, isMobile: viewport.width < 700 });
-      await page.goto("/electricidad/caida-de-tension");
+      // Con todo ya descargado: si no, un dibujo tardío enseña el fallo antes de escribir
+      await page.goto("/electricidad/caida-de-tension", { waitUntil: "networkidle" });
       const input = page.getByLabel("Longitud", { exact: true }).first();
       await input.waitFor();
       await page.evaluate(() => {

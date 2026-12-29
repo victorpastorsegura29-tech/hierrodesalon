@@ -74,6 +74,19 @@ describe("qué avisos por correo salen de la agenda", () => {
     expect(buildReminders(dueToday, TODAY)).toHaveLength(1);
   });
 
+  it("el segundo aviso no se pierde si se abre la agenda el día que le toca (o después, antes del envío)", () => {
+    const due = addDays(TODAY, 200);
+    const data = agenda({ clients: [client("c1")], installations: [installation("i1", "c1", { certificateDate: certificateDueIn(200) })] });
+    for (const day of [addDays(due, -15), addDays(due, -14)]) {
+      expect(buildReminders(data, day).map(({ key, send_on }) => ({ key, send_on }))).toEqual([{ key: `insp:i1:${due}:2`, send_on: day }]);
+    }
+    const inspected = addDays(TODAY, -60);
+    const deadline = addMonths(inspected, 6);
+    const fixing = agenda({ clients: [client("c1")], installations: [installation("i1", "c1", { kind: "vivienda", inspections: [inspection("s1", inspected, "condicionada")] })] });
+    expect(buildReminders(fixing, addDays(deadline, -7)).map((item) => item.key)).toEqual([`fix:i1:${deadline}:2`]);
+    expect(buildReminders(fixing, addDays(deadline, -8)).map((item) => item.key)).toEqual([`fix:i1:${deadline}:1`, `fix:i1:${deadline}:2`]);
+  });
+
   it("de lo ya vencido no se avisa por correo", () => {
     const data = agenda({ clients: [client("c1")], installations: [installation("i1", "c1", { certificateDate: certificateDueIn(-1) })] });
     expect(buildReminders(data, TODAY)).toEqual([]);

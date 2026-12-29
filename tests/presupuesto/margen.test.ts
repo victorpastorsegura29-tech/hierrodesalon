@@ -42,6 +42,17 @@ describe("costes y margen", () => {
     expect([written.lines[0].from, written.profit]).toEqual(["escrito", 40]);
   });
 
+  it("lo que cuesta un rollo no se cuenta por cada metro: con otra unidad, el coste no se sabe", () => {
+    const roll = { id: "own-1", family: "cable" as const, description: "Cable, rollo de 100 m", unit: "ud" as const, code: "", cost: 39.9, price: null, source: "", updatedAt: "2026-12-01T00:00:00.000Z" };
+    const catalog = { ...emptyCatalog(), items: [roll] };
+    const costOf = (unit: "m" | "ud") => {
+      const extras: ExtraLine[] = [{ id: "x", description: "Cable", unit, quantity: 64, price: 1, catalogId: "own-1" }];
+      return budgetMargin(buildBudget(null, { ...structuredClone(DEFAULT_BUDGET_SETTINGS), extras }), EMPTY_BUDGET_COSTS, {}, catalog).lines[0].unitCost;
+    };
+    expect(costOf("m")).toBeNull();
+    expect(costOf("ud")).toBe(39.9);
+  });
+
   it("sin precios no divide por cero", () => {
     const result = margin({ hours: 1, hourCost: 10 }, []);
     expect([result.sale, result.marginOnSale, result.profit]).toEqual([0, null, -10]);

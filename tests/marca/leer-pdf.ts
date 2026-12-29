@@ -37,3 +37,9 @@ export async function pdfImageCount(bytes: Uint8Array): Promise<number> {
   }
   return count;
 }
+
+/** Cada texto que dibujan las hojas, con su sitio y su tamaño. */
+export function pdfStrings(bytes: Uint8Array): Array<{ text: string; x: number; size: number }> {
+  const found = pdfDrawing(bytes).matchAll(/\/\S+ ([\d.]+) Tf[\s\S]*?1 0 0 1 ([\d.-]+) [\d.-]+ Tm\s*<([0-9A-F]*)> Tj/g);
+  return [...found].map(([, size, x, code]) => ({ text: Buffer.from(code, "hex").toString("latin1"), x: Number(x), size: Number(size) }));
+}

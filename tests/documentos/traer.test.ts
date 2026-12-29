@@ -271,6 +271,89 @@ describe("del cuadro a la memoria", () => {
   });
 });
 
+describe("lo que la memoria ya tenía puesto", () => {
+  it("un cuadro de electrificación elevada sube el grado y la potencia a 9.200 W", () => {
+    const applied = applyPanelHandoff(emptyDossier("2026-12-22"), panelHandoff(high), makeId);
+    expect(panelHandoff(high).high).toBe(true);
+    expect(applied.dossier.supply).toMatchObject({ grade: "high", plannedPowerW: 9200 });
+    expect(applied.filled.some((line) => line.includes("Electrificación elevada"))).toBe(true);
+    expect(applied.review.some((line) => line.includes("La potencia prevista"))).toBe(true);
+  });
+
+  it("no baja ni el grado ni la potencia que ya hubiera, ni los toca en un local", () => {
+    const bigger = emptyDossier("2026-12-22");
+    bigger.supply = { ...bigger.supply, grade: "high", plannedPowerW: 14490 };
+    expect(applyPanelHandoff(bigger, panelHandoff(high), makeId).dossier.supply).toMatchObject({ grade: "high", plannedPowerW: 14490 });
+    const basic = buildPanel(setupFromDwelling({ ...defaultDesign().dwelling, areaM2: 80, heating: false, airConditioning: false, dryer: false, ev: false }), []);
+    expect(panelHandoff(basic).high).toBe(false);
+    expect(applyPanelHandoff(bigger, panelHandoff(basic), makeId).dossier.supply).toMatchObject({ grade: "high", plannedPowerW: 14490 });
+    const premises = { ...emptyDossier("2026-12-22"), kind: "premises" as const };
+    expect(applyPanelHandoff(premises, panelHandoff(high), makeId).dossier.supply).toEqual(premises.supply);
+  });
+
+  it("un cuadro guardado antes de este cambio se lee y no toca el grado", () => {
+    const raw = JSON.parse(serializeHandoff(panelHandoff(high), NOW)) as Record<string, unknown>;
+    delete raw.high;
+    const parsed = parseHandoff(JSON.stringify(raw), NOW.getTime())!;
+    expect(parsed).toMatchObject({ kind: "cuadro", high: false });
+    expect(applyHandoff(emptyDossier("2026-12-22"), parsed, makeId).dossier.supply.grade).toBe("basic");
+  });
+
+  it("los circuitos nuevos del cuadro entran en monofásico aunque el suministro sea trifásico, y se dice", () => {
+    const premises = exampleDossier("premises", "2026-12-22");
+    expect(premises.supply.lineType).toBe("threePhase");
+    const kept = premises.circuits.find((circuit) => circuit.lineType === "threePhase")!;
+    const handoff = panelHandoff(high);
+    handoff.circuits = [
+      { ...handoff.circuits.at(-1)!, code: "F90", name: "Tomas", dwellingCode: null, ev: false, rcd: 1 },
+      { ...handoff.circuits.at(-1)!, code: kept.code, name: kept.name, dwellingCode: null, ev: false, rcd: 1 },
+    ];
+    const applied = applyPanelHandoff(premises, handoff, makeId);
+    expect(applied.dossier.circuits.map((circuit) => circuit.lineType)).toEqual(["singlePhase", "threePhase"]);
+    expect(applied.review.some((line) => line.includes("monofásico"))).toBe(true);
+  });
+
+  const threePhaseDi = () =>
+    voltageDropHandoff({ lineType: "threePhase", load: { kind: "power", powerW: 20000 }, lengthM: 30, sectionMm2: 16, material: "copper", insulation: "XLPE", stretch: "diSingleUser" });
+
+  it("una derivación trifásica pone el suministro de una memoria sin empezar", () => {
+    const applied = applyLineHandoff({ ...emptyDossier("2026-12-22"), kind: "premises" }, threePhaseDi(), makeId);
+    expect(applied.dossier.supply).toMatchObject({ lineType: "threePhase", plannedPowerW: 20000 });
+    expect(applied.filled.some((line) => line.startsWith("Suministro trifásico"))).toBe(true);
+    expect(applied.review.some((line) => line.startsWith("El suministro"))).toBe(false);
+    expect(calculateDossier(applied.dossier).di.voltageV).toBe(400);
+  });
+
+  it("en una memoria empezada no cambia el suministro: lo dice en «Revisa»", () => {
+    const started = exampleDossier("dwelling", "2026-12-22");
+    const applied = applyLineHandoff(started, threePhaseDi(), makeId);
+    expect(applied.dossier.supply).toEqual(started.supply);
+    expect(applied.review.some((line) => line.startsWith("El suministro") && line.includes("trifásico, 20.000 W"))).toBe(true);
+  });
+
+  it("la recarga y el motor llegan marcados, para que la memoria les pida lo suyo", () => {
+    const ev = applyPanelHandoff(emptyDossier("2026-12-22"), panelHandoff(high), makeId).dossier;
+    expect(calculateDossier(ev).circuits.find((entry) => entry.circuit.code === "C13")!.line.limitPercent).toBe(5);
+    const input: CableSectionInput = {
+      lineType: "singlePhase",
+      load: { kind: "power", powerW: 4000 },
+      loadRule: "motor",
+      powerFactor: 0.85,
+      lengthM: 10,
+      material: "copper",
+      insulation: "PVC",
+      stretch: "otherPower",
+      method: "B1",
+      ambientC: null,
+      groupedCircuits: 1,
+    };
+    const outcome = calculateCableSection(input, NORMATIVE_AMPACITY_DATA);
+    if (!outcome.ok) throw new Error(outcome.message);
+    const applied = applyLineHandoff({ ...emptyDossier("2026-12-22"), kind: "premises" }, cableSectionHandoff(input, outcome.result), makeId);
+    expect(applied.dossier.circuits.at(-1)!.load).toBe("motor");
+  });
+});
+
 describe("el encargo guardado", () => {
   it("se lee de vuelta igual y se descarta si es viejo o está roto", () => {
     const handoff = panelHandoff(high);

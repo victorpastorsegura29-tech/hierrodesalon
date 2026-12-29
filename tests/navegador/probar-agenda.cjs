@@ -61,7 +61,7 @@ const check = (ok, text) => {
 
   // Calendario
   await page.getByRole("tab", { name: /Calendario/ }).click();
-  check(await page.getByRole("grid").isVisible(), "calendario del mes");
+  check(await page.getByRole("region", { name: "Calendario" }).isVisible(), "calendario del mes");
   await noOverflow("calendario");
   await shot("2-calendario");
 

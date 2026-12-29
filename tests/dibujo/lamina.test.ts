@@ -20,7 +20,7 @@ import { chain, countNumbers, planSketchSchema, slim, spotsOf, type PlanSketch, 
 import { dimensionsOf } from "@/lib/planos/lamina/cotas";
 import { sketchOfDrawing, sketchOrigin } from "@/lib/planos/lamina/de-dibujo";
 import { sketchOfAnalysis } from "@/lib/planos/lamina/de-medicion";
-import { buildPlanSheets, fitSheet, legendOf, pointsPerMillimeter, type SheetSpec } from "@/lib/planos/lamina/hoja";
+import { buildPlanSheets, fitSheet, legendOf, pointsPerMillimeter, titleBlockItems, type SheetSpec } from "@/lib/planos/lamina/hoja";
 import { spreadAlong } from "@/lib/planos/lamina/pintar";
 import { between, randomDrawing, randomFrom } from "./aleatorio";
 
@@ -301,5 +301,29 @@ describe("DXF del plano medido", () => {
     expect(aciOf("#ff0000")).toBe(10);
     expect(aciOf("#0000ff")).toBe(170);
     expect(aciOf("#00ff00")).toBe(90);
+  });
+});
+
+describe("el cajetín", () => {
+  const TITLE = "Instalación eléctrica y de telecomunicaciones. Vivienda 1ºC";
+  const LONG = { ...info, site: "Avenida de la Constitución de 1812, número 124, escalera derecha, planta 3.ª, puerta B, 30800 Lorca (Murcia)", holder: "Comunidad de propietarios del edificio Mirador de la Sierra de Almenara" };
+
+  it.each([
+    ["A4 apaisado", 842, 595],
+    ["A4 de pie", 595, 842],
+    ["A3 apaisado", 1191, 842],
+  ])("en %s lleva el título entero y cada renglón queda en su casilla", (_, width, height) => {
+    for (const data of [info, LONG]) {
+      const items = titleBlockItems(width, height, { info: data, title: TITLE, scale: "1:50 (A4)", sheet: "1 de 2" });
+      const texts = items.filter((item) => item.kind === "text");
+      expect(texts.map((item) => item.text).join(" ")).toContain(TITLE);
+      const rules = items.filter((item) => item.kind === "line" && item.y1 === item.y2).map((item) => (item.kind === "line" ? item.y1 : 0));
+      for (const item of texts) {
+        const { y0, y1 } = extentOf(item);
+        expect(y1, item.text).toBeLessThanOrEqual(height - 28);
+        expect(rules.some((y) => y > y0 + 0.5 && y < y1 - 0.5), `«${item.text}» pisa una raya`).toBe(false);
+        expect(texts.some((other) => other !== item && other.x === item.x && extentOf(other).y0 < y1 - 1.5 && extentOf(other).y1 > y0 + 1.5), `«${item.text}» pisa otro renglón`).toBe(false);
+      }
+    }
   });
 });

@@ -13,6 +13,7 @@ import { LimitNotice } from "@/components/cuentas/limites";
 import { useAccount } from "@/components/cuentas/use-account";
 import { Button } from "@/components/ui/button";
 import { projectsLeft } from "@/lib/cuentas/cuenta";
+import type { DraftClaim } from "@/lib/documentos/pestana";
 import type { Dossier } from "@/lib/documentos/tipos";
 import { CloudError } from "@/lib/nube/api";
 import { createProject, fetchProject, pushProject, readLink, refreshProjects, writeLink, type ProjectFailure, type ProjectLink } from "@/lib/proyectos/almacen";
@@ -46,8 +47,10 @@ export interface ProjectController {
  * `load` pone un expediente traído de la cuenta en el formulario.
  * `changedOnOpen`: al abrir ya se le ha añadido algo (datos del plano o del
  * acta de pruebas), así que hay que guardarlo.
+ * `draft`: si otra pestaña ha abierto otro expediente, el enlace guardado es el
+ * suyo y aquí no se toca; el de esta sigue valiendo mientras esté abierta.
  */
-export function useProjectLink(dossier: Dossier, load: (dossier: Dossier) => void, changedOnOpen = false): ProjectController {
+export function useProjectLink(dossier: Dossier, load: (dossier: Dossier) => void, draft: DraftClaim, changedOnOpen = false): ProjectController {
   const { user } = useAccount();
   const [link, setLinkState] = useState<ProjectLink | null>(readLink);
   const [status, setStatus] = useState<ProjectStatus>(() => (readLink()?.dirty ? "saving" : "saved"));
@@ -62,11 +65,17 @@ export function useProjectLink(dossier: Dossier, load: (dossier: Dossier) => voi
   /** Último expediente visto: si es el mismo (o viene de la cuenta), no hay nada nuevo que guardar. */
   const seen = useRef(dossier);
 
-  const setLink = useCallback((next: ProjectLink | null) => {
-    linkRef.current = next;
-    writeLink(next);
-    setLinkState(next);
-  }, []);
+  const setLink = useCallback(
+    (next: ProjectLink | null) => {
+      linkRef.current = next;
+      if (!draft.lost()) {
+        writeLink(next);
+        draft.claim();
+      }
+      setLinkState(next);
+    },
+    [draft],
+  );
   const mark = useCallback((next: ProjectStatus) => {
     statusRef.current = next;
     setStatus(next);
@@ -196,13 +205,14 @@ export function useProjectLink(dossier: Dossier, load: (dossier: Dossier) => voi
   // Si se sale de la cuenta (o entra otra), el borrador deja de estar enlazado
   const userId = user?.id ?? null;
   useEffect(() => {
-    const stored = readLink();
+    const own = linkRef.current?.owner === userId ? linkRef.current : null;
+    const stored = draft.lost() ? own : readLink();
     if ((stored?.id ?? null) !== (linkRef.current?.id ?? null)) {
       linkRef.current = stored;
       setLinkState(stored);
       mark(stored?.dirty ? "saving" : "saved");
     }
-  }, [userId, mark]);
+  }, [userId, mark, draft]);
 
   const create = useCallback(
     async (name: string) => {

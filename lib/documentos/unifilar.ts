@@ -9,10 +9,10 @@
 import { protectiveConductorSection } from "@/lib/calc/seccion-cable";
 import { formatCompact } from "@/lib/formato";
 import type { LineType } from "@/lib/normativa/rebt";
-import type { DossierResult } from "./calculo";
+import { surgeProtector, type DossierResult } from "./calculo";
 import { BLACK, GREY, type PageItem, type Rgb } from "./pagina";
 import { sanitizeText, textWidth, truncateText, wrapText } from "./texto";
-import type { Circuit, Dossier, Rcd } from "./tipos";
+import type { Circuit, Dossier, LinkLine, Rcd } from "./tipos";
 
 /** Rectángulo de la página donde se dibuja el esquema. */
 export interface Box {
@@ -287,22 +287,25 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
   });
   const feedX = groupSpans.length > 0 ? (groupSpans[0].centre + groupSpans[groupSpans.length - 1].centre) / 2 : box.x + box.width / 2;
 
-  // Derivación individual, en un renglón
-  const diText = [
-    link.di.sectionMm2 !== null ? `${conductorsText(supplyType, link.di.sectionMm2)} mm² ${link.di.material === "copper" ? "Cu" : "Al"}` : "",
-    link.di.cable.trim(),
-    link.di.conduitMm !== null ? `tubo Ø${formatCompact(link.di.conduitMm)}` : "",
-    link.di.lengthM !== null ? `${formatCompact(link.di.lengthM)} m` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  // La derivación individual y la línea general de alimentación, cada una en un renglón
+  const lineText = (line: LinkLine, lineType: LineType) =>
+    [
+      line.sectionMm2 !== null ? `${conductorsText(lineType, line.sectionMm2)} mm² ${line.material === "copper" ? "Cu" : "Al"}` : "",
+      line.cable.trim(),
+      line.conduitMm !== null ? `tubo Ø${formatCompact(line.conduitMm)}` : "",
+      line.lengthM !== null ? `${formatCompact(line.lengthM)} m` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const diText = lineText(link.di, supplyType);
+  const lgaText = link.lga.present ? lineText(link.lga, link.lga.lineType) : "";
   const mainRcdText = `Diferencial general · ${rcdParts(board.mainRcd, supplyType).join(" · ")}`;
   // Los rótulos del suministro van a la derecha de la línea si caben, y si no al lado que tenga más sitio
   const roomRight = box.x + box.width - feedX - SIDE_GAP;
   const roomLeft = feedX - SIDE_GAP - box.x;
   const widest = Math.max(
     MIN_SIDE_ROOM,
-    options.continuation || compact ? 0 : textWidth(sanitizeText(diText || " "), size),
+    options.continuation || compact ? 0 : Math.max(textWidth(sanitizeText(diText || " "), size), textWidth(sanitizeText(lgaText || " "), size)),
     options.continuation || !board.mainRcd.present ? 0 : textWidth(sanitizeText(mainRcdText), size),
   );
   const labelRight = widest <= roomRight || roomRight >= roomLeft;
@@ -315,6 +318,16 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
     // Un cable con un nombre muy largo: primero letra algo menor y, si no, se corta
     const fitted = Math.max(size * 0.8, Math.min(size, (size * sideRoom) / Math.max(textWidth(clean, size, font), 1)));
     items.push(label(sideX, y, truncateText(clean, sideRoom, fitted, font), fitted, { bold, align: sideAlign }));
+  };
+
+  const surge = surgeProtector(dossier);
+  /** Rótulo del descargador, en la franja libre de su lado; si no hay sitio, no se pone. */
+  const surgeLabel = (x: number, top: number, room: number, align: "left" | "right") => {
+    if (compact || room < 70) return;
+    const width = Math.min(room, 150);
+    const lines = wrapText(sanitizeText(`Sobretensiones: ${surge}`), width, small);
+    if (lines.length > 3) lines.splice(2, lines.length, truncateText(`${lines[2]} ${lines[3]}`, width, small));
+    lines.forEach((line, index) => items.push(label(x, top + 9 + index * (small + 1), line, small, { color: GREY, align })));
   };
 
   let y = box.y + 2;
@@ -331,23 +344,37 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
     y += size + 4;
     items.push(vline(feedX, y, y + 8));
     y += 8;
-    if (link.cgp.present || link.cgp.fuseA !== null || link.di.protectionA !== null) {
-      const fuseA = link.di.protectionA ?? link.cgp.fuseA;
-      items.push(...fuseSymbol(feedX, y, rowHeight));
-      const place = link.meters.placement === "cpm" ? "CPM" : link.cgp.present ? "CGP" : "Fusibles de seguridad";
-      side(y + rowHeight / 2 + 2, `${place}${fuseA !== null ? ` · fusibles ${formatCompact(fuseA)} A` : ""}`);
-      y += rowHeight;
+    const { cgp, di, lga, meters } = link;
+    // Con LGA el esquema tiene dos tramos más: filas algo más bajas para dejar sitio a los rótulos de los circuitos
+    const feedRow = lga.present ? 23 : rowHeight;
+    const fuses = (name: string, ratedA: number | null, word = "") => {
+      items.push(...fuseSymbol(feedX, y, feedRow));
+      side(y + feedRow / 2 + 2, `${name}${ratedA !== null ? ` · ${word}${formatCompact(ratedA)} A` : ""}`);
+      y += feedRow;
+    };
+    const stretch = (name: string, detail: string, dropPercent: number | null) => {
+      const height = rowHeight + 6;
+      items.push(vline(feedX, y, y + height));
+      side(y + height / 2 - 1, name, true);
+      side(y + height / 2 + size + 0.5, detail);
+      if (dropPercent !== null) side(y + height / 2 + 2 * size + 2, `ΔU = ${formatCompact(dropPercent, 2)} %`);
+      y += height;
+    };
+    // Cada derivación lleva en su origen sus fusibles de seguridad (ITC-BT-16): son otros que los de la CGP si hay LGA
+    // o si están escritos los dos y no coinciden. En una CPM de un solo usuario son los mismos
+    const cpm = meters.placement === "cpm" && !lga.present;
+    const ownFuses = lga.present || (!cpm && cgp.present && cgp.fuseA !== null && di.protectionA !== null && cgp.fuseA !== di.protectionA);
+    if (ownFuses) {
+      fuses("CGP", cgp.fuseA, "fusibles ");
+      if (lga.present) stretch("Línea general de alimentación", lgaText, result.lga?.dropPercent ?? null);
+      fuses("Fusibles de seguridad", di.protectionA);
+    } else if (cgp.present || cgp.fuseA !== null || di.protectionA !== null) {
+      fuses(cpm ? "CPM" : cgp.present ? "CGP" : "Fusibles de seguridad", di.protectionA ?? cgp.fuseA, cpm || cgp.present ? "fusibles " : "");
     }
-    items.push(...meterSymbol(feedX, y, rowHeight + 4));
-    side(y + (rowHeight + 4) / 2 + 2, "Contador");
-    y += rowHeight + 4;
-    // Derivación individual
-    const diHeight = rowHeight + 6;
-    items.push(vline(feedX, y, y + diHeight));
-    side(y + diHeight / 2 - 1, "Derivación individual", true);
-    side(y + diHeight / 2 + size + 0.5, diText);
-    if (result.di.dropPercent !== null) side(y + diHeight / 2 + 2 * size + 2, `ΔU = ${formatCompact(result.di.dropPercent, 2)} %`);
-    y += diHeight;
+    items.push(...meterSymbol(feedX, y, feedRow + 4));
+    side(y + (feedRow + 4) / 2 + 2, "Contador");
+    y += feedRow + 4;
+    stretch("Derivación individual", diText, result.di.dropPercent);
   } else {
     items.push(label(feedX, y + small, "De la derivación individual", small, { align: "center", color: GREY }));
     y += small + 2;
@@ -365,6 +392,15 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
     y += rowHeight;
 
     if (board.mainRcd.present) {
+      if (surge) {
+        // Con diferencial general, el descargador va entre él y el interruptor general, al otro lado de los rótulos
+        const outwards = labelRight ? -1 : 1;
+        const surgeX = labelRight ? Math.max(box.x + 8, feedX - 24) : Math.min(box.x + box.width - 8, feedX + 24);
+        const tapY = y + 2;
+        items.push(vline(feedX, y, y + 4), hline(Math.min(surgeX, feedX), Math.max(surgeX, feedX), tapY), ...surgeSymbol(surgeX, tapY));
+        surgeLabel(surgeX + 7 * outwards, tapY, labelRight ? surgeX - 7 - box.x : box.x + box.width - surgeX - 7, labelRight ? "right" : "left");
+        y += 4;
+      }
       items.push(...rcdSymbol(feedX, y, rowHeight));
       side(y + rowHeight / 2 + 2, mainRcdText);
       y += rowHeight;
@@ -378,19 +414,12 @@ export function drawUnifilar(dossier: Dossier, result: DossierResult, box: Box, 
   const busRight = groupSpans.length > 0 ? groupSpans[groupSpans.length - 1].centre : feedX;
   let busStart = busLeft;
   let busEnd = busRight;
-  if (board.surge.trim() && !options.continuation) {
-    // El descargador cuelga de la barra, a la izquierda del primer grupo
+  if (surge && !options.continuation && !board.mainRcd.present) {
+    // Sin diferencial general, el descargador cuelga de la barra, a la izquierda del primer grupo
     const surgeX = Math.max(box.x + 8, busLeft - Math.min(pitch, 30));
     busStart = Math.min(busStart, surgeX);
     items.push(...surgeSymbol(surgeX, y));
-    // Su rótulo va a la izquierda, en la franja libre entre las dos barras; si no hay sitio, no se pone
-    const room = surgeX - 7 - box.x;
-    if (!compact && room >= 70) {
-      const width = Math.min(room, 150);
-      const lines = wrapText(sanitizeText(`Sobretensiones: ${board.surge.trim()}`), width, small);
-      if (lines.length > 3) lines.splice(2, lines.length, truncateText(`${lines[2]} ${lines[3]}`, width, small));
-      lines.forEach((line, index) => items.push(label(surgeX - 7, y + 9 + index * (small + 1), line, small, { color: GREY, align: "right" })));
-    }
+    surgeLabel(surgeX - 7, y, surgeX - 7 - box.x, "right");
   }
   busStart = Math.min(busStart, feedX);
   busEnd = Math.max(busEnd, feedX);

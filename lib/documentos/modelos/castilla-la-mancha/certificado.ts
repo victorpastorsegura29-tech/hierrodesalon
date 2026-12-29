@@ -14,6 +14,7 @@ import { fieldCross, fieldText, WHITE, type DocFile, type FieldTextOptions, type
 import type { DocumentationResult } from "../../requisitos";
 import type { Dossier, InstallationKind } from "../../tipos";
 import { cantabriaAddress } from "../cantabria/mtd";
+import { industryWithRisk } from "../comunes";
 import { KIND_NAMES } from "../hojas";
 import { PARTICLES, splitPersonName } from "../navarra/mtd";
 import { CERT_CLM_FILES, CERT_CLM_SOURCE } from "./origen";
@@ -87,15 +88,17 @@ const DATE_COMMA = { x: 66.5, y: 759.3, w: 10, h: 8.6 };
 /**
  * Número de la lista «Uso al que se destina la instalación» de las
  * instrucciones (hoja 2), solo cuando encaja sin duda con la clase y la
- * potencia; si no, el uso va con palabras.
+ * potencia; si no, el uso va con palabras. La lista es de las instalaciones
+ * que no requieren proyecto, y los riesgos especiales tienen otra fila.
  */
-function clmUse(dossier: Dossier, installedW: number): { number: number; name: string } | null {
+function clmUse(dossier: Dossier, installedW: number, project: boolean): { number: number; name: string } | null {
   const uses: Partial<Record<InstallationKind, { number: number; name: string; maxW: number }>> = {
     detachedDwelling: { number: 1, name: "Viviendas unifamiliares", maxW: 50_000 },
     temporaryWorks: { number: 9, name: "Instalaciones de carácter temporal para alimentación de maquinaria de obras en construcción", maxW: 50_000 },
     outdoorLighting: { number: 14, name: "Instalaciones de alumbrado exterior", maxW: 5_000 },
     industry: { number: 33, name: "Industria en general", maxW: 20_000 },
   };
+  if (project || industryWithRisk(dossier)) return null;
   if (dossier.kind === "garageNatural" && dossier.site.parkingSpaces !== null && dossier.site.parkingSpaces <= 5) return { number: 5, name: "Garajes con ventilación natural de hasta 5 plazas" };
   const use = uses[dossier.kind];
   return use && installedW > 0 && installedW <= use.maxW ? { number: use.number, name: use.name } : null;
@@ -171,7 +174,7 @@ export function buildCertificateClm(dossier: Dossier, result: DossierResult, doc
   cross(C.workExtension, dossier.work === "extension");
   cross(C.workModification, dossier.work === "modification");
   const installedW = Math.round(result.installedPowerW);
-  const use = clmUse(dossier, installedW);
+  const use = clmUse(dossier, installedW, documentation.document === "project");
   const useWords = site.use.trim() || KIND_NAMES[dossier.kind];
   put(C.use, "Uso al que se destina", use ? `${use.number}. ${use.name}${site.use.trim() ? ` (${site.use.trim()})` : ""}` : useWords);
   put(C.powerW, "Potencia instalada", installedW > 0 ? installedW : null, right);

@@ -4,6 +4,8 @@
 //    tiene el ancla «#ib-NN», p. ej. #ib-19 para la ITC-BT-19).
 //  - ICT, RD 346/2011: BOE-A-2011-5834.
 //  - Orden ECE/983/2019 (cambia anexos de la ICT): BOE-A-2019-14070.
+//  - Orden ITC/1644/2011 (desarrolla la ICT: proyecto, replanteo, boletín y
+//    protocolo de pruebas): BOE-A-2011-10457, comprobado el 26/12/2026.
 //  - Autoconsumo, RD 244/2019: BOE-A-2019-5089.
 //  - Conexión a red de pequeña potencia, RD 1699/2011: BOE-A-2011-19242.
 // Aquí no hay ningún valor normativo: solo dónde leer el texto.
@@ -23,6 +25,7 @@ const REBT_ID = "BOE-A-2002-18099";
 const OTHER_SOURCES: ReadonlyArray<{ matches: RegExp; source: NormSource }> = [
   { matches: /\bICT\b|RD 346\/2011/, source: { label: "ICT, RD 346/2011", href: `${BOE}BOE-A-2011-5834` } },
   { matches: /ECE\/983\/2019/, source: { label: "Orden ECE/983/2019", href: `${BOE}BOE-A-2019-14070` } },
+  { matches: /ITC\/1644\/2011/, source: { label: "Orden ITC/1644/2011", href: `${BOE}BOE-A-2011-10457` } },
   { matches: /RD 244\/2019/, source: { label: "RD 244/2019", href: `${BOE}BOE-A-2019-5089` } },
   { matches: /RD 1699\/2011/, source: { label: "RD 1699/2011", href: `${BOE}BOE-A-2011-19242` } },
 ];

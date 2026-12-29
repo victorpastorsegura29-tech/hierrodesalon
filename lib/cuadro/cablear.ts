@@ -66,8 +66,11 @@ export function terminalCapacity(panel: Panel, terminal: string): number {
   return panel.terminals[terminal]?.bar ? 1 : 2;
 }
 
-/** Cuadro cableado entero: llegada, IGA, diferenciales en puente, PIA en puente, salidas, tierras y los ejemplos. */
-export function autoWire(panel: Panel, extras: readonly ExtraItem[]): Wire[] {
+/**
+ * Cuadro cableado entero: llegada, IGA, diferenciales en puente, PIA en puente, salidas, tierras y los ejemplos.
+ * `previous` son los cables que ya había: solo se aprovechan los de los ejemplos a los que se les ha quitado alguna pieza.
+ */
+export function autoWire(panel: Panel, extras: readonly ExtraItem[], previous: readonly Wire[] = []): Wire[] {
   const wires: Wire[] = [];
   const add = (a: string, b: string, color: WireColor) => wires.push({ a, b, color });
   add("S.L", "IGA.Lt", "L");
@@ -92,7 +95,49 @@ export function autoWire(panel: Panel, extras: readonly ExtraItem[]): Wire[] {
     });
   });
   for (const circuit of panel.setup.circuits) add(`TB.${circuit.id}`, `O-${circuit.id}.PE`, "PE");
-  return [...wires, ...allKitWires(panel, extras, wires)];
+  const wired = [...wires, ...allKitWires(panel, extras, wires)];
+  return [...wired, ...keptWires(panel, extras, previous, wired)];
+}
+
+/** Ejemplos a los que se les ha quitado alguna pieza: no se sabe cablearlos solos. */
+function brokenKits(extras: readonly ExtraItem[]): Array<{ kit: string; kind: KitKind }> {
+  return [...new Set(extras.flatMap((item) => (item.kit ? [item.kit] : [])))].flatMap((kit) => {
+    const kind = kitKindOf(kit);
+    const pieces = extras.filter((item) => item.kit === kit && item.kind !== "id").length;
+    return kind && pieces !== KITS[kind].items.length ? [{ kit, kind }] : [];
+  });
+}
+
+export const incompleteKits = (extras: readonly ExtraItem[]): KitKind[] => brokenKits(extras).map(({ kind }) => kind);
+
+/** Los cables que ya tenían los ejemplos incompletos. Si el hueco del que colgaban se ha ocupado, su PIA busca otro. */
+function keptWires(panel: Panel, extras: readonly ExtraItem[], previous: readonly Wire[], wired: readonly Wire[]): Wire[] {
+  const out: Wire[] = [];
+  if (previous.length === 0) return out;
+  const count = (terminal: string) => [...wired, ...out].filter((wire) => wire.a === terminal || wire.b === terminal).length;
+  const fits = (wire: Wire) => [wire.a, wire.b].every((id) => panel.terminals[id] && count(id) < terminalCapacity(panel, id));
+  for (const { kit } of brokenKits(extras)) {
+    const mine = new Set(extras.flatMap((item) => (item.kit === kit ? [item.id] : [])));
+    const inside = (id: string) => mine.has(id.startsWith("TB.") ? id.slice(3) : id.split(".")[0]);
+    const own = previous.filter((wire) => inside(wire.a) || inside(wire.b));
+    const internal = own.filter((wire) => inside(wire.a) && inside(wire.b));
+    // Primero lo de dentro del ejemplo: así un cable de fuera no le quita el sitio
+    for (const wire of internal) if (fits(wire)) out.push(wire);
+    const breaker = extras.find((item) => item.kit === kit && item.kind === "pia");
+    const feeds = own.filter((wire) => !internal.includes(wire));
+    const isFeed = (wire: Wire, terminal: string) => wire.a === terminal || wire.b === terminal;
+    const feedL = breaker && feeds.find((wire) => isFeed(wire, `${breaker.id}.Lt`));
+    const feedN = breaker && feeds.find((wire) => isFeed(wire, `${breaker.id}.Nt`));
+    for (const wire of feeds) if (wire !== feedL && wire !== feedN && fits(wire)) out.push(wire);
+    if (!breaker || !feedL || !feedN) {
+      for (const wire of [feedL, feedN]) if (wire && fits(wire)) out.push(wire);
+    } else if (fits(feedL) && fits(feedN)) out.push(feedL, feedN);
+    else {
+      const pair = freePair(panel, extras, [...wired, ...out], breaker.host ?? null);
+      if (pair) out.push({ a: pair[0], b: `${breaker.id}.Lt`, color: "L" }, { a: pair[1], b: `${breaker.id}.Nt`, color: "N" });
+    }
+  }
+  return out;
 }
 
 /** Diferenciales de los que se puede colgar un ejemplo: los del cuadro (no el de la recarga) y los que trajo otro ejemplo. */

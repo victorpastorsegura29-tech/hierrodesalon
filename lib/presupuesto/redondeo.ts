@@ -9,3 +9,13 @@
 export function roundCents(value: number): number {
   return Math.round(Number((value * 100).toPrecision(13))) / 100;
 }
+
+/**
+ * Decimales con los que enseñar un número para que cantidad por precio dé el
+ * importe que sale al lado: 0,345 € no puede salir «0,35». Como poco `min`, y
+ * hasta `max` si los tiene.
+ */
+export function shownDecimals(value: number, min = 2, max = 4): number {
+  for (let decimals = min; decimals < max; decimals += 1) if (Math.abs(Number(value.toFixed(decimals)) - value) < 1e-9) return decimals;
+  return max;
+}

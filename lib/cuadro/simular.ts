@@ -3,7 +3,9 @@
 //
 // Criterios de la herramienta (simplificados, no son cálculos de la norma):
 // - Ante un cortocircuito salta la protección más cercana al fallo que lo
-//   despeja; si es a tierra, antes los diferenciales.
+//   despeja; si es a tierra, antes los diferenciales. Con la fase a tierra
+//   por encima del diferencial también se baja la palanca, para poder seguir,
+//   pero en una red TT la corriente puede no bastar: el mensaje lo avisa.
 // - Un neutro unido a tierra después de un diferencial lo hace saltar.
 // - Si la fase y el neutro de una salida no pasan los dos por el mismo
 //   diferencial, ese diferencial salta en cuanto hay consumo.

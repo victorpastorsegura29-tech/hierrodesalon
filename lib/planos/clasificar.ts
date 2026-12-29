@@ -64,12 +64,12 @@ const LAYER_RULES: ReadonlyArray<{ role: LayerRole; pattern: RegExp }> = [
   },
   {
     role: "opening",
-    pattern: /\b(puertas?|doors?|carpint\w*|ventan\w*|windows?|glaz\w*|vidri\w*|crist\w*|huecos?|openings?)\b/,
+    pattern: /\b(puertas?|doors?|carpint\w*|ventan\w*|windows?|glaz\w*|vidri\w*|crist\w*|huecos?|openings?|port[ae]s|finestr\w*|ateak?|leiho\w*)\b/,
   },
   {
     role: "wall",
     pattern:
-      /\b(mur\w*|pared\w*|tabi\w*|walls?|cerram\w*|fachad\w*|albanil\w*|partic\w*|medianer\w*|ladrill\w*|fabrica|distribuc\w*|arquitect\w*|arq|estruct\w*|pilar\w*|plantas?|constru\w*|obra)\b/,
+      /\b(mur\w*|pared\w*|paret\w*|envan\w*|horma[ks]?|trenkada\w*|tabi\w*|walls?|cerram\w*|fachad\w*|albanil\w*|partic\w*|medianer\w*|ladrill\w*|fabrica|distribuc\w*|arquitect\w*|arq|estruct\w*|pilar\w*|plantas?|constru\w*|obra)\b/,
   },
 ];
 
@@ -292,16 +292,17 @@ export function explicitCircuit(blockName: string, layer: string, attributes: Re
 
 export type RoomType = "kitchen" | "bathroom" | "living" | "bedroom" | "hall" | "other";
 
+// En castellano, inglés, catalán, gallego y euskera
 const ROOM_RULES: ReadonlyArray<{ type: RoomType; pattern: RegExp }> = [
-  { type: "bathroom", pattern: /\b(bano\w*|bao|aseo\w*|wc|lavabo|bath\w*|toilet\w*|ducha|bany\w*)\b/ },
-  { type: "kitchen", pattern: /\b(cocina\w*|kitchen\w*|cuina)\b/ },
-  { type: "living", pattern: /\b(salon\w*|estar|comedor\w*|living|dining|sala)\b/ },
-  { type: "bedroom", pattern: /\b(dormitorio\w*|habitaci[o]n\w*|hab|dorm|bedroom\w*|alcoba|suite)\b/ },
-  { type: "hall", pattern: /\b(pasillo\w*|distribuidor\w*|vestibulo\w*|recibidor\w*|entrada|hall|corredor\w*|paso)\b/ },
+  { type: "bathroom", pattern: /\b(bano\w*|bao|aseo\w*|wc|lavabo|bath\w*|toilet\w*|ducha|bany\w*|bainu ?gela\w*|komunak?)\b/ },
+  { type: "kitchen", pattern: /\b(cocina\w*|kitchen\w*|cuin(?:a|es)|sukalde\w*)\b/ },
+  { type: "living", pattern: /\b(salon\w*|estar|comedor\w*|living|dining|sala|menjador\w*|egon ?gela\w*|jan ?gela\w*)\b/ },
+  { type: "bedroom", pattern: /\b(dormitori\w*|habitacio\w*|hab|dorm|bedroom\w*|alcoba|suite|lo ?gela\w*)\b/ },
+  { type: "hall", pattern: /\b(pasillo\w*|distribuidor\w*|vestibulo\w*|recibidor\w*|entrada|hall|corredor\w*|paso|passadis\w*|rebedor\w*|korridore\w*|pasabide\w*|sarrera)\b/ },
   {
     type: "other",
     pattern:
-      /\b(terraza\w*|balcon\w*|lavadero\w*|tendedero\w*|galeria\w*|despensa\w*|trastero\w*|garaje\w*|garage|despacho\w*|estudio\w*|vestidor\w*|porche\w*|patio\w*|almacen\w*|oficina\w*|office|local\w*|cuarto\w*|room|store|laundry|tienda\w*|ventas?|exposicion\w*|archivo\w*|recepcion\w*|obrador\w*|trabajo|consulta\w*)\b/,
+      /\b(terraza\w*|terrassa\w*|balcon\w*|balco|balkoi\w*|safareig\w*|rebost|traster|garatge|despatx|pati|porxo|eskegitoki\w*|lavadero\w*|tendedero\w*|galeria\w*|despensa\w*|trastero\w*|garaje\w*|garage|despacho\w*|estudio\w*|vestidor\w*|porche\w*|patio\w*|almacen\w*|oficina\w*|office|local\w*|cuarto\w*|room|store|laundry|tienda\w*|ventas?|exposicion\w*|archivo\w*|recepcion\w*|obrador\w*|trabajo|consulta\w*)\b/,
   },
 ];
 

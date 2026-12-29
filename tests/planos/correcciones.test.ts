@@ -111,6 +111,41 @@ describe("correcciones a mano en una vivienda", () => {
   });
 });
 
+describe("correcciones guardadas cuando el plano se lee de otra manera", () => {
+  const sockets = pointsOf("socket");
+  // Guardadas con el tipo que tenía el símbolo entonces, como están en las cuentas
+  const edits: FloorEdits = { points: { [sockets[0].editKey]: { removed: true }, [sockets[1].editKey]: { kind: "washer" } } };
+  const codes = (analysis: typeof base) => analysis.warnings.map((warning) => warning.code);
+  const blocks = Object.fromEntries([...new Set(sockets.map((point) => point.block!))].map((name) => [name, "wetSocket" as const]));
+
+  it("siguen valiendo si el símbolo pasa a ser otra cosa, y se pueden deshacer", () => {
+    const edited = analyzePlan(source, { blockKinds: blocks }, edits);
+    expect(edited.points).toHaveLength(base.points.length - 1);
+    const washer = edited.points.find((point) => point.kind === "washer" && point.edited === "changed")!;
+    expect(washer.position).toEqual(sockets[1].position);
+    // La clave es la guardada: con ella la pantalla encuentra la corrección para cambiarla o quitarla
+    expect(washer.editKey).toBe(sockets[1].editKey);
+    expect(codes(edited)).toContain("manual-edits");
+    expect(codes(edited)).not.toContain("manual-edits-lost");
+  });
+
+  it("una corrección hecha con cada tipo en el mismo sitio: manda la del tipo que se lee", () => {
+    const both: FloorEdits = { points: { ...edits.points, [sockets[1].editKey.replace(/^\w+@/, "wetSocket@")]: { kind: "dryer" } } };
+    const kindAt = (analysis: typeof base) => analysis.points.find((point) => point.position.x === sockets[1].position.x && point.position.y === sockets[1].position.y)!.kind;
+    expect(kindAt(analyzePlan(source, {}, both))).toBe("washer");
+    const asWet = analyzePlan(source, { blockKinds: blocks }, both);
+    expect(kindAt(asWet)).toBe("dryer");
+    expect(codes(asWet)).not.toContain("manual-edits-lost");
+  });
+
+  it("si se cambia la unidad y no encuentran su punto, se avisa", () => {
+    const other = base.unit === "cm" ? "mm" : "cm";
+    const moved = analyzePlan(source, { unit: other }, edits);
+    expect(moved.points.some((point) => point.edited)).toBe(false);
+    expect(moved.warnings.find((warning) => warning.code === "manual-edits-lost")?.message).toContain("2 correcciones a mano no encuentran");
+  }, 30_000);
+});
+
 describe("correcciones a mano en un edificio", () => {
   it("un punto quitado en una planta deja de contar en el edificio", () => {
     const example = EXAMPLE_BUILDINGS[0];

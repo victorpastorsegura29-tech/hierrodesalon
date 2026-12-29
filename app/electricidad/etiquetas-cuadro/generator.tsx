@@ -35,6 +35,8 @@ import {
   DEFAULT_RCD_RATING_A,
   DEFAULT_ROW_MODULES,
   dwellingLabelPanel,
+  nextCircuitCode,
+  ownRcdCount,
   type LabelCircuit,
 } from "@/lib/etiquetas/cuadro";
 import {
@@ -147,7 +149,7 @@ function PanelLabelsGenerator({
   );
   const source = {
     mainBreakerA: panel?.mainBreakerA ?? calculated.mainBreakerA,
-    rcdCount: initial.groupSizes.length,
+    rcdCount: ownRcdCount(initial.circuits, initial.groupSizes),
     rcdSensitivityMa: calculated.rcdSensitivityMa,
   };
   const isClient = useIsClient();
@@ -246,7 +248,7 @@ function PanelLabelsGenerator({
       ...list,
       {
         id: `nuevo-${nextId.current++}`,
-        code: `C${list.length + 1}`,
+        code: nextCircuitCode(list),
         label: "",
         breakerA: 16,
         sectionMm2: 2.5,
@@ -324,7 +326,7 @@ function PanelLabelsGenerator({
           </Link>
           , con el mismo reparto por diferencial. Puedes cambiar los nombres y
           los calibres; si añades o quitas circuitos, se reparten otra vez a
-          partes iguales.
+          partes iguales (la recarga de coche, C13, sigue sola en el suyo).
         </Notice>
       ) : fromLink ? (
         <Notice title="Circuitos de la calculadora de circuitos">
@@ -399,7 +401,7 @@ function PanelLabelsGenerator({
                 unit="uds"
                 value={rcdCount}
                 onChange={setRcdCount}
-                help="Cuántos diferenciales lleva el cuadro. Como mínimo uno por cada cinco circuitos (ITC-BT-25); si pones menos, se usa el mínimo. De partida, lavadora, calefacción, aire y secadora van juntos en el último, como en Cuadro y en Memorias. Si cambias este número o añades o quitas circuitos, se reparten en orden, lo más igualados posible."
+                help="Cuántos diferenciales lleva el cuadro. Como mínimo uno por cada cinco circuitos (ITC-BT-25); si pones menos, se usa el mínimo. De partida, lavadora, calefacción, aire y secadora van juntos en el último, como en Cuadro y en Memorias. Si cambias este número o añades o quitas circuitos, se reparten en orden, lo más igualados posible. La recarga de coche (C13) va siempre sola en el suyo."
                 warning={
                   rcdCountValue !== null && !wholePositive(rcdCountValue)
                     ? MUST_BE_COUNT

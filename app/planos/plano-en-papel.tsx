@@ -14,6 +14,7 @@ import { exportableUnits } from "@/lib/planos/extracto";
 import { measuredDxfFile } from "@/lib/planos/lamina/a-dxf";
 import { dimensionsOf } from "@/lib/planos/lamina/cotas";
 import { sketchesOfUnit } from "@/lib/planos/lamina/de-medicion";
+import { floorTitleText } from "@/lib/planos/plantas";
 import { downloadText } from "./descargar";
 import { planFileName } from "./dibujar/archivos";
 import { PlanSheetDialog, type PrintablePlan } from "./dibujar/lamina";
@@ -66,7 +67,10 @@ export function PlanSheetsCard({ building, drawing, id, name }: { building: Buil
             downloadText(
               planFileName(name, "dxf", "circuitos"),
               measuredDxfFile(
-                building.floors.map((floor) => ({ analysis: floor.analysis, name: floor.name })),
+                building.floors.map((floor) => ({
+                  analysis: floor.analysis,
+                  name: building.floors.length > 1 || floor.repeat > 1 ? floorTitleText(floor.name, floor.rank, floor.repeat) : undefined,
+                })),
                 drawing,
               ),
               "application/dxf",

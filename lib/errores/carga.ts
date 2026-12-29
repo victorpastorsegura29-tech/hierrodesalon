@@ -25,7 +25,8 @@ export const RELOAD_WAIT_MS = 60_000;
  * se recargó hace poco (no ha servido: mejor que decida la persona) o si no se
  * puede apuntar, porque entonces podría recargarse sin fin.
  */
-export function takeReload(storage: Pick<Storage, "getItem" | "setItem">, path: string, now: number): boolean {
+export function takeReload(storage: Pick<Storage, "getItem" | "setItem"> | null, path: string, now: number): boolean {
+  if (!storage) return false;
   try {
     const last = JSON.parse(storage.getItem(RELOAD_KEY) ?? "null") as { path?: unknown; at?: unknown } | null;
     if (last && last.path === path && typeof last.at === "number" && Math.abs(now - last.at) < RELOAD_WAIT_MS) return false;
@@ -33,6 +34,15 @@ export function takeReload(storage: Pick<Storage, "getItem" | "setItem">, path: 
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Almacén de esta pestaña, o `null` si el navegador no deja usarlo: con los datos de la web bloqueados, solo nombrarlo ya falla. */
+export function tabStorage(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
   }
 }
 

@@ -165,6 +165,14 @@ export function obraTodo(ficha: ObraFicha, today: string, noticeMonths: number):
     });
   }
 
+  if (ficha.inspection.failedOn) {
+    items.push({
+      key: "inspeccion-negativa",
+      text: `Inspección negativa del ${dayText(ficha.inspection.failedOn)}, sin corregir.`,
+      href: `/agenda?instalacion=${id}`,
+      action: "Ver en la agenda",
+    });
+  }
   const due = ficha.inspection.fixDeadline ?? ficha.inspection.nextDue;
   if (due && urgencyFor(due, today, noticeMonths) !== "despues") {
     const late = due < today;

@@ -75,9 +75,25 @@ export interface LabelCircuit {
   breakerA: number;
   /** Sección del conductor, en mm². */
   sectionMm2: number;
+  /**
+   * Va detrás en el carril, pero cuelga de un diferencial de antes: su número
+   * de grupo, o 0 si no se sabe cuál. Solo cuenta con el reparto ya hecho.
+   */
+  hostRcd?: number;
+  /** Aparatos de mando que van detrás de él en el carril (telerruptor, automático de escalera...). */
+  controls?: LabelControl[];
 }
 
-export type DeviceKind = "main" | "rcd" | "breaker";
+/** Aparato de mando del carril: lleva etiqueta, pero no protege ningún circuito. */
+export interface LabelControl {
+  /** Código que se imprime: «TL1». */
+  code: string;
+  /** Qué es: «Telerruptor». */
+  label: string;
+  modules: number;
+}
+
+export type DeviceKind = "main" | "rcd" | "breaker" | "control";
 
 /** Un aparato del carril con su etiqueta. */
 export interface PanelDevice {
@@ -94,9 +110,13 @@ export interface PanelDevice {
 }
 
 export interface RcdGroup {
-  /** Número del diferencial, desde 1. */
+  /** Número del grupo en el carril, desde 1. */
   number: number;
   circuits: LabelCircuit[];
+  /** Lo que se imprime en su diferencial: «ID», «ID 2», «ID VE»; `null` si cuelgan de otro que va antes. */
+  heading: string | null;
+  /** Diferencial solo para la recarga de coche. */
+  ev: boolean;
 }
 
 export interface PanelInput {
@@ -206,9 +226,41 @@ export function minimumRcdCount(circuitCount: number): number {
   return Math.max(1, Math.ceil(circuitCount / DWELLING_RCD.circuitsPerRcd));
 }
 
+/** El circuito de recarga de coche: C13, o C13-1, C13-2... si hay varios. */
+export function isEvCircuit(circuit: Pick<LabelCircuit, "code">): boolean {
+  const code = parseCode(circuit.code);
+  return code?.prefix === "C" && Math.floor(code.order / 1000) === 13;
+}
+
+/** Diferenciales de un reparto: los grupos que no cuelgan de otro que va antes. */
+export function ownRcdCount(circuits: ReadonlyArray<LabelCircuit>, groupSizes: ReadonlyArray<number>): number {
+  return splitIntoRcdGroups(circuits, groupSizes.length, groupSizes).filter((group) => group.heading !== null).length;
+}
+
+/** Código para un circuito nuevo: el primero libre desde el número que toca. El C13 no, que es el de la recarga. */
+export function nextCircuitCode(circuits: ReadonlyArray<LabelCircuit>): string {
+  const used = new Set(circuits.map((circuit) => circuit.code.trim().toUpperCase()));
+  let number = circuits.length + 1;
+  while (number === 13 || used.has(`C${number}`)) number++;
+  return `C${number}`;
+}
+
+/** Pone a cada grupo el nombre de su diferencial, con los mismos números que en /cuadro. */
+function nameGroups(groups: ReadonlyArray<LabelCircuit[]>): RcdGroup[] {
+  const hung = groups.map((circuits) => circuits.length > 0 && circuits.every((circuit) => circuit.hostRcd !== undefined));
+  const many = hung.filter((value) => !value).length > 1;
+  let number = 0;
+  return groups.map((circuits, index) => {
+    const ev = !hung[index] && circuits.length > 0 && circuits.every(isEvCircuit);
+    const heading = hung[index] ? null : ev && many ? "ID VE" : many ? `ID ${++number}` : "ID";
+    return { number: index + 1, circuits, heading, ev };
+  });
+}
+
 /**
  * Reparte los circuitos, en orden, entre `rcdCount` diferenciales lo más
- * igualados posible (7 circuitos en 2 diferenciales: 4 y 3).
+ * igualados posible (7 circuitos en 2 diferenciales: 4 y 3). El de la recarga
+ * de coche va siempre solo en el suyo, el último (ITC-BT-25, apdo. 2.3).
  */
 export function splitIntoRcdGroups(
   circuits: ReadonlyArray<LabelCircuit>,
@@ -217,23 +269,29 @@ export function splitIntoRcdGroups(
 ): RcdGroup[] {
   if (sizes && validGroupSizes(sizes, circuits.length)) {
     let from = 0;
-    return sizes.map((size, index) => {
-      const group = { number: index + 1, circuits: circuits.slice(from, from + size) };
-      from += size;
-      return group;
-    });
+    return nameGroups(
+      sizes.map((size) => {
+        const group = circuits.slice(from, from + size);
+        from += size;
+        return group;
+      }),
+    );
   }
-  const count = Math.max(1, Math.floor(rcdCount));
-  const base = Math.floor(circuits.length / count);
-  const extra = circuits.length % count;
-  const groups: RcdGroup[] = [];
+  // Al repartir otra vez, cada circuito cuelga del diferencial que le toque ahora
+  const list = circuits.map((circuit) => ({ ...circuit, hostRcd: undefined }));
+  const ev = list.filter(isEvCircuit);
+  const rest = list.filter((circuit) => !isEvCircuit(circuit));
+  const count = Math.max(ev.length && !rest.length ? 0 : 1, Math.floor(rcdCount) - ev.length);
+  const base = Math.floor(rest.length / count);
+  const extra = rest.length % count;
+  const groups: LabelCircuit[][] = [];
   let start = 0;
   for (let number = 1; number <= count; number++) {
     const size = base + (number <= extra ? 1 : 0);
-    groups.push({ number, circuits: circuits.slice(start, start + size) });
+    groups.push(rest.slice(start, start + size));
     start += size;
   }
-  return groups;
+  return nameGroups([...groups, ...ev.map((circuit) => [circuit])]);
 }
 
 /** El reparto dado vale: tamaños enteros, ninguno negativo y entre todos suman los circuitos. */
@@ -325,9 +383,17 @@ export function splitIntoRows(
   return rows;
 }
 
+/** Circuitos que cuelgan del diferencial de un grupo: los suyos y los que van detrás en el carril. */
+export function circuitsOfRcd(group: RcdGroup, groups: ReadonlyArray<RcdGroup>): LabelCircuit[] {
+  return [...group.circuits, ...groups.flatMap((other) => (other.heading === null ? other.circuits.filter((circuit) => circuit.hostRcd === group.number) : []))];
+}
+
 /** Ordena el cuadro: IGA, y detrás cada diferencial seguido de sus magnetotérmicos. */
 export function buildPanelLayout(input: PanelInput): PanelLayout {
-  const minRcdCount = minimumRcdCount(input.circuits.length);
+  // Uno por cada cinco circuitos y, aparte, uno para cada circuito de recarga
+  const evCount = input.circuits.filter(isEvCircuit).length;
+  const restCount = input.circuits.length - evCount;
+  const minRcdCount = (evCount && !restCount ? 0 : minimumRcdCount(restCount)) + evCount;
   // Con el reparto ya hecho (del simulador de cuadros) se respeta tal cual
   const given =
     input.groupSizes &&
@@ -352,14 +418,16 @@ export function buildPanelLayout(input: PanelInput): PanelLayout {
   ];
 
   for (const group of groups) {
-    devices.push({
-      key: `id-${group.number}`,
-      kind: "rcd",
-      modules: input.modules.rcd,
-      heading: rcdCount > 1 ? `ID ${group.number}` : "ID",
-      title: describeRange(group.circuits, input.circuits),
-      detail: `${formatCompact(input.rcdRatingA)} A · ${formatCompact(input.rcdSensitivityMa)} mA`,
-    });
+    if (group.heading !== null) {
+      devices.push({
+        key: `id-${group.number}`,
+        kind: "rcd",
+        modules: input.modules.rcd,
+        heading: group.heading,
+        title: describeRange(circuitsOfRcd(group, groups), input.circuits),
+        detail: `${formatCompact(input.rcdRatingA)} A · ${formatCompact(input.rcdSensitivityMa)} mA${group.ev ? " · clase A" : ""}`,
+      });
+    }
     for (const circuit of group.circuits) {
       devices.push({
         key: `pia-${circuit.id}`,
@@ -369,6 +437,9 @@ export function buildPanelLayout(input: PanelInput): PanelLayout {
         title: circuit.label.trim() || circuit.code,
         detail: `${formatCompact(circuit.breakerA)} A · ${formatCompact(circuit.sectionMm2)} mm²`,
       });
+      for (const control of circuit.controls ?? []) {
+        devices.push({ key: `mando-${circuit.id}-${control.code}`, kind: "control", modules: control.modules, heading: control.code, title: control.label, detail: "" });
+      }
     }
   }
 
@@ -386,7 +457,7 @@ export function buildPanelLayout(input: PanelInput): PanelLayout {
   if (!given && Math.floor(input.rcdCount) < minRcdCount) {
     warnings.push({
       code: "rcd-raised",
-      message: `Con ${input.circuits.length} circuitos hacen falta al menos ${minRcdCount} diferenciales (uno por cada ${DWELLING_RCD.circuitsPerRcd}, ITC-BT-25). Se han puesto ${minRcdCount}.`,
+      message: `Con ${input.circuits.length} circuitos hacen falta al menos ${minRcdCount} diferenciales (uno por cada ${DWELLING_RCD.circuitsPerRcd}${evCount && restCount ? " y uno solo para la recarga de coche" : ""}, ITC-BT-25). Se han puesto ${minRcdCount}.`,
     });
   }
   if (devices.some((device) => device.modules > rowModules)) {

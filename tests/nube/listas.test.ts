@@ -3,7 +3,7 @@ import { emptyReport, parseReports, REPORTS_STORAGE_KEY, type TestReport } from 
 import { reportsAdapter } from "@/lib/acta/nube";
 import { storedUser } from "@/lib/cuentas/sesion-local";
 import { downloadsThatFit, isoAt, NEVER, planListSync, type ListPlan } from "@/lib/nube/fusion";
-import { LIST_SYNC_EVENT, listOwner, noteDeletion, syncList, type ListAdapter } from "@/lib/nube/listas";
+import { LIST_SYNC_EVENT, listChanges, listOwner, noteDeletion, syncList, type ListAdapter } from "@/lib/nube/listas";
 import { createTestDatabase, type TestDatabase } from "../base/base";
 import { createDevice, testCloud, type Device, type TestCloud } from "./entorno";
 
@@ -470,5 +470,17 @@ describe("actas guardadas en la cuenta y en varios aparatos", () => {
     };
     expect(await sync(phone, { api: leaving })).toMatchObject({ status: "guest", changed: false });
     expect(titles(phone)).toEqual([]);
+  });
+});
+
+describe("lo que cambia la lista desde otra pestaña", () => {
+  const at = (id: string, updatedAt: string): TestReport => ({ ...emptyReport("2026-12-10"), id, updatedAt });
+  const text = (...items: TestReport[]) => JSON.stringify(items);
+
+  it("dice lo nuevo, lo más reciente y lo borrado; reordenar no cuenta", () => {
+    const before = text(at("acta-1", T1), at("acta-2", T2), at("acta-3", T1));
+    expect(listChanges(reportsAdapter, before, text(at("acta-4", T1), at("acta-1", T3), at("acta-2", T2)))).toEqual({ kind: "acta", updated: ["acta-4", "acta-1"], removed: ["acta-3"] });
+    expect(listChanges(reportsAdapter, before, text(at("acta-3", T1), at("acta-2", T2), at("acta-1", T1)))).toBeNull();
+    expect(listChanges(reportsAdapter, null, text(at("acta-1", T1)))).toEqual({ kind: "acta", updated: ["acta-1"], removed: [] });
   });
 });

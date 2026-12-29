@@ -22,6 +22,7 @@
 import { z } from "zod";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { RTV_OUTLET_LEVEL_DBUV } from "@/lib/normativa/ict";
+import { RTV_HEADEND } from "@/lib/normativa/ict-rtv";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import { LIMIT_TOLERANCE, nonNegativeNumber, positiveNumber } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning, ComplianceStatus } from "./tipos";
@@ -127,7 +128,9 @@ export type Adjustment =
   /** Se arregla subiendo o bajando la salida de la cabecera entre `minShiftDb` y `maxShiftDb`. */
   | { kind: "shift"; minShiftDb: number; maxShiftDb: number; suggestedShiftDb: number }
   /** La diferencia entre tomas no cabe en el rango: hay que cambiar derivadores. */
-  | { kind: "rebalance"; excessDb: number };
+  | { kind: "rebalance"; excessDb: number }
+  /** Para que lleguen todas, la cabecera tendría que pasar `excessDb` de su nivel máximo: hay que cambiar derivadores. */
+  | { kind: "headMax"; excessDb: number };
 
 export interface SignalLevelsResult extends CalcResult {
   /** Dos filas por planta: la toma más cercana al PAU y la más lejana. */
@@ -148,6 +151,14 @@ export interface SignalLevelsResult extends CalcResult {
 
 /** Con menos de este margen hasta un extremo del rango, la toma se marca en ámbar ("al límite"). */
 export const NEAR_EDGE_DB = 1;
+
+/** Desde esta frecuencia, en MHz, la salida de la cabecera es de la banda de satélite (FI). */
+const SATELLITE_FROM_MHZ = 950;
+
+/** Nivel máximo de salida de la cabecera a una frecuencia, en dBµV, con señales digitales (Anexo I, apdo. 4.3). */
+export function maxHeadLevelDbuv(frequencyMhz: number): number {
+  return frequencyMhz >= SATELLITE_FROM_MHZ ? RTV_HEADEND.maxOutputDbuv.satellite : RTV_HEADEND.maxOutputDbuv.digital;
+}
 
 /** El ajuste de cabecera que se propone se redondea a este paso, en dB. */
 const SHIFT_STEP_DB = 0.5;
@@ -234,16 +245,21 @@ export function calculateSignalLevels(input: SignalLevelsInput): SignalLevelsRes
 
   // ----- Propuesta de ajuste -----
   const minShiftDb = range.min - worstOutlet.levelDbuv; // lo que hay que subir para que la peor llegue al mínimo
-  const maxShiftDb = range.max - bestOutlet.levelDbuv; // lo que se puede subir sin que la mejor pase del máximo
+  const maxOutletShiftDb = range.max - bestOutlet.levelDbuv; // lo que se puede subir sin que la mejor pase del máximo
+  // ...y sin que la salida de la cabecera pase del suyo
+  const headRoomDb = Math.min(maxHeadLevelDbuv(input.lowFrequencyMhz) - headLevel.low, maxHeadLevelDbuv(input.highFrequencyMhz) - headLevel.high);
+  const maxShiftDb = Math.min(maxOutletShiftDb, headRoomDb);
   let adjustment: Adjustment;
   if (status !== "no-cumple") {
-    adjustment = { kind: "none", marginToMinDb: -minShiftDb, marginToMaxDb: maxShiftDb };
+    adjustment = { kind: "none", marginToMinDb: -minShiftDb, marginToMaxDb: maxOutletShiftDb };
   } else if (minShiftDb <= maxShiftDb + LIMIT_TOLERANCE) {
     // Se propone dejar las tomas centradas en el rango, redondeando a pasos de 0,5 dB.
     const centered = (minShiftDb + maxShiftDb) / 2;
     const rounded = Math.round(centered / SHIFT_STEP_DB) * SHIFT_STEP_DB;
     const suggestedShiftDb = Math.min(Math.max(rounded, minShiftDb), maxShiftDb);
     adjustment = { kind: "shift", minShiftDb, maxShiftDb, suggestedShiftDb };
+  } else if (minShiftDb <= maxOutletShiftDb + LIMIT_TOLERANCE) {
+    adjustment = { kind: "headMax", excessDb: minShiftDb - headRoomDb };
   } else {
     adjustment = { kind: "rebalance", excessDb: spreadDb - (range.max - range.min) };
   }
@@ -299,6 +315,13 @@ export function calculateSignalLevels(input: SignalLevelsInput): SignalLevelsRes
     warnings.push({
       code: "head-level-unusual",
       message: "El nivel de salida de la cabecera es poco habitual. Comprueba que está en dBµV.",
+    });
+  }
+  if (headRoomDb < -LIMIT_TOLERANCE) {
+    const { digital, satellite } = RTV_HEADEND.maxOutputDbuv;
+    warnings.push({
+      code: "head-level-above-max",
+      message: `La salida de la cabecera pasa del máximo del reglamento: ${digital} dBµV con señales digitales hasta 862 MHz y ${satellite} dBµV en satélite (RD 346/2011, Anexo I, apdo. 4.3). Baja el nivel y, si entonces no llega a alguna toma, cambia derivadores.`,
     });
   }
   if (input.cableLossHighDbPer100m < input.cableLossLowDbPer100m) {

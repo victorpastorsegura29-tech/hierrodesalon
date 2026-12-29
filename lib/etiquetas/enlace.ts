@@ -97,7 +97,7 @@ export interface PanelLink {
 }
 
 /** Tamaños máximos de lo que viaja en la dirección. */
-const PANEL_LINK_LIMITS = { circuits: 100, groups: 30, code: 12, label: 60 };
+const PANEL_LINK_LIMITS = { circuits: 100, groups: 30, controls: 40, controlModules: 6, code: 12, label: 60 };
 const SEPARATOR = "|";
 
 /** Parte de la dirección (sin "?") con el cuadro del simulador. */
@@ -120,6 +120,11 @@ export function panelToQuery(link: PanelLink): string {
         circuit.sectionMm2,
       ].join(SEPARATOR),
     );
+  }
+  // Lo que solo llevan los añadidos: de qué diferencial de antes cuelgan y los aparatos de mando que van detrás
+  for (const [index, circuit] of link.circuits.entries()) {
+    if (circuit.hostRcd !== undefined) params.append("h", [index + 1, circuit.hostRcd].join(SEPARATOR));
+    for (const control of circuit.controls ?? []) params.append("m", [index + 1, clean(control.code), clean(control.label), control.modules].join(SEPARATOR));
   }
   return params.toString();
 }
@@ -174,6 +179,23 @@ export function panelFromQuery(
     !validGroupSizes(groupSizes, circuits.length)
   )
     return null;
+  const whole = (text: string | undefined, max: number) => (text !== undefined && /^\d{1,3}$/.test(text) && Number(text) <= max ? Number(text) : null);
+  for (const entry of params.getAll("h")) {
+    const [index, host, ...rest] = entry.split(SEPARATOR);
+    const circuit = circuits[(whole(index, circuits.length) ?? 0) - 1];
+    const hostRcd = whole(host, groupSizes.length);
+    if (rest.length > 0 || !circuit || hostRcd === null) return null;
+    circuit.hostRcd = hostRcd;
+  }
+  const controls = params.getAll("m");
+  if (controls.length > PANEL_LINK_LIMITS.controls) return null;
+  for (const entry of controls) {
+    const [index, code, label, size, ...rest] = entry.split(SEPARATOR);
+    const circuit = circuits[(whole(index, circuits.length) ?? 0) - 1];
+    const modules = whole(size, PANEL_LINK_LIMITS.controlModules);
+    if (rest.length > 0 || !circuit || !code || code.length > PANEL_LINK_LIMITS.code || label === undefined || label.length > PANEL_LINK_LIMITS.label || !modules) return null;
+    circuit.controls = [...(circuit.controls ?? []), { code, label, modules }];
+  }
   return {
     circuits,
     groupSizes,

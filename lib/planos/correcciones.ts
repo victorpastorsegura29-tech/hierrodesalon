@@ -8,7 +8,8 @@
 //
 // Cada corrección se apunta a la pieza por su sitio en el plano (y su tipo
 // original, para los puntos), no por su número: así sigue valiendo aunque se
-// cambien los ajustes de la medición (alturas, margen, techo o suelo).
+// cambien los ajustes de la medición (alturas, margen, techo o suelo) o lo que
+// es un símbolo. Las que se quedan sin su pieza no se pierden: se avisa.
 
 import { z } from "zod";
 import type { FloorReading, PlanPoint } from "./analizar";
@@ -96,6 +97,31 @@ export function pointEditKey(kind: PointKind, position: Point2): string {
   return `${kind}@${mm(position.x)},${mm(position.y)}`;
 }
 
+/** Parte de la clave que dice el sitio, sin el tipo. */
+const placeOfKey = (key: string): string => key.slice(key.indexOf("@") + 1);
+
+/**
+ * Clave con la que está guardada la corrección de cada punto que la tiene (por
+ * su índice). Si el símbolo se lee ahora como otro tipo, vale la de su sitio.
+ */
+function findPointEdits(points: PlanPoint[], edits: Record<string, PointEdit>): Map<number, string> {
+  const found = new Map<number, string>();
+  const waiting = new Map(Object.keys(edits).map((key) => [placeOfKey(key), key]));
+  points.forEach((point, index) => {
+    if (!Object.hasOwn(edits, point.editKey)) return;
+    found.set(index, point.editKey);
+    if (waiting.get(placeOfKey(point.editKey)) === point.editKey) waiting.delete(placeOfKey(point.editKey));
+  });
+  points.forEach((point, index) => {
+    const place = placeOfKey(point.editKey);
+    const key = waiting.get(place);
+    if (key === undefined || found.has(index)) return;
+    found.set(index, key);
+    waiting.delete(place);
+  });
+  return found;
+}
+
 /** Clave de un punto añadido a mano. */
 export function addedPointKey(id: number): string {
   return `${ADDED_PREFIX}${id}`;
@@ -138,9 +164,13 @@ export function applyFloorEdits(reading: FloorReading, edits: FloorEdits | undef
   // ----- Estancias -----
   let rooms = floor.rooms;
   const renamed = new Set<number>();
+  let lost = 0;
   for (const edit of Object.values(edits.rooms ?? {})) {
     const id = roomAt(floor, edit.at, ROOM_SEARCH_M);
-    if (id === 0) continue;
+    if (id === 0) {
+      lost++;
+      continue;
+    }
     if (rooms === floor.rooms) rooms = floor.rooms.map((room) => ({ ...room }));
     const room = rooms[id - 1];
     const name = edit.name?.trim();
@@ -163,9 +193,15 @@ export function applyFloorEdits(reading: FloorReading, edits: FloorEdits | undef
     point.roomName = room?.name ?? "";
     if (!keepRoom || renamed.has(point.roomId)) point.wet = room ? isWetRoom(room.type) : false;
   };
+  const pointEdits = edits.points ?? {};
+  const found = findPointEdits(reading.points, pointEdits);
+  const places = new Set(reading.points.map((point) => placeOfKey(point.editKey)));
+  lost += Object.entries(pointEdits).filter(([key, edit]) => !isEmptyPointEdit(edit) && !places.has(placeOfKey(key))).length;
   reading.points.forEach((original, index) => {
-    const edit = edits.points?.[original.editKey];
-    const point: PlanPoint = { ...original };
+    const key = found.get(index);
+    const edit = key === undefined ? undefined : pointEdits[key];
+    // Conserva la clave guardada: con ella se cambia o se deshace la corrección
+    const point: PlanPoint = { ...original, editKey: key ?? original.editKey };
     if (edit?.removed) {
       removed++;
       return;
@@ -215,7 +251,14 @@ export function applyFloorEdits(reading: FloorReading, edits: FloorEdits | undef
   if (added > 0) parts.push(`${added} ${added === 1 ? "punto añadido" : "puntos añadidos"}`);
   if (removed > 0) parts.push(`${removed} ${removed === 1 ? "punto quitado" : "puntos quitados"}`);
   if (renamed.size > 0) parts.push(`${renamed.size} ${renamed.size === 1 ? "estancia corregida" : "estancias corregidas"}`);
-  const warnings = parts.length > 0 ? [...reading.warnings, { code: "manual-edits", message: `Medición con correcciones a mano: ${parts.join(", ")}.` }] : reading.warnings;
+  const warnings = [...reading.warnings];
+  if (parts.length > 0) warnings.push({ code: "manual-edits", message: `Medición con correcciones a mano: ${parts.join(", ")}.` });
+  if (lost > 0) {
+    warnings.push({
+      code: "manual-edits-lost",
+      message: `${lost === 1 ? "Una corrección a mano no encuentra su punto o su estancia y no se ha aplicado" : `${lost} correcciones a mano no encuentran su punto o su estancia y no se han aplicado`}. Suele pasar al cambiar la unidad del dibujo o lo que es una capa o un símbolo: vuelve a ponerlo como estaba o corrígelo otra vez.`,
+    });
+  }
 
   return {
     ...reading,

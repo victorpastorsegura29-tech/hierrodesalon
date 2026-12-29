@@ -26,8 +26,8 @@ function addressRow(page: number, y: number, h: number, columns: readonly number
   return { streetType, street, number, floor, door, other, postalCode, locality };
 }
 
-const ADDRESS_COLUMNS = [42.6, 84.3, 240.7, 276.3, 311.7, 347.5, 383.3, 445.6, 552.7] as const;
-const AUTHOR_COLUMNS = [42.6, 84.3, 240.7, 276.3, 311.7, 347.5, 389.7, 445.6, 552.7] as const;
+const ADDRESS_COLUMNS = [42.6, 92.1, 240.7, 276.3, 311.7, 347.5, 383.3, 445.6, 552.7] as const;
+const AUTHOR_COLUMNS = [42.6, 92.1, 240.7, 276.3, 311.7, 347.5, 389.7, 445.6, 552.7] as const;
 
 /** Hoja 1: titular, emplazamiento, características técnicas y autor de la memoria. */
 export const P1 = {
@@ -108,8 +108,8 @@ export interface CalcRow {
 
 /** Hoja 2: datos del instalador o del técnico, previsión de cargas, cuadro resumen y observaciones. */
 export const P2 = {
-  // La celda de la empresa lleva impreso «instaladora:» (el rótulo sigue de la fila de arriba)
-  company: box(2, [90.0, 72.5, 68.0, 16.8], true),
+  // El «instaladora:» que sigue al rótulo de arriba queda tapado en el impreso: la celda está libre entera
+  company: box(2, [42.6, 72.5, 116.8, 16.8], true),
   companyRegistration: box(2, [159.6, 72.5, 137.8, 16.8]),
   installerCard: box(2, [297.4, 72.5, 127.2, 16.8]),
   installerCategory: box(2, [424.6, 72.5, 128.3, 16.8]),

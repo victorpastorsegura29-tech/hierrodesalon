@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CircleCheck, CircleX, Wrench } from "lucide-react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
+import { fieldIssue } from "@/components/calculadora/field-issue";
 import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel, type SecondaryValue } from "@/components/calculadora/result-panel";
 import { ToMemoriaButton, TO_MEMORIA_HINT } from "@/components/documentos/llevar-a-memoria";
@@ -17,6 +18,8 @@ import {
   SCHEME_NAMES,
   type BuildingEvScheme,
   type EvCheck,
+  buildingEvSchema,
+  dwellingEvSchema,
 } from "@/lib/calc/recarga-ve";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import { COLLECTIVE_EV_STEPS, EV_MIN_SECTION_MM2, REFERENCE_STATION_POWER_W } from "@/lib/normativa/itc-bt-52";
@@ -150,6 +153,8 @@ export function EvChargingCalculator() {
           lgaLimitW: optional(lgaLimit),
         };
   const parsed = evChargingInputSchema.safeParse(raw);
+  /** Solo con el esquema del modo elegido: la unión de los dos no dice qué dato falla. */
+  const checked = (raw.mode === "dwelling" ? dwellingEvSchema : buildingEvSchema).safeParse(raw);
   const result = parsed.success ? calculateEvCharging(parsed.data) : null;
 
   const secondary: SecondaryValue[] = [];
@@ -217,7 +222,7 @@ export function EvChargingCalculator() {
                   value={stations}
                   onChange={setStations}
                   help="En monofásico solo cabe 1 por circuito C13; en trifásico, hasta 8 de 3.680 W."
-                  warning={notCount(stationsCount) ?? (stationsCount === 0 ? "Como mínimo, 1." : undefined)}
+                  warning={notCount(stationsCount) ?? fieldIssue(checked, "stations")}
                 />
               </div>
               <NumberField
@@ -283,7 +288,7 @@ export function EvChargingCalculator() {
                   value={spaces}
                   onChange={setSpaces}
                   help="Todas las plazas construidas del garaje. La previsión mínima es 3.680 W por el 10 % de ellas."
-                  warning={notCount(spacesCount) ?? (spacesCount === 0 ? "Como mínimo, 1." : undefined)}
+                  warning={notCount(spacesCount) ?? fieldIssue(checked, "spaces")}
                 />
                 <NumberField
                   label="Plazas sin vivienda asociada"
@@ -335,7 +340,7 @@ export function EvChargingCalculator() {
                   value={toInstall}
                   onChange={setToInstall}
                   help="Déjalo en 0 si solo se hace la preinstalación. Con esquema colectivo se calculan los circuitos."
-                  warning={notCount(toInstallCount)}
+                  warning={notCount(toInstallCount) ?? fieldIssue(checked, "stationsToInstall")}
                 />
                 <NumberField
                   label="Potencia de cada estación"

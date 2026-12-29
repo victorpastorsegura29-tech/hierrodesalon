@@ -167,8 +167,8 @@ export function Content() {
       <p>
         Las coordenadas son las del centro de cada ciudad. Dentro de una misma provincia los ángulos cambian poco, pero si
         quieres el valor exacto de la obra, la{" "}
-        <Link href="/ict/orientacion-parabolica">calculadora de orientación de parabólicas</Link> lo saca con tu dirección o
-        tus coordenadas, para estos y otros satélites (Hot Bird, Astra 28,2° E...), y te da el azimut de brújula.
+        <Link href="/ict/orientacion-parabolica">calculadora de orientación de parabólicas</Link> lo saca con tu ubicación o
+        con unas coordenadas, para estos y otros satélites (Hot Bird, Astra 28,2° E...), y te da el azimut de brújula.
       </p>
     </>
   );

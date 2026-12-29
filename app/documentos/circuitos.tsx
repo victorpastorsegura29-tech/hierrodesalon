@@ -7,13 +7,13 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, Copy, Plus, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatCompact } from "@/lib/formato";
-import { dwellingCircuitPower, isDwelling, type CircuitResult } from "@/lib/documentos/calculo";
+import { circuitLoad, dwellingCircuitPower, isDwelling, type CircuitResult } from "@/lib/documentos/calculo";
 import { dwellingCircuit, dwellingStarter, makeId, newCircuit } from "@/lib/documentos/expediente";
-import type { Circuit, Dossier, Line } from "@/lib/documentos/tipos";
+import type { Circuit, CircuitLoad, Dossier, Line } from "@/lib/documentos/tipos";
 import { DWELLING_CIRCUITS, STANDARD_BREAKER_RATINGS_A, type DwellingCircuitCode } from "@/lib/normativa/rebt";
 import { cn } from "@/lib/utils";
 import { CheckInput, FieldGrid, NumberInput, SelectInput, StatusDot, TextInput } from "./campos";
-import { LineAdvancedFields, LineSummary, SECTION_SUGGESTIONS } from "./lineas";
+import { LineAdvancedFields, LineSummary, SECTION_SUGGESTIONS, shownLineStatus } from "./lineas";
 import type { UpdateDossier } from "./tipos";
 
 const DWELLING_CODES = Object.keys(DWELLING_CIRCUITS) as DwellingCircuitCode[];
@@ -27,6 +27,12 @@ const EXTRA_CIRCUITS: ReadonlyArray<{ code: DwellingCircuitCode; label: string }
 ];
 
 const BREAKER_SUGGESTIONS: ReadonlyArray<number> = STANDARD_BREAKER_RATINGS_A;
+
+const LOAD_OPTIONS: ReadonlyArray<{ value: CircuitLoad; label: string }> = [
+  { value: "other", label: "Varios equipos u otra cosa" },
+  { value: "motor", label: "Un solo motor (cable al 125 %)" },
+  { value: "ev", label: "Recarga de un vehículo eléctrico (máx. 5 %)" },
+];
 
 function rcdOptions(dossier: Dossier): Array<{ value: string; label: string }> {
   const options = dossier.board.rcds.map((rcd, index) => ({
@@ -68,6 +74,8 @@ function CircuitCard({ dossier, circuit, index, result, open, onToggle, update }
     });
   const title = [circuit.code.trim(), circuit.name.trim()].filter(Boolean).join(" · ") || `Circuito ${index + 1}`;
   const last = index === dossier.circuits.length - 1;
+  // Si nadie lo ha dicho, el nombre basta para la recarga; lo demás queda «Sin indicar»
+  const load: CircuitLoad | "" = circuit.load ?? (circuitLoad(circuit, dwelling) === "ev" ? "ev" : "");
 
   /** Al elegir el tipo de la ITC-BT-25 se ponen los mínimos de la tabla 1. */
   const applyDwellingCode = (code: DwellingCircuitCode | "") =>
@@ -93,7 +101,7 @@ function CircuitCard({ dossier, circuit, index, result, open, onToggle, update }
     <li id={`circuito-${circuit.id}`} className="scroll-mt-24 rounded-control border border-border bg-background">
       <div className="flex items-center gap-1 pr-1">
         <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-control px-3 py-2 text-left">
-          {result ? <StatusDot status={result.line.status} /> : null}
+          {result ? <StatusDot status={shownLineStatus(result.line)} /> : null}
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[0.9375rem] font-semibold text-foreground">{title}</span>
             {!open ? <span className="block truncate font-mono text-xs text-muted-foreground">{circuitSummary(circuit)}</span> : null}
@@ -126,6 +134,15 @@ function CircuitCard({ dossier, circuit, index, result, open, onToggle, update }
                 className="col-span-2"
               />
             )}
+            {!dwelling || circuit.dwellingCode === null ? (
+              <SelectInput<CircuitLoad | "">
+                label="Qué alimenta"
+                value={load}
+                onChange={(value) => change((draft) => void (draft.load = value === "" ? undefined : value))}
+                options={load === "" ? [{ value: "", label: "Sin indicar" }, ...LOAD_OPTIONS] : LOAD_OPTIONS}
+                className="col-span-2"
+              />
+            ) : null}
             <NumberInput label="Puntos o tomas" value={circuit.points} onChange={setPoints} />
             <NumberInput label="Potencia" unit="W" value={circuit.powerW} onChange={(value) => change((draft) => void (draft.powerW = value))} />
             <NumberInput label="Automático" unit="A" value={circuit.protectionA} onChange={(value) => change((draft) => void (draft.protectionA = value))} suggestions={BREAKER_SUGGESTIONS} />

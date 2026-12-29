@@ -18,6 +18,9 @@ import type { FloorMap } from "./estancias";
 /** Separación entre las líneas por las que puede ir un tubo, en metros. */
 export const ROUTE_STEP_M = 0.1;
 
+/** Tope de cruces de la red: en una planta enorme las líneas se separan más, para que la memoria no se dispare. */
+const MAX_ROUTE_NODES = 2_500_000;
+
 /**
  * Lo que «cuesta» cada metro fuera de la planta frente a un metro por dentro.
  * Es tan alto que solo se sale cuando no hay otra forma de llegar (un punto
@@ -153,10 +156,11 @@ export function buildRouteGraph(map: FloorMap, terminals: Point2[]): RouteGraph 
   // Las líneas regulares pasan por el centro de las celdas de la cuadrícula:
   // nunca coinciden con una cara de muro dibujada en centímetros redondos.
   const offset = grid.cell / 2;
-  for (let x = Math.floor((left - grid.originX) / ROUTE_STEP_M) * ROUTE_STEP_M + grid.originX + offset; x <= right + ROUTE_STEP_M; x += ROUTE_STEP_M) {
+  const step = Math.max(ROUTE_STEP_M, Math.sqrt(((right - left) * (top - bottom)) / MAX_ROUTE_NODES));
+  for (let x = Math.floor((left - grid.originX) / step) * step + grid.originX + offset; x <= right + step; x += step) {
     xValues.push(x);
   }
-  for (let y = Math.floor((bottom - grid.originY) / ROUTE_STEP_M) * ROUTE_STEP_M + grid.originY + offset; y <= top + ROUTE_STEP_M; y += ROUTE_STEP_M) {
+  for (let y = Math.floor((bottom - grid.originY) / step) * step + grid.originY + offset; y <= top + step; y += step) {
     yValues.push(y);
   }
   // Y una línea pegada por dentro a cada borde largo de la planta, para poder

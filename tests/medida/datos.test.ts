@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { countsHere, isOptedOut, setOptOut } from "@/lib/medida/cliente";
 import { browserName, cleanMessage, cleanPath, firstPlace, MAX_EVENTS, parseMetrics } from "@/lib/medida/datos";
 import { summarizeUsage } from "@/lib/medida/resumen";
@@ -97,6 +97,17 @@ describe("a quién se cuenta", () => {
     expect(isOptedOut(storage)).toBe(true);
     setOptOut(false, storage);
     expect(isOptedOut(storage)).toBe(false);
+  });
+
+  it("con los datos de la web bloqueados no falla: cuenta como no apagado y dice que no ha podido guardarlo", () => {
+    vi.stubGlobal("window", {
+      get localStorage(): Storage {
+        throw new DOMException("bloqueado", "SecurityError");
+      },
+    });
+    expect(isOptedOut()).toBe(false);
+    expect(setOptOut(true)).toBe(false);
+    vi.unstubAllGlobals();
   });
 });
 

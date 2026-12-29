@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { isLoadError, RELOAD_WAIT_MS, serverAnswers, takeReload } from "@/lib/errores/carga";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isLoadError, RELOAD_WAIT_MS, serverAnswers, tabStorage, takeReload } from "@/lib/errores/carga";
 
 function memory(): Pick<Storage, "getItem" | "setItem"> {
   const data = new Map<string, string>();
@@ -57,5 +57,19 @@ describe("serverAnswers", () => {
   it("no espera para siempre", async () => {
     const never = ((_: unknown, init?: RequestInit) => new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("tarde"))))) as unknown as typeof fetch;
     expect(await serverAnswers("/planos", never, 20)).toBe(false);
+  });
+});
+
+describe("con los datos de la web bloqueados", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("no hay almacén de la pestaña y no se recarga sola: decide la persona", () => {
+    vi.stubGlobal("window", {
+      get sessionStorage(): Storage {
+        throw new DOMException("bloqueado", "SecurityError");
+      },
+    });
+    expect(tabStorage()).toBeNull();
+    expect(takeReload(tabStorage(), "/planos", 1)).toBe(false);
   });
 });

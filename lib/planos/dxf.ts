@@ -15,6 +15,8 @@
 // CIRCLE, ELLIPSE, SPLINE, INSERT (con sus ATTRIB), TEXT, MTEXT, POINT, SOLID
 // y TRACE. El resto (cotas, sombreados, imágenes...) se cuenta y se ignora.
 
+import { decodeAs } from "@/lib/presupuesto/importar/texto";
+
 export interface Point2 {
   x: number;
   y: number;
@@ -68,7 +70,7 @@ export interface DxfEllipse extends EntityBase {
   center: Point2;
   /** Extremo del eje mayor, relativo al centro. */
   majorAxis: Point2;
-  /** Eje menor / eje mayor. */
+  /** Eje menor / eje mayor. Negativo si el eje menor queda a la derecha del mayor (elipse dibujada del revés). */
   ratio: number;
   /** Parámetros de inicio y fin, en radianes (0 y 2π = elipse completa). */
   startParam: number;
@@ -128,6 +130,14 @@ export interface DxfBlock {
   /** Punto base: el que coincide con el punto de inserción. */
   base: Point2;
   entities: DxfEntity[];
+  /** Piezas del bloque que no se leen y podrían ser muros. */
+  unread: UnreadPiece[];
+}
+
+/** Pieza que no se sabe leer y con la que algunos programas dibujan muros. */
+export interface UnreadPiece {
+  type: string;
+  layer: string;
 }
 
 export interface DxfLayer {
@@ -147,9 +157,13 @@ export interface DxfDocument {
   entities: DxfEntity[];
   /** Tipos de entidad que no se leen, con cuántas había de cada uno. */
   skipped: Record<string, number>;
+  /** Piezas del dibujo (sin contar las de los bloques) que no se leen y podrían ser muros. */
+  unread: UnreadPiece[];
+  /** `true` si el archivo se corta antes de acabar el dibujo: falta lo que venía detrás. */
+  truncated: boolean;
 }
 
-export type DxfErrorCode = "empty" | "dwg" | "binary" | "not-dxf" | "no-entities";
+export type DxfErrorCode = "empty" | "dwg" | "binary" | "not-dxf" | "no-entities" | "truncated";
 
 /** Error con un mensaje pensado para enseñárselo tal cual al usuario. */
 export class DxfError extends Error {
@@ -168,6 +182,7 @@ const MESSAGES: Record<DxfErrorCode, string> = {
   binary: "Este DXF está guardado en formato binario. Guárdalo de nuevo como DXF de texto (ASCII).",
   "not-dxf": "El archivo no parece un DXF. Comprueba que lo has exportado como DXF desde tu programa de CAD.",
   "no-entities": "El DXF no tiene ningún dibujo en el espacio modelo.",
+  truncated: "El archivo está cortado: se acaba antes de llegar al dibujo. Vuelve a descargarlo o a exportarlo y súbelo de nuevo.",
 };
 
 function fail(code: DxfErrorCode): never {
@@ -181,7 +196,8 @@ function fail(code: DxfErrorCode): never {
 /**
  * Convierte el contenido del archivo en texto. Los DXF modernos van en UTF-8;
  * los anteriores a 2007 usan la página de códigos de Windows, donde una «Ó»
- * ocupa un solo byte. Se prueba UTF-8 y, si no cuadra, Windows-1252.
+ * ocupa un solo byte. Se prueba UTF-8 y, si no cuadra, la que diga la cabecera
+ * (los más viejos usan la de MS-DOS) o, si no dice ninguna de esas, Windows-1252.
  */
 export function decodeDxfBytes(bytes: Uint8Array): string {
   if (bytes.length === 0) fail("empty");
@@ -192,7 +208,9 @@ export function decodeDxfBytes(bytes: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    return new TextDecoder("windows-1252").decode(bytes);
+    const text = new TextDecoder("windows-1252").decode(bytes);
+    const page = /\$DWGCODEPAGE\s+3\s+(?:dos|cp|ibm)[_-]?(850|437)\b/i.exec(text)?.[1];
+    return page ? decodeAs(bytes, page === "850" ? "cp850" : "cp437") : text;
   }
 }
 
@@ -242,9 +260,10 @@ function decodeTextCodes(raw: string): string {
     .replace(/%%[uUoOkK]/g, "");
 }
 
-/** Quita el formato de un MTEXT ({\fArial;...}, \P, \A1;...) y deja solo el texto. */
+/** Quita el formato de un MTEXT ({\fArial;...}, \P, \pxqc;, \A1;...) y deja solo el texto. */
 function stripMtextFormat(raw: string): string {
   return raw
+    .replace(/\\p[^;\\]*;/g, "") // párrafo centrado, sangrías... (con «p» minúscula)
     .replace(/\\[Pp]/g, " ") // salto de línea
     .replace(/\\~/g, " ") // espacio duro
     .replace(/\\[ACFHQTWfacfhqtw][^;\\]*;/g, "") // \fArial|b0; \H2.5; \C1; ...
@@ -310,11 +329,20 @@ const VERTEX_SPLINE_FRAME = 16;
 const POLYLINE_CLOSED = 1;
 const POLYLINE_MESH = 16 | 64;
 
+/** Líneas múltiples, muros de programas de arquitectura (sueltos o como objeto sin traducir) y sólidos. */
+const MAYBE_WALL = /^(MLINE|AEC\w*|ACAD_PROXY_ENTITY|3DSOLID)$/;
+
+/** Lo que se va dejando sin leer: cuántas piezas de cada tipo y cuáles podrían ser muros. */
+interface Skipped {
+  counts: Record<string, number>;
+  unread: UnreadPiece[];
+}
+
 /**
  * Lee una entidad a partir de su tipo y sus parejas. Devuelve `null` si es un
  * tipo que no se usa o si está oculta.
  */
-function readEntity(type: string, body: Pair[], cursor: Cursor, skipped: Record<string, number>): DxfEntity | null {
+function readEntity(type: string, body: Pair[], cursor: Cursor, skipped: Skipped): DxfEntity | null {
   const hidden = isHidden(body);
 
   switch (type) {
@@ -378,9 +406,12 @@ function readEntity(type: string, body: Pair[], cursor: Cursor, skipped: Record<
       return {
         type: "ELLIPSE",
         ...base(body),
+        // Una ELLIPSE va en coordenadas del dibujo. Dibujada del revés solo cambia
+        // hacia dónde queda el eje menor: el arco se recorre en sentido horario.
+        mirrored: false,
         center: { x: num(body, 10), y: num(body, 20) },
         majorAxis: { x: num(body, 11), y: num(body, 21) },
-        ratio: num(body, 40, 1),
+        ratio: num(body, 40, 1) * (base(body).mirrored ? -1 : 1),
         startParam: num(body, 41, 0),
         endParam: num(body, 42, Math.PI * 2),
       };
@@ -511,13 +542,15 @@ function readEntity(type: string, body: Pair[], cursor: Cursor, skipped: Record<
       return { type: "POINT", ...base(body), mirrored: false, position: { x: num(body, 10), y: num(body, 20) } };
 
     default:
-      skipped[type] = (skipped[type] ?? 0) + 1;
+      if (hidden) return null;
+      skipped.counts[type] = (skipped.counts[type] ?? 0) + 1;
+      if (MAYBE_WALL.test(type)) skipped.unread.push({ type, layer: base(body).layer });
       return null;
   }
 }
 
 /** Lee entidades seguidas hasta encontrar uno de los tipos de `stopAt`. */
-function readEntities(cursor: Cursor, stopAt: ReadonlySet<string>, skipped: Record<string, number>): DxfEntity[] {
+function readEntities(cursor: Cursor, stopAt: ReadonlySet<string>, skipped: Skipped): DxfEntity[] {
   const entities: DxfEntity[] = [];
   while (!cursor.done) {
     const head = cursor.peek();
@@ -529,7 +562,8 @@ function readEntities(cursor: Cursor, stopAt: ReadonlySet<string>, skipped: Reco
     cursor.next();
     const body = cursor.body();
     const entity = readEntity(head.value, body, cursor, skipped);
-    if (entity) entities.push(entity);
+    // En un archivo cortado, a la última pieza le faltan datos: no se usa.
+    if (entity && !cursor.done) entities.push(entity);
   }
   return entities;
 }
@@ -565,8 +599,11 @@ export function parseDxf(text: string): DxfDocument {
     blocks: new Map(),
     entities: [],
     skipped: {},
+    unread: [],
+    truncated: false,
   };
   let sawSection = false;
+  let sawEntities = false;
 
   while (!cursor.done) {
     const pair = cursor.next();
@@ -594,21 +631,27 @@ export function parseDxf(text: string): DxfDocument {
         if (head.code !== 0 || head.value !== "BLOCK") continue;
         const body = cursor.body();
         const blockName = field(body, 2) ?? "";
-        const entities = readEntities(cursor, END_OF_BLOCK, document.skipped);
+        const unread: UnreadPiece[] = [];
+        const entities = readEntities(cursor, END_OF_BLOCK, { counts: document.skipped, unread });
         if (blockName !== "") {
           document.blocks.set(blockName, {
             name: blockName,
             base: { x: num(body, 10), y: num(body, 20) },
             entities,
+            unread,
           });
         }
       }
     } else if (name === "ENTITIES") {
-      document.entities = readEntities(cursor, END_OF_SECTION, document.skipped);
+      document.entities = readEntities(cursor, END_OF_SECTION, { counts: document.skipped, unread: document.unread });
+      sawEntities = true;
+      // Lo que va detrás del dibujo (objetos, vista en miniatura) no se usa: da igual si falta.
+      document.truncated = cursor.done;
     }
   }
+  if (!sawEntities) document.truncated = pairs[pairs.length - 1].value !== "EOF";
 
   if (!sawSection) fail("not-dxf");
-  if (document.entities.length === 0) fail("no-entities");
+  if (document.entities.length === 0) fail(document.truncated ? "truncated" : "no-entities");
   return document;
 }

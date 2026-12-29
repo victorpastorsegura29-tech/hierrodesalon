@@ -67,7 +67,7 @@ export function circuitLayer(id: string): string {
 
 export interface MeasuredFloor {
   analysis: PlanAnalysis;
-  /** Nombre de la planta, si hay varias. */
+  /** Título de la planta, si hay varias o se repite. */
   name?: string;
 }
 
@@ -139,7 +139,7 @@ export function measuredCad(floors: ReadonlyArray<MeasuredFloor>, drawing: PlanD
       for (const segment of circuit.segments) line(layer, segment.a, segment.b);
       items.push({ type: "text", layer, position: { x: legend, y: top - TEXT_M - order * LEGEND_STEP_M }, height: TEXT_M, text: describe(circuit) });
     });
-    if (floors.length > 1 && name) items.push({ type: "text", layer: DXF_LAYERS.texts, position: { x: minX + shift, y: top + 0.6 }, height: TEXT_M * 2, text: name });
+    if (name) items.push({ type: "text", layer: DXF_LAYERS.texts, position: { x: minX + shift, y: top + 0.6 }, height: TEXT_M * 2, text: name });
     // Sitio de la leyenda, para que la planta siguiente no la pise.
     if (analysis.circuits.length > 0) left += Math.max(...analysis.circuits.map((circuit) => describe(circuit).length)) * TEXT_M * 0.9 + APART_M;
   });

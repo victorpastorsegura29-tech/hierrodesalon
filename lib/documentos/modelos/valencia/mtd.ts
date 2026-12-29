@@ -11,7 +11,7 @@ import { protectiveConductorSection } from "@/lib/calc/seccion-cable";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { LINE_METHODS } from "../../metodos";
 import type { LineType } from "@/lib/normativa/rebt";
-import { isDwelling, type DossierResult, type LineResult } from "../../calculo";
+import { isDwelling, type CircuitResult, type DossierResult, type LineResult } from "../../calculo";
 import { A4, BLACK, fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
 import type { Dossier, EvScheme, Line, SpecialPremisesType } from "../../tipos";
 import { compactUnifilarFits, drawBlockDiagram, drawUnifilar } from "../../unifilar";
@@ -383,10 +383,11 @@ export function buildMtdValencia(dossier: Dossier, result: DossierResult): MtdVa
   let interior = circuits;
   let circuitsOnlyInAnnex = 0;
   if (circuits.length > interiorRows) {
-    const byDrop = [...circuits].sort((a, b) => (b.line.dropPercent ?? -1) - (a.line.dropPercent ?? -1));
-    const chosen = new Set(byDrop.slice(0, interiorRows - 1).map((entry) => entry.circuit.id));
-    for (const id of [result.worstLightingId, result.worstPowerId]) if (id) chosen.add(id);
-    interior = circuits.filter((entry) => chosen.has(entry.circuit.id)).slice(0, interiorRows - 1);
+    // Los peores de alumbrado y de fuerza, siempre; el resto, por caída
+    const worst = (entry: CircuitResult) => (entry.circuit.id === result.worstLightingId || entry.circuit.id === result.worstPowerId ? 1 : 0);
+    const byDrop = [...circuits].sort((a, b) => worst(b) - worst(a) || (b.line.dropPercent ?? -1) - (a.line.dropPercent ?? -1));
+    const chosen = new Set(byDrop.slice(0, interiorRows - 1));
+    interior = circuits.filter((entry) => chosen.has(entry));
     circuitsOnlyInAnnex = circuits.length - interior.length;
   }
   interior.forEach((entry, index) => {

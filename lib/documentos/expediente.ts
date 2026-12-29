@@ -16,7 +16,7 @@ import { assignDwellingRcds, CONFLICTIVE_DWELLING_CODES, usualRcdRating } from "
 import { MAX_UNIT_SKETCHES, planSketchSchema } from "@/lib/planos/lamina/boceto";
 import { dwellingCircuitPower } from "./calculo";
 import { LINE_METHOD_IDS } from "./metodos";
-import type { Bathroom, Circuit, Dossier, Line, LinkLine, Rcd, RegionCode } from "./tipos";
+import type { Bathroom, Circuit, Dossier, Line, LinkLine, Rcd, RegionCode, Verification } from "./tipos";
 
 export { assignDwellingRcds, CONFLICTIVE_DWELLING_CODES };
 
@@ -127,7 +127,7 @@ export function emptyDossier(date: string = todayIso()): Dossier {
     ev: { present: false, powerKw: null, schemes: [], outdoor: false, mode4: false },
     layoutNote: "",
     locationNote: "",
-    verification: { insulationMohm: null, earthResistanceOhm: null, rcdTripOk: false, continuityOk: false, inspectionReference: "", notes: "" },
+    verification: { insulationMohm: null, earthResistanceOhm: null, rcdTripOk: false, continuityOk: false, inspectionReference: "", notes: "", reportLimits: null },
     signature: { place: "", date },
     plan: null,
     sketches: [],
@@ -324,7 +324,7 @@ export function exampleDossier(name: ExampleName = "dwelling", date: string = to
     dossier.bathroom.accessibleParts = "Tuberías metálicas y marco de la mampara";
     dossier.layoutNote = "Cuadro general en el recibidor, a 1,6 m del suelo. Canalizaciones empotradas en tabiques y falso techo.";
     dossier.locationNote = "Edificio de viviendas con acceso por la calle de la Prueba, portal 1. Vivienda en la segunda planta, puerta A.";
-    dossier.verification = { insulationMohm: 150, earthResistanceOhm: 18, rcdTripOk: true, continuityOk: true, inspectionReference: "", notes: "" };
+    dossier.verification = { insulationMohm: 150, earthResistanceOhm: 18, rcdTripOk: true, continuityOk: true, inspectionReference: "", notes: "", reportLimits: null };
     return dossier;
   }
 
@@ -398,8 +398,27 @@ export function exampleDossier(name: ExampleName = "dwelling", date: string = to
   ];
   dossier.layoutNote = "Cuadro general en la trastienda. Canalizaciones empotradas y por falso techo registrable.";
   dossier.locationNote = "Local en planta baja con acceso directo desde la avenida del Ejemplo.";
-  dossier.verification = { insulationMohm: 200, earthResistanceOhm: 22, rcdTripOk: true, continuityOk: true, inspectionReference: "", notes: "" };
+  dossier.verification = { insulationMohm: 200, earthResistanceOhm: 22, rcdTripOk: true, continuityOk: true, inspectionReference: "", notes: "", reportLimits: null };
   return dossier;
+}
+
+/** Aislamiento escrito a mano. Si había uno del acta, se sigue comparando con su mínimo hasta que se borre la casilla. */
+export function setInsulation(verification: Verification, value: number | null): void {
+  verification.insulationMohm = value;
+  // Quien escribe la medida responde de haber medido todos los circuitos
+  if (verification.reportLimits) verification.reportLimits.unmeasuredCircuits = 0;
+  dropUnusedLimits(verification);
+}
+
+/** Tierra medida escrita a mano. Al borrar la casilla se olvida el límite del acta. */
+export function setMeasuredEarth(verification: Verification, value: number | null): void {
+  verification.earthResistanceOhm = value;
+  if (value === null && verification.reportLimits) verification.reportLimits.earthOhm = null;
+  dropUnusedLimits(verification);
+}
+
+function dropUnusedLimits(verification: Verification): void {
+  if (verification.insulationMohm === null && (verification.reportLimits?.earthOhm ?? null) === null) verification.reportLimits = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -537,6 +556,7 @@ export const dossierSchema = z.object({
         points: nullableNumber,
         rcdId: z.string(),
         conduitMm: nullableNumber,
+        load: z.enum(["motor", "ev", "other"]).optional(),
       }),
     )
     .max(200),
@@ -592,6 +612,7 @@ export const dossierSchema = z.object({
     continuityOk: z.boolean(),
     inspectionReference: z.string(),
     notes: z.string(),
+    reportLimits: z.object({ insulationMohm: z.number().finite(), earthOhm: nullableNumber, unmeasuredCircuits: z.number() }).nullable(),
   }),
   signature: z.object({ place: z.string(), date: z.string() }),
   plan: z.object({ createdAt: z.string().max(40), unitName: z.string().max(200), files: z.string().max(400).default("") }).nullable(),
@@ -611,6 +632,18 @@ function fillMissing(base: unknown, value: unknown): unknown {
 }
 
 /**
+ * Los fusibles de la CGP son los que protegen la LGA. Antes se podían escribir
+ * también en la LGA: si solo están ahí, pasan a la CGP.
+ */
+function moveLgaFuse(raw: unknown): unknown {
+  const link = (raw as Partial<Dossier> | null)?.link;
+  if (!link?.lga || !link.cgp || typeof link.lga.protectionA !== "number") return raw;
+  link.cgp.fuseA ??= link.lga.protectionA;
+  link.lga.protectionA = null;
+  return raw;
+}
+
+/**
  * Lee un borrador guardado (texto JSON). Si le faltan campos nuevos se
  * completan con los de un expediente vacío; si no se puede aprovechar,
  * devuelve `null`.
@@ -618,7 +651,7 @@ function fillMissing(base: unknown, value: unknown): unknown {
 export function parseDossier(json: string): Dossier | null {
   let raw: unknown;
   try {
-    raw = JSON.parse(json);
+    raw = moveLgaFuse(JSON.parse(json));
   } catch {
     return null;
   }

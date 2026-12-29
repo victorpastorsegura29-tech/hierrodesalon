@@ -858,7 +858,15 @@ html[data-theme-switching] .site-header {
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  background: var(--card);
+  /* Sombra en el lado por el que la tabla sigue: los dos primeros fondos se
+     mueven con ella y tapan la sombra al llegar a ese borde. */
+  --tabla-sombra: color-mix(in srgb, var(--foreground) 32%, transparent);
+  background:
+    linear-gradient(to right, var(--card) 40%, transparent) left / 2.5rem 100% no-repeat local,
+    linear-gradient(to left, var(--card) 40%, transparent) right / 2.5rem 100% no-repeat local,
+    linear-gradient(to right, var(--tabla-sombra), transparent) left / 0.875rem 100% no-repeat scroll,
+    linear-gradient(to left, var(--tabla-sombra), transparent) right / 0.875rem 100% no-repeat scroll,
+    var(--card);
 }
 
 .prose-calc table {
@@ -918,9 +926,12 @@ html[data-theme-switching] .site-header {
   .prose-calc td {
     padding: 0.5rem 0.5rem;
   }
+  /* La primera columna (el nombre de la fila) puede ocupar dos renglones; las
+     cifras no se parten de su unidad. */
   .prose-calc th:first-child,
   .prose-calc td:first-child {
     padding-left: 0.75rem;
+    white-space: normal;
   }
 }
 
@@ -973,6 +984,10 @@ html[data-theme-switching] .site-header {
 @media (width < 64rem) {
   body:has([data-result-bar]) footer {
     padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
+  }
+  /* Y al pasar de campo en campo con el teclado, el enfocado no queda debajo de la barra. */
+  html:has([data-result-bar], [data-bottom-bar], [data-barra-total]) {
+    scroll-padding-bottom: calc(7rem + env(safe-area-inset-bottom));
   }
 }
 
@@ -1047,12 +1062,33 @@ html[data-obra] input[inputmode="none"] {
   border-width: 2px;
 }
 
+/* En las partidas del presupuesto, cantidad y precio van en columnas estrechas:
+   con la cifra grande, «1250,75» se cortaba. */
+html[data-obra] [data-line] input[inputmode="decimal"] {
+  font-size: 1rem;
+}
+
 /* Los campos de los formularios también se usan con guantes. Respetar los
    tamaños específicos de checkbox, radio, firmas y herramientas del visor. */
 html[data-obra] :is(input[type="text"], input[type="number"], input[type="search"], input[type="email"], input[type="tel"], input[type="date"], select):not([inputmode="decimal"]):not([inputmode="none"]) {
   min-height: 3rem;
   font-size: 1rem;
   border-width: 2px;
+}
+
+/* En claro, el campo ya tiene el borde negro sin foco y el halo lima apenas se
+   ve sobre blanco: un contorno negro por fuera del halo dice dónde se escribe. */
+html[data-obra]:not([data-theme="dark"]) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea):focus {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+/* En un móvil de 320 px, «telecomunicaciones» se partía sin guion. Los títulos
+   que ya traen su tamaño no se tocan. */
+@media (max-width: 22rem) {
+  html[data-obra] .page-title:not([class*="text-["]) {
+    font-size: 1.875rem;
+  }
 }
 
 /* Con la letra ampliada, el nombre de la cuenta puede ocupar media cabecera. */

@@ -8,6 +8,7 @@ import { syncAgenda, type AgendaSyncStatus } from "@/lib/agenda/nube";
 import { syncReminders, type RemindersSyncStatus } from "@/lib/agenda/recordatorios";
 import { canStoreInAccount } from "@/lib/cuentas/cuenta";
 import { storedUser } from "@/lib/cuentas/sesion-local";
+import { browserStorage } from "@/lib/obras/agenda-obras";
 
 /** Cuánto se espera tras el último cambio antes de hablar con la cuenta. */
 const SAVE_DELAY_MS = 2500;
@@ -106,7 +107,7 @@ export function useAgendaSync(): AgendaSync {
         // los avisos pendientes que dejó otro dispositivo.
         let notices: RemindersSyncStatus | null = null;
         if (planKnownNow.current && (outcome.status === "synced" || outcome.status === "local" || outcome.status === "size")) {
-          const local = loadAgenda(window.localStorage);
+          const local = loadAgenda(browserStorage());
           if (local.error === null) notices = await syncReminders({ data: local.data, today: todayIso(), canSend: includedNow.current });
         }
         if (!alive.current) return;

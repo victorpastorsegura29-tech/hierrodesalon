@@ -552,7 +552,7 @@ function FichaView({ ficha, today, noticeMonths, paid }: { ficha: ObraFicha; tod
 
         <Section icon={ShieldCheck} title="Inspecciones (ITC-BT-05)">
           <p className="text-[0.9375rem] leading-snug text-foreground">
-            {inspection.nextDue ? `Próxima antes del ${shortDay(inspection.nextDue)}.` : inspection.everyYears === null ? "Sin inspecciones periódicas." : "Falta un dato para saber cuándo le toca."}
+            {inspection.failedOn ? `Negativa el ${shortDay(inspection.failedOn)}, sin corregir.` : inspection.nextDue ? `Próxima antes del ${shortDay(inspection.nextDue)}.` : inspection.everyYears === null ? "Sin inspecciones periódicas." : "Falta un dato para saber cuándo le toca."}
           </p>
           <p className="mt-1 text-sm leading-snug text-muted-foreground">{inspection.reason}</p>
         </Section>

@@ -334,7 +334,14 @@ export function buildMtdMurcia(dossier: Dossier, result: DossierResult, document
   const rcdText = (ratedA: number | null, sensitivityMa: number | null) => [ratedA !== null ? `${formatCompact(ratedA)} A` : "", sensitivityMa !== null ? `${formatCompact(sensitivityMa)} mA` : ""].filter(Boolean).join(" / ");
   let rcdsInAnnex = 0;
   if (board.mainRcd.present) {
-    put(P7.rcds[1], "Diferencial general", `ID ${rcdText(board.mainRcd.ratedA, board.mainRcd.sensitivityMa)}`, centre);
+    // Debajo del general, los que cuelgan de él, agrupados: «2 × ID 40 A / 30 mA»
+    const below = new Map<string, number>();
+    for (const rcd of board.rcds) {
+      const name = rcdText(rcd.ratedA, rcd.sensitivityMa);
+      if (name) below.set(name, (below.get(name) ?? 0) + 1);
+    }
+    const lines = [`ID ${rcdText(board.mainRcd.ratedA, board.mainRcd.sensitivityMa)}`, ...[...below].map(([name, count]) => `${count > 1 ? `${count} × ` : ""}ID ${name}`)];
+    put(P7.rcds[1], "Diferencial general", lines.join("\n"), centre);
   } else {
     board.rcds.slice(0, P7.rcds.length).forEach((rcd, index) => {
       const covered = shown.filter((entry) => entry.circuit.rcdId === rcd.id).map((entry) => entry.circuit.code.trim() || entry.circuit.name.trim());

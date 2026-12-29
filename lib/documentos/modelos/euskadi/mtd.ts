@@ -14,7 +14,7 @@ import { isDwelling, type CircuitResult, type DossierResult, type LineResult } f
 import { fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
 import type { Dossier, InstallationKind, Line, LinkLine } from "../../tipos";
 import { conduitColumn } from "../cataluna/mtd";
-import { cableRatedKv, circuitWithPoints, conductorsText, electrodeKind, linkLineKind, material, mostSignificant, num } from "../comunes";
+import { cableRatedKv, circuitWithPoints, conductorsText, electrodeKind, industryWithRisk, linkLineKind, material, mostSignificant, num, rcdSensitivities } from "../comunes";
 import { descriptiveText } from "../descripcion";
 import { KIND_NAMES } from "../hojas";
 import { P1, P2, P3, P4 } from "./casillas";
@@ -42,7 +42,7 @@ const EUSKADI_USES: Partial<Record<InstallationKind, string>> = {
 
 /** Código de uso de la tabla del Gobierno Vasco, o `null` si hay que ponerlo a mano. */
 export function euskadiUseCode(dossier: Dossier): string | null {
-  if (dossier.fireRisk) return null;
+  if (dossier.fireRisk || industryWithRisk(dossier)) return null;
   return EUSKADI_USES[dossier.kind] ?? null;
 }
 
@@ -129,7 +129,7 @@ export function buildMtdEuskadi(dossier: Dossier, result: DossierResult): MtdEus
   put(P1.breakingKa, "Poder de corte", board.mainBreakingKa, right);
   const rcds = board.mainRcd.present ? [{ ratedA: board.mainRcd.ratedA, sensitivityMa: board.mainRcd.sensitivityMa }] : board.rcds;
   put(P1.rcdA, "Interruptor diferencial", distinct(rcds.map((rcd) => rcd.ratedA)), right);
-  put(P1.rcdMa, "Sensibilidad", distinct(rcds.map((rcd) => rcd.sensitivityMa)), right);
+  put(P1.rcdMa, "Sensibilidad", rcdSensitivities(board), right);
 
   // Puesta a tierra: tipo y número de electrodos si el texto lo dice; la sección en la casilla de la línea que se describe
   const earth = electrodeKind(link.earth.electrode);
@@ -245,7 +245,7 @@ export function buildMtdEuskadi(dossier: Dossier, result: DossierResult): MtdEus
   // La acometida la da la distribuidora. La fila de enlace lleva la LGA o, si no hay, la derivación individual;
   // con LGA, la derivación va en la primera fila con nombre de «Derivaciones individuales»
   if (link.lga.present) {
-    calcRow(P3.feeder, "LGA", "LGA", link.lga, link.lga.powerW, result.lga, link.lga.protectionA);
+    calcRow(P3.feeder, "LGA", "LGA", link.lga, link.lga.powerW, result.lga, link.cgp.fuseA);
     calcRow(P3.derivations[2], "Derivación individual", "DI", link.di, result.diPowerW, result.di, link.di.protectionA);
   } else {
     calcRow(P3.feeder, "Derivación individual", "DI", link.di, result.diPowerW, result.di, link.di.protectionA);

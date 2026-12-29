@@ -24,8 +24,11 @@ import type { DocumentationResult } from "../requisitos";
 import { sanitizeText, wrapText } from "../texto";
 import type { Dossier } from "../tipos";
 import { unifilarGroups } from "../unifilar";
+import { surgeProtector } from "./comunes";
 import { buildBlankSketch, buildSketchSheets } from "./croquis";
 import { buildUnifilarSheets, decorate, formatDate, KIND_NAMES, MARGIN, siteLine, WORK_NAMES, type SheetOptions } from "./hojas";
+
+export { surgeProtector };
 
 export const INSTRUCTIONS_TITLE = "Instrucciones de uso y mantenimiento";
 
@@ -35,12 +38,6 @@ const ANNEX = "Anexo a las instrucciones de uso";
 
 const amps = (value: number | null): string => (value === null ? "—" : `${formatCompact(value)} A`);
 const kilowatts = (watts: number): string => `${formatCompact(watts / 1000, 2)} kW`;
-
-/** Protector contra sobretensiones del cuadro, o vacío si no hay (también si se ha escrito «No», «No se instala» o «-»). */
-export function surgeProtector(dossier: Dossier): string {
-  const surge = dossier.board.surge.trim();
-  return /^(no\b|sin\b|ningun|n\/a$|[^\p{L}\d]*$)/iu.test(surge) ? "" : surge;
-}
 
 /** Renglones con un número o un punto delante y el texto sangrado. `lead` va en negrita al empezar. */
 function list(flow: Flow, items: ReadonlyArray<{ lead?: string; body: string }>, numbered = false): void {

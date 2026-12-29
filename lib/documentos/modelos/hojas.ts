@@ -10,7 +10,7 @@ import { GUIDE_BURIED_CONDUIT_REFERENCE } from "@/lib/normativa/guia-bt-19";
 import { BT07_REFERENCE } from "@/lib/normativa/itc-bt-07";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import type { ComplianceStatus } from "@/lib/calc/tipos";
-import { isDwelling, type DossierResult, type LineResult } from "../calculo";
+import { circuitLoad, isDwelling, surgeProtector, type Check, type DossierResult, type LineResult } from "../calculo";
 import { isBuriedMethod, LINE_METHODS } from "../metodos";
 import { A4, BLACK, Flow, GREY, LIGHT, PALE, text, type DocFile, type DocPage, type PageItem, type Rgb } from "../pagina";
 import type { DocumentationResult } from "../requisitos";
@@ -58,6 +58,12 @@ const STATUS_TEXT: Record<ComplianceStatus, string> = {
   informativo: "—",
 };
 
+/** «Al límite» es una caída de tensión casi en su máximo; los demás avisos (un tubo justo, un dato que falta) se imprimen «Revisar». */
+function statusText(status: ComplianceStatus, checks: ReadonlyArray<Pick<Check, "code" | "status">>): string {
+  const other = checks.some((check) => check.status === "limite" && check.code !== "voltage-drop");
+  return status === "limite" && other ? "Revisar" : STATUS_TEXT[status];
+}
+
 const STATUS_COLOR: Record<ComplianceStatus, Rgb | undefined> = {
   cumple: GREEN,
   limite: AMBER,
@@ -69,6 +75,16 @@ const STATUS_COLOR: Record<ComplianceStatus, Rgb | undefined> = {
 export function formatDate(iso: string): string {
   const [year, month, day] = iso.split("-");
   return year && month && day ? `${day}/${month}/${year}` : "";
+}
+
+/** Cada diferencial del cuadro con su intensidad y su sensibilidad: «General 40 A / 300 mA · ID1: 40 A / 30 mA, tipo A». */
+function rcdList(board: Dossier["board"]): string {
+  return [
+    board.mainRcd.present ? `General ${n(board.mainRcd.ratedA)} A / ${n(board.mainRcd.sensitivityMa)} mA` : "",
+    ...board.rcds.map((rcd, index) => `ID${index + 1}: ${n(rcd.ratedA)} A / ${n(rcd.sensitivityMa)} mA, tipo ${rcd.type}`),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function n(value: number | null, decimals = 2): string {
@@ -125,7 +141,7 @@ function lineRow(name: string, line: Line, calc: LineResult, lineType: Line["lin
     n(calc.ampacityA, 1),
     calc.dropPercent !== null ? formatNumber(calc.dropPercent, 2) : "—",
     formatCompact(calc.limitPercent),
-    STATUS_TEXT[calc.status],
+    statusText(calc.status, calc.checks),
   ];
 }
 
@@ -173,6 +189,7 @@ export function buildCalculationSheet(dossier: Dossier, result: DossierResult, d
   const withAluminium = usedLines.some((line) => line.material === "aluminium");
   const withReactance = usedLines.some((line) => (line.sectionMm2 ?? 0) > CONDUCTOR_REACTANCE.negligibleUpToMm2);
   const withFuse = dossier.link.lga.present && dossier.link.cgp.fuseA !== null;
+  const loads = new Set(dossier.circuits.map((circuit) => circuitLoad(circuit, dwelling)));
   const { copper, aluminium } = CONDUCTIVITY;
   const formulas = [
     "Intensidad de cálculo: Ib = P / (U · cos φ) en monofásica e Ib = P / (√3 · U · cos φ) en trifásica.",
@@ -197,6 +214,8 @@ export function buildCalculationSheet(dossier: Dossier, result: DossierResult, d
     dwelling
       ? "En los circuitos interiores de la vivienda la caída de tensión se calcula con la intensidad nominal del interruptor automático y la distancia al punto más alejado (ITC-BT-25, apdo. 3): e = 2 · L · In / (γ · S). Límite: 3 %."
       : "Límites de caída de tensión de la instalación interior (ITC-BT-19, apdo. 2.2.2): 3 % en alumbrado y 5 % en los demás usos.",
+    ...(loads.has("ev") ? ["Circuitos de recarga de vehículos eléctricos: 5 % como máximo desde su origen hasta el punto de recarga (ITC-BT-52, apdo. 5)."] : []),
+    ...(loads.has("motor") ? ["Circuitos que alimentan un solo motor: el cable se dimensiona para el 125 % de la intensidad a plena carga del motor (ITC-BT-47, apdo. 3.1)."] : []),
     `Derivación individual: límite del ${formatCompact(result.di.limitPercent)} % (ITC-BT-15, apdo. 3). La caída puede compensarse entre la instalación interior y la derivación individual (ITC-BT-19, apdo. 2.2.2).`,
     "Puesta a tierra (esquema TT): RA · IΔn ≤ U, con U = 50 V, o 24 V en local o emplazamiento conductor (ITC-BT-24, apdo. 4.1.2, e ITC-BT-18, apdo. 9).",
   ];
@@ -262,7 +281,7 @@ export function buildCalculationSheet(dossier: Dossier, result: DossierResult, d
         n(circuit.lengthM),
         line.dropPercent !== null ? formatNumber(line.dropPercent, 2) : "—",
         totalDropPercent !== null ? formatNumber(totalDropPercent, 2) : "—",
-        STATUS_TEXT[line.status],
+        statusText(line.status, line.checks),
       ]),
       { rowColor: (rowIndex, columnIndex) => (columnIndex === 10 ? STATUS_COLOR[result.circuits[rowIndex].line.status] : undefined) },
     );
@@ -290,12 +309,7 @@ export function buildCalculationSheet(dossier: Dossier, result: DossierResult, d
       {
         label: "Diferenciales",
         value:
-          [
-            board.mainRcd.present ? `General ${n(board.mainRcd.ratedA)} A / ${n(board.mainRcd.sensitivityMa)} mA` : "",
-            ...board.rcds.map((rcd, index) => `ID${index + 1}: ${n(rcd.ratedA)} A / ${n(rcd.sensitivityMa)} mA, tipo ${rcd.type}`),
-          ]
-            .filter(Boolean)
-            .join(" · ") || "",
+          rcdList(board),
         span: 2,
       },
       {
@@ -303,7 +317,7 @@ export function buildCalculationSheet(dossier: Dossier, result: DossierResult, d
         value: result.shortCircuit.boardA !== null ? `${formatNumber(result.shortCircuit.boardA / 1000, 2)} kA (Guía-BT, Anexo 3: 0,8 · 230 V / R desde la CGP, a 20 °C)` : "",
         span: 2,
       },
-      { label: "Sobretensiones", value: board.surge.trim() || "No se instala", span: 2 },
+      { label: "Sobretensiones", value: surgeProtector(dossier) || "No se instala", span: 2 },
       {
         label: "Toma de tierra",
         value: [dossier.link.earth.electrode.trim(), dossier.link.earth.bondConductor.trim()].filter(Boolean).join(" + "),
@@ -334,7 +348,7 @@ export function buildCalculationSheet(dossier: Dossier, result: DossierResult, d
         { header: "Norma", weight: 2.2 },
         { header: "Resultado", weight: 1.1 },
       ],
-      relevant.map((check) => [check.subject, check.message, check.reference, STATUS_TEXT[check.status]]),
+      relevant.map((check) => [check.subject, check.message, check.reference, statusText(check.status, [check])]),
       { size: 7, rowColor: (rowIndex, columnIndex) => (columnIndex === 3 ? STATUS_COLOR[relevant[rowIndex].status] : undefined) },
     );
   }
@@ -555,17 +569,15 @@ export function buildCertificateDraft(dossier: Dossier, result: DossierResult, d
   );
 
   flow.heading("G. Protección contra contactos indirectos y verificaciones");
-  const mainRcd = board.mainRcd.present ? board.mainRcd : board.rcds[0];
   flow.fields(
     [
-      { label: "Diferencial: intensidad nominal (A)", value: mainRcd?.ratedA !== null && mainRcd ? formatCompact(mainRcd.ratedA) : "" },
-      { label: "Sensibilidad (mA)", value: [...new Set(board.rcds.map((rcd) => rcd.sensitivityMa).filter((value): value is number => value !== null))].map((value) => formatCompact(value)).join(" / ") },
+      { label: "Diferenciales: intensidad nominal y sensibilidad", value: rcdList(board), span: 2 },
       { label: "Verificación de disparo", value: verification.rcdTripOk ? "Correcta" : "Pendiente" },
       { label: "Continuidad de los conductores de protección", value: verification.continuityOk ? "Correcta" : "Pendiente" },
       { label: "Resistencia de la tierra de protección (Ω)", value: verification.earthResistanceOhm !== null ? formatCompact(verification.earthResistanceOhm, 1) : "" },
       {
         label: "Máxima admisible (Ω)",
-        value: result.earth.maxResistanceOhm !== null ? formatCompact(result.earth.maxResistanceOhm, 0) : "",
+        value: result.earth.maxMeasuredOhm !== null ? formatCompact(result.earth.maxMeasuredOhm, 0) : "",
       },
       { label: "Medida de aislamiento (MΩ)", value: verification.insulationMohm !== null ? formatCompact(verification.insulationMohm) : "" },
       { label: "Interruptor general (A)", value: board.mainBreakerA !== null ? formatCompact(board.mainBreakerA) : "" },
@@ -600,7 +612,7 @@ export function buildCertificateDraft(dossier: Dossier, result: DossierResult, d
           .map((speciality) => `IBTE ${speciality} (${INSTALLER_SPECIALITIES[speciality - 1].toLowerCase()})`)
           .join("; ")
       : "";
-  flow.paragraph(installer.category === "IBTB" ? "IBTB · Categoría básica." : `IBTE · Categoría especialista. ${specialities}`, 8.5);
+  flow.paragraph(installer.category === "IBTB" ? "IBTB · Categoría básica." : `IBTE · Categoría especialista. ${specialities}`, 8.5, { keepWith: 70 });
 
   flow.ensure(70);
   flow.space(10);
@@ -705,6 +717,7 @@ export function buildGeneralMtd(dossier: Dossier, result: DossierResult, documen
 
   flow.heading("3. Memoria descriptiva");
   const di = link.di;
+  const surge = surgeProtector(dossier);
   const describe: Array<{ label: string; value: string; span?: number }> = [];
   if (link.cgp.present) {
     describe.push({
@@ -741,7 +754,7 @@ export function buildGeneralMtd(dossier: Dossier, result: DossierResult, documen
         board.mainBreakerA !== null ? `interruptor general de ${formatCompact(board.mainBreakerA)} A${board.mainBreakingKa !== null ? ` y ${formatCompact(board.mainBreakingKa)} kA` : ""}` : "",
         board.mainRcd.present ? `diferencial general de ${n(board.mainRcd.ratedA)} A y ${n(board.mainRcd.sensitivityMa)} mA` : "",
         board.rcds.length > 0 ? `${board.rcds.length} ${board.rcds.length === 1 ? "diferencial" : "diferenciales"} de ${[...new Set(board.rcds.map((rcd) => n(rcd.sensitivityMa)))].join(" / ")} mA` : "",
-        board.surge.trim() ? `sobretensiones: ${board.surge.trim()}` : "",
+        surge ? `sobretensiones: ${surge}` : "",
       ].filter(Boolean).join(" · "),
       span: 4,
     },
@@ -831,6 +844,7 @@ export function buildGeneralMtd(dossier: Dossier, result: DossierResult, documen
   flow.paragraph(
     `${designer.signs ? "El técnico competente" : "El instalador habilitado"} que suscribe declara haber diseñado la instalación objeto de esta memoria conforme al Reglamento electrotécnico para baja tensión (Real Decreto 842/2002, de 2 de agosto) y sus instrucciones técnicas complementarias, así como a las normas de la empresa suministradora oficialmente aprobadas que sean de aplicación.`,
     8.5,
+    { keepWith: 64 },
   );
   flow.ensure(64);
   flow.space(6);

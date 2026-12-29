@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { PlanDrawing } from "@/lib/planos/dibujo/modelo";
 import type { BuildingAnalysis } from "@/lib/planos/edificio";
-import { exportableUnits, extractUnit, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY } from "@/lib/planos/extracto";
+import { exportableUnits, extractUnit, planPanelProblem, PLAN_EXTRACT_STORAGE_KEY, PLAN_IMPORT_PENDING_KEY } from "@/lib/planos/extracto";
 import { PLAN_SKETCHES_STORAGE_KEY, writeUnitSketches } from "@/lib/planos/lamina/boceto";
 import { UNIT_TYPE_NAMES } from "@/lib/planos/unidades";
 
@@ -41,6 +41,11 @@ export function PlanHandOff({ building, drawing }: { building: BuildingAnalysis;
     setError(null);
     const extract = extractUnit(building, unitKey);
     if (!extract) return;
+    const blocked = target.startsWith("/cuadro") ? planPanelProblem(extract) : null;
+    if (blocked) {
+      setError(blocked);
+      return;
+    }
     try {
       window.localStorage.setItem(PLAN_EXTRACT_STORAGE_KEY, JSON.stringify(extract));
       // Aviso para la página de destino: al navegar dentro de la web aún no ve «?desde=plano» al pintarse
@@ -67,7 +72,10 @@ export function PlanHandOff({ building, drawing }: { building: BuildingAnalysis;
           label="Unidad"
           options={units.map((unit) => ({ value: unit.key, label: `${unit.name} · ${UNIT_TYPE_NAMES[unit.type].toLowerCase()}${unit.copies > 1 ? ` (×${unit.copies})` : ""}` }))}
           value={unitKey}
-          onChange={setChosen}
+          onChange={(key) => {
+            setChosen(key);
+            setError(null);
+          }}
           hint="El papeleo es de un suministro: elige la vivienda, el local o la oficina."
         />
       ) : null}

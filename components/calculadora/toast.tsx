@@ -30,7 +30,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     timerRef.current = setTimeout(() => {
       setToast((current) => (current ? { ...current, leaving: true } : current));
       timerRef.current = setTimeout(() => setToast(null), 160);
-    }, 2800);
+      // Los avisos largos se quedan más rato: hay que poder leerlos
+    }, Math.max(2800, message.length * 70));
   }, []);
 
   const api = useMemo(() => ({ show }), [show]);

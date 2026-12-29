@@ -1,4 +1,4 @@
-// Lo que contesta `admin_stats` (supabase/migrations/0014_copias.sql) y cómo se
+// Lo que contesta `admin_stats` (supabase/migrations/0016_desistimientos_sin_enviar.sql) y cómo se
 // resume para el panel del titular.
 
 import { USAGE_EVENTS, type UsageEvent } from "./datos";
@@ -12,6 +12,8 @@ export interface AdminStats {
   subscribers: number;
   errors: { fingerprint: string; kind: "carga" | "fallo"; name: string; message: string; path: string; place: string; build: string; browser: string; hits: number; first_seen: string; last_seen: string }[];
   backup: { day: string; bytes: number; created_at: string } | null;
+  /** Desistimientos cuyo correo no ha salido en un día. Falta si no se ha ejecutado 0016. */
+  unsent_withdrawals?: number;
 }
 
 /** Hay una copia cada 24 horas: con más de esto, alguna no se ha hecho. */
