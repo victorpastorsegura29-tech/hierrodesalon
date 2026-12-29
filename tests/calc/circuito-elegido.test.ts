@@ -28,6 +28,14 @@ describe("enlaces de antes, sin el circuito en su propio dato", () => {
     expect(lineFromQuery("lin=mono&p=2300&tramo=dwelling&in=10&de=Circuito C11 · Automatización")?.circuit).toBe("C11");
   });
 
+  it("los que tampoco llevaban el automático toman el de su circuito; los nuevos no", () => {
+    // La caída se calcula con el automático (ITC-BT-25, apdo. 3): C3 son 25 A, aunque a 4.050 W les toquen 20
+    expect(lineFromQuery("lin=mono&p=4050&tramo=dwelling&de=Circuito C3 · Cocina y horno")?.breakerA).toBe(25);
+    expect(lineFromQuery("lin=mono&p=4050&tramo=dwelling&in=16&de=Circuito C3 · Cocina y horno")?.breakerA).toBe(16);
+    // Con `circ` y sin `in`, el automático se dejó en «el que toca por la carga» a propósito
+    expect(lineFromQuery("lin=mono&p=4050&tramo=dwelling&circ=C3&de=Cálculo guardado")?.breakerA).toBeUndefined();
+  });
+
   it("vale en minúsculas", () => {
     expect(lineFromQuery("tramo=dwelling&circ=c4")?.circuit).toBe("C4");
   });

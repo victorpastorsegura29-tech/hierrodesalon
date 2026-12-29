@@ -31,7 +31,8 @@ const seccion = async (p) => {
   console.log('Desde «Circuitos de vivienda»');
   await p.goto(base + '/electricidad/circuitos-vivienda');
   const enlace = await p.locator('a[href*="seccion-de-cable?"][href*="C4"]').first().getAttribute('href');
-  await p.goto(base + enlace);
+  await p.goto(base + enlace, { waitUntil: 'networkidle' });
+  await p.waitForTimeout(1500); // con `next dev` la página tarda en responder a las teclas
   // Tecla a tecla: el primer resultado que sale al abrir no se apunta en el historial
   await longitud(p).pressSequentially('10', { delay: 80 });
   comprueba(await seccion(p), '4', 'C4 a 10 m: 4 mm²');
