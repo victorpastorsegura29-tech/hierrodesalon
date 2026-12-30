@@ -31,8 +31,6 @@ export interface CameraMesh {
   roughness: number;
   /** 0 = plástico o pintura, 1 = metal. */
   metallic?: number;
-  /** Menos de 1, se ve a través: el cristal de una puerta. */
-  opacity?: number;
   picture?: CameraPicture;
   positions: Float32Array;
   normals: Float32Array;
@@ -103,7 +101,7 @@ function pictureShaders(picture: CameraPicture, path: string): string {
 
 function material(mesh: CameraMesh, index: number): string {
   const path = `/Root/Materials/M${index}`;
-  const { picture, color, glow, roughness, metallic = 0, opacity = 1 } = mesh;
+  const { picture, color, glow, roughness, metallic = 0 } = mesh;
   const flat = `color3f inputs:diffuseColor = ${colorOf(color)}
 				color3f inputs:emissiveColor = ${colorOf(color, glow)}`;
   // Lo que da luz propia y lleva dibujo es una pantalla: luce el dibujo entero.
@@ -113,7 +111,7 @@ function material(mesh: CameraMesh, index: number): string {
   const see = picture?.shadow
     ? `float inputs:opacity.connect = <${path}/Dibujo.outputs:a>
 				float inputs:ior = 1`
-    : `float inputs:opacity = ${short(opacity, 100)}`;
+    : "float inputs:opacity = 1";
   return `
 		def Material "M${index}"
 		{

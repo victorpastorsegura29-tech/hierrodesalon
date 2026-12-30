@@ -64,10 +64,10 @@ export class MeshCollector {
   private groups = new Map<string, Group>();
 
   private group(look: Look, tone: string | null = null): Group {
-    const { color, glow, roughness, metallic = 0, opacity = 1, picture } = look;
-    const key = [...color.map((channel) => channel.toFixed(4)), glow, roughness.toFixed(3), metallic.toFixed(3), opacity, picture?.name ?? tone ?? ""].join("|");
+    const { color, glow, roughness, metallic = 0, picture } = look;
+    const key = [...color.map((channel) => channel.toFixed(4)), glow, roughness.toFixed(3), metallic.toFixed(3), picture?.name ?? tone ?? ""].join("|");
     let group = this.groups.get(key);
-    if (!group) this.groups.set(key, (group = { color, glow, roughness, metallic, opacity, ...(picture ? { picture } : {}), tone, positions: [], normals: [], uvs: picture || tone ? [] : null, index: [], seen: new Map() }));
+    if (!group) this.groups.set(key, (group = { color, glow, roughness, metallic, ...(picture ? { picture } : {}), tone, positions: [], normals: [], uvs: picture || tone ? [] : null, index: [], seen: new Map() }));
     return group;
   }
 
@@ -152,13 +152,12 @@ export class MeshCollector {
     return Promise.all(
       [...this.groups.values()].map(async (group) => {
         const picture = await pictureOf(group);
-        const { positions, normals, uvs, index, color, glow, roughness, metallic, opacity } = group;
+        const { positions, normals, uvs, index, color, glow, roughness, metallic } = group;
         return {
           color,
           glow,
           roughness,
           metallic,
-          opacity,
           ...(picture ? { picture } : {}),
           ...(uvs ? { uvs: Float32Array.from(uvs) } : {}),
           positions: Float32Array.from(positions),
