@@ -19,6 +19,9 @@ export function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+/** Marca del relleno en el campo «extra»: la que usan las herramientas de USD, que los demás programas se saltan. */
+const PADDING_MARK = 0x1986;
+
 /** Lo más grande que cabe sin la extensión ZIP64, que no todos los programas leen. */
 const MAX_BYTES = 0xffffffff;
 
@@ -30,7 +33,11 @@ function dosDate(date: Date): { time: number; day: number } {
   };
 }
 
-export function createZip(files: ReadonlyArray<ZipFile>, date: Date = new Date()): Blob {
+/**
+ * `alignTo`: cada archivo empieza en un múltiplo de estos bytes. Lo pide el
+ * formato USDZ (64), que se lee sin sacar los archivos del zip.
+ */
+export function createZip(files: ReadonlyArray<ZipFile>, date: Date = new Date(), alignTo = 1): Blob {
   const { time, day } = dosDate(date);
   const encoder = new TextEncoder();
   const parts: Uint8Array<ArrayBuffer>[] = [];
@@ -43,7 +50,7 @@ export function createZip(files: ReadonlyArray<ZipFile>, date: Date = new Date()
     const common = new Uint8Array(26);
     const view = new DataView(common.buffer);
     view.setUint16(0, 20, true); // versión 2.0
-    view.setUint16(2, 0x0800, true); // nombres en UTF-8
+    view.setUint16(2, name.length === file.name.length ? 0 : 0x0800, true); // nombre en UTF-8, si lleva tildes
     view.setUint16(4, 0, true); // sin comprimir
     view.setUint16(6, time, true);
     view.setUint16(8, day, true);
@@ -52,10 +59,20 @@ export function createZip(files: ReadonlyArray<ZipFile>, date: Date = new Date()
     view.setUint32(18, file.bytes.length, true);
     view.setUint16(22, name.length, true);
 
-    const local = new Uint8Array(30 + name.length);
-    new DataView(local.buffer).setUint32(0, 0x04034b50, true);
+    // El hueco para que el archivo empiece donde toca va en el campo «extra» de su
+    // cabecera, que lleva dentro una marca y su largo: como poco, cuatro bytes.
+    const gap = (alignTo - ((offset + 30 + name.length) % alignTo)) % alignTo;
+    const extra = gap === 0 ? 0 : gap < 4 ? gap + alignTo * Math.ceil((4 - gap) / alignTo) : gap;
+    const local = new Uint8Array(30 + name.length + extra);
+    const localView = new DataView(local.buffer);
+    localView.setUint32(0, 0x04034b50, true);
     local.set(common, 4);
     local.set(name, 30);
+    if (extra > 0) {
+      localView.setUint16(28, extra, true);
+      localView.setUint16(30 + name.length, PADDING_MARK, true);
+      localView.setUint16(32 + name.length, extra - 4, true);
+    }
 
     const entry = new Uint8Array(46 + name.length);
     const entryView = new DataView(entry.buffer);
