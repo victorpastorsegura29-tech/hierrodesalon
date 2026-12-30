@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { useStageTheme } from "./visor/tema-lienzo";
 import { circuitColor } from "./colores";
 import { EDITABLE_KINDS, PointEditor, type PlanEditor } from "./corregir";
-import { BUTTON_ZOOM, CircuitSheet, PointSheet, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover } from "./fichas";
+import { BUTTON_ZOOM, CircuitSheet, PointSheet, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover, WallLink } from "./fichas";
 import { PageArrows } from "./flechas-pagina";
 import { SymbolIcon, SymbolLegend, toggleSymbol } from "./leyenda-mecanismos";
 import { PlanView2D } from "./plan-view-2d";
@@ -335,6 +335,7 @@ export function PlanModel({ building, hidden, onToggleCircuit, selection, onSele
                   Ver su circuito
                 </Button>
               ) : null}
+              {chosenPoint ? <WallLink building={building} floorKey={building.floors[0].key} point={chosenPoint} /> : null}
             </div>
           </section>
         ) : null}

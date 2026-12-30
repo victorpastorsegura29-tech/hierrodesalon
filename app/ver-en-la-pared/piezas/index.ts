@@ -3,16 +3,15 @@
 // la sombra que deja en la pared.
 
 import type { PieceChoice } from "@/lib/pared/catalogo";
+import type { PanelModel } from "@/lib/pared/cuadro";
 import type { CameraMesh } from "@/lib/pared/usdz";
 import { airMeshes } from "./aire";
 import { chargerMeshes } from "./cargador";
-import { panelMeshes, type PanelModel } from "./cuadro";
+import { panelMeshes } from "./cuadro";
 import { mechanismMeshes } from "./mecanismos";
 import { radiatorMeshes } from "./radiador";
 import { wallShadow } from "./sombra";
 import { thermostatMeshes } from "./termostato";
-
-export type { PanelModel };
 
 function draw(choice: PieceChoice, panelOf: () => PanelModel): Promise<CameraMesh[]> {
   switch (choice.kind) {

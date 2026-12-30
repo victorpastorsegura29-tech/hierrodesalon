@@ -4,11 +4,15 @@
 // botones sobre el modelo, fichas del circuito y del punto elegidos, la
 // pantalla completa y lo que tapa la ficha cuando va encima del modelo.
 
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { Camera } from "lucide-react";
 import { StatusLight } from "@/components/calculadora/status-light";
+import { buttonVariants } from "@/components/ui/button";
 import { formatNumber } from "@/lib/formato";
 import { SINGLE_PHASE_CONDUCTOR_IDENTIFICATION } from "@/lib/normativa/conductores";
+import { pointWallLink } from "@/lib/pared/desde-plano";
 import type { PlanCircuit, PlanPoint } from "@/lib/planos/analizar";
+import type { BuildingAnalysis } from "@/lib/planos/edificio";
 import { CONDUCTOR_DRAW_COLORS, PROTECTION_STRIPE_COLOR } from "./colores";
 
 /** Lo que acerca o aleja cada pulsación de los botones. */
@@ -115,6 +119,18 @@ export function PointSheet({ point, circuits, measures = true }: { point: PlanPo
         </>
       )}
     </dl>
+  );
+}
+
+/** Ver ese punto sobre una foto de la pared, a su tamaño. Se abre aparte: al salir de esta página se pierde el plano. */
+export function WallLink({ building, floorKey, point }: { building: BuildingAnalysis; floorKey: string; point: PlanPoint }) {
+  const link = useMemo(() => pointWallLink(building, floorKey, point), [building, floorKey, point]);
+  if (!link) return null;
+  return (
+    <a href={link} target="_blank" className={buttonVariants({ variant: "outline", size: "compact" })}>
+      <Camera aria-hidden />
+      Ver en la pared
+    </a>
   );
 }
 

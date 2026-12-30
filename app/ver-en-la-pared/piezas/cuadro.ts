@@ -8,21 +8,13 @@
 import * as THREE from "three";
 import { buildCase, buildCover, buildFronts, controlsOf, dialGeometry, FINISH, LEVER, LEVER_AXIS_Z, leverGeometry, pilotGeometry, testGeometry, UNIT } from "@/app/cuadro/en-3d/piezas";
 import { buildPrints, type Prints } from "@/app/cuadro/en-3d/rotulos";
-import type { PieceChoice } from "@/lib/pared/catalogo";
 import { buildScene, MM, type Scene3D } from "@/lib/cuadro/escena3d";
-import type { Panel } from "@/lib/cuadro/modelo";
+import type { PieceChoice } from "@/lib/pared/catalogo";
+import type { PanelModel } from "@/lib/pared/cuadro";
 import type { CameraMesh, CameraPicture } from "@/lib/pared/usdz";
 import { SKIN } from "./acabados";
 import { rounded, Shape, slab } from "./formas";
 import { MeshCollector } from "./mallas";
-
-/** El cuadro que se enseña y el nombre de su placa. */
-export interface PanelModel {
-  panel: Panel;
-  /** Módulos que ocupa cada PIA de fase y neutro. */
-  breakerModules: 1 | 2;
-  name: string;
-}
 
 /** Unidades del dibujo del cuadro (100 mm) a metros. */
 const TO_METERS = 0.001 / UNIT;

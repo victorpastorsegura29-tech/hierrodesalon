@@ -61,7 +61,7 @@ export interface PieceChoice {
   /** Lo que lleva el marco, de izquierda a derecha. */
   items: readonly MechanismKind[];
   finish: FinishKey;
-  /** Qué cuadro: una de las plantillas de /cuadro o uno de los suyos. */
+  /** Qué cuadro: una de las plantillas de /cuadro, por su nombre, o uno escrito entero (lib/pared/cuadro). */
   panelId: string;
   mounting: PanelMounting;
   /** Con la puerta del cuadro cerrada. */
@@ -104,6 +104,9 @@ export function writeChoice(choice: PieceChoice): string {
   if (choice.kind === "radiator") params.set("elementos", String(choice.elements));
   return params.toString();
 }
+
+/** Dirección de la página con esa pieza ya elegida. Lo que no se diga, como sale de entrada. */
+export const wallLink = (change: Partial<PieceChoice>): string => `/ver-en-la-pared#${writeChoice({ ...DEFAULT_CHOICE, ...change })}`;
 
 const oneOf = (list: readonly number[], value: string | null): number | undefined => list.find((item) => String(item) === value);
 

@@ -4,6 +4,8 @@
 // se sabe todo. Así se comprueba que la web adivina cómo está girada la pared,
 // que con una medida conocida la distancia sale clavada, que la pieza no cambia
 // de tamaño al arrastrarla y que en la imagen guardada está donde se dejó.
+// Después entra por los otros dos sitios: el cuadro en 3D, que tiene que salir
+// igual en otro dispositivo, y la ficha de un punto del plano.
 //
 // No entra en `npx vitest run`. Se lanza a mano con la web en marcha:
 //
@@ -178,6 +180,112 @@ const tab = async (page, name) => {
 };
 const slider = (page, label) => page.locator("label", { hasText: label }).locator("input[type=range]");
 const reading = async (page, label) => Number((await slider(page, label).getAttribute("aria-valuetext")).replace(",", ".").replace(/[^\d.-]/g, ""));
+
+// ----- Entrar desde el cuadro y desde el plano -----
+
+async function openPage(browser, base, errors, start = () => {}) {
+  const context = await browser.newContext({ ...base, locale: "es-ES", colorScheme: DARK ? "dark" : "light" });
+  const page = await context.newPage();
+  page.touch = MOBILE ? await context.newCDPSession(page) : null;
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await page.addInitScript(start);
+  if (DARK) await page.addInitScript(() => localStorage.setItem("tema", "oscuro"));
+  return page;
+}
+
+/** Lo que enseña la página de la pared: el cuadro de la lista, su grupo, la pieza y su medida. */
+async function wallPiece(page) {
+  await page.waitForSelector("figure [data-ready=true]", { timeout: 30000 });
+  return page.evaluate(() => {
+    const [name, size] = [...document.querySelectorAll("figcaption > *")].map((part) => part.textContent);
+    const option = document.querySelector("main select option:checked");
+    return { name, size, panel: option?.textContent, group: option?.parentElement.label };
+  });
+}
+
+/** Del cuadro en 3D a la pared y, con la misma dirección, en otro dispositivo. */
+async function fromPanel(browser, base, errors) {
+  const page = await openPage(browser, base, errors, () => localStorage.setItem("instalacalc.cuadro.vista", "3d"));
+  await page.goto(`${BASE}/cuadro`, { waitUntil: "load" });
+  await page.waitForSelector("#cuadro-3d[data-ready=true]", { timeout: 60000 });
+  const link = page.getByRole("link", { name: "Ver en la pared" });
+  const example = await link.getAttribute("href");
+  // Con calefacción lleva más circuitos y es más alto. En el móvil, cada paso va aparte.
+  const step = async (name) => {
+    if (MOBILE) await page.getByRole("button", { name }).first().click();
+  };
+  await step(/Instalación$/);
+  await page.getByLabel("Calefacción eléctrica").check();
+  await step(/Cuadro$/);
+  await page.waitForFunction((before) => document.querySelector("a[href^='/ver-en-la-pared#']").getAttribute("href") !== before, example);
+  await page.getByRole("radio", { name: "Con puerta" }).click();
+  await link.click();
+  await page.waitForURL(/\/ver-en-la-pared#/);
+  const mine = await wallPiece(page);
+  check("desde el cuadro en 3D sale el mío, con la puerta cerrada", mine.group === "Tus cuadros" && (await page.getByLabel("Con la puerta cerrada").isChecked()), `${mine.panel}, ${mine.size}`);
+  check("y se abre por arriba", (await page.evaluate(() => window.scrollY)) === 0);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `pared-${TAG}-desde-cuadro.png`) });
+  const other = await openPage(browser, base, errors);
+  await other.goto(page.url(), { waitUntil: "load" });
+  const theirs = await wallPiece(other);
+  check("y en otro dispositivo, el mismo", theirs.group === "El del enlace" && theirs.panel === mine.panel && theirs.size === mine.size, `${theirs.panel}, ${theirs.size}`);
+  await other.goto(`${BASE}${example}`, { waitUntil: "load" });
+  await other.reload({ waitUntil: "load" });
+  const before = await wallPiece(other);
+  check("que no es el de antes de cambiarlo", before.size !== mine.size, before.size);
+  await Promise.all([page.context().close(), other.context().close()]);
+}
+
+/** De un punto del plano a la pared, en otra pestaña: el plano no se pierde. */
+async function fromPlan(browser, base, errors) {
+  const page = await openPage(browser, base, errors);
+  await page.goto(`${BASE}/planos`, { waitUntil: "load" });
+  await page.locator("li", { hasText: "Piso de 3 dormitorios" }).getByRole("button", { name: "Ver este ejemplo" }).click();
+  const card = page.locator("#modelo-de-la-instalacion");
+  await card.locator("[role=application][data-ready=true]").first().waitFor({ timeout: 90000 });
+  await card.getByRole("button", { name: "Planta", exact: true }).first().click();
+  await card.locator("[data-point]").first().waitFor();
+  const sheet = card.getByRole("region", { name: "Ficha de lo elegido" });
+  const plan = card.getByRole("img", { name: /^Plano en planta/ });
+  const center = () => plan.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+  /** Dónde está el punto. En el móvil puede taparlo un botón de los que van encima: se acerca y se lleva hacia el centro. */
+  const spotOf = async (point) => {
+    await center();
+    await card.getByRole("button", { name: "Recolocar" }).click();
+    await page.waitForTimeout(500);
+    const from = middle(await plan.boundingBox());
+    const stride = (gap) => Math.max(-90, Math.min(90, gap));
+    for (let times = 0; times < 9; times++) {
+      const at = middle(await point.boundingBox());
+      if (await point.evaluate((element, { x, y }) => document.elementFromPoint(x, y) === element, at)) return at;
+      if (times < 2) await card.getByRole("button", { name: "Acercar", exact: true }).click();
+      else await drag(page, from, { x: from.x + stride(from.x - at.x), y: from.y + stride(from.y - at.y) }, { hold: () => page.waitForTimeout(200) });
+      await page.waitForTimeout(400);
+    }
+    throw new Error("En el plano hay un punto que no se deja ver");
+  };
+  for (const [title, point, wanted] of [
+    // El cuadro no cuelga de ningún circuito, y es el primero de los que no.
+    ["Cuadro general", "[data-point]:not([data-owner])", /^Cuadro eléctrico/],
+    ["Aire acondicionado", "[data-point][data-owner^=C9]", /^Aire/],
+  ]) {
+    if (await sheet.count()) await sheet.getByRole("button", { name: "Cerrar la ficha" }).click();
+    // Dos toques seguidos serían un doble toque, que acerca.
+    await page.waitForTimeout(450);
+    const at = await spotOf(card.locator(point).first());
+    await page.mouse.click(at.x, at.y);
+    await sheet.waitFor({ timeout: 5000 });
+    const link = sheet.getByRole("link", { name: "Ver en la pared" });
+    await link.scrollIntoViewIfNeeded();
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `pared-${TAG}-plano-${title.split(" ")[0].toLowerCase()}.png`) });
+    const [opened] = await Promise.all([page.context().waitForEvent("page"), link.click()]);
+    const piece = await wallPiece(opened);
+    check(`del plano a la pared: ${title.toLowerCase()}`, (await sheet.getByRole("heading").first().innerText()).trim() === title && wanted.test(piece.name), `${piece.panel ? `${piece.panel}, ` : ""}${piece.size}`);
+    await opened.close();
+  }
+  check("y el plano sigue abierto", await sheet.isVisible());
+  await page.context().close();
+}
 
 (async () => {
   const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
@@ -411,6 +519,8 @@ const reading = async (page, label) => Number((await slider(page, label).getAttr
     check("en el iPhone se abre el visor con el modelo, sin poder encogerlo", model.hash === "allowsContentScaling=0" && model.child === "IMG" && file.subarray(0, 2).toString() === "PK" && file.subarray(30, 41).toString() === "modelo.usda", `${(file.length / 1024).toFixed(0)} KB`);
     if (SHOTS) fs.writeFileSync(path.join(SHOTS, "cuadro.usdz"), file);
   }
+  await fromPanel(browser, base, errors);
+  await fromPlan(browser, base, errors);
   check("sin errores en la consola", errors.length === 0, errors.slice(0, 3).join(" | ").slice(0, 400));
 
   await browser.close();

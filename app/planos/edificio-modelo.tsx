@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { useStageTheme } from "./visor/tema-lienzo";
 import { circuitColor, LINK_COLORS, TELECOM_COLORS, UNIT_TYPE_COLORS } from "./colores";
 import { BuildingPlan2D, buildingSymbolCounts, telecomSymbolOf } from "./edificio-planta-2d";
-import { BUTTON_ZOOM, CircuitSheet, PointSheet, Row, SHEET_GRID, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover } from "./fichas";
+import { BUTTON_ZOOM, CircuitSheet, PointSheet, Row, SHEET_GRID, STAGE_BACKGROUND, StageButton, useFullscreen, useSheetCover, WallLink } from "./fichas";
 import { PageArrows } from "./flechas-pagina";
 import { SymbolIcon, SymbolLegend, toggleSymbol } from "./leyenda-mecanismos";
 import { symbolOfPoint, type SymbolKey } from "./simbolos-mecanismos";
@@ -482,6 +482,7 @@ export function BuildingModel({ building, floorKeys, model, selectedUnit, onSele
                   Ver su circuito
                 </Button>
               ) : null}
+              {chosenPoint && pointFloor ? <WallLink building={building} floorKey={pointFloor.key} point={chosenPoint} /> : null}
             </div>
           </section>
         ) : unit ? (

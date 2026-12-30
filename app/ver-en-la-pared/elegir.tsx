@@ -10,7 +10,7 @@ import { SelectField } from "@/components/calculadora/select-field";
 import { ToggleField } from "@/components/calculadora/toggle-field";
 import { AIR_WIDTHS_CM, FINISH_KEYS, FINISHES, MAX_ITEMS, MECHANISM_KINDS, MECHANISMS, MOUNTING_KEYS, MOUNTINGS, PIECE_KINDS, PIECES, RADIATOR_ELEMENTS, type PieceChoice } from "@/lib/pared/catalogo";
 import { cn } from "@/lib/utils";
-import { panelOptions } from "./cuadros";
+import { panelGroups, withLinked, type PanelGroup } from "./cuadros";
 
 interface PieceChooserProps {
   choice: PieceChoice;
@@ -105,16 +105,16 @@ function FrameFields({ choice, set }: FieldsProps) {
 }
 
 // Los cuadros guardados se leen del dispositivo: en el servidor no hay, y mientras se elige no cambian.
-let options: ReturnType<typeof panelOptions> | null = null;
-const readOptions = () => (options ??= panelOptions());
+let stored: readonly PanelGroup[] | null = null;
+const readStored = () => (stored ??= panelGroups());
 const watch = () => {
-  options = null;
+  stored = null;
   return () => undefined;
 };
-const none: ReturnType<typeof panelOptions> = [];
+const none: readonly PanelGroup[] = [];
 
 function PanelFields({ choice, set }: FieldsProps) {
-  const groups = useSyncExternalStore(watch, readOptions, () => none);
+  const groups = withLinked(useSyncExternalStore(watch, readStored, () => none), choice.panelId);
   const known = groups.some((group) => group.options.some((option) => option.value === choice.panelId));
   return (
     <>

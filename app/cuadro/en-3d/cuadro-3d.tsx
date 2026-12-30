@@ -5,13 +5,15 @@
 // solo se pasan los cambios al motor y sus avisos a la página.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ImageDown, LoaderCircle, Maximize2, Minus, Plus, SquareSquare } from "lucide-react";
+import { Camera, ImageDown, LoaderCircle, Maximize2, Minus, Plus, SquareSquare } from "lucide-react";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { siteConfig } from "@/config/sitio";
 import { issuerName } from "@/lib/marca/marca";
 import { fileSlug } from "@/lib/obras/entrega";
 import { helpLine } from "@/lib/cuadro/ayuda";
 import type { EditorMessage } from "@/lib/cuadro/editor";
+import { wallLink } from "@/lib/pared/catalogo";
+import { packPanel } from "@/lib/pared/cuadro";
 import { cn } from "@/lib/utils";
 import { HelpBar } from "../ayuda";
 import styles from "./en-3d.module.css";
@@ -177,7 +179,7 @@ export default function Panel3D(props: Panel3DProps) {
   };
   const help = helpLine({ panel, wires, sim, selected, selectedWire, focused: lit !== null, guide, left: props.left, missing: props.missing, message: props.message, closed: view === "puerta" });
   return (
-    <div className="overflow-hidden rounded-[8px] border-[1.5px] border-foreground bg-card">
+    <div className="overflow-hidden rounded-[8px] border-[1.5px] border-foreground bg-card max-sm:flex max-sm:flex-col">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border p-1.5">
         <div role="radiogroup" aria-label="Cómo se ve el cuadro" className="flex shrink-0 rounded-control border-[1.5px] border-input bg-card p-[3px]">
           {VIEWS.map((item) => (
@@ -211,22 +213,33 @@ export default function Panel3D(props: Panel3DProps) {
           </BarButton>
         </div>
       </div>
-      <div
-        ref={rootRef}
-        id="cuadro-3d"
-        className={cn(styles.stage, "h-[min(70svh,135vw)] min-h-[22rem] scroll-mt-32 bg-stage sm:h-[clamp(30rem,72dvh,54rem)]")}
-        data-ready="false"
-        tabIndex={0}
-        role="group"
-        aria-label="Cuadro en 3D: toca una borna y luego otra para poner un cable. Con las flechas se gira, con más y menos se acerca y se aleja."
-      >
-        <div ref={hostRef} className="absolute inset-0" />
-        <div ref={chipsRef} aria-hidden className={styles.layer} />
-        <div ref={actionsRef} className={styles.actions} />
-        <div ref={tipRef} aria-hidden className={styles.tip} />
-        <p role="status" className={notice ? "absolute top-3 right-3 z-10 rounded-control bg-foreground px-3 py-2 text-sm font-medium text-background shadow-raised" : "sr-only"}>
-          {notice}
-        </p>
+      {/* En el móvil, «Ver en la pared» va debajo de todo: encima del cuadro taparía los nombres de los circuitos */}
+      <div className="contents sm:relative sm:block">
+        <div
+          ref={rootRef}
+          id="cuadro-3d"
+          className={cn(styles.stage, "h-[min(70svh,135vw)] min-h-[22rem] scroll-mt-32 bg-stage sm:h-[clamp(30rem,72dvh,54rem)]")}
+          data-ready="false"
+          tabIndex={0}
+          role="group"
+          aria-label="Cuadro en 3D: toca una borna y luego otra para poner un cable. Con las flechas se gira, con más y menos se acerca y se aleja."
+        >
+          <div ref={hostRef} className="absolute inset-0" />
+          <div ref={chipsRef} aria-hidden className={styles.layer} />
+          <div ref={actionsRef} className={styles.actions} />
+          <div ref={tipRef} aria-hidden className={styles.tip} />
+          <p role="status" className={notice ? "absolute top-3 right-3 z-10 rounded-control bg-foreground px-3 py-2 text-sm font-medium text-background shadow-raised" : "sr-only"}>
+            {notice}
+          </p>
+        </div>
+        {/* Sin <Link>: con la pieza en la dirección, Next la abriría a media página. Y así el móvil suelta el 3D antes de hacer la foto */}
+        <a
+          href={wallLink({ kind: "panel", panelId: packPanel({ panel, breakerModules, name }), door: view === "puerta" })}
+          className="inline-flex min-h-12 items-center justify-center gap-2 text-sm font-semibold text-foreground transition-colors hover:bg-muted max-sm:order-last max-sm:border-t max-sm:border-border sm:absolute sm:right-3 sm:bottom-3 sm:min-h-11 sm:rounded-control sm:border sm:border-border sm:bg-card sm:px-3.5 sm:shadow-card [&_svg]:size-4"
+        >
+          <Camera aria-hidden />
+          Ver en la pared
+        </a>
       </div>
       <HelpBar help={help} onNext={props.onNext} onRemoveWire={props.onRemoveWire} className="border-t border-border" />
     </div>

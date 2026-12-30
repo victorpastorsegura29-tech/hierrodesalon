@@ -5,7 +5,7 @@ describe("lo elegido cabe en la dirección", () => {
   const samples: PieceChoice[] = [
     DEFAULT_CHOICE,
     { ...DEFAULT_CHOICE, items: ["socket", "doubleSwitch", "tv", "fibre"], finish: "black" },
-    { ...DEFAULT_CHOICE, kind: "panel", panelId: "mio-3f2a", mounting: "surface", door: true },
+    { ...DEFAULT_CHOICE, kind: "panel", panelId: "c_40_40_1_1*Ático nº 2*1_C1_10_.0", mounting: "surface", door: true },
     { ...DEFAULT_CHOICE, kind: "air", airCm: AIR_WIDTHS_CM[2] },
     { ...DEFAULT_CHOICE, kind: "radiator", elements: RADIATOR_ELEMENTS[4] },
     { ...DEFAULT_CHOICE, kind: "thermostat" },

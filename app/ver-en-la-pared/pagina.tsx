@@ -8,7 +8,7 @@ import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } fr
 import { Camera, ImageUp } from "lucide-react";
 import { encode } from "uqr";
 import { Button } from "@/components/ui/button";
-import { DEFAULT_CHOICE, readChoice, writeChoice, type PieceChoice } from "@/lib/pared/catalogo";
+import { DEFAULT_CHOICE, readChoice, wallLink, writeChoice, type PieceChoice } from "@/lib/pared/catalogo";
 import { PieceChooser } from "./elegir";
 import { LiveView } from "./en-directo";
 import { PiecePreview } from "./previa";
@@ -95,11 +95,13 @@ function Problem({ children }: { children: string }) {
 }
 
 const noChange = () => () => undefined;
+/** Lo que mide cada punto del código en la pantalla: con menos, la cámara de un móvil no lo lee bien. */
+const DOT_PX = 3;
 
 /** En el ordenador: un código para seguir en el móvil, que es el que hace la foto, con la misma pieza. */
 function PhoneCode({ choice }: { choice: PieceChoice }) {
   const origin = useSyncExternalStore(noChange, () => window.location.origin, () => "");
-  const text = `${origin}/ver-en-la-pared#${writeChoice(choice)}`;
+  const text = `${origin}${wallLink(choice)}`;
   const { size, path } = useMemo(() => {
     const code = encode(text, { border: 2 });
     return { size: code.size, path: code.data.flatMap((row, y) => row.flatMap((dark, x) => (dark ? [`M${x} ${y}h1v1h-1z`] : []))).join("") };
@@ -107,7 +109,7 @@ function PhoneCode({ choice }: { choice: PieceChoice }) {
   if (!origin) return null;
   return (
     <div className="mt-4 hidden items-center gap-4 pointer-fine:flex">
-      <svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Código QR para abrirlo en el móvil" shapeRendering="crispEdges" className="size-24 shrink-0 rounded-thumb border border-border bg-white">
+      <svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Código QR para abrirlo en el móvil" shapeRendering="crispEdges" style={{ width: Math.max(96, size * DOT_PX) }} className="shrink-0 rounded-thumb border border-border bg-white">
         <path d={path} fill="#000" />
       </svg>
       <p className="text-sm leading-relaxed text-muted-foreground">¿No la tienes hecha? Lee este código con el móvil y sigue allí con esta misma pieza.</p>
