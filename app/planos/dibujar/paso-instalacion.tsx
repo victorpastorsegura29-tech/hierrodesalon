@@ -149,7 +149,7 @@ function PointPalette({ state, dispatch, say, canvas }: StepProps) {
             role="tab"
             aria-selected={item.id === group}
             onClick={() => setGroup(item.id)}
-            className={cn("min-h-11 shrink-0 rounded-control px-2.5 text-sm font-semibold transition-colors", item.id === group ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
+            className={cn("min-h-11 shrink-0 border-b-[3px] px-2.5 text-sm font-semibold transition-colors", item.id === group ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
           >
             {item.name}
           </button>
@@ -252,7 +252,7 @@ function Requirements({ drawing, state, dispatch, say, show, extras, onExtras }:
         ) : null}
       </div>
 
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="-mx-2 flex min-h-11 items-center justify-between gap-3 rounded-control px-2 text-left text-sm font-semibold text-foreground hover:bg-muted lg:pointer-events-none">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="-mx-2 flex min-h-11 items-center justify-between gap-3 rounded-control px-2 text-left font-display text-lg font-bold text-foreground hover:bg-muted lg:pointer-events-none">
         Estancia por estancia
         <ChevronDown aria-hidden className={cn("size-4 text-muted-foreground transition-transform lg:hidden", open && "rotate-180")} />
       </button>

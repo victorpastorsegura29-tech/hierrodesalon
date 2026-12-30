@@ -6,3 +6,6 @@ export const toolButton =
 
 /** El mismo botón en tinta: la acción principal de la barra. */
 export const toolButtonPrimary = "border-foreground bg-primary font-semibold text-primary-foreground hover:bg-primary-hover";
+
+/** Los bloques del cuadro no llevan caja en el móvil: el dibujo gana todo el ancho de la pantalla. */
+export const flatOnMobile = "max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent max-sm:p-0";

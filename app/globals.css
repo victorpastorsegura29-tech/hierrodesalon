@@ -373,6 +373,13 @@
   background: #ffffff;
 }
 
+/* El mismo cable, en horizontal: une los pasos de una herramienta. */
+.feeder-across {
+  height: 7px;
+  border-block: 2px solid var(--foreground);
+  background: #ffffff;
+}
+
 /* Pantalla del resultado. Cada vez que sale un resultado, una línea flúor
    recorre su borde de arriba de izquierda a derecha y se apaga: es el gesto
    de la casa, cerrar el circuito. */
