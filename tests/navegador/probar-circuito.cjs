@@ -65,6 +65,26 @@ const seccion = async (p) => {
   await circuito(p).selectOption('C3');
   comprueba(await automatico(p).inputValue(), '25', 'en caída de tensión, C3 pone 25 A');
 
+  console.log('El ejemplo es un C2; con los datos de uno, no se supone');
+  const dicho = async () => { await p.waitForTimeout(300); return p.evaluate(() => /(?:Sección del cable|Caída de tensión): [\d,]+ (?:mm²|%)\. ([^.]*?)(?=[A-Z.]|$)/.exec(document.body.textContent)?.[1]); };
+  for (const [ruta, sinTocar] of [['/electricidad/seccion-de-cable', 'Cumple'], ['/electricidad/caida-de-tension', 'Al límite']]) {
+    await p.goto(base + ruta, { waitUntil: 'networkidle' });
+    comprueba(await circuito(p).inputValue(), 'C2', `${ruta}: el ejemplo es un C2`);
+    comprueba((await dicho())?.startsWith(sinTocar), true, `${ruta}: el ejemplo dice «${sinTocar}»`);
+    await longitud(p).fill('10');
+    comprueba(await circuito(p).inputValue(), '', `${ruta}: al cambiar la longitud, «Sin indicar»`);
+    comprueba(await automatico(p).inputValue(), 'auto', `${ruta}: y el automático, el que toca`);
+    comprueba((await dicho())?.startsWith('Cumple, falta un dato'), true, `${ruta}: y dice que falta un dato`);
+    await longitud(p).fill('25');
+    comprueba(await circuito(p).inputValue(), '', `${ruta}: al volver a 25 m no vuelve solo al C2`);
+    await circuito(p).selectOption('C5');
+    await longitud(p).fill('12');
+    comprueba(await circuito(p).inputValue(), 'C5', `${ruta}: el que se elige a mano se queda`);
+    await p.goto(base + ruta, { waitUntil: 'networkidle' });
+    await p.getByRole('button', { name: 'Usar mis datos' }).click();
+    comprueba(await circuito(p).inputValue(), '', `${ruta}: «Usar mis datos» lo deja sin indicar`);
+  }
+
   await b.close();
   console.log(`\n${total - fallos.length}/${total} comprobaciones bien`);
   if (fallos.length > 0) { console.error(fallos.join('\n')); process.exit(1); }
