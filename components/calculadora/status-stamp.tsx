@@ -1,10 +1,12 @@
 import type { ComplianceStatus } from "@/lib/calc/tipos";
 import { cn } from "@/lib/utils";
-import { statusMeta } from "./status";
+import { resultMeta } from "./status";
 
 interface StatusStampProps {
   /** `null` = todavía sin resultado. Los resultados informativos no llevan sello. */
   status: ComplianceStatus | null;
+  /** Lo que falta por comprobar (`CalcResult.pending`): el sello lo dice en vez de «Cumple» a secas. */
+  pending?: string;
   /** El sello acaba de cambiar: cae sobre la pantalla (y tiembla si es NO CUMPLE). */
   landing?: boolean;
   className?: string;
@@ -41,9 +43,9 @@ function StampIcon({ status }: { status: ComplianceStatus }) {
  * distinguir colores, por el icono y por el texto. Va siempre dentro de un
  * panel con data-theme="dark", así que usa los colores de estado del oscuro.
  */
-export function StatusStamp({ status, landing = false, className }: StatusStampProps) {
-  if (status === "informativo") return null;
-  const meta = status ? statusMeta[status] : null;
+export function StatusStamp({ status, pending, landing = false, className }: StatusStampProps) {
+  if (status === "informativo" && !pending) return null;
+  const meta = status ? resultMeta({ status, pending }) : null;
 
   return (
     <span
@@ -55,8 +57,15 @@ export function StatusStamp({ status, landing = false, className }: StatusStampP
         className,
       )}
     >
-      {status ? <StampIcon status={status} /> : null}
-      {meta ? meta.label : "Sin datos"}
+      {status ? <StampIcon status={pending ? "limite" : status} /> : null}
+      {meta && pending ? (
+        // En dos líneas en el móvil: en una, el sello no deja sitio a la cifra en pantallas de 320 px
+        <span className="max-lg:text-base max-lg:leading-[1.1]">
+          {meta.label.split(", ")[0]}, <span className="max-lg:block">{meta.label.split(", ")[1]}</span>
+        </span>
+      ) : (
+        (meta?.label ?? "Sin datos")
+      )}
     </span>
   );
 }

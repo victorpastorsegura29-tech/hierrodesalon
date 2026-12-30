@@ -494,6 +494,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
           secondary={
             result
               ? [
+                  ...(result.pending ? [{ label: "Mínimo del circuito", value: "Sin comprobar" }] : []),
                   { label: "Criterio que manda", value: circuit && result.governing === "stretchMinimum" ? `Sección mínima del ${circuit}` : GOVERNING_NAMES[result.governing] },
                   { label: "Tabla usada", value: result.tableReference },
                   { label: "Intensidad de cálculo (Ib)", value: `${formatNumber(result.designCurrentA, 2)} A` },

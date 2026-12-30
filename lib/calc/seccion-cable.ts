@@ -36,6 +36,7 @@ import { BT07_MIN_SECTION_MM2 } from "@/lib/normativa/itc-bt-07";
 import { DISCHARGE_LAMP_VA_PER_W, MOTOR_CABLE_CURRENT_FACTOR } from "@/lib/normativa/receptores";
 import {
   DWELLING_CIRCUIT_CODES,
+  dwellingCircuitSpec,
   NOMINAL_VOLTAGE,
   OVERLOAD_PROTECTION,
   PROTECTIVE_CONDUCTOR,
@@ -247,6 +248,17 @@ function findTable(data: AmpacityData, input: CableSectionInput, loadedConductor
  * Los datos deben haber pasado antes por `cableSectionInputSchema`.
  * `data` son las tablas de intensidades admisibles y sus factores de corrección.
  */
+/** El mayor mínimo de la tabla 1 de la ITC-BT-25: con esta sección vale cualquier circuito de la vivienda. */
+const LARGEST_CIRCUIT_MINIMUM_MM2 = Math.max(...DWELLING_CIRCUIT_CODES.map((code) => dwellingCircuitSpec(code).sectionMm2));
+
+/** «2,5 mm² no vale para C3, C4, C8 y C9»: la lista más corta de las dos. */
+function circuitsForSection(sectionMm2: number): string {
+  const valid = DWELLING_CIRCUIT_CODES.filter((code) => dwellingCircuitSpec(code).sectionMm2 <= sectionMm2);
+  const invalid = DWELLING_CIRCUIT_CODES.filter((code) => !valid.includes(code));
+  const list = (codes: string[]) => `${codes.slice(0, -1).join(", ")} y ${codes[codes.length - 1]}`;
+  return `${formatCompact(sectionMm2)} mm² ${invalid.length <= valid.length ? `no vale para ${list(invalid)}` : `solo vale para ${list(valid)}`}`;
+}
+
 export function calculateCableSection(input: CableSectionInput, data: AmpacityData): CableSectionOutcome {
   const isSinglePhase = input.lineType === "singlePhase";
   const loadedConductors: LoadedConductors = isSinglePhase ? 2 : 3;
@@ -635,6 +647,14 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
       message: "Un cos φ por debajo de 0,5 es muy bajo. Comprueba el dato de la placa.",
     });
   }
+  // Sin saber qué circuito es, su mínimo no se puede comprobar: no se puede decir que cumple
+  const circuitUnchecked = isDwelling && input.circuit === undefined && sectionMm2 < LARGEST_CIRCUIT_MINIMUM_MM2;
+  if (circuitUnchecked) {
+    warnings.unshift({
+      code: "circuit-minimum-unchecked",
+      message: `Falta comprobar la sección mínima del circuito (ITC-BT-25, tabla 1): ${circuitsForSection(sectionMm2)}. Elige qué circuito es.`,
+    });
+  }
   for (const note of table.notes ?? []) {
     warnings.push({ code: "table-note", message: note });
   }
@@ -647,7 +667,8 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
       unit: "mm²",
       decimals: 1,
       compactValue: true,
-      status: "cumple",
+      status: circuitUnchecked ? "informativo" : "cumple",
+      ...(circuitUnchecked ? { pending: "el mínimo del circuito" } : {}),
       steps,
       warnings,
       normativeVersion: NORMATIVE_VERSION,

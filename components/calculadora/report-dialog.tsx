@@ -82,6 +82,7 @@ export function ReportDialog({ result, valueText, secondary, pathname, reopenQue
           valueText,
           unit: result.unit,
           status: result.status,
+          pending: result.pending,
           limit: result.limit
             ? { valueText: formatCompact(result.limit.value), unit: result.limit.unit, label: result.limit.label, reference: result.limit.reference }
             : null,

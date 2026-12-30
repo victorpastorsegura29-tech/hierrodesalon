@@ -28,6 +28,8 @@ const entrySchema = z.object({
   valueText: z.string().max(40),
   unit: z.string().max(20),
   status: z.enum(["cumple", "limite", "no-cumple", "informativo"]),
+  /** Lo que falta por comprobar, si todo lo demás cumple: "el mínimo del circuito". */
+  pending: z.string().max(120).optional(),
   /** Otras cifras, para reconocer el cálculo: "Potencia · 3.000 W". */
   details: z.array(z.string().max(120)).max(6),
   /** Fecha y hora ISO del último cambio. */

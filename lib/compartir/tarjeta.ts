@@ -11,6 +11,8 @@ export interface ShareCardInput {
   valueText: string;
   unit: string;
   status: ComplianceStatus;
+  /** Lo que falta por comprobar, si todo lo demás cumple (`CalcResult.pending`). */
+  pending?: string;
   limit?: { valueText: string; unit: string; reference: string; label: string };
   secondary: Array<{ label: string; value: string }>;
   siteName: string;
@@ -25,7 +27,7 @@ export interface ShareCard {
   label: string;
   value: string;
   unit: string;
-  /** Sello: "CUMPLE", "NO CUMPLE", "AL LÍMITE" o nada. */
+  /** Sello: "CUMPLE", "NO CUMPLE", "AL LÍMITE", "CUMPLE, FALTA UN DATO" o nada. */
   stamp: string | null;
   stampTone: "ok" | "bad" | "warn" | null;
   limitLine: string | null;
@@ -43,6 +45,7 @@ const STAMPS: Record<ComplianceStatus, { text: string; tone: ShareCard["stampTon
   limite: { text: "AL LÍMITE", tone: "warn" },
   informativo: null,
 };
+const PENDING_STAMP = { text: "CUMPLE, FALTA UN DATO", tone: "warn" } as const;
 
 function slug(text: string): string {
   return text
@@ -54,7 +57,7 @@ function slug(text: string): string {
 }
 
 export function buildShareCard(input: ShareCardInput): ShareCard {
-  const stamp = STAMPS[input.status];
+  const stamp = input.pending ? PENDING_STAMP : STAMPS[input.status];
   const limitLine = input.limit
     ? `${input.limit.label}: ${input.limit.valueText} ${input.limit.unit} (${input.limit.reference})`
     : null;

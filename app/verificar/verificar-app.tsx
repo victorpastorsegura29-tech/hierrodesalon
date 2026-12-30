@@ -5,13 +5,13 @@ import { Suspense, useEffect, useId, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { RotateCcw, Search } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
-import { statusMeta } from "@/components/calculadora/status";
+import { resultMeta } from "@/components/calculadora/status";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { calculatorPath, calculators } from "@/lib/calculadoras";
 import { lookupReport, type LookupResult } from "@/lib/informes/cliente";
-import { STATUS_TEXT, summaryConclusion } from "@/lib/informes/informe";
+import { summaryConclusion, verdictText } from "@/lib/informes/informe";
 import { formatReportCode, normalizeReportCode, VERIFY_PATH, type VerifiedReport } from "@/lib/informes/verificacion";
 import { cn } from "@/lib/utils";
 
@@ -170,7 +170,7 @@ function LookupProblem({ reason, onRetry }: { reason: "no-existe" | "offline" | 
 
 function ReportView({ report }: { report: VerifiedReport }) {
   const { summary } = report;
-  const meta = statusMeta[summary.result.status];
+  const meta = resultMeta(summary.result);
   const entry = calculators.find((candidate) => candidate.available && calculatorPath(candidate) === summary.path);
   const reopenHref = entry ? (summary.reopen ? `${summary.path}?${summary.reopen}` : summary.path) : null;
   const value = `${summary.result.value} ${summary.result.unit}`.trim();
@@ -205,7 +205,7 @@ function ReportView({ report }: { report: VerifiedReport }) {
         </dl>
 
         <section aria-label="Resultado" className={cn("rounded-control px-4 py-4", meta.softClass)}>
-          <p className={cn("font-mono text-sm font-bold tracking-wide", meta.textClass)}>{STATUS_TEXT[summary.result.status]}</p>
+          <p className={cn("font-mono text-sm font-bold tracking-wide", meta.textClass)}>{verdictText(summary.result)}</p>
           <p className="mt-1 text-2xl font-extrabold tracking-tight text-foreground tabular-nums">{value}</p>
           <p className="mt-2 leading-relaxed text-pretty text-foreground">{summaryConclusion(summary)}</p>
         </section>

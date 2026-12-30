@@ -38,7 +38,7 @@ export function useHistoryRecord({ result, valueText, details, reopenQuery = "" 
   const edited = useRef(false);
   const pending = useRef<Omit<SavedCalc, "pinned"> | null>(null);
 
-  const key = result ? `${result.label}|${valueText}|${result.status}|${reopenQuery}|${details.join("|")}` : "";
+  const key = result ? `${result.label}|${valueText}|${result.status}|${result.pending ?? ""}|${reopenQuery}|${details.join("|")}` : "";
 
   const entry = (): Omit<SavedCalc, "pinned"> | null => {
     if (!result) return null;
@@ -52,6 +52,7 @@ export function useHistoryRecord({ result, valueText, details, reopenQuery = "" 
       valueText,
       unit: result.unit,
       status: result.status,
+      pending: result.pending,
       details: details.slice(0, 4),
       savedAt: new Date().toISOString(),
     };

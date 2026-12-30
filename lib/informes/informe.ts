@@ -61,6 +61,8 @@ export interface CalcReport {
     valueText: string;
     unit: string;
     status: ComplianceStatus;
+    /** Lo que falta por comprobar, si todo lo demás cumple (`CalcResult.pending`). */
+    pending?: string;
     limit: { valueText: string; unit: string; label: string; reference: string } | null;
   };
   secondary: Array<{ label: string; value: string }>;
@@ -80,6 +82,10 @@ export const STATUS_TEXT: Record<ComplianceStatus, string> = {
   informativo: "RESULTADO INFORMATIVO",
 };
 
+/** El texto de arriba, contando lo que le quede por comprobar al resultado. */
+export const verdictText = (result: { status: ComplianceStatus; pending?: string }): string =>
+  result.pending ? "CUMPLE, FALTA UN DATO" : STATUS_TEXT[result.status];
+
 /** Número tal como sale impreso («1.234,5») o `null` si el texto no es un número. */
 function printedNumber(text: string): number | null {
   const match = /^-?\d{1,3}(\.\d{3})*(,\d+)?$|^-?\d+(,\d+)?$/.exec(text.trim());
@@ -90,6 +96,9 @@ function printedNumber(text: string): number | null {
 export function conclusionText(report: Pick<CalcReport, "result">): string {
   const { result } = report;
   const value = `${result.valueText} ${result.unit}`.trim();
+  if (result.pending) {
+    return `${result.label}: ${value}. Cumple las comprobaciones hechas en el desarrollo del cálculo. Falta comprobar ${result.pending}.`;
+  }
   if (!result.limit) {
     switch (result.status) {
       case "cumple":
@@ -134,6 +143,7 @@ export function summaryConclusion(summary: ReportSummary): string {
       valueText: result.value,
       unit: result.unit,
       status: result.status,
+      pending: result.pending,
       limit: result.limit
         ? { valueText: result.limit.value, unit: result.limit.unit, label: result.limit.label, reference: result.limit.reference }
         : null,
@@ -185,6 +195,7 @@ export function reportSummary(report: CalcReport): ReportSummary {
       value: clip(report.result.valueText, 60),
       unit: clip(report.result.unit, 24),
       status: report.result.status,
+      ...(report.result.pending ? { pending: clip(report.result.pending, 120) } : {}),
       limit: report.result.limit
         ? {
             value: clip(report.result.limit.valueText, 60),
