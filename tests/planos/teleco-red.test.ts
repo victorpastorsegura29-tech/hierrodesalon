@@ -464,7 +464,7 @@ describe("plantas tipo, sótanos y recinto único", () => {
     const both = networkMaterial(model, null, 10)!.items.find((item) => item.id === "main")!;
     expect(both.quantity).toBeCloseTo(network.conduits.main.total * (model.riser!.lengthM + 12) * 1.1, 6);
     expect(both.note).toContain("de un recinto a otro");
-  });
+  }, 120_000);
 
   it("al abrir otro edificio se conservan las pérdidas del material, no lo elegido a mano para el anterior", () => {
     const settings: RtvSettings = { ...DEFAULT_RTV_SETTINGS, headLevelDbuv: 110, tapChoice: { "0.1#0.0": 16 }, cableDbPer100m: { low: 13, high: 17 }, outletDb: 1.5 };

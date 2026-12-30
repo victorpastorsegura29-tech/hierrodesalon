@@ -11,6 +11,9 @@ import type { Faq } from "@/content/preguntas";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { CONDUCTIVITY, CONDUCTOR_REACTANCE, VOLTAGE_DROP_LIMITS } from "@/lib/normativa/rebt";
 
+/** Automático del circuito del ejemplo: 3.000 W son 13 A, y el primer calibre que los deja pasar es el de 16 A. */
+const EXAMPLE_BREAKER_A = 16;
+
 const example = calculateVoltageDrop({
   lineType: "singlePhase",
   load: { kind: "power", powerW: 3000 },
@@ -19,6 +22,7 @@ const example = calculateVoltageDrop({
   material: "copper",
   insulation: "PVC",
   stretch: "dwelling",
+  breakerA: EXAMPLE_BREAKER_A,
 });
 
 const failing = calculateVoltageDrop({
@@ -29,6 +33,7 @@ const failing = calculateVoltageDrop({
   material: "copper",
   insulation: "PVC",
   stretch: "dwelling",
+  breakerA: EXAMPLE_BREAKER_A,
 });
 
 const limitRows = Object.values(VOLTAGE_DROP_LIMITS);
@@ -41,6 +46,11 @@ export const voltageDropFaqs: Faq[] = [
     question: "¿Qué longitud hay que poner: la de ida o la de ida y vuelta?",
     answer:
       "Solo la de ida: la distancia desde el origen de la línea hasta el receptor. En monofásica la fórmula ya multiplica por 2 para contar el conductor de vuelta, así que si pones el doble de longitud la caída te saldrá el doble de la real.",
+  },
+  {
+    question: "¿Por qué en una vivienda se calcula con el automático y no con la potencia?",
+    answer:
+      "Porque lo pide la ITC-BT-25 en su apartado 3: la caída de un circuito de vivienda se calcula con la intensidad nominal de su automático y hasta el punto más alejado. En un circuito de tomas se puede enchufar cualquier cosa hasta que salte el automático, así que cuenta su calibre. La calculadora pone el calibre que toca por la carga y puedes cambiarlo si ya sabes cuál lleva.",
   },
   {
     question: "¿Por qué se usa la conductividad a 70 °C o a 90 °C y no a 20 °C?",
@@ -138,13 +148,14 @@ En porcentaje:  e (%) = 100 · e / U`}</pre>
       <h2>Ejemplo resuelto</h2>
       <p>
         Un circuito monofásico de una vivienda alimenta 3.000 W a 25 m del cuadro, con cable de cobre de 2,5 mm² y
-        aislamiento de PVC.
+        aislamiento de PVC. Son 13 A, así que lleva un automático de {EXAMPLE_BREAKER_A} A, y en una vivienda la caída se
+        calcula con esa intensidad (ITC-BT-25, apdo. 3):
       </p>
-      <pre tabIndex={0}>{`e = 2 · 25 · 3.000 / (${formatCompact(example.conductivity)} · 2,5 · 230) = ${formatNumber(example.dropV, 2)} V
+      <pre tabIndex={0}>{`e = 2 · 25 · ${EXAMPLE_BREAKER_A} / (${formatCompact(example.conductivity)} · 2,5) = ${formatNumber(example.dropV, 2)} V
 e (%) = 100 · ${formatNumber(example.dropV, 2)} / 230 = ${formatNumber(example.dropPercent, 2)} %`}</pre>
       <p>
         El límite en una vivienda es del {formatCompact(example.limit?.value ?? 0)} %, así que la línea{" "}
-        <strong>cumple</strong>. Si el receptor estuviera a 40 m, la caída subiría al{" "}
+        <strong>cumple</strong>, casi sin margen. Si el receptor estuviera a 40 m, la caída subiría al{" "}
         {formatNumber(failing.dropPercent, 2)} % y ya no cumpliría
         {failing.minimumSection
           ? `: habría que pasar a ${formatCompact(failing.minimumSection.sectionMm2)} mm², con lo que quedaría en el ${formatNumber(failing.minimumSection.dropPercent, 2)} %.`
@@ -168,6 +179,11 @@ e (%) = 100 · ${formatNumber(example.dropV, 2)} / 230 = ${formatNumber(example.
         <li>
           <strong>Aplicar el límite de otro tramo.</strong> Una derivación individual no tiene el 3 % de un circuito
           interior, sino un límite bastante más bajo.
+        </li>
+        <li>
+          <strong>Calcular un circuito de vivienda con la potencia del aparato.</strong> Se calcula con el calibre del
+          automático: con 3.000 W a 25 m saldría un {formatNumber(example.loadDropPercent ?? 0, 2)} %, pero con sus{" "}
+          {EXAMPLE_BREAKER_A} A es un {formatNumber(example.dropPercent, 2)} %.
         </li>
         <li>
           <strong>Dar por buena la sección solo con la caída de tensión.</strong> También hay que comprobar la intensidad

@@ -174,8 +174,9 @@ export function buildMtdLaRioja(dossier: Dossier, result: DossierResult, documen
     const generators = otherOf("generating");
     const heating = otherOf("heatingCables");
     if (wet.length > 0) writeUse(P1.use.wet, "locales mojados", describe(wet, use));
-    if (generators.length > 0 || heating.length > 0) {
-      cross(P1.generatorsCheck, generators.length > 0);
+    const inverter = (dossier.supply.inverterKw ?? 0) > 0;
+    if (generators.length > 0 || heating.length > 0 || inverter) {
+      cross(P1.generatorsCheck, generators.length > 0 || inverter);
       cross(P1.heatingCheck, heating.length > 0);
       writeUse(P1.use.generators, "generadores o caldeo", describe([...generators, ...heating], use));
     }

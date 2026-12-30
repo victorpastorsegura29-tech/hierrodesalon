@@ -144,7 +144,7 @@ describe("impreso de La Rioja (memoria técnica de diseño BT-21)", () => {
 
   it("recarga del vehículo eléctrico: esquema y variante marcados, y su fila en el tipo de instalación", () => {
     const dossier = rioja("dwelling");
-    dossier.ev = { present: true, powerKw: 7.4, schemes: ["4b"], outdoor: false, mode4: false };
+    dossier.ev = { present: true, powerKw: 7.4, schemes: ["4b"], outdoor: false, mode4: false, existingResidentialGarage: false };
     const { file } = mtd(dossier);
     expect(crossed(file, P2.evScheme["4"])).toBe(true);
     expect(crossed(file, P2.evVariant["4b"])).toBe(true);

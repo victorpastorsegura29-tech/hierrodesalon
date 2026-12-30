@@ -13,7 +13,7 @@ import type { ComplianceStatus } from "@/lib/calc/tipos";
 import { circuitLoad, isDwelling, surgeProtector, type Check, type DossierResult, type LineResult } from "../calculo";
 import { isBuriedMethod, LINE_METHODS } from "../metodos";
 import { A4, BLACK, Flow, GREY, LIGHT, PALE, text, type DocFile, type DocPage, type PageItem, type Rgb } from "../pagina";
-import type { DocumentationResult } from "../requisitos";
+import { inspectionSummary, type DocumentationResult } from "../requisitos";
 import { fitText, sanitizeText, textWidth, truncateText } from "../texto";
 import type { Dossier, InstallationKind, Line, RegionCode } from "../tipos";
 import { conductorsText, drawUnifilar, splitUnifilarGroups, unifilarCapacity, unifilarGroups } from "../unifilar";
@@ -358,12 +358,7 @@ export function buildCalculationSheet(dossier: Dossier, result: DossierResult, d
   for (const finding of documentation.findings) {
     flow.paragraph(`• Grupo ${finding.group} (${finding.limitText}): ${finding.description}. ${finding.reason}`, 8, { gap: 1.5 });
   }
-  flow.paragraph(
-    documentation.inspection.required
-      ? `Inspección inicial por organismo de control antes de la puesta en servicio (ITC-BT-05, apdo. 4.1): ${documentation.inspection.reasons.join(" ")}`
-      : "No precisa inspección inicial por organismo de control (ITC-BT-05, apdo. 4.1).",
-    8.5,
-  );
+  flow.paragraph(inspectionSummary(documentation.inspection), 8.5);
 
   return { title: "Cálculos justificativos", fileName: "calculos-justificativos", pages: flow.pages };
 }
@@ -597,7 +592,11 @@ export function buildCertificateDraft(dossier: Dossier, result: DossierResult, d
       { label: "Documentación técnica", value: documentation.document === "project" ? "Proyecto" : "Memoria técnica de diseño", span: 2 },
       {
         label: "Inspección inicial por organismo de control",
-        value: documentation.inspection.required ? verification.inspectionReference || "Necesaria: falta la referencia del certificado" : "No procede",
+        value: documentation.inspection.required
+          ? verification.inspectionReference || "Necesaria: falta la referencia del certificado"
+          : documentation.inspection.unsure
+            ? verification.inspectionReference || "Por confirmar"
+            : "No procede",
         span: 2,
       },
     ],

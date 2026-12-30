@@ -37,7 +37,7 @@ async function check(browser, width) {
     assert.equal((await history()).length, 0);
     await length.fill("100");
     assert.equal(await bar.getByText("Ejemplo", { exact: true }).count(), 0);
-    await page.getByText("9,45", { exact: true }).first().waitFor();
+    await page.getByText("11,59", { exact: true }).first().waitFor();
     // Navegación interna antes de que transcurran los 2,5 s de autoguardado.
     if (width < 1024) {
       await page.getByRole("button", { name: "Abrir menú" }).click();
@@ -46,30 +46,30 @@ async function check(browser, width) {
       await page.locator("footer").getByRole("link", { name: "Cálculos guardados" }).click();
     }
     await page.waitForURL(/\/guardados/);
-    await page.getByText("9,45 %", { exact: true }).first().waitFor();
+    await page.getByText("11,59 %", { exact: true }).first().waitFor();
     let saved = await history();
     assert.equal(saved.length, 1);
-    assert.equal(saved[0].valueText, "9,45");
+    assert.equal(saved[0].valueText, "11,59");
     await page.getByRole("link", { name: "Abrir Caída de tensión", exact: true }).click();
     await length.waitFor();
     await page.waitForFunction(() => [...document.querySelectorAll("label")].some(label => label.textContent.trim() === "Longitud" && document.getElementById(label.htmlFor)?.value === "100"));
     await bar.getByText("Guardado", { exact: true }).waitFor();
     await length.fill("25,5");
     assert.equal(await bar.getByText("Guardado", { exact: true }).count(), 0);
-    await page.getByText("2,41", { exact: true }).first().waitFor();
+    await page.getByText("2,96", { exact: true }).first().waitFor();
     // Salida mediante navegación de documento (pagehide).
     await page.goto("/guardados");
-    await page.getByText("2,41 %", { exact: true }).first().waitFor();
+    await page.getByText("2,96 %", { exact: true }).first().waitFor();
     saved = await history();
     assert.equal(saved.length, 2);
     if (width === 390) {
       await page.goto("/electricidad/caida-de-tension");
       await length.fill("30");
-      await page.getByText("2,84", { exact: true }).first().waitFor();
+      await page.getByText("3,48", { exact: true }).first().waitFor();
       await length.fill("");
       await page.goto("/guardados");
       assert.equal((await history()).length, 3);
-      assert.ok((await history()).some(entry => entry.valueText === "2,84"));
+      assert.ok((await history()).some(entry => entry.valueText === "3,48"));
     }
     await page.goto("/planos");
     await page.getByText(/Con una cuenta gratuita puedes visualizar tu primer plano propio/).waitFor();

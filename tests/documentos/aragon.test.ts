@@ -100,6 +100,16 @@ describe("modelo de Aragón (C0001)", () => {
     expect(built.useCode).toBeNull();
   });
 
+  it("modificación: marca su casilla, y la de importancia si lo es", () => {
+    const boxes = (majorModification: boolean | null) => {
+      const { file } = build({ ...aragon("premises"), work: "modification", existing: { hadProject: null, projectKw: null, majorModification } });
+      return [crossed(file, P1.workModification), crossed(file, P1.workMajorModification)];
+    };
+    expect(boxes(null)).toEqual([true, false]);
+    expect(boxes(false)).toEqual([true, false]);
+    expect(boxes(true)).toEqual([false, true]);
+  });
+
   it("local: uso 1C y receptores de alumbrado y fuerza con sus totales", () => {
     const dossier = aragon("premises");
     const result = calculateDossier(dossier);

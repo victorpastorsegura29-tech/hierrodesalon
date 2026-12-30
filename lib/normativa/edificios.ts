@@ -100,12 +100,15 @@ export const PUBLIC_CONCURRENCE_OCCUPANCY = {
 /**
  * Locales que son de pública concurrencia sea cual sea su ocupación. ITC-BT-28,
  * apdo. 1: los de espectáculos y actividades recreativas (cines, teatros,
- * auditorios, estadios, pabellones deportivos, salas de fiesta, discotecas,
+ * auditorios, estadios, pabellones deportivos, plazas de toros, hipódromos,
+ * parques de atracciones y ferias fijas, salas de fiesta, discotecas,
  * salas de juegos de azar...) y, entre los de reunión, trabajo y usos
  * sanitarios, templos, museos, salas de conferencias y congresos, casinos,
  * hoteles, hostales, bares, cafeterías, restaurantes o similares, aeropuertos,
  * estaciones de viajeros, hospitales, ambulatorios, sanatorios, asilos y
- * guarderías. Son las palabras con las que se reconocen en el rótulo del plano
+ * guarderías. También las ferias fijas y las zonas comunes de las agrupaciones de comercios, que no
+ * están en la lista: «calle Feria» o «centro comercial» en el rótulo de una tienda
+ * no dicen que lo sea ella. Son las palabras con las que se reconocen en el rótulo del plano
  * (en minúsculas y sin acentos).
  */
 export const PUBLIC_CONCURRENCE_ANY_OCCUPANCY_WORDS = [
@@ -114,13 +117,19 @@ export const PUBLIC_CONCURRENCE_ANY_OCCUPANCY_WORDS = [
   "auditorio",
   "estadio",
   "pabellon deportivo",
-  "sala de fiestas",
+  "plaza de toros",
+  "hipodromo",
+  "parque de atracciones",
+  "recinto ferial",
+  "sala de fiesta",
   "discoteca",
   "sala de juegos",
   "salon de juegos",
   "templo",
   "museo",
   "sala de conferencias",
+  "sala de congresos",
+  "palacio de congresos",
   "casino",
   "hotel",
   "hostal",

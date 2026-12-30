@@ -45,6 +45,8 @@ async function caidaDeTension(b) {
   vigila(p, 'E1');
   await p.goto(base + '/electricidad/caida-de-tension');
   await p.waitForSelector('text=Dato de la carga');
+  // Fuera de una vivienda: dentro, la caída se calcula con el automático y el cos φ no cuenta (ITC-BT-25)
+  await p.getByRole('combobox', { name: 'Tramo de la instalación' }).selectOption('otherPower');
   comprueba((await tipo(p).count()) === 0, 'por potencia no sale el desplegable (la caída no usa el cos φ)');
 
   await opcion(p, 'Por intensidad');

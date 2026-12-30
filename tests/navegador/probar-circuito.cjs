@@ -1,0 +1,70 @@
+// Prueba en navegador del circuito de la vivienda en sección de cable (E2) y
+// caída de tensión (E1): llega desde «Circuitos de vivienda», al elegirlo a
+// mano pone su automático (la ITC-BT-25 calcula la caída con él) y se conserva
+// al volver a abrir el cálculo desde el historial.
+// Uso: node tests/navegador/probar-circuito.cjs --url http://localhost:3000
+const { chromium } = require('playwright');
+const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > -1 ? process.argv[i + 1] : fallback; };
+const base = arg('--url', 'http://localhost:3000');
+
+const fallos = [];
+let total = 0;
+function comprueba(real, esperado, que) {
+  total += 1;
+  const ok = real === esperado;
+  console.log(ok ? '  ✓' : '  ✕', que, ok ? '' : `(sale ${real}, se esperaba ${esperado})`);
+  if (!ok) fallos.push(que);
+}
+const circuito = (p) => p.getByRole('combobox', { name: 'Circuito de la vivienda' });
+const automatico = (p) => p.getByRole('combobox', { name: 'Automático del circuito' });
+const longitud = (p) => p.getByRole('textbox', { name: 'Longitud' });
+const seccion = async (p) => {
+  await p.waitForTimeout(300);
+  return p.evaluate(() => /Sección del cable: ([\d,]+) mm²/.exec(document.body.textContent)?.[1]);
+};
+
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 360, height: 740 } });
+  p.on('pageerror', (e) => fallos.push(`error en la página: ${e.message}`));
+
+  console.log('Desde «Circuitos de vivienda»');
+  await p.goto(base + '/electricidad/circuitos-vivienda');
+  const enlace = await p.locator('a[href*="seccion-de-cable?"][href*="C4"]').first().getAttribute('href');
+  await p.goto(base + enlace, { waitUntil: 'networkidle' });
+  await p.waitForTimeout(1500); // con `next dev` la página tarda en responder a las teclas
+  // Tecla a tecla: el primer resultado que sale al abrir no se apunta en el historial
+  await longitud(p).pressSequentially('10', { delay: 80 });
+  comprueba(await seccion(p), '4', 'C4 a 10 m: 4 mm²');
+
+  console.log('Desde el historial');
+  await p.waitForFunction(() => /circ=C4/.test(localStorage.getItem('instalacalc:historial:v1') || ''), null, { timeout: 8000 }).catch(() => {});
+  const guardado = await p.evaluate(() => /[^"]*circ=C4[^"]*/.exec(localStorage.getItem('instalacalc:historial:v1') || '')?.[0] ?? null);
+  comprueba(guardado !== null, true, 'el historial guarda el circuito');
+  if (guardado) {
+    await p.goto(base + (guardado.startsWith('/') ? guardado : `/electricidad/seccion-de-cable?${guardado.replace(/^\?/, '')}`));
+    comprueba(await circuito(p).inputValue(), 'C4', 'al volver a abrirlo sigue siendo el C4');
+    comprueba(await seccion(p), '4', 'y sale la misma sección');
+  }
+
+  console.log('Elegido a mano');
+  await p.goto(base + '/electricidad/seccion-de-cable');
+  await p.getByRole('textbox', { name: 'Potencia', exact: true }).fill('3000');
+  // C4 con 20 A a 35 m: 4 mm² → 2 · 35 · 20 / (48 · 4) = 7,29 V = 3,17 % ; 6 mm² → 4,86 V = 2,11 %
+  await longitud(p).fill('35');
+  await circuito(p).selectOption('C4');
+  comprueba(await automatico(p).inputValue(), '20', 'C4 pone 20 A');
+  comprueba(await seccion(p), '6', 'C4, 3.000 W, 35 m: 6 mm²');
+  await circuito(p).selectOption('C3');
+  comprueba(await automatico(p).inputValue(), '25', 'al pasar a C3 pone 25 A');
+  await automatico(p).selectOption('16');
+  comprueba(await automatico(p).inputValue(), '16', 'el automático se puede cambiar después');
+
+  await p.goto(base + '/electricidad/caida-de-tension');
+  await circuito(p).selectOption('C3');
+  comprueba(await automatico(p).inputValue(), '25', 'en caída de tensión, C3 pone 25 A');
+
+  await b.close();
+  console.log(`\n${total - fallos.length}/${total} comprobaciones bien`);
+  if (fallos.length > 0) { console.error(fallos.join('\n')); process.exit(1); }
+})();

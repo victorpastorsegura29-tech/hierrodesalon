@@ -4,8 +4,10 @@
 
 import { calculateVoltageDrop } from "@/lib/calc/caida-tension";
 
-const powerW = 3000;
-const lengthM = 25;
+// 3.680 W son los 16 A del automático de un circuito de 2,5 mm²: así la cuenta
+// con la potencia coincide con la de la ITC-BT-25, que se hace con el automático.
+const powerW = 3680;
+const lengthM = 20;
 const sectionMm2 = 2.5;
 
 const result = calculateVoltageDrop({
