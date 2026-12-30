@@ -236,6 +236,15 @@ describe("de la calculadora a la memoria", () => {
       expect(applied.review.some((line) => line.includes("puntos"))).toBe(true);
     });
 
+    it("E2 de un motor en un C9: el tipo no quita la comprobación al 125 % (ITC-BT-47)", () => {
+      const input: CableSectionInput = { lineType: "singlePhase", load: { kind: "current", currentA: 20 }, powerFactor: 0.9, lengthM: 10, material: "copper", insulation: "PVC", stretch: "dwelling", method: "B1", ambientC: null, groupedCircuits: 1, breakerA: 25, circuit: "C9", loadRule: "motor" };
+      const outcome = calculateCableSection(input, NORMATIVE_AMPACITY_DATA);
+      if (!outcome.ok) throw new Error(outcome.message);
+      const { added, issues } = carry(cableSectionHandoff(input, outcome.result));
+      expect(added).toMatchObject({ dwellingCode: "C9", load: "motor" });
+      expect(issues).toContain("motor-cable");
+    });
+
     it("los adicionales (C6, C7 y C12) llevan su código y los mínimos de su tipo", () => {
       expect(carry(voltageDropHandoff({ ...drop, circuit: "C6", breakerA: 10, sectionMm2: 1.5 })).added).toMatchObject({ code: "C6", dwellingCode: "C1", use: "lighting" });
       expect(carry(voltageDropHandoff({ ...drop, circuit: "C7", breakerA: 16 })).added).toMatchObject({ code: "C7", dwellingCode: "C2", use: "power" });
