@@ -71,6 +71,22 @@ describe("sección de cable en una vivienda, sin indicar el circuito", () => {
   });
 });
 
+describe("circuito C12, que puede ser adicional de C3, de C4 o de C5 (ITC-BT-25, apdo. 2.3.2)", () => {
+  const c12 = (powerW: number) => run({ circuit: "C12", load: { kind: "power", powerW } }).warnings.find((warning) => warning.code === "circuit-c12-type")?.message;
+
+  it("sin indicar el circuito, el aviso lo nombra", () => {
+    expect(notice({})).toContain("ni para un C12 adicional de C3 o C4");
+    expect(notice({ load: { kind: "power", powerW: 5750 } })).toContain("ni para un C12 adicional de C3");
+    expect(notice({ load: { kind: "power", powerW: 5750 } })).not.toContain("C3 o C4");
+  });
+
+  it("al elegirlo, el resultado dice que se ha contado como adicional de C5", () => {
+    expect(c12(3680)).toContain("adicional de C5");
+    // Con 6 mm² vale sea cual sea su tipo
+    expect(c12(7360)).toBeUndefined();
+  });
+});
+
 describe("lo que se lee", () => {
   const calc = run();
   const shown = { label: calc.label, valueText: "2,5", unit: calc.unit, status: calc.status, pending: "el mínimo del circuito" };
