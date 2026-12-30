@@ -47,6 +47,19 @@ describe("caída de tensión con una sección menor que el mínimo", () => {
   });
 });
 
+describe("el motivo va con el «No cumple»", () => {
+  /** Los datos bajo el resultado: van también al copiar, a la imagen, al historial y al PDF. */
+  it("la sección mínima sale entre los datos del resultado", () => {
+    expect(says(/Sección mínima \(ITC-BT-25\)<[^]{0,120}>6 mm²</, { ...dwelling, circuit: "C3", breakerA: 25 })).toBe(true);
+    expect(says(/Sección mínima \(ITC-BT-15\)<[^]{0,120}>6 mm²</, { ...dwelling, stretch: "diSingleUser", sectionMm2: 4 })).toBe(true);
+    expect(says(/Sección mínima \(ITC-BT-25\)</, { ...dwelling, circuit: "C2", breakerA: 16 })).toBe(false);
+  });
+
+  it("con aluminio en una vivienda, el desarrollo enseña qué falla", () => {
+    expect(says(/Material del conductor \(ITC-BT-25, apdo\. 3\)/, { ...dwelling, circuit: "C2", breakerA: 16, sectionMm2: 6 }, "drop", "aluminium")).toBe(true);
+  });
+});
+
 describe("caída de tensión en una vivienda, sin indicar el circuito", () => {
   it("dice que falta un dato y para qué circuitos no vale", () => {
     expect(announced(dwelling)).toBe("Cumple, falta un dato");
