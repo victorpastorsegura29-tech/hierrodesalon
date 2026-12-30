@@ -606,7 +606,8 @@ function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
       result: watts(evPowerW),
     });
   }
-  if (stationsPowerW > Math.max(minimumEvPowerW, planned ?? 0)) {
+  // Solo en circuitos colectivos: el control mide el circuito que comparten las estaciones
+  if (usesCollectiveCircuits(input.scheme) && stationsPowerW > Math.max(minimumEvPowerW, planned ?? 0)) {
     warnings.push({
       code: "station-control",
       message:
