@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { VoltageDropCalculator, type DropQuestion } from "@/app/electricidad/caida-de-tension/calculator";
 import { calculateVoltageDrop } from "@/lib/calc/caida-tension";
 import type { LinePrefill } from "@/lib/enlaces/encadenar";
-import { summaryConclusion, type CalcReport } from "@/lib/informes/informe";
+import { conclusionText, type CalcReport } from "@/lib/informes/informe";
 
 // La pantalla se pinta sin navegador: el router de Next no está montado
 vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ push: () => {} }) }));
@@ -70,11 +70,11 @@ describe("caída de tensión en una vivienda, sin indicar el circuito", () => {
   });
 
   it("la conclusión del informe conserva el límite de la caída", () => {
-    const result = {
+    const result: CalcReport["result"] = {
       label: "Caída de tensión", valueText: "0,35", unit: "%", status: "informativo", pending: "el mínimo del circuito",
       limit: { valueText: "3", unit: "%", label: "vivienda", reference: "ITC-BT-25" },
-    } as CalcReport["result"];
-    const text = summaryConclusion({ result } as Parameters<typeof summaryConclusion>[0]);
+    };
+    const text = conclusionText({ result });
     expect(text).toContain("3 %");
     expect(text).toContain("Falta comprobar el mínimo del circuito");
   });
