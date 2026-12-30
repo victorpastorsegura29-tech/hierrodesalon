@@ -269,7 +269,7 @@ export function VoltageDropCalculator({
     if (powerResult) {
       maxLampPowerW = dischargeMaxLampPower(powerResult.maxPowerW);
       secondary = [
-        ...(powerResult.maxBreakerA !== null ? [{ label: "Automático máximo", value: `${powerResult.maxBreakerA} A` }] : []),
+        ...(powerResult.maxBreakerA !== null ? [{ label: "Automático máximo por caída", value: `${powerResult.maxBreakerA} A` }] : []),
         {
           label: "En kilovatios",
           value: `${formatNumber(powerResult.maxPowerW / 1000, 2)} kW`,

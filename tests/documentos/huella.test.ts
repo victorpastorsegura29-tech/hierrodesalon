@@ -46,6 +46,14 @@ describe("huella del expediente", () => {
     expect(dossierIdentity(now)).toBe(dossierIdentity(before as unknown as typeof now));
   });
 
+  it("sin datos, un borrador de antes de preguntar por la instalación que ya existía sigue siendo el mismo", () => {
+    const now = emptyDossier("2026-12-20");
+    const before = structuredClone(now) as unknown as { existing?: unknown; ev: { existingResidentialGarage?: boolean } };
+    delete before.existing;
+    delete before.ev.existingResidentialGarage;
+    expect(dossierIdentity(now)).toBe(dossierIdentity(before as unknown as typeof now));
+  });
+
   it("reconoce los ejemplos, pero no si se les pone otra obra", () => {
     expect(isExampleDossier(exampleDossier("dwelling"))).toBe(true);
     expect(isExampleDossier(exampleDossier("premises"))).toBe(true);

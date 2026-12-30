@@ -43,6 +43,7 @@ const seccion = async (p) => {
   comprueba(guardado !== null, true, 'el historial guarda el circuito');
   if (guardado) {
     await p.goto(base + (guardado.startsWith('/') ? guardado : `/electricidad/seccion-de-cable?${guardado.replace(/^\?/, '')}`));
+    await p.waitForFunction(() => /Ya vienen puestos|Datos traídos/.test(document.body.textContent), null, { timeout: 8000 }).catch(() => {});
     comprueba(await circuito(p).inputValue(), 'C4', 'al volver a abrirlo sigue siendo el C4');
     comprueba(await seccion(p), '4', 'y sale la misma sección');
   }

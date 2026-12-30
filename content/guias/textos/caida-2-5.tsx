@@ -54,7 +54,7 @@ export const faqs: Faq[] = [
   {
     question: "¿Por qué la tabla usa la intensidad del automático y no la de los aparatos?",
     answer:
-      "Porque es el lado seguro: es lo máximo que puede pasar por el circuito sin que salte. Si conoces la carga real, mete esa potencia en la calculadora y la caída te saldrá menor.",
+      "Porque en una vivienda lo pide la ITC-BT-25 (apdo. 3): la caída se calcula con la intensidad nominal del automático, aunque el aparato consuma menos. La calculadora lo hace así y te enseña también la que saldría con la carga escrita.",
   },
   {
     question: "¿Y si el cable es de XLPE (RZ1-K) y no de PVC?",
