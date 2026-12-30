@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { VoltageLine, type VoltageLineData } from "@/components/esquemas/voltage-line";
-import { AUTO_BREAKER, BreakerField, chosenBreaker } from "@/components/calculadora/breaker-field";
+import { BreakerField, chosenBreaker } from "@/components/calculadora/breaker-field";
 import { CircuitField } from "@/components/calculadora/circuit-field";
 import { FromQuery } from "@/components/calculadora/from-query";
 import { PrefillNotice } from "@/components/calculadora/prefill-notice";
@@ -14,6 +14,7 @@ import { ToMemoriaButton, TO_MEMORIA_HINT, toMemoriaLabel } from "@/components/d
 import { targetForStretch, voltageDropHandoff } from "@/lib/documentos/traer";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
+import { useDwellingCircuit } from "@/components/calculadora/use-dwelling-circuit";
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
 import {
   breakerForCurrent,
@@ -164,14 +165,12 @@ export function VoltageDropCalculator({
   const [material, setMaterial] = useState<ConductorMaterial>(saved?.material ?? "copper");
   const [insulation, setInsulation] = useState<Insulation>(saved?.insulation ?? "PVC");
   const [stretch, setStretch] = useState<InstallationStretch>(prefill?.stretch ?? "dwelling");
-  const [circuitChoice, setCircuit] = useState(prefill?.circuit);
-  const circuit = stretch === "dwelling" ? circuitChoice : undefined;
-  const [breaker, setBreaker] = useState(prefill?.breakerA !== undefined ? String(prefill.breakerA) : AUTO_BREAKER);
-  // Cada circuito trae su automático: con el que toca por la carga, la caída saldría menor (ITC-BT-25, apdo. 3)
-  const chooseCircuit = (code: typeof circuitChoice, breakerA: number | undefined) => {
-    setCircuit(code);
-    setBreaker(breakerA === undefined ? AUTO_BREAKER : String(breakerA));
-  };
+  const { choice: circuitChoice, circuit, breaker, chooseCircuit, chooseBreaker } = useDwellingCircuit({
+    opensWithExample: !prefill && !saved,
+    prefill,
+    stretch,
+    data: [lineType, loadKind, power.watts, current, powerFactor.text, powerFactor.choice, length, section, material, insulation, stretch],
+  });
 
   const currentA = parseDecimal(current);
   const cos = powerFactor.value;
@@ -450,7 +449,7 @@ export function VoltageDropCalculator({
           {stretch === "dwelling" && question !== "power" ? (
             <BreakerField
               value={breaker}
-              onChange={setBreaker}
+              onChange={chooseBreaker}
               autoA={autoBreakerA}
               note={loadKind === "power" ? "El que toca sale con cos φ 1: si el aparato lo tiene menor, elige el que lleva." : undefined}
             />

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
-import { AUTO_BREAKER, BreakerField, chosenBreaker } from "@/components/calculadora/breaker-field";
+import { BreakerField, chosenBreaker } from "@/components/calculadora/breaker-field";
 import { CircuitField } from "@/components/calculadora/circuit-field";
 import { FromQuery } from "@/components/calculadora/from-query";
 import { Notice } from "@/components/calculadora/notice";
@@ -14,6 +14,7 @@ import { ToMemoriaButton, TO_MEMORIA_HINT, toMemoriaLabel } from "@/components/d
 import { cableSectionHandoff, targetForStretch } from "@/lib/documentos/traer";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
 import { SelectField } from "@/components/calculadora/select-field";
+import { useDwellingCircuit } from "@/components/calculadora/use-dwelling-circuit";
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
 import { breakerForCurrent } from "@/lib/calc/caida-tension";
 import {
@@ -135,14 +136,6 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
   const [material, setMaterial] = useState<ConductorMaterial>(saved?.material ?? "copper");
   const [insulationChoice, setInsulation] = useState<Insulation>(saved?.insulation ?? "PVC");
   const [stretch, setStretch] = useState<InstallationStretch>(prefill?.stretch ?? "dwelling");
-  const [circuitChoice, setCircuit] = useState(prefill?.circuit);
-  const circuit = stretch === "dwelling" ? circuitChoice : undefined;
-  const [breaker, setBreaker] = useState(prefill?.breakerA !== undefined ? String(prefill.breakerA) : AUTO_BREAKER);
-  // Cada circuito trae su automático: con el que toca por la carga, la caída saldría menor (ITC-BT-25, apdo. 3)
-  const chooseCircuit = (code: typeof circuitChoice, breakerA: number | undefined) => {
-    setCircuit(code);
-    setBreaker(breakerA === undefined ? AUTO_BREAKER : String(breakerA));
-  };
   const [method, setMethod] = useState<InstallationMethod>(INSTALLATION_METHODS.find(item => item === saved?.method) ?? "B1");
   const [ambient, setAmbient] = useState(saved?.ambient ?? REFERENCE);
   const [grouped, setGrouped] = useState(saved?.grouped ?? "1");
@@ -150,6 +143,12 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
   const [buriedCable, setBuriedCable] = useState<BuriedCable>(saved?.buriedCable ?? "singleCore");
   const [soil, setSoil] = useState(saved?.soil ?? REFERENCE);
   const [depth, setDepth] = useState(saved?.depth ?? REFERENCE);
+  const { choice: circuitChoice, circuit, breaker, chooseCircuit, chooseBreaker } = useDwellingCircuit({
+    opensWithExample: !prefill && !saved,
+    prefill,
+    stretch,
+    data: [lineType, loadKind, power.watts, current, powerFactor.text, powerFactor.choice, length, material, insulationChoice, stretch, method, ambient, grouped, arrangement, buriedCable, soil, depth],
+  });
 
   // Solo se ofrecen los materiales y los métodos que tienen tabla cargada.
   // Si al cambiar otro dato la opción elegida deja de existir, se toma la primera que quede.
@@ -390,7 +389,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
           <LoadRuleNotice rule={powerFactor.rule} extra={ruleTip} />
 
           {stretch === "dwelling" ? <CircuitField value={circuitChoice} onChange={chooseCircuit} /> : null}
-          {stretch === "dwelling" ? <BreakerField value={breaker} onChange={setBreaker} autoA={autoBreakerA} /> : null}
+          {stretch === "dwelling" ? <BreakerField value={breaker} onChange={chooseBreaker} autoA={autoBreakerA} /> : null}
 
           <NumberField
             label="Longitud"
