@@ -5,7 +5,7 @@
 // Los textos se ajustan al ancho que tendrán en el PDF (`textLength`), de modo
 // que caben en las mismas casillas aunque el navegador use otro tipo de letra.
 
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
 import type { DocPage, PageItem, Rgb, TextItem } from "@/lib/documentos/pagina";
 import { sanitizeText, textRuns } from "@/lib/documentos/texto";
 
@@ -113,7 +113,17 @@ interface PagePreviewProps {
 
 /** Una página del documento, a escala, sobre papel blanco. */
 export const PagePreview = memo(function PagePreview({ page, assetBase, unbranded = false, className }: PagePreviewProps) {
-  return (
+  const template = page.template ? `${assetBase}${page.template.image}` : null;
+  // Sin cobertura y sin el impreso guardado, la hoja se veía en blanco sin decir por qué
+  const [missing, setMissing] = useState<string | null>(null);
+  useEffect(() => {
+    if (!missing) return;
+    const retry = () => setMissing(null);
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [missing]);
+  const failed = template !== null && missing === template;
+  const drawing = (
     <svg
       viewBox={`0 0 ${page.width} ${page.height}`}
       role="img"
@@ -122,10 +132,19 @@ export const PagePreview = memo(function PagePreview({ page, assetBase, unbrande
       style={{ fontFamily: FONT_FAMILY, whiteSpace: "pre", background: "#fff", display: "block", width: "100%", height: "auto" }}
     >
       <rect x={0} y={0} width={page.width} height={page.height} fill="#fff" />
-      {page.template ? <image href={`${assetBase}${page.template.image}`} x={0} y={0} width={page.width} height={page.height} preserveAspectRatio="none" /> : null}
+      {template && !failed ? <image href={template} x={0} y={0} width={page.width} height={page.height} preserveAspectRatio="none" onError={() => setMissing(template)} /> : null}
       {page.items.map((item, index) => (
         <Shape key={index} item={unbranded && item.kind === "text" && item.unbranded !== undefined ? { ...item, text: item.unbranded } : item} />
       ))}
     </svg>
+  );
+  if (!failed) return drawing;
+  return (
+    <>
+      <p role="status" className="bg-warn-soft px-3 py-2.5 text-sm leading-snug text-warn-text">
+        El impreso oficial no está guardado en este dispositivo y ahora no se puede descargar: solo ves tus datos. Ábrelo una vez con cobertura y quedará guardado.
+      </p>
+      {drawing}
+    </>
   );
 });
