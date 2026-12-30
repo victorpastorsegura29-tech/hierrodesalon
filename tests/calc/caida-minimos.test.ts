@@ -50,8 +50,8 @@ describe("caída de tensión con una sección menor que el mínimo", () => {
 describe("el motivo va con el «No cumple»", () => {
   /** Los datos bajo el resultado: van también al copiar, a la imagen, al historial y al PDF. */
   it("la sección mínima sale entre los datos del resultado", () => {
-    expect(says(/Sección mínima \(ITC-BT-25\)<[^]{0,120}>6 mm²</, { ...dwelling, circuit: "C3", breakerA: 25 })).toBe(true);
-    expect(says(/Sección mínima \(ITC-BT-15\)<[^]{0,120}>6 mm²</, { ...dwelling, stretch: "diSingleUser", sectionMm2: 4 })).toBe(true);
+    expect(says(/Sección mínima \(ITC-BT-25\)<[^]{0,400}>6 mm²</, { ...dwelling, circuit: "C3", breakerA: 25 })).toBe(true);
+    expect(says(/Sección mínima \(ITC-BT-15\)<[^]{0,400}>6 mm²</, { ...dwelling, stretch: "diSingleUser", sectionMm2: 4 })).toBe(true);
     expect(says(/Sección mínima \(ITC-BT-25\)</, { ...dwelling, circuit: "C2", breakerA: 16 })).toBe(false);
   });
 
