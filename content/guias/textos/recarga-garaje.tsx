@@ -4,6 +4,7 @@
 
 import Link from "next/link";
 import type { Faq } from "@/content/preguntas";
+import { minimumSectionInConduit } from "@/lib/calc/intensidad-cable";
 import { formatCompact } from "@/lib/formato";
 import { EV_PROJECT_LIMITS } from "@/lib/normativa/itc-bt-04";
 import {
@@ -26,6 +27,9 @@ import {
 const watts = (value: number) => `${formatCompact(value, 0)} W`;
 const kw = (value: number) => `${formatCompact(value / 1000, 1)} kW`;
 const share = formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100);
+/** Ejemplo de sección: el cargador corriente de 7,4 kW lleva un automático de 32 A. */
+const EXAMPLE_BREAKER_A = 32;
+const exampleSection = minimumSectionInConduit(EXAMPLE_BREAKER_A, "PVC", 2)!;
 const reserveShare = formatCompact(RESERVE_MODULES.shareOfUnassignedSpaces * 100);
 
 function StepsTable({ steps, caption }: { steps: readonly EvPowerStep[]; caption: string }) {
@@ -65,7 +69,7 @@ function StepsTable({ steps, caption }: { steps: readonly EvPowerStep[]; caption
 export const faqs: Faq[] = [
   {
     question: "¿Qué sección mínima lleva el circuito del cargador?",
-    answer: `${formatCompact(EV_MIN_SECTION_MM2.copper)} mm² de cobre como mínimo (o ${formatCompact(EV_MIN_SECTION_MM2.aluminium)} mm² de aluminio, que no se admite en viviendas ni en garajes colectivos de edificios de viviendas). Además, la caída de tensión hasta el punto de recarga no puede pasar del ${formatCompact(EV_MAX_VOLTAGE_DROP_PERCENT)} %, y casi siempre eso obliga a más sección.`,
+    answer: `${formatCompact(EV_MIN_SECTION_MM2.copper)} mm² de cobre como mínimo (o ${formatCompact(EV_MIN_SECTION_MM2.aluminium)} mm² de aluminio, que no se admite en viviendas ni en garajes colectivos de edificios de viviendas). Pero antes manda la intensidad: el cable tiene que aguantar el automático. Con ${EXAMPLE_BREAKER_A} A y cable de PVC en tubo hacen falta ${formatCompact(exampleSection)} mm² (ITC-BT-19, tabla 1). Después se mira la caída de tensión, que no puede pasar del ${formatCompact(EV_MAX_VOLTAGE_DROP_PERCENT)} % hasta el punto de recarga: en recorridos largos puede pedir más sección.`,
   },
   {
     question: "¿Necesito proyecto para instalar un cargador?",
@@ -120,11 +124,15 @@ export function Content() {
           punto de recarga.
         </li>
         <li>
-          Sección mínima de {formatCompact(EV_MIN_SECTION_MM2.copper)} mm² de cobre.
+          Un cable que aguante el automático: con {EXAMPLE_BREAKER_A} A, {formatCompact(exampleSection)} mm² de cobre con PVC
+          en tubo (ITC-BT-19, tabla 1). Nunca menos de {formatCompact(EV_MIN_SECTION_MM2.copper)} mm².
         </li>
         <li>
           Un diferencial de {EV_RCD.sensitivityMa} mA, clase {EV_RCD.type} como mínimo, por cada punto de conexión, y
           magnetotérmico de curva {EV_BREAKER_CURVE}.
+        </li>
+        <li>
+          Protección contra sobretensiones temporales y transitorias en todos los circuitos (ITC-BT-52, apdo. 6.4).
         </li>
         <li>
           Conector: por encima de {kw(CONNECTOR_RULES.anyTable3UpToW)} y hasta {kw(CONNECTOR_RULES.type2BaseOrConnectorUpToW)},
@@ -136,8 +144,10 @@ export function Content() {
         </li>
       </ul>
       <p>
-        La <Link href="/electricidad/recarga-vehiculo-electrico">calculadora de recarga de vehículo eléctrico</Link> lo
-        comprueba todo con tus datos: potencia, sección y caída del circuito, y la previsión del garaje.
+        La <Link href="/electricidad/recarga-vehiculo-electrico">calculadora de recarga de vehículo eléctrico</Link> comprueba
+        con tus datos la potencia, la sección, la intensidad del cable en tubo y la caída del circuito, y la previsión del
+        garaje. Si el cable no va en tubo, mira también la{" "}
+        <Link href="/electricidad/seccion-de-cable">calculadora de sección de cable</Link>.
       </p>
     </>
   );

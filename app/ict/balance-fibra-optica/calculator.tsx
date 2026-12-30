@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { FromQuery } from "@/components/calculadora/from-query";
+import { fieldIssue } from "@/components/calculadora/field-issue";
 import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel, type SecondaryValue } from "@/components/calculadora/result-panel";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
@@ -134,6 +135,9 @@ function FiberForm({ initial }: { initial?: Fields }) {
         })
       : null;
 
+  // El tope de la longitud está en metros y aquí se escribe en kilómetros
+  const kmIssue = km !== null && km > 100 ? "Como máximo, 100." : fieldIssue(link, "lengthM");
+
   const buildingResult = building?.success ? calculateBuildingFiber(building.data) : null;
   const linkResult = link?.success ? calculateFiberLink(link.data) : null;
   const countResult = count?.success ? calculateFiberCount(count.data) : null;
@@ -156,8 +160,8 @@ function FiberForm({ initial }: { initial?: Fields }) {
           {mode === "count" ? (
             <>
               <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
-                <NumberField label="Viviendas" unit="uds" value={fields.dwellings} onChange={set("dwellings")} help="Las que atiende esta vertical. Con varias verticales, haz el cálculo de cada una." />
-                <NumberField label="Locales y oficinas" unit="uds" value={fields.premises} onChange={set("premises")} help="Los que ya tienen hecha la distribución en estancias. Si no hay, pon 0." />
+                <NumberField label="Viviendas" unit="uds" value={fields.dwellings} onChange={set("dwellings")} help="Las que atiende esta vertical. Con varias verticales, haz el cálculo de cada una." warning={fieldIssue(count, "dwellings")} />
+                <NumberField label="Locales y oficinas" unit="uds" value={fields.premises} onChange={set("premises")} help="Los que ya tienen hecha la distribución en estancias. Si no hay, pon 0." warning={fieldIssue(count, "premises")} />
               </div>
               <NumberField
                 label="Locales sin distribuir"
@@ -165,6 +169,7 @@ function FiberForm({ initial }: { initial?: Fields }) {
                 value={fields.open}
                 onChange={set("open")}
                 help={`Superficie de los locales que aún no tienen la distribución definida. Se prevé una acometida cada ${FIBER_DEMAND.premises.undefinedAreaM2} m², o ${FIBER_DEMAND.officeBuilding.undefinedDrops} cada ${FIBER_DEMAND.officeBuilding.undefinedAreaM2} m² si no hay viviendas. Si no hay, pon 0.`}
+                warning={fieldIssue(count, "undefinedPremisesM2")}
               />
               {(number("open") ?? 0) > 0 ? (
                 <NumberField
@@ -173,6 +178,7 @@ function FiberForm({ initial }: { initial?: Fields }) {
                   value={fields.openFloors}
                   onChange={set("openFloors")}
                   help="Entre cuántas plantas se reparte esa superficie. Los metros que sobran cuentan en cada planta, así que con más plantas salen más acometidas."
+                  warning={fieldIssue(count, "undefinedFloors")}
                 />
               ) : null}
               <ToggleField
@@ -191,9 +197,10 @@ function FiberForm({ initial }: { initial?: Fields }) {
                   value={fields.length}
                   onChange={set("length")}
                   help="Metros de fibra hasta la vivienda más lejana."
+                  warning={fieldIssue(building ?? link, "lengthM")}
                 />
               ) : (
-                <NumberField label="Longitud de la fibra" unit="km" value={fields.km} onChange={set("km")} help="Del equipo que emite al que recibe." suggestions={["1", "2,5", "5", "10"]} suggestionsLabel="Longitudes en kilómetros" />
+                <NumberField label="Longitud de la fibra" unit="km" value={fields.km} onChange={set("km")} help="Del equipo que emite al que recibe." suggestions={["1", "2,5", "5", "10"]} suggestionsLabel="Longitudes en kilómetros" warning={kmIssue} />
               )}
               <SegmentedField label="Longitud de onda" options={waveOptions} value={fields.wave} onChange={chooseWave} />
               <NumberField
@@ -202,6 +209,7 @@ function FiberForm({ initial }: { initial?: Fields }) {
                 value={fields.fiber}
                 onChange={set("fiber")}
                 help="Valor habitual de catálogo para esa longitud de onda. Cámbialo por el de la ficha de tu cable."
+                warning={fieldIssue(building ?? link, "attenuationDbPerKm")}
               />
               <div className="grid grid-cols-2 gap-4">
                 <NumberField
@@ -210,6 +218,7 @@ function FiberForm({ initial }: { initial?: Fields }) {
                   value={fields.connections}
                   onChange={set("connections")}
                   help={mode === "building" ? "Parejas de conectores enfrentados: una en el recinto y otra en la roseta." : "Parejas de conectores enfrentados en todo el camino."}
+                  warning={fieldIssue(building ?? link, "connections")}
                 />
                 <NumberField
                   label="Cada una"
@@ -217,9 +226,10 @@ function FiberForm({ initial }: { initial?: Fields }) {
                   value={fields.connection}
                   onChange={set("connection")}
                   help={`En la ICT, una conexión SC/APC pierde ${formatCompact(SC_APC_CONNECTION_DB.mean)} dB de media y ${formatCompact(SC_APC_CONNECTION_DB.max)} dB como mucho.`}
+                  warning={fieldIssue(building ?? link, "connectionDb")}
                 />
-                <NumberField label="Empalmes" unit="uds" value={fields.splices} onChange={set("splices")} help="Empalmes por fusión o mecánicos del camino. Si no hay, pon 0." />
-                <NumberField label="Cada uno" unit="dB" value={fields.splice} onChange={set("splice")} help="Un empalme por fusión bien hecho suele quedar en 0,1 dB o menos. Uno mecánico pierde más." />
+                <NumberField label="Empalmes" unit="uds" value={fields.splices} onChange={set("splices")} help="Empalmes por fusión o mecánicos del camino. Si no hay, pon 0." warning={fieldIssue(building ?? link, "splices")} />
+                <NumberField label="Cada uno" unit="dB" value={fields.splice} onChange={set("splice")} help="Un empalme por fusión bien hecho suele quedar en 0,1 dB o menos. Uno mecánico pierde más." warning={fieldIssue(building ?? link, "spliceDb")} />
               </div>
             </>
           )}
@@ -235,6 +245,7 @@ function FiberForm({ initial }: { initial?: Fields }) {
                       value={fields[`${key}Loss`]}
                       onChange={set(`${key}Loss`)}
                       help={`Orientativa: la ideal, 10 · log N, más ${formatCompact(FIBER_TYPICAL.splitterExcessDbPerLevel)} dB por cada nivel. Pon la de la ficha del divisor.`}
+                      warning={fieldIssue(link, `splittersDb.${key === "second" && fields.first !== "1" ? 1 : 0}`)}
                     />
                   ) : null}
                 </div>
@@ -246,6 +257,7 @@ function FiberForm({ initial }: { initial?: Fields }) {
                 onChange={set("power")}
                 signed
                 help="La de la ficha del equipo, o la que mides a su salida con el medidor de potencia."
+                warning={fieldIssue(link, "transmitterDbm")}
               />
               <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
                 <NumberField
@@ -255,6 +267,7 @@ function FiberForm({ initial }: { initial?: Fields }) {
                   onChange={set("sensitivity")}
                   signed
                   help="La potencia más baja con la que funciona. En la ficha del equipo, casi siempre en negativo."
+                  warning={fieldIssue(link, "sensitivityDbm")}
                 />
                 <NumberField
                   label="Potencia máxima que admite"
@@ -263,9 +276,10 @@ function FiberForm({ initial }: { initial?: Fields }) {
                   onChange={set("overload")}
                   signed
                   help="Por encima, el receptor se satura. En la ficha sale como saturación u «overload»."
+                  warning={fieldIssue(link, "overloadDbm")}
                 />
               </div>
-              <NumberField label="Margen que quieres dejar" unit="dB" value={fields.margin} onChange={set("margin")} help="Reserva para reparaciones, suciedad y envejecimiento de los equipos." suggestions={["2", "3", "5"]} suggestionsLabel="Márgenes habituales en dB" />
+              <NumberField label="Margen que quieres dejar" unit="dB" value={fields.margin} onChange={set("margin")} help="Reserva para reparaciones, suciedad y envejecimiento de los equipos." suggestions={["2", "3", "5"]} suggestionsLabel="Márgenes habituales en dB" warning={fieldIssue(link, "marginDb")} />
             </>
           ) : null}
         </>

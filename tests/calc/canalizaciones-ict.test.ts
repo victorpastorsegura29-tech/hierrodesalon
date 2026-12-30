@@ -167,6 +167,9 @@ describe("canalización secundaria (apdo. 5.9)", () => {
   it("registro de paso tipo A: con seis viviendas por planta o más de 15 m", () => {
     const note = (result: ReturnType<typeof calculateIctConduits>) => item(result, "dwelling")!.note;
     expect(note(calcFlats({ pauPerFloor: 5, secondaryM: 15 }))).toContain("Directos");
+    // Cuentan las viviendas de la planta entera: 4 por vertical en 2 verticales son 8
+    expect(note(calcFlats({ pau: 40, pauPerFloor: 4, verticals: 2 }))).toContain("registro de paso tipo A");
+    expect(note(calcFlats({ pau: 20, pauPerFloor: 2, verticals: 2 }))).toContain("Directos");
     expect(note(calcFlats({ pauPerFloor: 6 }))).toContain("tipo A");
     expect(note(calcFlats({ secondaryM: 16 }))).toContain("tipo A");
     expect(note(calcHouses({ secondaryM: 15, pauPerRegister: 8 }))).toContain("Directos");

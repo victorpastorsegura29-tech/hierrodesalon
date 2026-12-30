@@ -2,10 +2,11 @@
 // (aislamiento y continuidad), tierra, diferenciales y conclusión.
 
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
-import { sanitizeText, textRuns, textWidth } from "@/lib/documentos/texto";
+import { sanitizeText, textRuns, wrapText } from "@/lib/documentos/texto";
 import { formatCompact } from "@/lib/formato";
 import { drawPhotoSheets, type PdfPhoto } from "@/lib/fotos/pdf";
-import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
+import { hasLetterhead, type PdfBranding } from "@/lib/marca/membrete";
+import { drawFreeMark, drawLetterhead, setPdfCreator } from "@/lib/marca/pdf";
 import { evaluateReport, type TestReport, type TestStatus } from "./acta";
 
 const A4 = { width: 595.28, height: 841.89 };
@@ -20,7 +21,8 @@ const STATUS_COLOR: Record<TestStatus, ReturnType<typeof rgb>> = {
 };
 const STATUS_TEXT: Record<TestStatus, string> = { cumple: "CUMPLE", "no-cumple": "NO CUMPLE", pendiente: "PENDIENTE" };
 
-const value = (number: number | null, unit: string, decimals = 2) => (number === null ? "—" : `${formatCompact(number, decimals)} ${unit}`);
+/** La medida como se escribió: redondeada, 0,499 MΩ saldría «0,5» al lado de un «No cumple». */
+const value = (number: number | null, unit: string, decimals = 4) => (number === null ? "—" : `${formatCompact(number, decimals)} ${unit}`);
 
 /**
  * `issuer`: nombre de la empresa, si se conoce y no hay membrete.
@@ -48,17 +50,15 @@ export async function testReportPdf(report: TestReport, issuer?: string, brandin
       cursor += run.width;
     }
   };
-  const wrap = (content: string, width: number, size: number): string[] => {
-    const lines: string[] = [];
-    let current = "";
-    for (const word of sanitizeText(content).split(" ")) {
-      const next = current ? `${current} ${word}` : word;
-      if (current && textWidth(next, size) > width) {
-        lines.push(current);
-        current = word;
-      } else current = next;
+  /** Texto que puede no caber en su hueco: sigue en la línea de abajo. Deja `y` en la última que escribe. */
+  const writeWrapped = (content: string, x: number, width: number, size: number, step: number) => {
+    for (const [index, line] of wrapText(content, width, size).entries()) {
+      if (index > 0) {
+        y -= step;
+        ensure(step);
+      }
+      write(line, x, size);
     }
-    return current ? [...lines, current] : lines;
   };
   const rule = () => page.drawLine({ start: { x: MARGIN, y: y + 4 }, end: { x: A4.width - MARGIN, y: y + 4 }, thickness: 0.5, color: LINE });
   const ensure = (space: number) => {
@@ -89,7 +89,7 @@ export async function testReportPdf(report: TestReport, issuer?: string, brandin
   for (const [label, content] of header) {
     if (!content) continue;
     write(label, MARGIN, 9, bold, GREY);
-    write(content, MARGIN + 80, 10);
+    writeWrapped(content, MARGIN + 80, A4.width - 2 * MARGIN - 80, 10, 13);
     y -= 14;
   }
 
@@ -108,18 +108,18 @@ export async function testReportPdf(report: TestReport, issuer?: string, brandin
   y -= 14;
   for (const circuit of report.circuits) {
     ensure(16);
-    write(circuit.name || "Sin nombre", MARGIN, 9);
     write(value(circuit.insulationMohm, "MΩ"), 380, 9, regular, INK, "right");
     write(circuit.continuity === "ok" ? "Correcta" : circuit.continuity === "fail" ? "Sin continuidad" : "—", A4.width - MARGIN, 9, regular, INK, "right");
+    writeWrapped(circuit.name || "Sin nombre", MARGIN, 255, 9, 11);
     y -= 13;
   }
 
   heading("Puesta a tierra");
-  write(`Resistencia de tierra medida: ${value(report.earthOhm, "Ω", 1)}`, MARGIN, 10);
+  write(`Resistencia de tierra medida: ${value(report.earthOhm, "Ω")}`, MARGIN, 10);
   y -= 14;
   if (evaluation.maxEarthOhm !== null) {
     write(
-      `Máxima admisible: ${formatCompact(evaluation.maxEarthOhm, 0)} Ω (RA · IΔn ≤ ${evaluation.touchVoltageV} V con ${formatCompact(evaluation.worstSensitivityMa ?? 0)} mA; ITC-BT-24 e ITC-BT-18).`,
+      `Máxima admisible: ${formatCompact(evaluation.maxEarthOhm, (report.earthOhm ?? 0) > evaluation.maxEarthOhm ? 2 : 0)} Ω (RA · IΔn ≤ ${evaluation.touchVoltageV} V con ${formatCompact(evaluation.worstSensitivityMa ?? 0)} mA; ITC-BT-24 e ITC-BT-18).`,
       MARGIN,
       9,
       regular,
@@ -137,19 +137,19 @@ export async function testReportPdf(report: TestReport, issuer?: string, brandin
   y -= 14;
   for (const rcd of report.rcds) {
     ensure(16);
-    write(rcd.name || "Diferencial", MARGIN, 9);
-    write(value(rcd.sensitivityMa, "mA", 0), 290, 9, regular, INK, "right");
-    write(value(rcd.tripTimeMs, "ms", 0), 360, 9, regular, INK, "right");
-    write(value(rcd.tripCurrentMa, "mA", 1), 440, 9, regular, INK, "right");
+    write(value(rcd.sensitivityMa, "mA"), 290, 9, regular, INK, "right");
+    write(value(rcd.tripTimeMs, "ms"), 360, 9, regular, INK, "right");
+    write(value(rcd.tripCurrentMa, "mA"), 440, 9, regular, INK, "right");
     write(rcd.testButton === "ok" ? "Dispara" : rcd.testButton === "fail" ? "No dispara" : "—", A4.width - MARGIN, 9, regular, INK, "right");
+    writeWrapped(rcd.name || "Diferencial", MARGIN, 190, 9, 11);
     y -= 13;
   }
 
   heading("Comprobaciones");
   for (const check of evaluation.checks) {
     ensure(14);
-    write(check.subject, MARGIN, 8.5);
     write(STATUS_TEXT[check.status], A4.width - MARGIN, 8.5, bold, STATUS_COLOR[check.status], "right");
+    writeWrapped(check.subject, MARGIN, 420, 8.5, 11);
     y -= 12;
   }
 
@@ -162,7 +162,7 @@ export async function testReportPdf(report: TestReport, issuer?: string, brandin
   y -= 18;
   if (report.notes) {
     for (const paragraph of `Observaciones: ${report.notes.trim()}`.split(/\n+/)) {
-      for (const line of wrap(paragraph, A4.width - 2 * MARGIN, 9)) {
+      for (const line of wrapText(paragraph, A4.width - 2 * MARGIN, 9)) {
         ensure(13);
         write(line, MARGIN, 9, regular, GREY);
         y -= 12;

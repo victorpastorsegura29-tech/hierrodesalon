@@ -7,7 +7,7 @@ import { NormTag } from "@/components/confianza/norm-tag";
 import { FaqList } from "@/components/inicio/faq-list";
 import { buttonVariants } from "@/components/ui/button";
 import { DISCLAIMER, owner, ownerTraining, siteConfig } from "@/config/sitio";
-import { GUIDE_CATEGORY_NAMES, GUIDES_PATH, guideDateLines, guideImagePath, guidePath, guides, type GuideEntry } from "@/content/guias/guias";
+import { GUIDE_CATEGORY_NAMES, GUIDES_PATH, guideDateLines, guideImagePath, guidePath, relatedGuides, type GuideEntry } from "@/content/guias/guias";
 import type { Faq } from "@/content/preguntas";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +26,7 @@ export function formatGuideDate(isoDate: string): string {
 export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; children: ReactNode; faqs?: Faq[] }) {
   const path = guidePath(guide);
   const url = `${siteConfig.url}${path}`;
-  const related = guides.filter((other) => other.slug !== guide.slug && other.category === guide.category).slice(0, 3);
+  const related = relatedGuides(guide);
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-6 pb-20 sm:px-6 lg:pt-10">
@@ -109,9 +109,9 @@ export function GuidePage({ guide, children, faqs = [] }: { guide: GuideEntry; c
       <article className="prose-calc mt-10 max-w-3xl lg:mt-12">{children}</article>
 
       <aside className="mt-10 max-w-3xl rounded-card border border-border bg-card p-5 sm:p-6">
-        <p className="text-base font-semibold text-foreground">¿Tu caso es distinto?</p>
+        <p className="text-base font-semibold text-foreground">{guide.tool.outcome ? "Hazlo con tus datos" : "¿Tu caso es distinto?"}</p>
         <p className="mt-1 text-base leading-relaxed text-muted-foreground">
-          Mete tus datos en la herramienta y te sale el resultado con cada paso del cálculo y el artículo de la norma.
+          {guide.tool.outcome ?? "Mete tus datos en la herramienta y te sale el resultado con cada paso del cálculo y el artículo de la norma."}
         </p>
         <Link href={guide.tool.href} className={cn(buttonVariants({ variant: "outline" }), "mt-4 max-w-full py-2 text-center whitespace-normal")}>
           {guide.tool.label}

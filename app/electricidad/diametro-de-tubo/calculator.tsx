@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { AddButton, IconButton } from "@/components/calculadora/list-buttons";
 import { Notice } from "@/components/calculadora/notice";
+import { fieldIssue } from "@/components/calculadora/field-issue";
 import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel } from "@/components/calculadora/result-panel";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
@@ -73,6 +74,7 @@ export function ConduitCalculator() {
                 help="Todos los conductores del tubo con la misma sección. Si son distintas, usa «Por sección ocupada»."
                 suggestions={sectionSuggestions}
                 suggestionsLabel="Secciones de la tabla en mm²"
+                warning={fieldIssue(parsed, "sectionMm2")}
               />
               <NumberField
                 label="Número de conductores"
@@ -82,11 +84,7 @@ export function ConduitCalculator() {
                 help="Todos los que van dentro del tubo: fases, neutro y protección. Una línea monofásica con tierra son 3."
                 suggestions={conductorSuggestions}
                 suggestionsLabel="Número de conductores habitual"
-                warning={
-                  parseDecimal(conductors) !== null && !Number.isInteger(parseDecimal(conductors))
-                    ? "Tiene que ser un número entero."
-                    : undefined
-                }
+                warning={fieldIssue(parsed, "conductors")}
               />
             </>
           ) : (
@@ -103,6 +101,7 @@ export function ConduitCalculator() {
                       setCables((list) => list.map((item) => (item.id === cable.id ? { ...item, diameter: value } : item)))
                     }
                     help="Diámetro exterior del cable con su aislamiento o cubierta. Viene en la ficha del fabricante."
+                    warning={fieldIssue(parsed, `cables.${index}.outerDiameterMm`)}
                   />
                   <NumberField
                     className="w-28 shrink-0"
@@ -113,6 +112,7 @@ export function ConduitCalculator() {
                       setCables((list) => list.map((item) => (item.id === cable.id ? { ...item, count: value } : item)))
                     }
                     help="Número de cables iguales a este."
+                    warning={fieldIssue(parsed, `cables.${index}.count`)}
                   />
                   <IconButton
                     label={`Quitar el cable ${index + 1}`}

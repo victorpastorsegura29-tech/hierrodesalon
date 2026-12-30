@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CircleCheck, CircleX, Wrench } from "lucide-react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
+import { fieldIssue } from "@/components/calculadora/field-issue";
 import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel, type SecondaryValue } from "@/components/calculadora/result-panel";
 import { ToMemoriaButton, TO_MEMORIA_HINT } from "@/components/documentos/llevar-a-memoria";
@@ -13,10 +14,13 @@ import { ToggleField } from "@/components/calculadora/toggle-field";
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
 import {
   calculateEvCharging,
+  defaultStationSupply,
   evChargingInputSchema,
   SCHEME_NAMES,
   type BuildingEvScheme,
   type EvCheck,
+  buildingEvSchema,
+  dwellingEvSchema,
 } from "@/lib/calc/recarga-ve";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
 import { COLLECTIVE_EV_STEPS, EV_MIN_SECTION_MM2, REFERENCE_STATION_POWER_W } from "@/lib/normativa/itc-bt-52";
@@ -97,6 +101,8 @@ export function EvChargingCalculator() {
   const [supply, setSupply] = useState<Supply>("singlePhase");
   const station = usePowerField("7360");
   const [stations, setStations] = useState("1");
+  // Monofásico o trifásico según su potencia, hasta que se elija a mano
+  const [stationSupply, setStationSupply] = useState<Supply | null>(null);
   const dwellingPower = usePowerField(String(ELECTRIFICATION_MIN_POWER_W.high));
   const supplyLimit = usePowerField("");
   const [checkCable, setCheckCable] = useState(true);
@@ -115,6 +121,9 @@ export function EvChargingCalculator() {
   const [breaker, setBreaker] = useState("32");
   const lgaLimit = usePowerField("");
 
+  const stationWatts = mode === "dwelling" ? station.watts : buildingStation.watts;
+  const stationSupplyValue: Supply = stationSupply ?? defaultStationSupply(stationWatts ?? REFERENCE_STATION_POWER_W);
+
   const stationsCount = parseDecimal(stations);
   const lengthM = parseDecimal(length);
   const sectionMm2 = parseDecimal(section);
@@ -132,6 +141,7 @@ export function EvChargingCalculator() {
           mode,
           supply,
           stationPowerW: station.watts,
+          stationSupply: supply === "threePhase" ? stationSupplyValue : undefined,
           stations: stationsCount,
           dwellingPowerW: dwellingPower.text.trim() === "" ? 0 : dwellingPower.watts,
           supplyLimitW: optional(supplyLimit),
@@ -146,10 +156,13 @@ export function EvChargingCalculator() {
           restOfBuildingW: rest.text.trim() === "" ? 0 : rest.watts,
           stationsToInstall: toInstall.trim() === "" ? 0 : toInstallCount,
           stationPowerW: buildingStation.watts,
+          stationSupply: stationSupplyValue,
           collectiveBreakerA: Number(breaker),
           lgaLimitW: optional(lgaLimit),
         };
   const parsed = evChargingInputSchema.safeParse(raw);
+  /** Solo con el esquema del modo elegido: la unión de los dos no dice qué dato falla. */
+  const checked = (raw.mode === "dwelling" ? dwellingEvSchema : buildingEvSchema).safeParse(raw);
   const result = parsed.success ? calculateEvCharging(parsed.data) : null;
 
   const secondary: SecondaryValue[] = [];
@@ -217,9 +230,12 @@ export function EvChargingCalculator() {
                   value={stations}
                   onChange={setStations}
                   help="En monofásico solo cabe 1 por circuito C13; en trifásico, hasta 8 de 3.680 W."
-                  warning={notCount(stationsCount) ?? (stationsCount === 0 ? "Como mínimo, 1." : undefined)}
+                  warning={notCount(stationsCount) ?? fieldIssue(checked, "stations")}
                 />
               </div>
+              {supply === "threePhase" ? (
+                <SegmentedField label="Cada cargador es" options={supplyOptions} value={stationSupplyValue} onChange={setStationSupply} />
+              ) : null}
               <NumberField
                 label="Potencia prevista del resto de la vivienda"
                 unit={dwellingPower.unit}
@@ -283,7 +299,7 @@ export function EvChargingCalculator() {
                   value={spaces}
                   onChange={setSpaces}
                   help="Todas las plazas construidas del garaje. La previsión mínima es 3.680 W por el 10 % de ellas."
-                  warning={notCount(spacesCount) ?? (spacesCount === 0 ? "Como mínimo, 1." : undefined)}
+                  warning={notCount(spacesCount) ?? fieldIssue(checked, "spaces")}
                 />
                 <NumberField
                   label="Plazas sin vivienda asociada"
@@ -335,7 +351,7 @@ export function EvChargingCalculator() {
                   value={toInstall}
                   onChange={setToInstall}
                   help="Déjalo en 0 si solo se hace la preinstalación. Con esquema colectivo se calculan los circuitos."
-                  warning={notCount(toInstallCount)}
+                  warning={notCount(toInstallCount) ?? fieldIssue(checked, "stationsToInstall")}
                 />
                 <NumberField
                   label="Potencia de cada estación"
@@ -348,6 +364,9 @@ export function EvChargingCalculator() {
                   warning={notPositive(buildingStation.value)}
                 />
               </div>
+              {collectiveScheme ? (
+                <SegmentedField label="Cada estación es" options={supplyOptions} value={stationSupplyValue} onChange={setStationSupply} />
+              ) : null}
               {collectiveScheme ? (
                 <SelectField
                   label="Circuito colectivo (tabla 2)"

@@ -71,9 +71,9 @@ export function Content() {
           {watts(COMMERCIAL_LOAD.minPerPremisesW)} por local.
         </li>
         <li>
-          <strong>Garaje</strong>: {formatCompact(GARAGE_LOAD.naturalVentilationWPerM2)} W/m² con ventilación natural o{" "}
-          {formatCompact(GARAGE_LOAD.forcedVentilationWPerM2)} W/m² con ventilación forzada, mínimo{" "}
-          {watts(GARAGE_LOAD.minW)}.
+          <strong>Garaje</strong>: {formatCompact(GARAGE_LOAD.naturalVentilationWPerM2)} W/m² y planta con ventilación natural o{" "}
+          {formatCompact(GARAGE_LOAD.forcedVentilationWPerM2)} W/m² y planta con ventilación forzada, mínimo{" "}
+          {watts(GARAGE_LOAD.minW)}. Si tiene varias plantas, se suman las superficies de todas.
         </li>
       </ol>
 

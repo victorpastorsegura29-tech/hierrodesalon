@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { FromQuery } from "@/components/calculadora/from-query";
+import { fieldIssue } from "@/components/calculadora/field-issue";
 import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel, type SecondaryValue } from "@/components/calculadora/result-panel";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
@@ -10,7 +11,7 @@ import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-f
 import { calculateCompensation, compensationInputSchema, type CompensationResult } from "@/lib/calc/factor-potencia";
 import { readSavedFields, savedFieldsQuery, savedOption } from "@/lib/enlaces/campos-guardados";
 import { formatCompact, formatNumber, parseDecimal } from "@/lib/formato";
-import { CAPACITOR_RULES } from "@/lib/normativa/reactiva";
+import { CAPACITOR_RULES, REACTIVE_BILLING } from "@/lib/normativa/reactiva";
 
 const lineOptions = [
   { value: "threePhase", label: "Trifásica", detail: "400 V" },
@@ -105,13 +106,14 @@ function CompensationForm({ initial }: { initial?: Fields }) {
           {source === "bill" ? (
             <>
               <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
-                <NumberField label="Energía activa del mes" unit="kWh" value={active} onChange={set("active")} help="La suma de todos los periodos de la factura." />
+                <NumberField label="Energía activa del mes" unit="kWh" value={active} onChange={set("active")} help="La suma de todos los periodos de la factura." warning={fieldIssue(parsed, "load.activeKwh")} />
                 <NumberField
                   label="Energía reactiva del mes"
                   unit="kVArh"
                   value={reactive}
                   onChange={set("reactive")}
                   help="La suma de la reactiva medida en todos los periodos, no solo la que te cobran."
+                  warning={fieldIssue(parsed, "load.reactiveKvarh")}
                 />
               </div>
               <NumberField
@@ -122,7 +124,7 @@ function CompensationForm({ initial }: { initial?: Fields }) {
                 help="Horas en que la instalación trabaja de verdad. Una jornada de 8 h durante 22 días son 176 h."
                 suggestions={["176", "352", "730"]}
                 suggestionsLabel="Horas habituales al mes"
-                warning={(parseDecimal(hours) ?? 0) > 744 ? "Un mes tiene como mucho 744 horas." : undefined}
+                warning={(parseDecimal(hours) ?? 0) > 744 ? "Un mes tiene como mucho 744 horas." : fieldIssue(parsed, "load.hours")}
               />
             </>
           ) : (
@@ -135,6 +137,7 @@ function CompensationForm({ initial }: { initial?: Fields }) {
                 value={power.text}
                 onChange={power.setText}
                 help="Potencia activa de los receptores que trabajan al mismo tiempo."
+                warning={fieldIssue(parsed, "load.powerW")}
               />
               <NumberField
                 label="cos φ actual"
@@ -144,7 +147,7 @@ function CompensationForm({ initial }: { initial?: Fields }) {
                 help="El que mide el analizador de redes o el contador, o el de la placa del motor."
                 suggestions={["0,7", "0,75", "0,8", "0,85", "0,9"]}
                 suggestionsLabel="Factores de potencia habituales"
-                warning={(parseDecimal(fields.cos) ?? 0) > 1 ? "El factor de potencia no puede ser mayor que 1." : undefined}
+                warning={(parseDecimal(fields.cos) ?? 0) > 1 ? "El factor de potencia no puede ser mayor que 1." : fieldIssue(parsed, "load.powerFactor")}
               />
             </>
           )}
@@ -156,7 +159,7 @@ function CompensationForm({ initial }: { initial?: Fields }) {
             help="Con 0,95 dejas de pagar reactiva en la factura."
             suggestions={["0,9", "0,95", "0,98"]}
             suggestionsLabel="Factores de potencia que se suelen buscar"
-            warning={(parseDecimal(target) ?? 0) > 1 ? "El factor de potencia no puede ser mayor que 1." : undefined}
+            warning={(parseDecimal(target) ?? 0) > 1 ? "El factor de potencia no puede ser mayor que 1." : fieldIssue(parsed, "targetPowerFactor")}
           />
           <SegmentedField label="Batería de condensadores" options={mountingOptions} value={mounting as "automatic" | "fixed"} onChange={set("mounting")} />
           <NumberField
@@ -167,6 +170,7 @@ function CompensationForm({ initial }: { initial?: Fields }) {
             help="El resultado se redondea a escalones enteros. Mira en el catálogo del fabricante los que tiene."
             suggestions={["1", "2,5", "5", "10", "12,5", "25"]}
             suggestionsLabel="Escalones de catálogo en kvar"
+            warning={fieldIssue(parsed, "stepKvar")}
           />
         </>
       }
@@ -197,8 +201,8 @@ function secondaryValues(result: CompensationResult, threePhase: boolean): Secon
   const { bill, switchgearA } = result;
   const billing = bill
     ? [
-        { label: "Reactiva que pagas ahora", value: `${formatNumber(bill.before.cost, 2)} €/mes` },
-        ...(result.bankKvar > 0 ? [{ label: "Reactiva con la batería", value: `${formatNumber(bill.after.cost, 2)} €/mes` }] : []),
+        { label: `Reactiva que pagas ahora (precios de ${REACTIVE_BILLING.year})`, value: `${formatNumber(bill.before.cost, 2)} €/mes` },
+        ...(result.bankKvar > 0 ? [{ label: `Reactiva con la batería (precios de ${REACTIVE_BILLING.year})`, value: `${formatNumber(bill.after.cost, 2)} €/mes` }] : []),
       ]
     : [];
   if (result.bankKvar === 0) return [{ label: "cos φ actual", value: formatNumber(result.powerFactor, 2) }, ...billing];

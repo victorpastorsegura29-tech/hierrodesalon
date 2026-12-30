@@ -177,6 +177,26 @@ describe("calculateSignalLevels · casos límite y avisos", () => {
     expect(low.adjustment).toMatchObject({ kind: "shift", suggestedShiftDb: 18.5 });
   });
 
+  it("la cabecera no puede pasar de 113 dBµV en digital ni de 110 en satélite (Anexo I, apdo. 4.3)", () => {
+    const codes = (input: SignalLevelsInput) => calculateSignalLevels(input).warnings.map((warning) => warning.code);
+    expect(codes({ ...base, headLevelLowDbuv: 113, headLevelHighDbuv: 113 })).toEqual([]);
+    expect(codes({ ...base, headLevelLowDbuv: 113, headLevelHighDbuv: 114 })).toEqual(["head-level-above-max"]);
+    const satellite = { ...base, lowFrequencyMhz: 950, highFrequencyMhz: 2150 };
+    expect(codes({ ...satellite, headLevelLowDbuv: 110, headLevelHighDbuv: 110 })).toEqual([]);
+    expect(codes({ ...satellite, headLevelLowDbuv: 111, headLevelHighDbuv: 111 })).toEqual(["head-level-above-max"]);
+  });
+
+  it("el ajuste que propone tampoco hace pasar la cabecera de su máximo", () => {
+    const single: SignalLevelsInput = { ...base, floors: [{ ...floor("Única", 0, 20, 0), dropLengthM: 0, pauLossDb: 0, nearestOutletM: 0, farthestOutletM: 0, outletLossDb: 0 }] };
+    // Cabecera a 100 y toma a 35: haría falta de +12 a +35 dB , pero solo quedan 13 dB hasta 113: centrado entre +12 y +13
+    const near = calculateSignalLevels({ ...single, extraLossDb: 45 });
+    expect(near.worst.levelDbuv).toBeCloseTo(35, 9);
+    expect(near.adjustment).toMatchObject({ kind: "shift", minShiftDb: 12, maxShiftDb: 13, suggestedShiftDb: 12.5 });
+    // Con 3 dB más de pérdidas harían falta 115 dBµV
+    const over = calculateSignalLevels({ ...single, extraLossDb: 48 });
+    expect(over.adjustment).toEqual({ kind: "headMax", excessDb: 2 });
+  });
+
   it("avisa de datos poco habituales sin bloquear", () => {
     const codes = (input: SignalLevelsInput) => calculateSignalLevels(input).warnings.map((warning) => warning.code);
     expect(codes({ ...base, headLevelLowDbuv: 40, headLevelHighDbuv: 40 })).toEqual(["head-level-unusual"]);

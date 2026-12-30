@@ -1,5 +1,7 @@
 // Descargas desde el navegador: el DXF de los ejemplos y las hojas de cálculo.
 
+import { countUse } from "@/lib/medida/cliente";
+
 /** Descarga un texto (o unos bytes ya codificados) como archivo desde el navegador. */
 export function downloadText(fileName: string, content: string | Uint8Array<ArrayBuffer>, type: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
@@ -9,6 +11,7 @@ export function downloadText(fileName: string, content: string | Uint8Array<Arra
   document.body.appendChild(link);
   link.click();
   link.remove();
+  countUse("descargar");
   URL.revokeObjectURL(url);
 }
 

@@ -77,6 +77,7 @@ function check(name, ok, detail = "") {
   check("Avisa de que los datos son de ejemplo", await page.getByText("Datos de ejemplo").isVisible());
   const memoryPages = await page.locator("#panel-documento svg[role=img]").count();
   check("La memoria valenciana tiene 6 páginas", memoryPages === 6, `${memoryPages}`);
+  await page.locator("#panel-documento svg[role=img]").first().scrollIntoViewIfNeeded();
   const background = await page.locator("#panel-documento svg[role=img] image").first().getAttribute("href");
   const backgroundOk = background ? await page.evaluate(async (href) => (await fetch(href)).ok, background) : false;
   check("El impreso oficial se ve de fondo", backgroundOk, String(background));
@@ -136,11 +137,25 @@ function check(name, ok, detail = "") {
   await page.getByRole("tab", { name: "Certificado" }).click();
   await settle();
   check("El certificado avisa de que es un borrador", await page.locator("#panel-documento").getByText("Es un borrador para preparar el certificado").isVisible());
-  await page.getByRole("tab", { name: "Memoria" }).click();
 
-  // ----- Descarga del PDF -----
+  // ----- Descarga de los PDF -----
   const outputDir = OUTPUT ? String(OUTPUT) : fs.mkdtempSync(path.join(os.tmpdir(), "documentos-"));
   fs.mkdirSync(outputDir, { recursive: true });
+
+  // Las instrucciones para el titular: el texto, el unifilar y el croquis, en su propio PDF
+  await page.getByRole("tab", { name: "Instrucciones" }).click();
+  await settle();
+  const sheets = await page.locator("#panel-documento svg[role=img]").allTextContents();
+  check("Las instrucciones llevan el cuadro, el unifilar y el croquis", /Qué hay en el cuadro/.test(sheets[0] ?? "") && sheets.some((sheet) => /Esquema unifilar/.test(sheet)) && /Croquis del trazado/.test(sheets.at(-1) ?? ""), `${sheets.length} hojas`);
+  check("El ejemplo trae el croquis dibujado y no avisa de que falta", !(await page.locator("#panel-documento").getByText("Falta el croquis del trazado").isVisible()));
+  const tabsFit = await page.getByRole("tablist", { name: "Documento" }).evaluate((list) => [...list.children].every((tab) => tab.getBoundingClientRect().right <= list.getBoundingClientRect().right + 1));
+  check("Las pestañas se ven todas", tabsFit);
+  const [guide] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.getByRole("button", { name: "Solo instrucciones" }).click()]);
+  const guidePath = path.join(outputDir, "instrucciones.pdf");
+  await guide.saveAs(guidePath);
+  check("Las instrucciones se descargan aparte", guide.suggestedFilename() === "instrucciones-de-uso-maria-ejemplo-garcia.pdf" && fs.readFileSync(guidePath).subarray(0, 5).toString("latin1") === "%PDF-", guide.suggestedFilename());
+  await page.getByRole("tab", { name: "Memoria" }).click();
+
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.getByRole("button", { name: "Memoria completa (PDF)" }).click()]);
   const pdfPath = path.join(outputDir, MOBILE ? "memoria-movil.pdf" : "memoria.pdf");
   await download.saveAs(pdfPath);
@@ -232,6 +247,9 @@ function check(name, ok, detail = "") {
     await page.getByRole("tab", { name: "Memoria" }).click();
     await settle();
     const sheets = await page.locator("#panel-documento svg[role=img]").count();
+    // El fondo de cada hoja se pide al acercarse a ella
+    for (let index = 0; index < sheets; index++) await page.locator("#panel-documento svg[role=img]").nth(index).scrollIntoViewIfNeeded();
+    await settle();
     const hrefs = await page.locator("#panel-documento svg[role=img] image").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href") ?? ""));
     const own = hrefs.filter((href) => href.includes(`/impresos/${region.folder}/`));
     const loaded = own.length > 0 && (await page.evaluate(async (list) => (await Promise.all(list.map((href) => fetch(href)))).every((response) => response.ok), own));

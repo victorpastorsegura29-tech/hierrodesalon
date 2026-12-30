@@ -22,6 +22,7 @@ import { DWELLING_CIRCUITS, type DwellingCircuitCode, type InstallationStretch }
 import {
   ADDITIONAL_OF,
   baseCodeOf,
+  conduitFor,
   routeTreeCost,
   splitByPosition,
   type CircuitCategory,
@@ -392,7 +393,7 @@ function measureCircuit(
     sectionRaised = true;
     warnings.push({
       code: "section-raised",
-      message: `Con ${formatCompact(spec.tableSectionMm2)} mm² la caída de tensión supera el ${formatCompact(drop.limit?.value ?? 3)} % a ${formatNumber(farthestM, 1)} m. Se sube a ${formatCompact(sectionMm2)} mm²; revisa también el diámetro del tubo (ITC-BT-21).`,
+      message: `Con ${formatCompact(spec.tableSectionMm2)} mm² la caída de tensión supera el ${formatCompact(drop.limit?.value ?? 3)} % a ${formatNumber(farthestM, 1)} m. Se sube a ${formatCompact(sectionMm2)} mm², con tubo de ${conduitFor(spec.conduitMm, sectionMm2)} mm (ITC-BT-21).`,
     });
   } else if (!drop.compliant) {
     warnings.push({
@@ -425,7 +426,7 @@ function measureCircuit(
       tableSectionMm2: spec.tableSectionMm2,
       sectionMm2,
       sectionRaised,
-      conduitMm: spec.conduitMm,
+      conduitMm: conduitFor(spec.conduitMm, sectionMm2),
       horizontalM,
       verticalM,
       conduitM,

@@ -5,7 +5,7 @@ import { addDays, addMonths, addYears, daysBetween, isIsoDate, relativeLabel, we
 import { buildIcs, escapeIcsText, foldIcsLine } from "@/lib/agenda/ics";
 import { initialInspection, periodicInspection } from "@/lib/agenda/inspecciones";
 import { greetingFor, whatsappNumber } from "@/lib/agenda/mensajes";
-import { emptyAgenda, type AgendaData, type Installation } from "@/lib/agenda/tipos";
+import { AGENDA_TEXT_MAX, emptyAgenda, type AgendaData, type Installation } from "@/lib/agenda/tipos";
 
 function installation(overrides: Partial<Installation> = {}): Installation {
   return {
@@ -116,6 +116,33 @@ describe("inspecciones periódicas (ITC-BT-05, 4.2)", () => {
     );
     expect(plan.fixDeadline).toBe("2027-02-28");
   });
+  it("negativa: queda pendiente ya, sin contar otros 5 años, hasta que se anote otra inspección", () => {
+    const failed = installation({ kind: "publica-concurrencia", inspections: [{ id: "a", date: "2026-12-01", result: "negativa", body: "", notes: "" }] });
+    const plan = periodicInspection(failed);
+    expect(plan.failedOn).toBe("2026-12-01");
+    expect(plan.nextDue).toBeNull();
+    const client = { id: "c1", name: "Bar Pepe", phone: "", email: "", idNumber: "", address: "", postalCode: "", town: "", province: "", notes: "", createdAt: "2026-01-01" };
+    const alerts = buildAlerts({ ...emptyAgenda(), clients: [client], installations: [failed] }, "2026-12-15");
+    expect(alerts).toEqual([expect.objectContaining({ type: "negativa", urgency: "vencido", date: "2026-12-01" })]);
+    // No hay una fecha límite que llevar al calendario
+    expect(buildIcs(alerts)).not.toContain("BEGIN:VEVENT");
+    // También en una vivienda, que no tiene periódicas
+    expect(periodicInspection({ ...failed, kind: "vivienda" }).failedOn).toBe("2026-12-01");
+    const passed = periodicInspection({ ...failed, inspections: [...failed.inspections, { id: "b", date: "2026-12-10", result: "favorable", body: "", notes: "" }] });
+    expect(passed.failedOn).toBeNull();
+    expect(passed.nextDue).toBe("2031-12-10");
+  });
+  it("dos inspecciones el mismo día: vale la última anotada", () => {
+    const both = (first: "condicionada" | "favorable", second: "condicionada" | "favorable") =>
+      periodicInspection(
+        installation({
+          kind: "publica-concurrencia",
+          inspections: [first, second].map((result, index) => ({ id: `p${index}`, date: "2026-08-31", result, body: "", notes: "" })),
+        }),
+      ).fixDeadline;
+    expect(both("condicionada", "favorable")).toBeNull();
+    expect(both("favorable", "condicionada")).toBe("2027-02-28");
+  });
   it("falta la fecha", () => {
     const plan = periodicInspection(installation({ kind: "quirofano", certificateDate: null }));
     expect(plan.everyYears).toBe(5);
@@ -196,6 +223,21 @@ describe("guardado", () => {
     expect(saveAgenda(storage, loaded.data)).toBe(true);
     expect(store.get(DAMAGED_COPY_KEY)).toBe(damaged);
     expect(loadAgenda(storage)).toEqual({ data: loaded.data, error: null });
+  });
+  it("un texto más largo que su tope se recorta: la ficha no desaparece", () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const max = AGENDA_TEXT_MAX;
+    const long = "x".repeat(2500);
+    const client = { id: "c1", name: long, phone: long, email: long, idNumber: long, address: long, postalCode: long, town: long, province: long, notes: long, createdAt: "2026-12-15" };
+    const visit = { id: "a1", date: "2026-12-20", time: "", durationMin: 60, kind: "otro" as const, title: long, clientId: "c1", installationId: "i1", done: false, notes: long };
+    expect(saveAgenda(storage, { ...emptyAgenda(), clients: [client], installations: [installation({ address: long, notes: long })], appointments: [visit] })).toBe(true);
+    const { data, error } = loadAgenda(storage);
+    expect(error).toBeNull();
+    const lengths = ({ name, phone, email, idNumber, address, postalCode, town, province, notes }: AgendaData["clients"][number]) => [name, phone, email, idNumber, address, postalCode, town, province, notes].map((text) => text.length);
+    expect(lengths(data.clients[0])).toEqual([max.name, max.other, max.other, max.idNumber, max.address, max.postalCode, max.town, max.province, max.other]);
+    expect(data.installations[0].address).toHaveLength(max.address);
+    expect(data.appointments[0].title).toHaveLength(max.title);
   });
   it("rechaza archivos que no son de la agenda", () => {
     expect(parseAgenda("hola").ok).toBe(false);

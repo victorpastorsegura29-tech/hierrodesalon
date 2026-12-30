@@ -115,6 +115,8 @@ export interface IctConduitResult extends CalcResult {
   externalConduits: number;
   secondary: SecondaryConduits;
   secondaryRegister: Size;
+  /** Hace falta registro de paso en la derivación a cada vivienda (seis o más por planta, o más de 15 m). */
+  branchRegister: boolean;
   rooms: RoomOptions;
   items: IctConduitItem[];
 }
@@ -355,7 +357,8 @@ export function calculateIctConduits(input: IctConduitInput): IctConduitResult {
   );
 
   const { lessThanPerFloor, maxDistanceM } = BRANCH_REGISTER_WAIVER;
-  const waived = (!isFlats || input.pauPerFloor < lessThanPerFloor) && input.secondaryM <= maxDistanceM * (1 + LIMIT_TOLERANCE);
+  // Las viviendas de la planta entera, entre todas las verticales
+  const waived = (!isFlats || input.pauPerFloor * input.verticals < lessThanPerFloor) && input.secondaryM <= maxDistanceM * (1 + LIMIT_TOLERANCE);
   const { dwellingConduits, dwellingConduitMm, passRegisterEveryM } = SECONDARY_CANALIZATION;
   add(
     "dwelling",
@@ -441,6 +444,7 @@ export function calculateIctConduits(input: IctConduitInput): IctConduitResult {
     externalConduits,
     secondary,
     secondaryRegister: register,
+    branchRegister: !waived,
     rooms,
     items,
   };

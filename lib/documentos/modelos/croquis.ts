@@ -9,14 +9,14 @@ import { formatNumber } from "@/lib/formato";
 import { findLibraryBlock } from "@/lib/planos/bloques";
 import type { PlanSketch, SketchRoom, Spot } from "@/lib/planos/lamina/boceto";
 import { spotsOf } from "@/lib/planos/lamina/boceto";
-import { buildPlanSheets, installLines, labelSizeAt, largestScale, noteLines, PAD, pointsPerMillimeter, scaleBar, setLines, symbolSizeAt, type LegendLine } from "@/lib/planos/lamina/hoja";
+import { buildPlanSheets, insideFrame, installLines, labelSizeAt, largestScale, noteLines, PAD, pointsPerMillimeter, scaleBar, setLines, symbolSizeAt, titleBlockItems, type LegendLine, type SheetInfo } from "@/lib/planos/lamina/hoja";
 import { overallDimensions, roomSize } from "@/lib/planos/lamina/medidas";
 import { areaText, OUTSIDE_GAP, paintSketch } from "@/lib/planos/lamina/pintar";
 import { insidePolygon } from "@/lib/planos/dibujo/geometria";
-import { GREY, LIGHT, text, type Box, type DocFile, type FormField, type PageItem, type Rgb } from "../pagina";
-import { fitText, sanitizeText, textWidth } from "../texto";
+import { A4, GREY, LIGHT, text, type Box, type DocFile, type FormField, type PageItem, type Rgb } from "../pagina";
+import { fitText, sanitizeText, textWidth, truncateText, wrapText } from "../texto";
 import type { Dossier } from "../tipos";
-import { siteLine, type SheetOptions } from "./hojas";
+import { MEMORY_ANNEX, siteLine, type SheetOptions } from "./hojas";
 
 const DARK: Rgb = [0.055, 0.067, 0.063];
 
@@ -300,22 +300,56 @@ export function boardsInField(dossier: Dossier, field: FormField): { items: Page
 
 export const SKETCH_TITLE = "Croquis del trazado";
 
+/** Lo que dice el cajetín del croquis de la obra y de quién la hace. */
+function sheetInfo(dossier: Dossier, options: SheetOptions): SheetInfo {
+  const { installer, designer, holder, signature } = dossier;
+  return { site: siteLine(dossier), holder: holder.name, author: installer.company.trim() || (designer.signs ? designer.name : installer.installerName), date: signature.date, logo: options.logo ?? null };
+}
+
 /** Hojas del croquis, una por planta, a escala y con cajetín. `null` si el expediente no trae dibujo. */
 export function buildSketchSheets(dossier: Dossier, options: SheetOptions = {}): DocFile | null {
   const sketches = dossierSketches(dossier);
   if (sketches.length === 0) return null;
-  const { installer, designer, holder, signature } = dossier;
   const file = buildPlanSheets(
     sketches.map((sketch) => ({ sketch, dimensions: () => overallDimensions(sketch) })),
     {
       paper: "A4",
       scale: "auto",
       kinds: ["instalacion"],
-      info: { site: siteLine(dossier), holder: holder.name, author: installer.company.trim() || (designer.signs ? designer.name : installer.installerName), date: signature.date, logo: options.logo ?? null },
-      annex: { title: SKETCH_TITLE, footnote: "Anexo a la memoria técnica de diseño", note: dossier.layoutNote },
+      info: sheetInfo(dossier, options),
+      annex: { title: SKETCH_TITLE, footnote: options.annexTo ?? MEMORY_ANNEX, note: dossier.layoutNote },
       roomText: (room, sketch) => measuredText(sketch, room),
     },
   );
   return { ...file, fileName: "croquis-del-trazado" };
 }
 
+/** Lado de la cuadrícula de la hoja en blanco: 5 mm. */
+const GRID = (5 * 72) / 25.4;
+
+/** Renglones que caben de las notas del trazado encima de la cuadrícula: unos 2.000 caracteres. */
+const NOTE_LINES = 10;
+
+/** Hoja cuadriculada con su cajetín para hacer el croquis a mano, cuando el expediente no trae dibujo. */
+export function buildBlankSketch(dossier: Dossier, options: SheetOptions = {}): DocFile {
+  const [width, height] = [A4.height, A4.width];
+  const frame = insideFrame(width, height);
+  const items: PageItem[] = [];
+  const guide = "Croquis a mano, sin escala: la planta, el cuadro, los puntos de luz, las tomas y el recorrido de cada circuito.";
+  const note = dossier.layoutNote.trim() ? wrapText(sanitizeText(dossier.layoutNote), frame.w - 2 * PAD, 8) : [];
+  const lines = [guide, ...note.slice(0, NOTE_LINES)];
+  if (note.length > NOTE_LINES) lines[NOTE_LINES] = truncateText(`${lines[NOTE_LINES]} …`, frame.w - 2 * PAD, 8);
+  lines.forEach((line, index) => items.push(text(frame.x + PAD, frame.y + 15 + index * 10.5, line, 8, { color: index === 0 ? GREY : DARK })));
+  // La cuadrícula, centrada en lo que queda debajo de las notas
+  const top = frame.y + 15 + lines.length * 10.5;
+  const columns = Math.floor((frame.w - 2 * PAD) / GRID);
+  const rows = Math.floor((frame.y + frame.h - PAD - top) / GRID);
+  const left = frame.x + (frame.w - columns * GRID) / 2;
+  for (let column = 0; column <= columns; column++) items.push({ kind: "line", x1: left + column * GRID, y1: top, x2: left + column * GRID, y2: top + rows * GRID, width: 0.3, color: LIGHT });
+  for (let row = 0; row <= rows; row++) items.push({ kind: "line", x1: left, y1: top + row * GRID, x2: left + columns * GRID, y2: top + row * GRID, width: 0.3, color: LIGHT });
+  items.push(
+    { kind: "rect", x: frame.x, y: frame.y, w: frame.w, h: height - 2 * frame.y, stroke: DARK, width: 1 },
+    ...titleBlockItems(width, height, { info: sheetInfo(dossier, options), title: SKETCH_TITLE, scale: "—", sheet: "1 de 1", footnote: options.annexTo ?? MEMORY_ANNEX }),
+  );
+  return { title: SKETCH_TITLE, fileName: "croquis-del-trazado", pages: [{ label: `${SKETCH_TITLE}, para hacerlo a mano`, width, height, items }] };
+}

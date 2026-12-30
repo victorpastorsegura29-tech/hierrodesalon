@@ -28,6 +28,15 @@ export type AlertItem =
       client: Client | null;
     }
   | {
+      /** Inspección negativa sin corregir: pendiente desde su fecha (la norma no fija un plazo). */
+      type: "negativa";
+      id: string;
+      date: string;
+      urgency: "vencido";
+      installation: Installation;
+      client: Client | null;
+    }
+  | {
       type: "cita";
       id: string;
       date: string;
@@ -85,6 +94,9 @@ export function buildAlerts(data: AgendaData, today: string): AlertItem[] {
         installation,
         client,
       });
+    }
+    if (plan.failedOn) {
+      items.push({ type: "negativa", id: `neg-${installation.id}`, date: plan.failedOn, urgency: "vencido", installation, client });
     }
     if (plan.missing) {
       items.push({ type: "falta-dato", id: `missing-${installation.id}`, date: null, urgency: "despues", installation, client, missing: plan.missing });

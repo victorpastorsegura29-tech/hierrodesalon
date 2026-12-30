@@ -69,6 +69,12 @@ async function inflate(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+/** Hay programas que escriben las etiquetas con prefijo (`<x:worksheet>`, `<x:row>`): se quita el de la primera para leerlas igual. */
+function withoutPrefix(xml: string): string {
+  const prefix = /<([A-Za-z_][\w.-]*):(?:workbook|worksheet|sst|Relationships)\b/.exec(xml)?.[1];
+  return prefix ? xml.replaceAll(`<${prefix}:`, "<").replaceAll(`</${prefix}:`, "</") : xml;
+}
+
 async function readEntry(bytes: Uint8Array, entry: ZipEntry): Promise<string> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const at = entry.localOffset;
@@ -174,7 +180,7 @@ export async function readXlsx(bytes: Uint8Array): Promise<Sheet[]> {
   const entries = zipEntries(bytes);
   const read = async (name: string) => {
     const entry = entries.get(name);
-    return entry ? readEntry(bytes, entry) : null;
+    return entry ? withoutPrefix(await readEntry(bytes, entry)) : null;
   };
   const workbook = await read("xl/workbook.xml");
   if (workbook === null) {

@@ -13,7 +13,7 @@ import type { CableSectionInput, CableSectionResult } from "@/lib/calc/seccion-c
 import type { Panel } from "@/lib/cuadro/modelo";
 import { formatCompact } from "@/lib/formato";
 import { DISCHARGE_LAMP_VA_PER_W } from "@/lib/normativa/receptores";
-import { NOMINAL_VOLTAGE, type DwellingCircuitCode, type InstallationStretch } from "@/lib/normativa/rebt";
+import { ELECTRIFICATION_MIN_POWER_W, NOMINAL_VOLTAGE, type DwellingCircuitCode, type InstallationStretch } from "@/lib/normativa/rebt";
 import { dwellingCircuit, newCircuit, newRcd } from "./expediente";
 import { LINE_METHOD_IDS } from "./metodos";
 import type { Circuit, Dossier, Line, LineMethod, Rcd } from "./tipos";
@@ -54,6 +54,8 @@ export interface LineHandoff {
   line: LineData;
   /** Recarga del coche eléctrico (ITC-BT-52): potencia de la recarga en kW. */
   evPowerKw: number | null;
+  /** Si alimenta un solo motor o la recarga de un coche: la norma pide otra cosa (ver `Circuit.load`). */
+  load?: "motor" | "ev";
 }
 
 /** Un circuito del cuadro de /cuadro. */
@@ -85,6 +87,8 @@ export interface PanelHandoff {
   circuits: PanelCircuitData[];
   /** Automáticos añadidos a mano en el cuadro (no se sabe qué alimentan). */
   extraBreakers: number;
+  /** El cuadro es de una vivienda con electrificación elevada. */
+  high: boolean;
 }
 
 export type MemoriaHandoff = (LineHandoff | PanelHandoff) & { at: string };
@@ -116,6 +120,7 @@ const handoffSchema = z.discriminatedUnion("kind", [
     use: z.enum(["lighting", "power"]),
     line: lineSchema,
     evPowerKw: num.positive().nullable(),
+    load: z.enum(["motor", "ev"]).optional(),
   }),
   z.object({
     kind: z.literal("cuadro"),
@@ -143,6 +148,8 @@ const handoffSchema = z.discriminatedUnion("kind", [
       )
       .max(80),
     extraBreakers: z.number().int().min(0).max(100),
+    // Los encargos de antes no lo traen
+    high: z.boolean().default(false),
   }),
 ]);
 
@@ -188,9 +195,19 @@ function powerFromCurrent(lineType: Line["lineType"], currentA: number, powerFac
   return (lineType === "threePhase" ? Math.sqrt(3) : 1) * voltage * currentA * powerFactor;
 }
 
+/**
+ * Potencia de un circuito de vivienda con el automático ya decidido: si la carga
+ * pasa de su calibre, por la línea no va más que lo que deja pasar.
+ */
+function cappedByBreaker(lineType: Line["lineType"], powerW: number, powerFactor: number, breakerA: number | null): number {
+  return breakerA === null ? powerW : Math.min(powerW, Math.floor(powerFromCurrent(lineType, breakerA, powerFactor) + 1e-6));
+}
+
 /** Circuito o línea de la calculadora de caída de tensión (E1). */
 export function voltageDropHandoff(input: VoltageDropInput): LineHandoff {
   const { load } = input;
+  // En una vivienda la caída sale del automático: va con el circuito para que la memoria dé lo mismo
+  const breakerA = input.stretch === "dwelling" ? (input.breakerA ?? null) : null;
   return {
     kind: "linea",
     source: "la calculadora de caída de tensión",
@@ -200,14 +217,19 @@ export function voltageDropHandoff(input: VoltageDropInput): LineHandoff {
     use: isLightingStretch(input.stretch) ? "lighting" : "power",
     line: {
       lineType: input.lineType,
-      powerW: load.kind === "power" ? load.powerW : powerFromCurrent(input.lineType, load.currentA, load.powerFactor),
+      powerW: cappedByBreaker(
+        input.lineType,
+        load.kind === "power" ? load.powerW : powerFromCurrent(input.lineType, load.currentA, load.powerFactor),
+        load.powerFactor ?? 1,
+        breakerA,
+      ),
       powerFactor: load.kind === "current" ? load.powerFactor : null,
       lengthM: input.lengthM,
       sectionMm2: input.sectionMm2,
       material: input.material,
       insulation: input.insulation,
       method: null,
-      protectionA: null,
+      protectionA: breakerA,
       correctionFactor: null,
       ampacityA: null,
     },
@@ -222,6 +244,12 @@ export function cableSectionHandoff(input: CableSectionInput, result: CableSecti
   const singleCoreBuried = input.method === "D2" && (input.buriedCable ?? "singleCore") === "singleCore";
   // Con lámparas de descarga, la potencia de cálculo es 1,8 veces la suya, en VA (ITC-BT-44)
   const discharge = input.loadRule === "discharge" && load.kind === "power";
+  const powerW =
+    load.kind === "power"
+      ? discharge
+        ? DISCHARGE_LAMP_VA_PER_W * load.powerW
+        : load.powerW
+      : powerFromCurrent(input.lineType, load.currentA, input.powerFactor);
   return {
     kind: "linea",
     source: "la calculadora de sección de cable",
@@ -231,12 +259,7 @@ export function cableSectionHandoff(input: CableSectionInput, result: CableSecti
     use: isLightingStretch(input.stretch) ? "lighting" : "power",
     line: {
       lineType: input.lineType,
-      powerW:
-        load.kind === "power"
-          ? discharge
-            ? DISCHARGE_LAMP_VA_PER_W * load.powerW
-            : load.powerW
-          : powerFromCurrent(input.lineType, load.currentA, input.powerFactor),
+      powerW: cappedByBreaker(input.lineType, powerW, discharge ? 1 : input.powerFactor, result.dropBreakerA),
       powerFactor: discharge ? 1 : input.powerFactor,
       lengthM: input.lengthM,
       sectionMm2: result.sectionMm2,
@@ -248,6 +271,8 @@ export function cableSectionHandoff(input: CableSectionInput, result: CableSecti
       ampacityA: singleCoreBuried ? Math.floor(result.correctedAmpacityA * 10) / 10 : null,
     },
     evPowerKw: null,
+    // La memoria tiene que comprobar el cable con el 125 %, como la calculadora (ITC-BT-47)
+    ...(input.loadRule === "motor" ? { load: "motor" as const } : {}),
   };
 }
 
@@ -274,6 +299,7 @@ export function evChargingHandoff(input: DwellingEvInput, result: DwellingEvResu
       ampacityA: null,
     },
     evPowerKw: Math.round(result.installedPowerW / 10) / 100,
+    load: "ev",
   };
 }
 
@@ -313,6 +339,7 @@ export function panelHandoff(panel: Panel): PanelHandoff {
     rcdRatingA: setup.rcdRatingA,
     circuits: circuits.slice(0, 80),
     extraBreakers: panel.devices.filter((device) => device.kind === "pia" && device.extra).length,
+    high: setup.kind === "dwelling" && setup.high,
   };
 }
 
@@ -384,6 +411,35 @@ export interface HandoffApplied {
 
 const isDwelling = (dossier: Dossier) => dossier.kind === "dwelling" || dossier.kind === "detachedDwelling";
 
+const SUPPLY_NAMES: Record<Line["lineType"], string> = { singlePhase: "monofásico", threePhase: "trifásico" };
+
+/**
+ * La derivación individual se calcula con el suministro y la potencia prevista
+ * de la memoria, no con los de la línea que llega. En una memoria sin empezar
+ * se ponen los de la línea; en una empezada, si no coinciden, se dice.
+ */
+function supplyFromLine(dossier: Dossier, next: Dossier, line: LineData, { filled, review }: { filled: string[]; review: string[] }): void {
+  const { supply, link } = dossier;
+  const powerW = line.powerW !== null ? Math.round(line.powerW) : null;
+  const matches = (candidate: Dossier["supply"]) => candidate.lineType === line.lineType && (powerW === null || candidate.plannedPowerW === powerW);
+  if (matches(supply)) return;
+  const blank =
+    dossier.circuits.length === 0 &&
+    link.di.sectionMm2 === null &&
+    link.di.lengthM === null &&
+    (supply.plannedPowerW === null || supply.plannedPowerW === ELECTRIFICATION_MIN_POWER_W[supply.grade]);
+  if (blank) {
+    next.supply.lineType = line.lineType;
+    // En una vivienda no se baja del mínimo de su grado de electrificación
+    if (powerW !== null) next.supply.plannedPowerW = isDwelling(dossier) ? Math.max(powerW, ELECTRIFICATION_MIN_POWER_W[supply.grade]) : powerW;
+    filled.push(`Suministro ${SUPPLY_NAMES[line.lineType]}${next.supply.plannedPowerW !== null ? `, con una potencia prevista de ${formatCompact(next.supply.plannedPowerW)} W` : ""}`);
+    if (matches(next.supply)) return;
+  }
+  const own = [SUPPLY_NAMES[next.supply.lineType], next.supply.plannedPowerW !== null ? `${formatCompact(next.supply.plannedPowerW)} W` : "sin potencia prevista"].join(", ");
+  const theirs = [SUPPLY_NAMES[line.lineType], powerW !== null ? `${formatCompact(powerW)} W` : ""].filter(Boolean).join(", ");
+  review.push(`El suministro: la línea que traes es para uno ${theirs} y esta memoria tiene uno ${own}. La derivación se calcula con lo de la memoria: cámbialo si no es así.`);
+}
+
 /** Pone en el expediente el circuito o la línea de una calculadora. */
 export function applyLineHandoff(dossier: Dossier, handoff: LineHandoff, makeId: (prefix: string) => string): HandoffApplied {
   const next = structuredClone(dossier);
@@ -398,6 +454,7 @@ export function applyLineHandoff(dossier: Dossier, handoff: LineHandoff, makeId:
     if (key === "di") {
       next.link.di = applyLine(next.link.di, line);
       if (protectionA !== null) next.board.mainBreakerA = protectionA;
+      supplyFromLine(dossier, next, handoff.line, { filled, review });
     } else {
       next.link.lga = { ...applyLine(next.link.lga, line), present: true };
       if (protectionA !== null) next.link.cgp = { ...next.link.cgp, fuseA: protectionA };
@@ -411,7 +468,7 @@ export function applyLineHandoff(dossier: Dossier, handoff: LineHandoff, makeId:
   const wanted = handoff.code.trim().toUpperCase();
   const taken = wanted !== "" && next.circuits.some((circuit) => circuit.code.trim().toUpperCase() === wanted);
   const code = wanted === "" || taken ? nextCode(next.circuits, prefix) : handoff.code;
-  const fresh: Circuit = { ...newCircuit(handoff.line.lineType, makeId("c")), code, name: handoff.name, use: handoff.use, rcdId: next.board.rcds[0]?.id ?? "" };
+  const fresh: Circuit = { ...newCircuit(handoff.line.lineType, makeId("c")), code, name: handoff.name, use: handoff.use, rcdId: next.board.rcds[0]?.id ?? "", ...(handoff.load ? { load: handoff.load } : {}) };
   const circuit = applyLine(fresh, handoff.line);
   if (circuit.insulation === "XLPE") circuit.cable = "RZ1-K (AS) 0,6/1 kV";
   next.circuits.push(circuit);
@@ -450,7 +507,6 @@ export function applyPanelHandoff(dossier: Dossier, handoff: PanelHandoff, makeI
   if (evRcd) rcds.push(evRcd);
 
   const previous = new Map(dossier.circuits.map((circuit) => [circuit.code.trim().toUpperCase(), circuit]));
-  const lineType = dossier.supply.lineType;
   let kept = 0;
   const circuits = handoff.circuits.map((data): Circuit => {
     const rcdId = data.rcd === "VE" ? (evRcd?.id ?? "") : (rcds[data.rcd - 1]?.id ?? rcds[0]?.id ?? "");
@@ -458,7 +514,7 @@ export function applyPanelHandoff(dossier: Dossier, handoff: PanelHandoff, makeI
     if (before) kept++;
     const fresh = data.dwellingCode
       ? dwellingCircuit(data.dwellingCode, { id: makeId("c"), rcdId, ...(data.points !== null ? { points: data.points } : {}) })
-      : { ...newCircuit(lineType, makeId("c")), use: data.use };
+      : { ...newCircuit("singlePhase", makeId("c")), use: data.use };
     const base: Circuit = before ?? fresh;
     return {
       ...base,
@@ -470,6 +526,7 @@ export function applyPanelHandoff(dossier: Dossier, handoff: PanelHandoff, makeI
       sectionMm2: data.sectionMm2,
       conduitMm: data.conduitMm ?? base.conduitMm,
       rcdId,
+      ...(data.ev ? { load: "ev" as const } : {}),
     };
   });
 
@@ -483,18 +540,29 @@ export function applyPanelHandoff(dossier: Dossier, handoff: PanelHandoff, makeI
     sections.push("especiales");
   }
 
+  // Electrificación elevada: el grado y su potencia mínima, sin bajar nunca lo que ya hubiera (ITC-BT-10, apdo. 2.2)
+  const minimumW = ELECTRIFICATION_MIN_POWER_W.high;
+  const raised = handoff.high && isDwelling(dossier) && (next.supply.grade !== "high" || (next.supply.plannedPowerW ?? 0) < minimumW);
+  if (raised) {
+    next.supply.grade = "high";
+    next.supply.plannedPowerW = Math.max(next.supply.plannedPowerW ?? 0, minimumW);
+  }
+
   const general = rcds.length - (evRcd ? 1 : 0);
   const filled = [
     `Interruptor general automático de ${formatCompact(handoff.mainBreakerA)} A`,
     `${general} ${general === 1 ? "diferencial" : "diferenciales"} de ${formatCompact(handoff.rcdRatingA)} A y 30 mA${evRcd ? ", y el de la recarga, de clase A" : ""}`,
     `${circuits.length} ${circuits.length === 1 ? "circuito" : "circuitos"} con su automático, su sección y su diferencial`,
+    ...(raised ? [`Electrificación elevada, con una potencia prevista de ${formatCompact(next.supply.plannedPowerW ?? minimumW)} W`] : []),
   ];
   const review: string[] = [];
   const fresh = circuits.length - kept;
   if (fresh > 0) review.push(`La longitud y los puntos de ${fresh === 1 ? "1 circuito nuevo" : `los ${fresh} circuitos nuevos`}: el cuadro no los sabe (los puntos salen con los de partida).`);
+  if (fresh > 0 && dossier.supply.lineType === "threePhase") review.push("Los circuitos nuevos entran en monofásico, que es como los monta el cuadro. Cambia los que sean trifásicos.");
   if (kept > 0) review.push(`${kept === 1 ? "1 circuito ya estaba y conserva" : `${kept} circuitos ya estaban y conservan`} su longitud, sus puntos y su potencia.`);
   const gone = dossier.circuits.filter((circuit) => !circuits.some((item) => item.code.trim().toUpperCase() === circuit.code.trim().toUpperCase()));
   if (gone.length > 0) review.push(`Ya no están porque no salen en el cuadro: ${gone.map((circuit) => circuit.code || circuit.name || "sin nombre").join(", ")}.`);
+  if (raised && next.supply.plannedPowerW === minimumW) review.push(`La potencia prevista: se ha puesto el mínimo de la electrificación elevada, ${formatCompact(minimumW)} W.`);
   if (evCircuit && next.ev.powerKw === null) review.push("La potencia de la recarga del vehículo eléctrico y su esquema (ITC-BT-52).");
   if (handoff.extraBreakers > 0) {
     review.push(`${handoff.extraBreakers === 1 ? "El automático añadido a mano en el cuadro no se ha traído" : `Los ${handoff.extraBreakers} automáticos añadidos a mano en el cuadro no se han traído`}: añádelos como circuitos si lo son.`);

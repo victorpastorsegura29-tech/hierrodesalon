@@ -16,6 +16,7 @@
 
 const { chromium } = require("playwright");
 const fs = require("node:fs");
+const { conCuenta } = require("./cuenta-falsa.cjs");
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -72,7 +73,7 @@ async function tasksSince(page, since) {
 async function step(browser, name, run) {
   const { context, page } = await newPage(browser);
   try {
-    const result = await run(page);
+    const result = await run(page, context);
     console.log(`${name.padEnd(36)} ${JSON.stringify(result)}`);
     return { paso: name, ...result };
   } finally {
@@ -99,7 +100,9 @@ async function openExample(page, example, cardId) {
   results.push(await step(browser, "Planos: edificio de ejemplo", (page) => openExample(page, "Edificio de cuatro plantas", "#modelo-del-edificio")));
   if (PDF) {
     results.push(
-      await step(browser, "Planos: leer PDF", async (page) => {
+      await step(browser, "Planos: leer PDF", async (page, context) => {
+        // Abrir un plano propio pide cuenta
+        await conCuenta(context, "proPlanos");
         await page.goto(`${BASE}/planos`, { waitUntil: "networkidle", timeout: 180000 });
         await page.waitForTimeout(1000);
         const since = await page.evaluate(() => performance.now());

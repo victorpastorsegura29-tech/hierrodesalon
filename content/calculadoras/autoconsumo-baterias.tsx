@@ -10,6 +10,7 @@ import { formatCompact, formatNumber } from "@/lib/formato";
 import {
   ACCESS_PERMIT_EXEMPT_MAX_KW,
   COMPENSATION_MAX_KW,
+  DEDICATED_CIRCUIT,
   GENERATOR_CABLE,
   PROJECT_REQUIRED_ABOVE_KW,
   REGISTRY_EX_OFFICIO_BELOW_KW,
@@ -151,6 +152,12 @@ export function SelfConsumptionContent() {
       <p>
         Además, por encima de {kw(THREE_PHASE_REQUIRED_ABOVE_KW)} la conexión tiene que ser trifásica, y si el
         suministro es trifásico, la generación también (RD 1699/2011, art. 12).
+      </p>
+      <p>
+        Conectado a la instalación interior, el inversor va por un <strong>circuito independiente y dedicado</strong>,
+        desde un cuadro con <strong>diferencial tipo {DEDICATED_CIRCUIT.rcdType}</strong>, de{" "}
+        {DEDICATED_CIRCUIT.dwellingSensitivityMa} mA en viviendas, en zonas residenciales o análogas y si está al alcance
+        del público. Solo se libran del circuito propio los de sin excedentes de hasta {DEDICATED_CIRCUIT.noSurplusAboveVA} VA ({DEDICATED_CIRCUIT.reference}).
       </p>
 
       <h2>Errores habituales</h2>

@@ -129,7 +129,8 @@ export function SelfConsumptionCalculator() {
     batteryDepthOfDischargePercent: dod,
     batteryEfficiencyPercent: eta,
     energyPriceEurKWh: optional(energyPrice),
-    surplusPriceEurKWh: optional(surplusPrice),
+    // Sin excedentes no se pide este precio: lo que quedara escrito no cuenta
+    surplusPriceEurKWh: mode === "noSurplus" ? null : optional(surplusPrice),
     pvCostEur: optional(pvCost),
     batteryCostEur: optional(batteryCost),
   });
@@ -184,11 +185,13 @@ export function SelfConsumptionCalculator() {
         : []),
     ];
     const suggested = formatCompact(Math.ceil(energy.recommendedBatteryKWh * 10) / 10);
+    const suggestedField = suggested.replace(/\./g, "");
     if (energy.recommendedBatteryKWh > 0.05) {
       recommendation = {
         text: `En un día medio, una batería de unos ${suggested} kWh nominales guarda todo lo que sobra sin pasarse del consumo de noche.`,
-        actionLabel: capacity !== null && Math.abs(capacity - Number(suggested.replace(",", "."))) < 0.05 ? undefined : `Usar ${suggested} kWh`,
-        onAction: () => setBatteryCapacity(suggested),
+        actionLabel: capacity !== null && Math.abs(capacity - (parseDecimal(suggestedField) ?? 0)) < 0.05 ? undefined : `Usar ${suggested} kWh`,
+        // Sin separador de miles, para que el campo lo vuelva a leer igual
+        onAction: () => setBatteryCapacity(suggestedField),
       };
     } else {
       recommendation = { text: "No sobra energía de los paneles en un día medio: una batería no aportaría casi nada." };
@@ -203,11 +206,12 @@ export function SelfConsumptionCalculator() {
         ? [{ label: "Sección mínima por caída", value: `${formatCompact(connection.minimumSectionMm2)} mm²` }]
         : []),
     ];
-    const minimum = connection.minimumSectionMm2;
-    if (minimum !== null && sectionMm2 !== null && minimum > sectionMm2) {
-      const text = formatCompact(minimum);
+    // La sección propuesta cumple la caída y además aguanta la intensidad en tubo
+    const suggested = connection.suggestedSectionMm2;
+    if (suggested !== null && sectionMm2 !== null && suggested > sectionMm2) {
+      const text = formatCompact(suggested);
       recommendation = {
-        text: `Con ${text} mm² la caída bajaría del 1,5 %.`,
+        text: `Con ${text} mm² la caída no pasa del 1,5 % y el cable aguanta la intensidad en tubo.`,
         actionLabel: `Usar ${text} mm²`,
         onAction: () => setSection(text),
       };

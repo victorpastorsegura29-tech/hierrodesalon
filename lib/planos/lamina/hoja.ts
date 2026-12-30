@@ -92,7 +92,8 @@ interface Layout {
 }
 
 /** Todo lo que queda dentro del marco, por encima del cajetín. */
-const insideFrame = (width: number, height: number): Box => ({ x: MARGIN, y: MARGIN, w: width - 2 * MARGIN, h: height - 2 * MARGIN - titleBlockHeight(width) });
+/** Lo que queda dentro del marco de una hoja, quitado el cajetín. */
+export const insideFrame = (width: number, height: number): Box => ({ x: MARGIN, y: MARGIN, w: width - 2 * MARGIN, h: height - 2 * MARGIN - titleBlockHeight(width) });
 
 function layoutOf(paper: Paper, landscape: boolean): Layout {
   const size = PAPERS[paper];
@@ -391,7 +392,9 @@ export function titleBlockItems(width: number, height: number, { info, title, sc
       if (logo && cell.logo) items.push({ kind: "image", x: x + cellWidth - 5 - logo.width, y: y + (bottom - y - logo.height) / 2, w: logo.width, h: logo.height, src: cell.logo.src });
       items.push(text(x + 5, y + 10, truncateText(cell.label.toUpperCase(), cellWidth - 8, 6), 6, { color: QUIET }));
       const fitted = fitText(cell.value.trim() || "—", { width: cellWidth - 9 - (logo ? logo.width + 6 : 0), height: rowHeight - 13 }, { size: 9, minSize: 5.6, multiline: true, font: "bold", lineHeight: 1.15 });
-      fitted.lines.slice(0, 2).forEach((line, lineIndex) => items.push(text(x + 5, y + 21.5 + lineIndex * fitted.size * 1.15, line, fitted.size, { font: "bold" })));
+      // Con tres renglones se empieza un poco más arriba, para que el último no toque el pie.
+      const first = fitted.lines.length > 2 ? 12.5 + fitted.size : 21.5;
+      fitted.lines.forEach((line, lineIndex) => items.push(text(x + 5, y + first + lineIndex * fitted.size * 1.15, line, fitted.size, { font: "bold" })));
       x += cellWidth;
     });
   });

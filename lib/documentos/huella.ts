@@ -25,9 +25,14 @@ function clean(value: string): string {
 /** Texto del que sale la huella (se pasa por SHA-256 antes de enviarlo). */
 export function dossierIdentity(dossier: Dossier): string {
   const parts = [dossier.holder.idNumber, dossier.site.address, dossier.site.postalCode].map(clean);
-  // Sin ningún dato que identifique la obra, cada borrador distinto cuenta como uno. El croquis no
-  // cuenta: los borradores de antes no lo tenían y no pueden pasar a ser otros por tenerlo
-  if (parts.every((part) => part === "")) return `borrador:${JSON.stringify({ ...dossier, signature: null, sketches: undefined })}`;
+  // Sin ningún dato que identifique la obra, cada borrador distinto cuenta como uno. Ni el croquis, ni los
+  // límites del acta, ni lo que se pregunta de la instalación que ya existía cuentan: los borradores de antes
+  // no los tenían y no pueden pasar a ser otros por tenerlos
+  if (parts.every((part) => part === "")) {
+    const verification = { ...dossier.verification, reportLimits: undefined };
+    const ev = { ...dossier.ev, existingResidentialGarage: undefined };
+    return `borrador:${JSON.stringify({ ...dossier, verification, ev, existing: undefined, signature: null, sketches: undefined })}`;
+  }
   return `expediente:${parts.join("|")}`;
 }
 

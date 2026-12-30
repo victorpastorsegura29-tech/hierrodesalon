@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { usePendingSave } from "@/lib/dispositivo/use-guardado-local";
 import { FileDown, PackagePlus, PenLine, Plus, Trash2, Unlock } from "lucide-react";
 import { SaveError, saveFile } from "@/app/documentos/descargar";
-import { TextAreaField, TextField } from "@/components/agenda/campos";
+import { FORM_ERROR_ID, TextAreaField, TextField } from "@/components/agenda/campos";
 import { MeasureField } from "@/components/calculadora/measure-field";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { Notice } from "@/components/calculadora/notice";
@@ -27,6 +27,8 @@ import { formatCompact } from "@/lib/formato";
 import { deletePhotosOf } from "@/lib/fotos/almacen";
 import { photosForPdf } from "@/lib/fotos/para-pdf";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
+import { countError } from "@/lib/medida/cliente";
+import { stamp } from "@/lib/nube/api";
 import { isoAt, NEVER } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
 import { agendaSites, browserStorage, type AgendaSite } from "@/lib/obras/agenda-obras";
@@ -35,11 +37,13 @@ import { workOrdersAdapter } from "@/lib/partes/nube";
 import {
   addBudgetMaterials,
   budgetMaterialOptions,
+  DELETED_NUMBER_STORAGE_KEY,
   emptyWorkOrder,
   freeNumber,
   MAX_MATERIALS,
   missingForSignature,
   newId,
+  numberToRemember,
   parseWorkOrders,
   sameNumber,
   upsertWorkOrder,
@@ -73,6 +77,11 @@ export function PartesApp() {
 
 function loadOrders(): WorkOrder[] {
   return parseWorkOrders(browserStorage()?.getItem(WORK_ORDERS_STORAGE_KEY) ?? null);
+}
+
+/** Los números que no se pueden volver a dar: los de los partes guardados y el último que se borró. */
+function usedNumbers(orders: WorkOrder[]): Array<Pick<WorkOrder, "number">> {
+  return [...orders, { number: browserStorage()?.getItem(DELETED_NUMBER_STORAGE_KEY) ?? "" }];
 }
 
 /** Del presupuesto que toca: datos de cabecera y partidas de material. */
@@ -131,17 +140,17 @@ function initialOrder(orders: WorkOrder[]): WorkOrder {
   const projectId = params.get("proyecto");
   if (projectId && isProjectId(projectId)) {
     const project = projectsSnapshot().list?.find((item) => item.id === projectId);
-    return { ...emptyWorkOrder(orders, todayIso()), projectId, client: project?.client ?? "", address: project?.address ?? "" };
+    return { ...emptyWorkOrder(usedNumbers(orders), todayIso()), projectId, client: project?.client ?? "", address: project?.address ?? "" };
   }
   // Desde la ficha de una obra: parte nuevo con su cliente y su dirección
   const obra = params.get("obra");
   const site = obra ? agendaSites(browserStorage()).find((item) => item.installationId === obra) : undefined;
-  if (site) return { ...emptyWorkOrder(orders, todayIso()), installationId: site.installationId, client: site.clientName, address: site.address, phone: site.phone };
+  if (site) return { ...emptyWorkOrder(usedNumbers(orders), todayIso()), installationId: site.installationId, client: site.clientName, address: site.address, phone: site.phone };
   // «Pasar a parte» desde un presupuesto
   const budgetId = params.get("presupuesto");
   const budget = budgetId ? savedBudgets().find((item) => item.id === budgetId) : undefined;
-  if (budget) return workOrderFromBudget(orders, budget, todayIso());
-  return orders[0] ?? emptyWorkOrder(orders, todayIso());
+  if (budget) return workOrderFromBudget(usedNumbers(orders), budget, todayIso());
+  return orders[0] ?? emptyWorkOrder(usedNumbers(orders), todayIso());
 }
 
 /** ¿Se ha llegado con «Pasar a parte»? Entonces la lista de material del presupuesto sale abierta. */
@@ -161,6 +170,7 @@ function PartesEditor() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [pendingSignature, setPendingSignature] = useState<string | null>(null);
   const [signer, setSigner] = useState("");
+  const [signerMissing, setSignerMissing] = useState(false);
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -194,7 +204,7 @@ function PartesEditor() {
       if (detail.removed.includes(openId.current)) discard();
       setOrders(next);
       setOrder((current) => {
-        if (detail.removed.includes(current.id)) return next[0] ?? emptyWorkOrder(next, todayIso());
+        if (detail.removed.includes(current.id)) return next[0] ?? emptyWorkOrder(usedNumbers(next), todayIso());
         if (!detail.updated.includes(current.id)) return current;
         const stored = next.find((item) => item.id === current.id);
         return stored && isoAt(stored.updatedAt) > isoAt(current.updatedAt) ? stored : current;
@@ -213,7 +223,8 @@ function PartesEditor() {
     setOrder((current) => {
       const next = structuredClone(current);
       recipe(next);
-      next.updatedAt = new Date().toISOString();
+      // Siempre después de la versión anterior, aunque la hubiera hecho otro con el reloj adelantado
+      next.updatedAt = stamp(current.updatedAt);
       return next;
     });
   const changeMaterial = (id: string, recipe: (material: Material) => void) =>
@@ -227,12 +238,17 @@ function PartesEditor() {
     setPicking(false);
     setPendingSignature(null);
     setSigner("");
+    setSignerMissing(false);
   };
-  const newOrder = () => { if (flush()) open(emptyWorkOrder(loadOrders(), todayIso())); };
+  const newOrder = () => { if (flush()) open(emptyWorkOrder(usedNumbers(loadOrders()), todayIso())); };
   const deleteOrder = () => {
     discard();
-    const next = loadOrders().filter((item) => item.id !== order.id);
+    const stored = loadOrders();
+    const next = stored.filter((item) => item.id !== order.id);
     try {
+      if (next.length < stored.length) {
+        window.localStorage.setItem(DELETED_NUMBER_STORAGE_KEY, numberToRemember(window.localStorage.getItem(DELETED_NUMBER_STORAGE_KEY), order.number));
+      }
       window.localStorage.setItem(WORK_ORDERS_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Sin almacenamiento: no hay nada guardado que borrar
@@ -242,7 +258,7 @@ function PartesEditor() {
     void deletePhotosOf(order.id).catch(() => {});
     syncChanged();
     setOrders(next);
-    open(next[0] ?? emptyWorkOrder(next, todayIso()));
+    open(next[0] ?? emptyWorkOrder(usedNumbers(next), todayIso()));
   };
 
   const pickProject = (project: ProjectSummary | null) =>
@@ -283,6 +299,10 @@ function PartesEditor() {
 
   const sign = () => {
     if (!pendingSignature) return;
+    if (signer.trim() === "") {
+      setSignerMissing(true);
+      return;
+    }
     change((draft) => {
       draft.signature = { image: pendingSignature, signer: signer.trim(), signedAt: new Date().toISOString() };
     });
@@ -302,6 +322,7 @@ function PartesEditor() {
       const bytes = await buildPdf();
       await saveFile(`parte-${order.number}.pdf`, new Blob([bytes.slice().buffer], { type: "application/pdf" }));
     } catch (cause) {
+      countError(cause);
       setPdfError(cause instanceof SaveError ? cause.message : "No se ha podido preparar el PDF. Comprueba la conexión y vuelve a pulsar.");
     } finally {
       setDownloading(false);
@@ -380,11 +401,11 @@ function PartesEditor() {
                 className="mt-3"
                 onClick={() =>
                   change((draft) => {
-                    draft.number = freeNumber(orders, draft);
+                    draft.number = freeNumber(usedNumbers(orders), draft);
                   })
                 }
               >
-                Cambiar a {freeNumber(orders, order)}
+                Cambiar a {freeNumber(usedNumbers(orders), order)}
               </Button>
             )}
           </Notice>
@@ -427,8 +448,10 @@ function PartesEditor() {
               <TextField
                 label="Fecha"
                 type="date"
+                // Sin tope, el navegador deja escribir años de cinco cifras
+                max="9999-12-31"
                 value={order.date}
-                onChange={(value) => change((draft) => void (draft.date = value || draft.date))}
+                onChange={(value) => change((draft) => void (draft.date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : draft.date))}
               />
             </div>
             <TextField label="Dirección de la obra" value={order.address} onChange={(value) => change((draft) => void (draft.address = value))} />
@@ -445,9 +468,10 @@ function PartesEditor() {
 
           <Card className="grid gap-5 p-4 sm:p-6">
             <h2 className="panel-title">Horas</h2>
+            {/* La etiqueta de «Operarios» lleva el botón de ayuda y es más alta: las otras dos se igualan a ella */}
             <div className="grid gap-5 sm:grid-cols-3">
-              <TextField label="Entrada" type="time" value={order.start} onChange={(value) => change((draft) => void (draft.start = value))} />
-              <TextField label="Salida" type="time" value={order.end} onChange={(value) => change((draft) => void (draft.end = value))} />
+              <TextField className="sm:[&>label]:mb-0 sm:[&>label]:flex sm:[&>label]:h-9 sm:[&>label]:items-center" label="Entrada" type="time" value={order.start} onChange={(value) => change((draft) => void (draft.start = value))} />
+              <TextField className="sm:[&>label]:mb-0 sm:[&>label]:flex sm:[&>label]:h-9 sm:[&>label]:items-center" label="Salida" type="time" value={order.end} onChange={(value) => change((draft) => void (draft.end = value))} />
               <MeasureField
                 key={k("operarios")}
                 label="Operarios"
@@ -643,7 +667,23 @@ function PartesEditor() {
             <p className="text-sm text-muted-foreground">Para pedir la firma falta {missing.join(" y ")}.</p>
           ) : (
             <div className="grid gap-4">
-              <TextField label="Nombre y DNI de quien firma" value={signer} onChange={setSigner} autoComplete="off" />
+              <div className="grid gap-1.5">
+                <TextField
+                  label="Nombre y DNI de quien firma"
+                  value={signer}
+                  onChange={(value) => {
+                    setSigner(value);
+                    setSignerMissing(false);
+                  }}
+                  autoComplete="off"
+                  aria-invalid={signerMissing || undefined}
+                />
+                {signerMissing ? (
+                  <p id={FORM_ERROR_ID} role="alert" className="text-sm font-medium text-bad-text">
+                    Escribe el nombre de quien firma: sin él, el parte no dice quién dio la conformidad.
+                  </p>
+                ) : null}
+              </div>
               <SignaturePad key={order.id} onChange={setPendingSignature} />
               <Button variant="accent" size="lg" onClick={sign} disabled={!pendingSignature}>
                 <PenLine aria-hidden />

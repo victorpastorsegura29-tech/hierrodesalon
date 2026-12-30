@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useAccount } from "@/components/cuentas/use-account";
-import type { PdfBranding } from "@/lib/marca/pdf";
+import type { PdfBranding } from "@/lib/marca/membrete";
 import { useBrand } from "./use-brand";
 
 /**

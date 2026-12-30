@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_RECENT,
   parseHistory,
@@ -6,6 +6,7 @@ import {
   removeCalc,
   reopenHref,
   setPinned,
+  updateHistory,
   type SavedCalc,
 } from "@/lib/historial/historial";
 
@@ -59,5 +60,18 @@ describe("últimos cálculos", () => {
   it("vuelve a abrir con los datos", () => {
     expect(reopenHref({ path: "/x", query: "a=1" })).toBe("/x?a=1");
     expect(reopenHref({ path: "/x", query: "" })).toBe("/x");
+  });
+});
+
+describe("con el guardado bloqueado en el navegador", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("no dice que ha guardado", () => {
+    vi.stubGlobal("window", {
+      get localStorage(): Storage {
+        throw new DOMException("bloqueado", "SecurityError");
+      },
+    });
+    expect(updateHistory((list) => recordCalc(list, entry("a", 0), true))).toBe(false);
   });
 });

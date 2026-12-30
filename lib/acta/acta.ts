@@ -211,6 +211,8 @@ export interface TestCheck {
   status: TestStatus;
   message: string;
   reference: string;
+  /** Casilla de la que sale: `<id del circuito o diferencial>:<dato>`, o «tierra». */
+  field?: string;
   /** `true` si el límite viene de una norma no leída (VERIFICAR). */
   unverified?: boolean;
 }
@@ -227,21 +229,38 @@ export interface ReportEvaluation {
   maxEarthOhm: number | null;
 }
 
+/**
+ * Escribe la medida y su límite con los decimales que hagan falta para que se
+ * vea cuál es mayor: 0,499 frente a 0,5 no puede salir «0,5 < 0,5».
+ */
+function comparedValues(value: number, valueDecimals: number, limit: number, limitDecimals: number): [string, string] {
+  const rounded = (number: number, decimals: number) => Number(number.toFixed(decimals));
+  let extra = 0;
+  while (extra < 6 && Math.sign(rounded(value, valueDecimals + extra) - rounded(limit, limitDecimals + extra)) !== Math.sign(value - limit)) extra += 1;
+  return [formatCompact(value, valueDecimals + extra), formatCompact(limit, limitDecimals + extra)];
+}
+
 export function evaluateReport(report: TestReport): ReportEvaluation {
   const insulation = BT19_INSULATION_RESISTANCE[report.insulationClass];
   const touchVoltageV = report.conductiveLocation ? TOUCH_VOLTAGE_LIMIT_V.conductive : TOUCH_VOLTAGE_LIMIT_V.normal;
   const checks: TestCheck[] = [];
 
+  // Un acta sin ningún circuito no ha comprobado nada: no puede dar «cumple»
+  if (report.circuits.length === 0) {
+    checks.push({ subject: "Circuitos", status: "pendiente", message: "No hay ningún circuito en el acta.", reference: "ITC-BT-19, apdo. 2.9" });
+  }
   for (const circuit of report.circuits) {
     const name = circuit.name || "Circuito sin nombre";
     if (circuit.insulationMohm === null) {
       checks.push({ subject: `Aislamiento · ${name}`, status: "pendiente", message: "Sin medir.", reference: "ITC-BT-19, apdo. 2.9" });
     } else {
       const ok = circuit.insulationMohm >= insulation.minMegaohm;
+      const [measured, minimum] = comparedValues(circuit.insulationMohm, 2, insulation.minMegaohm, 3);
       checks.push({
         subject: `Aislamiento · ${name}`,
         status: ok ? "cumple" : "no-cumple",
-        message: `${formatCompact(circuit.insulationMohm, 2)} MΩ ${ok ? "≥" : "<"} ${formatCompact(insulation.minMegaohm)} MΩ (ensayo a ${insulation.testVoltageV} V c.c.)`,
+        message: `${measured} MΩ ${ok ? "≥" : "<"} ${minimum} MΩ (ensayo a ${insulation.testVoltageV} V c.c.)`,
+        field: `${circuit.id}:aislamiento`,
         reference: "ITC-BT-19, apdo. 2.9, tabla 3",
       });
     }
@@ -256,6 +275,8 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
   const sensitivities = report.rcds.map((rcd) => rcd.sensitivityMa).filter((value): value is number => value !== null && value > 0);
   const worstSensitivityMa = sensitivities.length > 0 ? Math.max(...sensitivities) : null;
   const maxEarthOhm = worstSensitivityMa !== null ? touchVoltageV / (worstSensitivityMa / 1000) : null;
+  /** Diferenciales sin su sensibilidad: puede ser mayor que las demás, así que la tierra no se puede dar por buena. */
+  const unknownRcds = report.rcds.filter((rcd) => rcd.sensitivityMa === null || rcd.sensitivityMa <= 0).map((rcd) => rcd.name || "Diferencial");
 
   if (report.earthOhm === null) {
     checks.push({ subject: "Resistencia de tierra", status: "pendiente", message: "Sin medir.", reference: "ITC-BT-24, apdo. 4.1.2" });
@@ -266,12 +287,21 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
       message: `${formatCompact(report.earthOhm, 1)} Ω medidos. Falta la sensibilidad del diferencial para compararla.`,
       reference: "ITC-BT-24, apdo. 4.1.2",
     });
+  } else if (unknownRcds.length > 0 && report.earthOhm <= maxEarthOhm) {
+    checks.push({
+      subject: "Resistencia de tierra",
+      status: "pendiente",
+      message: `${formatCompact(report.earthOhm, 1)} Ω medidos. Falta la sensibilidad de ${unknownRcds.join(", ")} para compararla.`,
+      reference: "ITC-BT-24, apdo. 4.1.2",
+    });
   } else {
     const ok = report.earthOhm <= maxEarthOhm;
+    const [measured, maximum] = comparedValues(report.earthOhm, 1, maxEarthOhm, 0);
     checks.push({
       subject: "Resistencia de tierra",
       status: ok ? "cumple" : "no-cumple",
-      message: `${formatCompact(report.earthOhm, 1)} Ω ${ok ? "≤" : ">"} ${formatCompact(maxEarthOhm, 0)} Ω (RA · IΔn ≤ ${touchVoltageV} V con ${formatCompact(worstSensitivityMa)} mA)`,
+      message: `${measured} Ω ${ok ? "≤" : ">"} ${maximum} Ω (RA · IΔn ≤ ${touchVoltageV} V con ${formatCompact(worstSensitivityMa)} mA)`,
+      field: "tierra",
       reference: "ITC-BT-24, apdo. 4.1.2 e ITC-BT-18, apdo. 9",
     });
   }
@@ -280,12 +310,16 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
     const name = rcd.name || "Diferencial";
     if (rcd.tripTimeMs === null) {
       checks.push({ subject: `Tiempo de disparo · ${name}`, status: "pendiente", message: "Sin medir.", reference: "UNE-EN 61008-1", unverified: true });
+    } else if (rcd.tripTimeMs <= 0) {
+      // Ningún diferencial salta en 0 ms: la casilla se rellenó sin medir
+      checks.push({ subject: `Tiempo de disparo · ${name}`, status: "pendiente", message: "0 ms no es una medida: apunta lo que marcó el comprobador.", reference: "UNE-EN 61008-1", unverified: true });
     } else {
       const ok = rcd.tripTimeMs <= RCD_MAX_TRIP_TIME_MS;
       checks.push({
         subject: `Tiempo de disparo · ${name}`,
         status: ok ? "cumple" : "no-cumple",
         message: `${formatCompact(rcd.tripTimeMs)} ms ${ok ? "≤" : ">"} ${RCD_MAX_TRIP_TIME_MS} ms con 1 × IΔn`,
+        field: `${rcd.id}:tiempo`,
         reference: "UNE-EN 61008-1 / 61009-1 (valor pendiente de comprobar)",
         unverified: true,
       });
@@ -298,7 +332,12 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
       checks.push({
         subject: `Corriente de disparo · ${name}`,
         status: ok ? "cumple" : "no-cumple",
-        message: `${formatCompact(rcd.tripCurrentMa, 1)} mA, ${ok ? "dentro" : "fuera"} de ${formatCompact(low, 1)}–${formatCompact(high, 1)} mA`,
+        message: ok
+          ? `${formatCompact(rcd.tripCurrentMa, 1)} mA, dentro de ${formatCompact(low, 1)}–${formatCompact(high, 1)} mA`
+          : rcd.tripCurrentMa <= low
+            ? `${comparedValues(rcd.tripCurrentMa, 1, low, 1)[0]} mA: con ${formatCompact(low, 1)} mA o menos no debe saltar`
+            : `${comparedValues(rcd.tripCurrentMa, 1, high, 1).join(" mA > ")} mA`,
+        field: `${rcd.id}:corriente`,
         reference: "UNE-EN 61008-1 / 61009-1 (valor pendiente de comprobar)",
         unverified: true,
       });
@@ -331,7 +370,9 @@ export function evaluateReport(report: TestReport): ReportEvaluation {
 /**
  * Lo que pasa a las verificaciones del expediente (certificado y memoria):
  * el aislamiento más bajo medido, la tierra, si todos los diferenciales y
- * todas las continuidades están bien, y una nota con la fecha del acta.
+ * todas las continuidades están bien, y una nota con la fecha del acta. Van
+ * también los límites con los que las ha juzgado el acta: una medida que aquí
+ * no cumple no puede salir «cumple» en la memoria.
  */
 export function reportToVerification(report: TestReport, current: Verification): Verification {
   const evaluation = evaluateReport(report);
@@ -347,7 +388,21 @@ export function reportToVerification(report: TestReport, current: Verification):
     rcdTripOk: report.rcds.length > 0 && rcdChecks.length > 0 && rcdChecks.every((check) => check.status === "cumple"),
     continuityOk: continuity.length > 0 && continuity.every((value) => value === "ok"),
     notes: current.notes.includes(note) ? current.notes : [current.notes.trim(), note].filter(Boolean).join("\n").slice(0, 2000),
+    reportLimits: {
+      insulationMohm: evaluation.minInsulationMohm,
+      earthOhm: report.earthOhm !== null ? evaluation.maxEarthOhm : null,
+      unmeasuredCircuits: measured.length > 0 ? report.circuits.length - measured.length : 0,
+    },
   };
+}
+
+/** Lo que el acta deja sin cumplir o sin probar, en frases para la lista «Revisa» de la memoria. */
+export function reportIssues(report: TestReport): string[] {
+  const { checks } = evaluateReport(report);
+  const list = (status: TestStatus) => checks.filter((check) => check.status === status).map((check) => check.subject);
+  const sentence = (subjects: string[], text: string) =>
+    subjects.length === 0 ? [] : [`${text}: ${subjects.slice(0, 6).join("; ")}${subjects.length > 6 ? ` y ${subjects.length - 6} más` : ""}.`];
+  return [...sentence(list("no-cumple"), "En el acta de pruebas no cumple"), ...sentence(list("pendiente"), "En el acta de pruebas falta por probar")];
 }
 
 // ---------------------------------------------------------------------------

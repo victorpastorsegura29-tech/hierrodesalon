@@ -204,3 +204,87 @@ export function selectCuadro(store: CuadroStore, id: string): CuadroStore {
 export function findPlanCuadro(store: CuadroStore, createdAt: string): SavedCuadro | null {
   return store.items.find((item) => item.design.plan?.createdAt === createdAt) ?? null;
 }
+
+// ---------------------------------------------------------------------------
+// La web abierta en dos pestañas
+// ---------------------------------------------------------------------------
+
+/** Texto que solo cambia si cambia el contenido: con las claves en orden, para comparar lo leído con lo que se está editando. */
+function stableText(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableText).join(",")}]`;
+  if (isRecord(value)) {
+    const entries = Object.keys(value).filter((key) => value[key] !== undefined).sort();
+    return `{${entries.map((key) => `${JSON.stringify(key)}:${stableText(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+const designKeys = new WeakMap<CuadroDesign, string>();
+
+/**
+ * Lo que la persona ha hecho en un cuadro: circuitos, aparatos, cables y
+ * nombre. No cuentan las palancas y los relojes, que cambian solos al simular,
+ * ni el color elegido para el próximo cable.
+ */
+function workKey(item: SavedCuadro): string {
+  let key = designKeys.get(item.design);
+  if (key === undefined) {
+    key = stableText({ ...item.design, states: null, color: null });
+    designKeys.set(item.design, key);
+  }
+  return `${item.name}\n${key}`;
+}
+
+export interface StoreMerge {
+  store: CuadroStore;
+  /** El cuadro abierto se había tocado también en la otra pestaña: aquí se sigue en una copia. */
+  copied: boolean;
+}
+
+/**
+ * Junta los cuadros de esta pestaña con los que otra haya guardado mientras
+ * tanto. `base` es lo último que esta pestaña leyó o escribió: así se sabe
+ * quién ha cambiado qué, y un cuadro borrado no vuelve a aparecer. Si las dos
+ * han cambiado el mismo, se quedan los dos. Devuelve el mismo `mine` si no hay
+ * nada que traer.
+ */
+export function mergeStores(base: CuadroStore, mine: CuadroStore, disk: CuadroStore): StoreMerge {
+  const baseKeys = new Map(base.items.map((item) => [item.id, workKey(item)]));
+  const theirs = new Map(disk.items.map((item) => [item.id, item]));
+  const known = new Set(mine.items.map((item) => item.id));
+  let highest = [...base.items, ...mine.items, ...disk.items].reduce((max, item) => Math.max(max, Number(item.id.slice(1)) || 0), 0);
+  let { current } = mine;
+  let copied = false;
+  const items: SavedCuadro[] = [];
+  for (const item of mine.items) {
+    const other = theirs.get(item.id);
+    const before = baseKeys.get(item.id);
+    const key = workKey(item);
+    if (!other) {
+      // Borrado en la otra pestaña: solo se queda si aquí es nuevo o se ha cambiado
+      if (before === undefined || before !== key) items.push(item);
+      continue;
+    }
+    const otherKey = workKey(other);
+    if (otherKey === key || otherKey === before) items.push(item);
+    else if (key === before) items.push(other);
+    else {
+      highest += 1;
+      const id = `c${highest}`;
+      items.push(other, { ...item, id });
+      if (item.id === mine.current) {
+        current = id;
+        copied = true;
+      }
+    }
+  }
+  for (const other of disk.items) {
+    // Lo que falta aquí y estaba en la base se borró en esta pestaña: vuelve solo si la otra lo ha cambiado después
+    if (!known.has(other.id) && baseKeys.get(other.id) !== workKey(other)) items.push(other);
+  }
+  if (items.length === 0) items.push(...disk.items);
+  const same = items.length === mine.items.length && items.every((item, index) => item === mine.items[index]);
+  if (same && stableText(mine.unreadable) === stableText(disk.unreadable)) return { store: mine, copied: false };
+  if (!items.some((item) => item.id === current)) current = items[0].id;
+  return { store: { ...mine, current, items, unreadable: disk.unreadable }, copied };
+}

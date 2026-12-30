@@ -8,6 +8,7 @@ import { roomAt } from "@/lib/planos/estancias";
 import { writeDxf } from "@/lib/planos/escribir-dxf";
 import { generatePlan, type GeneratedPlan, type PlanSpec, type SpecKind } from "@/lib/planos/generador";
 import { DEFAULT_PLAN_OPTIONS } from "@/lib/planos/parametros";
+import { minimumConduitDiameter } from "@/lib/normativa/itc-bt-21";
 import { DWELLING_CIRCUITS, STANDARD_SECTIONS_MM2, type DwellingCircuitCode } from "@/lib/normativa/rebt";
 import { nearFootprint, referenceDistances } from "./referencia";
 import type { Frame } from "./transformar";
@@ -229,7 +230,9 @@ export function checkAnalysis(spec: PlanSpec, generated: GeneratedPlan, analysis
       const needed = STANDARD_SECTIONS_MM2.find((section) => section >= spec.sectionMm2 && dropWith(section) <= 3 * (1 + 1e-9));
       if (needed !== undefined && circuit.sectionMm2 !== needed) fail(`${tag}: sección ${circuit.sectionMm2} y debería ser ${needed}`);
       if (circuit.sectionRaised !== circuit.sectionMm2 > spec.sectionMm2) fail(`${tag}: marca de sección aumentada incoherente`);
-      if (circuit.breakerA !== spec.breakerA || circuit.conduitMm !== spec.conduitMm) fail(`${tag}: magnetotérmico o tubo distintos de la tabla`);
+      // El tubo es el de la tabla de la ITC-BT-25 y, si la sección ha subido, el que pide la ITC-BT-21
+      const conduitMm = Math.max(spec.conduitMm, minimumConduitDiameter("embedded", circuit.sectionMm2, 3) ?? 0);
+      if (circuit.breakerA !== spec.breakerA || circuit.conduitMm !== conduitMm) fail(`${tag}: magnetotérmico o tubo distintos de la tabla`);
     }
   } else if (analysis.circuits.length > 0) {
     fail("hay circuitos pero el plano no tenía cuadro");

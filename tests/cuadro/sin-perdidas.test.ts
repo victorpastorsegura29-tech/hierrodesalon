@@ -13,12 +13,14 @@ import {
   duplicateCuadro,
   findPlanCuadro,
   MAX_CUADROS,
+  mergeStores,
   putDesign,
   readStore,
   removeCuadro,
   renameCuadro,
   selectCuadro,
   serializeStore,
+  type CuadroStore,
 } from "@/lib/cuadro/almacen";
 import { autoWire } from "@/lib/cuadro/cablear";
 import { runChecks } from "@/lib/cuadro/comprobar";
@@ -316,6 +318,72 @@ describe("varios cuadros guardados", () => {
     const store = putDesign(readStore(null, null, DATE).store, { ...defaultDesign(), states: { X1: { pressed: true, on: true } } }, DATE);
     const text = serializeStore(store);
     expect(text && JSON.parse(text).items[0].design.states).toEqual({ X1: { on: true } });
+  });
+});
+
+describe("la web abierta en dos pestañas", () => {
+  const wired = () => run(start(), { type: "autoWire", now: NOW }).design;
+  const onDisk = (store: CuadroStore) => readStore(serializeStore(store), null, DATE).store;
+  const base = (() => {
+    const one = putDesign(readStore(null, null, DATE).store, wired(), DATE);
+    return onDisk(addCuadro(one, switchSource(defaultDesign(), "premises"), "Bar", DATE)!);
+  })();
+  const names = (store: CuadroStore) => store.items.map((item) => `${item.id} ${cuadroName(item)}`);
+
+  it("lo guardado y vuelto a leer es lo mismo: no hay nada que juntar", () => {
+    const kit = run(start(), { type: "autoWire", now: NOW }, { type: "addKit", kind: "esc", now: NOW }, { type: "addKit", kind: "tel", now: NOW }, { type: "lever", id: "P-C2", now: NOW });
+    const mine = putDesign(readStore(null, null, DATE).store, kit.design, DATE);
+    expect(mergeStores(mine, mine, onDisk(mine)).store).toBe(mine);
+    // Al abrirlo se simula otra vez: tampoco cuenta como un cambio
+    const opened = putDesign(onDisk(mine), initialEditor(currentCuadro(onDisk(mine)).design, NOW).design, new Date(NOW + 5000));
+    expect(mergeStores(onDisk(mine), opened, onDisk(mine)).store).toBe(opened);
+  });
+
+  it("un cuadro nuevo de la otra pestaña no se pierde al guardar aquí", () => {
+    const other = addCuadro(base, defaultDesign(), "Unifamiliar con recarga", DATE)!;
+    const mine = renameCuadro(selectCuadro(base, "c1"), "c1", "Reforma");
+    const { store, copied } = mergeStores(base, mine, onDisk(other));
+    expect(names(store)).toEqual(["c1 Reforma", "c2 Bar", "c3 Unifamiliar con recarga"]);
+    expect(store.current).toBe("c1");
+    expect(copied).toBe(false);
+  });
+
+  it("dos cuadros nuevos con el mismo número se quedan los dos", () => {
+    const mine = addCuadro(base, wired(), "El de aquí", DATE)!;
+    const other = addCuadro(base, defaultDesign(), "El de allí", DATE)!;
+    const { store } = mergeStores(base, mine, onDisk(other));
+    expect(names(store)).toEqual(["c1 Vivienda de 85 m²", "c2 Bar", "c3 El de allí", "c4 El de aquí"]);
+    expect(currentCuadro(store).name).toBe("El de aquí");
+  });
+
+  it("lo cambiado en la otra pestaña entra si aquí no se ha tocado", () => {
+    const other = onDisk(renameCuadro(putDesign(selectCuadro(base, "c1"), run(start(wired()), { type: "addKit", kind: "tel", now: NOW }).design, DATE), "c2", "Bar de Ana"));
+    const { store, copied } = mergeStores(base, base, other);
+    expect(names(store)).toEqual(["c1 Vivienda de 85 m²", "c2 Bar de Ana"]);
+    expect(store.items[0].design.extras.length).toBeGreaterThan(0);
+    expect(copied).toBe(false);
+  });
+
+  it("el mismo cuadro cambiado en las dos: se quedan los dos y se sigue en el de aquí", () => {
+    const open = selectCuadro(base, "c1");
+    const mine = putDesign(open, run(start(wired()), { type: "addKit", kind: "esc", now: NOW }).design, DATE);
+    const other = putDesign(open, run(start(wired()), { type: "addKit", kind: "tel", now: NOW }).design, DATE);
+    const first = mergeStores(base, mine, onDisk(other));
+    expect(first.copied).toBe(true);
+    expect(first.store.items.map((item) => item.id)).toEqual(["c1", "c3", "c2"]);
+    expect(first.store.current).toBe("c3");
+    expect(currentCuadro(first.store).design).toBe(currentCuadro(mine).design);
+    // Ya guardado, no se vuelve a copiar
+    expect(mergeStores(first.store, first.store, onDisk(first.store))).toEqual({ store: first.store, copied: false });
+  });
+
+  it("lo borrado no vuelve, y lo borrado allí pero cambiado aquí se conserva", () => {
+    expect(names(mergeStores(base, removeCuadro(base, "c2", DATE), base).store)).toEqual(["c1 Vivienda de 85 m²"]);
+    const gone = onDisk(removeCuadro(base, "c2", DATE));
+    const { store } = mergeStores(base, base, gone);
+    expect(names(store)).toEqual(["c1 Vivienda de 85 m²"]);
+    expect(store.current).toBe("c1");
+    expect(names(mergeStores(base, renameCuadro(base, "c2", "Bar nuevo"), gone).store)).toEqual(["c1 Vivienda de 85 m²", "c2 Bar nuevo"]);
   });
 });
 

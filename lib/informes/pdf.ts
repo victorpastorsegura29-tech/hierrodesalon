@@ -5,7 +5,8 @@ import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage, type RGB }
 import { encode } from "uqr";
 import { DISCLAIMER, siteConfig } from "@/config/sitio";
 import { sanitizeText, textRuns, textWidth, wrapText, type FontStyle } from "@/lib/documentos/texto";
-import { drawLetterhead, FREE_MARK, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
+import { hasLetterhead, type PdfBranding } from "@/lib/marca/membrete";
+import { drawLetterhead, FREE_MARK, setPdfCreator } from "@/lib/marca/pdf";
 import { issuerName } from "@/lib/marca/marca";
 import { conclusionText, STATUS_TEXT, type CalcReport, type ReportTable } from "./informe";
 import { formatReportCode, verifyUrl } from "./verificacion";
@@ -311,7 +312,7 @@ export async function calcReportPdf(report: CalcReport, branding: PdfBranding | 
       y = Math.min(y, top - qrSize) - 16;
     } else {
       paragraph(
-        "Este informe se generó sin conexión y no lleva código de verificación. Descárgalo otra vez con conexión para que lo lleve.",
+        "Este informe no lleva código de verificación: al descargarlo no se pudo guardar en la web. Prueba a descargarlo otra vez con conexión.",
         MARGIN,
         WIDTH,
         8.5,

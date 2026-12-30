@@ -17,7 +17,11 @@ export const MTD_MADRID_SOURCE = {
    * (BOCM de 11 de julio de 2022, que repasa esa historia), no la memoria.
    */
   approvedBy: "Resolución de 14 de enero de 2004, de la Dirección General de Industria, Energía y Minas (BOCM de 13-02-2004)",
-  /** Día en que se descargó y huella del archivo original. */
+  /**
+   * Día en que se descargó y huella de aquel archivo. Para saber si el impreso
+   * ha cambiado no vale la huella: la sede pone la hora de descarga dentro del
+   * PDF y sale otra cada vez. Hay que comparar el contenido (textos y casillas).
+   */
   downloadedAt: "2026-12-17",
   sha256: "a82550a3654d2dacff4251e56facc0fa6d76f101d166d85fd4436a40bd3b71fc",
   pages: 6,

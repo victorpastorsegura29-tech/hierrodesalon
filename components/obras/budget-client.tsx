@@ -3,8 +3,8 @@
 // Cliente del presupuesto: elegirlo de la agenda (con su NIF, domicilio y la
 // dirección de la obra) en vez de teclearlo, y ver de qué obra es.
 
-import { useState } from "react";
-import { BookUser, FolderOpen, Unlink } from "lucide-react";
+import { useRef, useState } from "react";
+import { BookUser, FolderOpen, IdCard, Unlink } from "lucide-react";
 import { AgendaPicker } from "@/components/obras/agenda-picker";
 import { useAgenda } from "@/components/obras/use-agenda";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ export function BudgetClientTools({ budget, change }: { budget: SavedBudget; cha
   const { settings } = budget;
   const hasDetails = [settings.clientIdNumber, settings.clientAddress, settings.clientPhone, settings.clientEmail].some((value) => value.trim() !== "");
   const [showDetails, setShowDetails] = useState(hasDetails);
+  const opened = useRef(false);
   if (!agenda) return null;
   const linked = budget.installationId ? agendaChoiceFor(agenda.data, budget.installationId) : null;
 
@@ -67,14 +68,30 @@ export function BudgetClientTools({ budget, change }: { budget: SavedBudget; cha
           {linked ? "Elegir otro cliente" : "Elegir de la agenda"}
         </Button>
         {!showDetails ? (
-          <Button variant="ghost" size="compact" onClick={() => setShowDetails(true)}>
+          <Button
+            variant="outline"
+            size="compact"
+            onClick={() => {
+              opened.current = true;
+              setShowDetails(true);
+            }}
+          >
+            <IdCard aria-hidden />
             NIF, domicilio y contacto del cliente
           </Button>
         ) : null}
       </div>
       {picking ? <AgendaPicker className="mt-3" data={agenda.data} onPick={pick} onClose={() => setPicking(false)} title="Cliente de la agenda" /> : null}
       {showDetails ? (
-        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div
+          // El botón que los abre desaparece: el foco pasa al primer campo
+          ref={(node) => {
+            if (!node || !opened.current) return;
+            opened.current = false;
+            node.querySelector("input")?.focus();
+          }}
+          className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        >
           <TextInput label="NIF del cliente" value={settings.clientIdNumber} onChange={field("clientIdNumber")} />
           <TextInput label="Domicilio del cliente" value={settings.clientAddress} onChange={field("clientAddress")} className="lg:col-span-3" />
           <TextInput label="Teléfono" type="tel" inputMode="tel" value={settings.clientPhone} onChange={field("clientPhone")} />

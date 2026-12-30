@@ -9,7 +9,7 @@ import type { EditorAction, EditorMessage } from "@/lib/cuadro/editor";
 import type { Panel, PanelSetup } from "@/lib/cuadro/modelo";
 import { dwellingMinimums, snapshotFromExtract, type Overrides } from "@/lib/cuadro/origen";
 import { DWELLING_ROOM_NAMES, roomMeasuresLength, type DwellingRoomKind } from "@/lib/normativa/itc-bt-25";
-import type { PlanExtract } from "@/lib/planos/extracto";
+import { planPanelProblem, type PlanExtract } from "@/lib/planos/extracto";
 import { cn } from "@/lib/utils";
 
 interface ConfigProps {
@@ -134,6 +134,7 @@ export function Configuration({ design, setup, panel, extract, dispatch }: Confi
   const rcdsNow = Math.max(setup.rcdCount, panel.rcdCount);
   const rcdOptions = Array.from({ length: Math.min(LIMITS.rcds, rcdsNow + 1) }, (_, index) => ({ value: index + 1, label: index === rcdsNow ? `ID${index + 1} (nuevo)` : `ID${index + 1}` }));
   const newerPlan = extract !== null && extract.circuits.length > 0 && extract.createdAt !== design.plan?.createdAt;
+  const planProblem = extract !== null && newerPlan ? planPanelProblem(extract) : null;
   const usePlan = () => {
     if (!extract) return;
     // Con otro plano ya puesto es una medición nueva del mismo trabajo: se quedan los cables que sigan teniendo sitio
@@ -179,7 +180,8 @@ export function Configuration({ design, setup, panel, extract, dispatch }: Confi
           ) : (
             <p className="text-muted-foreground">Aún no has traído ningún plano.</p>
           )}
-          {newerPlan && extract ? (
+          {planProblem ? <p className="text-sm text-warn-text">{planProblem}</p> : null}
+          {newerPlan && extract && !planProblem ? (
             <button type="button" className="min-h-12 rounded-control bg-primary px-4 text-left font-semibold text-primary-foreground hover:bg-primary-hover" onClick={usePlan}>
               {design.plan ? "Usar el último plano medido" : "Usar el plano medido"}: {extract.unitName}
             </button>

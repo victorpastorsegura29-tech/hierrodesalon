@@ -34,12 +34,14 @@ export function ClientsView({
     return data.clients
       .map((client) => {
         const installations = data.installations.filter((installation) => installation.clientId === client.id);
-        const next = installations
-          .map((installation) => periodicInspection(installation).nextDue)
+        const plans = installations.map(periodicInspection);
+        const failed = plans.some((plan) => plan.failedOn !== null);
+        const next = plans
+          .map((plan) => plan.nextDue)
           .filter((date): date is string => Boolean(date))
           .sort()[0];
         const haystack = normalize([client.name, client.phone, client.email, client.idNumber, client.town, ...installations.map((i) => i.address)].join(" "));
-        return { client, installations, next, match: !q || haystack.includes(q) };
+        return { client, installations, next, failed, match: !q || haystack.includes(q) };
       })
       .filter((row) => row.match)
       .sort((a, b) => a.client.name.localeCompare(b.client.name, "es"));
@@ -67,7 +69,7 @@ export function ClientsView({
 
       {rows.length ? (
         <ul className="mt-4 divide-y divide-border overflow-hidden rounded-card border border-border bg-card shadow-card">
-          {rows.map(({ client, installations, next }) => (
+          {rows.map(({ client, installations, next, failed }) => (
             <li key={client.id}>
               <button type="button" onClick={() => onOpen(client.id)} className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-muted">
                 <span className="min-w-0 flex-1">
@@ -77,7 +79,9 @@ export function ClientsView({
                     {client.phone ? ` · ${client.phone}` : ""}
                   </span>
                 </span>
-                {next ? (
+                {failed ? (
+                  <Badge variant="bad">Inspección negativa</Badge>
+                ) : next ? (
                   <Badge variant={next < today ? "bad" : "neutral"} className="hidden sm:inline-flex">
                     Inspección {relativeLabel(next, today)}
                   </Badge>
@@ -112,7 +116,7 @@ function InstallationCard({
   onSchedule: () => void;
 }) {
   const plan = periodicInspection(installation);
-  const inspections = [...installation.inspections].sort((a, b) => (a.date < b.date ? 1 : -1));
+  const inspections = [...installation.inspections].reverse().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   const resultVariant = { favorable: "ok", condicionada: "warn", negativa: "bad" } as const;
 
   return (
@@ -133,6 +137,11 @@ function InstallationCard({
       </div>
 
       <div className="mt-2.5 rounded-control bg-muted px-3 py-2.5 text-[0.9375rem]">
+        {plan.failedOn ? (
+          <p className="font-semibold text-bad-text">
+            Inspección negativa del {longDate(plan.failedOn)}, sin corregir. Cuando pase la nueva inspección, anótala aquí.
+          </p>
+        ) : null}
         {plan.nextDue ? (
           <p className={cn("font-semibold", plan.nextDue < today ? "text-bad-text" : "text-foreground")}>
             Próxima inspección: {longDate(plan.nextDue)} ({relativeLabel(plan.nextDue, today)})

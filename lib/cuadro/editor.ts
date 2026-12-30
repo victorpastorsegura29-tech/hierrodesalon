@@ -5,14 +5,14 @@
 // navegador y para que la simulación quede siempre al día después de cada cambio.
 
 import { DEVICES, EXTRA_NAMES, isFieldKind, WIRE_COLORS, type ExtraKind, type WireColor } from "./aparatos";
-import { addKit, autoWire, terminalCapacity, KITS, type KitKind } from "./cablear";
+import { addKit, autoWire, incompleteKits, terminalCapacity, KITS, type KitKind } from "./cablear";
 import { runChecks } from "./comprobar";
 import { clampDesign, LIMITS, setupOf, type CuadroDesign } from "./diseno";
 import type { Focus } from "./disposicion";
 import { planGuide } from "./guia";
 import { buildPanel, findDevice, itemName, type Panel } from "./modelo";
 import { isOn, type DeviceStates, type Wire } from "./red";
-import { isPowered, settle, type Simulation, type TripEvent } from "./simular";
+import { isLive, isPowered, settle, type Simulation, type TripEvent } from "./simular";
 
 export interface EditorMessage {
   tone: "ok" | "err" | "info";
@@ -107,6 +107,9 @@ function eventText(event: TripEvent): string {
     case "LN":
       return `Cortocircuito entre fase y neutro: ha saltado ${name}. Quita el cable que parpadea y sube la palanca.`;
     case "LPE":
+      // Sin diferencial por encima, la corriente a tierra de una red TT puede no llegar para que salte un magnetotérmico
+      if (event.device.kind !== "id")
+        return `Fase unida a tierra sin pasar por un diferencial. Aquí se baja ${name}, pero en una instalación de verdad puede que no salte nada y que las partes metálicas se queden con tensión. Quita el cable que parpadea y sube la palanca.`;
       return `Fase unida a tierra: ha saltado ${name}. Quita el cable que parpadea y sube la palanca.`;
     case "NPE":
       return `Ha saltado ${name}: hay un neutro unido a tierra después de él.`;
@@ -130,7 +133,13 @@ function settleState(state: EditorState, design: CuadroDesign, now: number, mess
     next = {
       ...next,
       flash: result.sim.fatal.culprits,
-      message: { tone: "err", text: "Cortocircuito antes de cualquier protección: saltarían los fusibles de la caja general de protección. Quita el cable que parpadea." },
+      message: {
+        tone: "err",
+        text:
+          result.sim.fatal.fault === "LPE"
+            ? "Fase unida a tierra antes de cualquier protección: no la corta nada del cuadro. Puede que tampoco salten los fusibles de la caja general de protección y que las partes metálicas se queden con tensión. Quita el cable que parpadea."
+            : "Cortocircuito antes de cualquier protección: saltarían los fusibles de la caja general de protección. Quita el cable que parpadea.",
+      },
     };
   }
   if (next.selected && !panel.terminals[next.selected]) next = { ...next, selected: null };
@@ -228,7 +237,14 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       if (!device) return state;
       if (!isOn(device, design.states[device.id])) return { ...state, message: { tone: "info", text: `${device.name} ya está bajado.` } };
       const before = settle(panel, design.wires, design.states, action.now).sim;
-      if (before.L === null || before.nets.find(`${device.id}.Lt`) !== before.L) return { ...state, message: { tone: "info", text: `${device.name} no tiene tensión: sin tensión el botón de prueba no hace nada.` } };
+      // El botón de prueba une la fase y el neutro por una resistencia: necesita los dos, en el orden que sea
+      if (!isPowered(before, { L: `${device.id}.Lt`, N: `${device.id}.Nt` })) {
+        const half = isLive(before, `${device.id}.Lt`) || isLive(before, `${device.id}.Nt`);
+        const text = half
+          ? `A ${device.name} le llega la fase, pero no el neutro: sin los dos el botón de prueba no hace nada.`
+          : `${device.name} no tiene tensión: sin tensión el botón de prueba no hace nada.`;
+        return { ...state, message: { tone: "info", text } };
+      }
       const settled = settleState({ ...state, ...remember(state) }, { ...design, states: { ...design.states, [device.id]: { on: false, trip: "TEST" } } }, action.now, null);
       const dead = panel.setup.circuits.filter((circuit) => !isPowered(settled.result.sim, { L: `O-${circuit.id}.L`, N: `O-${circuit.id}.N` })).map((circuit) => circuit.name);
       return { ...settled.state, message: { tone: "ok", text: `Botón de prueba: ${device.name} ha saltado.${dead.length ? ` Sin tensión: ${dead.join(", ")}.` : ""} Sube la palanca para rearmarlo.` } };
@@ -244,8 +260,12 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     case "autoWire": {
       const panel = buildPanel(setupOf(design), design.extras);
       const manual = panel.devices.some((device) => device.extra && !device.kit) || panel.field.some((item) => !item.kit);
-      const text = `Cuadro cableado entero.${manual ? " Los aparatos que añadiste sueltos los cableas tú." : " Toca un circuito para ver su recorrido."}`;
-      return settleState({ ...state, ...clearSelection, guide: null, ...remember(state), burst: 0 }, { ...design, wires: autoWire(panel, design.extras), states: {} }, action.now, { tone: "ok", text }).state;
+      const wires = autoWire(panel, design.extras, design.wires);
+      const broken = incompleteKits(design.extras).map((kit) => `«${KITS[kit].name}»`);
+      const text = broken.length
+        ? `Cuadro cableado, menos ${broken.join(" y ")}: le${broken.length > 1 ? "s" : ""} falta alguna pieza y se queda${broken.length > 1 ? "n" : ""} con los cables que tenía${broken.length > 1 ? "n" : ""}. Quita lo que sobra o vuelve a añadir el ejemplo.`
+        : `Cuadro cableado entero.${manual ? " Los aparatos que añadiste sueltos los cableas tú." : " Toca un circuito para ver su recorrido."}`;
+      return settleState({ ...state, ...clearSelection, guide: null, ...remember(state), burst: 0 }, { ...design, wires, states: {} }, action.now, { tone: broken.length ? "info" : "ok", text }).state;
     }
     case "clearWires":
       return settleState({ ...state, ...clearSelection, guide: null, ...remember(state) }, { ...design, wires: [], states: {} }, action.now, { tone: "info", text: "Cables quitados. «Deshacer» los vuelve a poner." }).state;
@@ -380,6 +400,7 @@ export function timersRunning(panel: Panel, states: DeviceStates): boolean {
 /** Qué hacer ahora, en una línea. */
 export function hintText(panel: Panel, state: EditorState, sim: Simulation, untouched = false): string {
   const { design } = state;
+  if (sim.fatal?.fault === "LPE") return "La fase está unida a tierra antes de cualquier protección. Quita el cable que parpadea.";
   if (sim.fatal) return "Hay un cortocircuito antes de cualquier protección. Quita el cable que parpadea.";
   if (state.selected) return `Has cogido «${panel.terminals[state.selected]?.long}». Toca ahora la otra borna del cable, o la misma para soltarla.`;
   if (state.selectedWire >= 0) return "Cable resaltado: las etiquetas dicen adónde va cada punta. Tócalo otra vez para quitarlo, o toca el fondo para soltarlo.";

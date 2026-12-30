@@ -5,9 +5,10 @@
 // Norma que se cita (REBT, comprobada en boe.es el 21-12-2026): ITC-BT-17, apdos. 1.1 y 1.2 (altura y
 // caja del cuadro) e ITC-BT-26, apdo. 5 (placa del instalador).
 
-import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
+import { clip, endPath, PDFDocument, popGraphicsState, pushGraphicsState, rectangle, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { sanitizeText } from "@/lib/documentos/texto";
-import { drawFreeMark, drawLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
+import type { PdfBranding } from "@/lib/marca/membrete";
+import { drawFreeMark, drawLetterhead, setPdfCreator } from "@/lib/marca/pdf";
 import { PANEL_ENCLOSURE } from "@/lib/normativa/rebt";
 import { drawSymbol } from "@/lib/presupuesto/pdf";
 import { DEVICES } from "./aparatos";
@@ -15,7 +16,7 @@ import type { Check } from "./comprobar";
 import { enclosureLine, materialLines, recommendEnclosure } from "./material";
 import type { Panel } from "./modelo";
 import { buildFeedTree, type Wire } from "./red";
-import { layoutSingleLine, symbolLabelOffset, symbolLabels, symbolShape } from "./unifilar";
+import { layoutSingleLine, symbolLabelOffset, symbolLabels, symbolShape, type SingleLineLayout } from "./unifilar";
 import { tallyChecks } from "./veredicto";
 
 const A4 = { width: 595.28, height: 841.89 };
@@ -29,6 +30,30 @@ const DRAWING_SCALE = 0.8;
 /** Hasta aquí puede encoger el esquema para que todo quepa en una sola hoja. */
 const DRAWING_FIT_SCALE = 0.62;
 const DRAWING_MIN_SCALE = 0.45;
+
+/** Trozo del esquema que va en una hoja, en unidades del dibujo; `open`, los aparatos que siguen de la hoja anterior. */
+interface Piece {
+  from: number;
+  to: number;
+  open: string[];
+}
+
+/** Parte el esquema entre bandas para que cada trozo quepa en su hoja. `null` si alguno no cabe. */
+function splitDrawing(drawing: SingleLineLayout, first: number, rest: number): Piece[] | null {
+  const cuts = [...drawing.breaks, { y: drawing.height, open: [] }];
+  const pieces: Piece[] = [];
+  let from = 0;
+  let open: string[] = [];
+  while (from < drawing.height) {
+    const space = pieces.length === 0 ? first : rest;
+    const cut = cuts.filter((item) => item.y > from && item.y - from <= space).pop();
+    if (!cut) return null;
+    pieces.push({ from, to: cut.y, open });
+    from = cut.y;
+    open = cut.open;
+  }
+  return pieces;
+}
 
 const decimal = (value: number) => String(value).replace(".", ",");
 
@@ -163,18 +188,28 @@ async function compose({ name, panel, wires, checks, breakerModules, date, brand
   if (!drawing) {
     paragraph("El cuadro aún no está cableado: el esquema sale al conectar la llegada al IGA.", 9.5, GREY);
   } else {
-    const room = (space: number) => Math.min(cap, WIDTH / drawing.width, space / drawing.height);
-    // Si no cabe a un tamaño que se lea en lo que queda de hoja, va a la siguiente
-    let scale = room(y - bottom);
-    if (scale < cap && scale < room(A4.height - MARGIN - bottom)) {
-      newPage();
-      scale = room(y - bottom);
+    const widest = Math.min(cap, WIDTH / drawing.width);
+    const sheet = A4.height - MARGIN - bottom;
+    /** Alto del rótulo «Viene de la hoja anterior». */
+    const NOTE = 18;
+    let scale = Math.min(widest, (y - bottom) / drawing.height);
+    let pieces: Piece[] = [{ from: 0, to: drawing.height, open: [] }];
+    // Si aquí no cabe a un tamaño que se lea, se reparte en varias hojas, empezando en esta
+    if (scale < widest && scale < DRAWING_FIT_SCALE) {
+      const split = splitDrawing(drawing, (y - bottom) / widest, (sheet - NOTE) / widest);
+      if (split) {
+        pieces = split;
+        scale = widest;
+      } else {
+        if (sheet > y - bottom) newPage();
+        scale = Math.max(Math.min(widest, sheet / drawing.height), Math.min(DRAWING_MIN_SCALE, WIDTH / drawing.width));
+      }
     }
-    scale = Math.max(scale, Math.min(DRAWING_MIN_SCALE, WIDTH / drawing.width));
-    if (pdf.getPageCount() === 1) drawn = { height: drawing.height, scale };
+    if (pdf.getPageCount() === 1 && pieces.length === 1) drawn = { height: drawing.height, scale };
     // Centrado en la hoja: un cuadro pequeño no se queda arrinconado a la izquierda
     const left = MARGIN + Math.max(0, (WIDTH - drawing.width * scale) / 2);
-    const topY = y;
+    // El dibujo entero se coloca en cada hoja, más arriba cada vez, y solo se ve su trozo
+    let topY = y;
     const px = (value: number) => left + value * scale;
     const py = (value: number) => topY - value * scale;
     const stroke = (d: string, dashed = false) => {
@@ -183,32 +218,46 @@ async function compose({ name, panel, wires, checks, breakerModules, date, brand
     };
     const label = (value: string, x: number, atY: number, size: number, font: PDFFont = regular, align: "left" | "center" = "left", color = INK) => text(value, px(x), size * scale, font, color, align, py(atY));
 
-    for (const bus of drawing.buses) stroke(bus.d);
-    for (const drop of drawing.drops) stroke(drop.d);
-    const source = drawing.pos.SRC;
-    if (source) label("Llegada · 230 V", source.x + 8, 14, 11, bold);
-    for (const device of panel.devices) {
-      const at = drawing.pos[device.id];
-      if (!at) continue;
-      // En el papel, las protecciones cerradas y los contactos de mando en reposo
-      const shape = symbolShape(device.kind, at.x, at.y, DEVICES[device.kind].protective);
-      stroke(shape.top);
-      stroke(shape.bottom);
-      stroke(shape.neutral);
-      stroke(shape.dashed, true);
-      if (shape.box) page.drawRectangle({ x: px(shape.box.x), y: py(shape.box.y + shape.box.height), width: shape.box.width * scale, height: shape.box.height * scale, borderColor: INK, borderWidth: 1.1 * scale });
-      if (shape.ring) page.drawEllipse({ x: px(shape.ring.cx), y: py(shape.ring.cy), xScale: shape.ring.rx * scale, yScale: shape.ring.ry * scale, borderColor: INK, borderWidth: 1.1 * scale });
-      if (shape.text) label(shape.text, at.x, at.y + 32, 9, regular, "center");
-      symbolLabels(device).forEach((line, index) => label(line, at.x + symbolLabelOffset(device.kind), at.y + 26 + index * 12, 10.5, index === 0 ? bold : regular));
+    const nameOf = (id: string) => panel.devices.find((device) => device.id === id)?.name ?? "la llegada";
+    for (const [index, piece] of pieces.entries()) {
+      const shown = (at: { y: number } | undefined): at is { x: number; y: number } => at !== undefined && at.y >= piece.from && at.y < piece.to;
+      if (index > 0) {
+        newPage();
+        text(`Esquema unifilar, sigue de la hoja anterior: por la izquierda baja la salida de ${piece.open.map(nameOf).join(" y la de ")}.`, MARGIN, 8, regular, GREY);
+        y -= NOTE;
+      }
+      topY = y + piece.from * scale;
+      const cutHere = pieces.length > 1;
+      if (cutHere) page.pushOperators(pushGraphicsState(), rectangle(0, py(piece.to), A4.width, (piece.to - piece.from) * scale), clip(), endPath());
+      for (const bus of drawing.buses) stroke(bus.d);
+      for (const drop of drawing.drops) stroke(drop.d);
+      if (cutHere) page.pushOperators(popGraphicsState());
+      const source = drawing.pos.SRC;
+      if (source && index === 0) label("Llegada · 230 V", source.x + 8, 14, 11, bold);
+      for (const device of panel.devices) {
+        const at = drawing.pos[device.id];
+        if (!shown(at)) continue;
+        // En el papel, las protecciones cerradas y los contactos de mando en reposo
+        const shape = symbolShape(device.kind, at.x, at.y, DEVICES[device.kind].protective);
+        stroke(shape.top);
+        stroke(shape.bottom);
+        stroke(shape.neutral);
+        stroke(shape.dashed, true);
+        if (shape.box) page.drawRectangle({ x: px(shape.box.x), y: py(shape.box.y + shape.box.height), width: shape.box.width * scale, height: shape.box.height * scale, borderColor: INK, borderWidth: 1.1 * scale });
+        if (shape.ring) page.drawEllipse({ x: px(shape.ring.cx), y: py(shape.ring.cy), xScale: shape.ring.rx * scale, yScale: shape.ring.ry * scale, borderColor: INK, borderWidth: 1.1 * scale });
+        if (shape.text) label(shape.text, at.x, at.y + 32, 9, regular, "center");
+        symbolLabels(device).forEach((line, index) => label(line, at.x + symbolLabelOffset(device.kind), at.y + 26 + index * 12, 10.5, index === 0 ? bold : regular));
+      }
+      for (const leaf of panel.leaves) {
+        const at = drawing.pos[leaf.id];
+        if (!shown(at)) continue;
+        page.drawCircle({ x: px(at.x), y: py(at.y + 8), size: 5.5 * scale, borderColor: INK, borderWidth: 1.1 * scale });
+        label(leaf.name, at.x, at.y + 28, 10.5, bold, "center");
+        if (leaf.circuit) label(`2×${decimal(leaf.circuit.sectionMm2)}+TT`, at.x, at.y + 40, 9, regular, "center", GREY);
+      }
+      y = py(piece.to);
     }
-    for (const leaf of panel.leaves) {
-      const at = drawing.pos[leaf.id];
-      if (!at) continue;
-      page.drawCircle({ x: px(at.x), y: py(at.y + 8), size: 5.5 * scale, borderColor: INK, borderWidth: 1.1 * scale });
-      label(leaf.name, at.x, at.y + 28, 10.5, bold, "center");
-      if (leaf.circuit) label(`2×${decimal(leaf.circuit.sectionMm2)}+TT`, at.x, at.y + 40, 9, regular, "center", GREY);
-    }
-    y = py(drawing.height) - 6;
+    y -= 6;
     if (tree.orphans.length) paragraph(`Sin conectar todavía: ${tree.orphans.map((device) => device.name).join(", ")}.`, 8.5, GREY);
   }
 

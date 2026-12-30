@@ -12,7 +12,7 @@ import { setupFromDwelling } from "@/lib/cuadro/origen";
 import { cuadroPdf } from "@/lib/cuadro/pdf";
 import { buildFeedTree } from "@/lib/cuadro/red";
 import { layoutSingleLine, SINGLE_LINE, symbolLabels, symbolShape } from "@/lib/cuadro/unifilar";
-import { buildPanelLayout, splitIntoRcdGroups, type LabelCircuit } from "@/lib/etiquetas/cuadro";
+import { buildPanelLayout, ownRcdCount, splitIntoRcdGroups, type LabelCircuit } from "@/lib/etiquetas/cuadro";
 import { panelFromQuery, panelToQuery } from "@/lib/etiquetas/enlace";
 import { buildBudget, DEFAULT_BUDGET_SETTINGS } from "@/lib/presupuesto/presupuesto";
 
@@ -159,11 +159,39 @@ describe("a las etiquetas", () => {
     expect(link.groupSizes).toEqual([5, 1]);
   });
 
+  it("un PIA añadido que cuelga de un diferencial que ya estaba no se inventa otro, y sale su telerruptor", () => {
+    // Vivienda con aire y calefacción: dos diferenciales; el ejemplo cuelga del primero, pero va detrás en el carril
+    const base = buildPanel(setupFromDwelling({ ...defaultDesign().dwelling, areaM2: 95, heating: true, airConditioning: true, ev: true }), []);
+    const kit = addKit(base, [], autoWire(base, []), "tel", 0);
+    expect(kit.ownRcd).toBeNull();
+    const link = labelsLink(kit.panel, 1, kit.wires);
+    const host = Number(kit.extras.find((item) => item.kind === "pia")?.host?.slice(2));
+    expect(link.circuits[link.circuits.length - 1]).toMatchObject({ code: "Q1", hostRcd: host, controls: [{ code: "TL1", label: "Telerruptor", modules: 1 }] });
+    expect(panelFromQuery(panelToQuery(link))).toEqual(link);
+    const layout = buildPanelLayout({ circuits: link.circuits, mainBreakerA: 40, rcdCount: 1, rcdRatingA: 40, rcdSensitivityMa: 30, modules: { main: 2, rcd: 2, breaker: 1 }, rowModules: 12, groupSizes: link.groupSizes });
+    // El mismo orden que en el carril
+    expect(layout.devices.map((device) => device.heading.replace(" ", ""))).toEqual(kit.panel.devices.map((device) => device.name.replace(" ", "")));
+    expect(layout.devices.find((device) => device.heading === `ID ${host}`)?.title).toContain("Q1");
+    expect(ownRcdCount(link.circuits, link.groupSizes)).toBe(base.rcdCount + 1);
+    // El de la recarga, con el nombre del cuadro y su clase
+    expect(layout.devices.find((device) => device.heading === "ID VE")).toMatchObject({ title: "C13", detail: "40 A · 30 mA · clase A" });
+  });
+
+  it("dos ejemplos: el que trae su diferencial lo lleva delante", () => {
+    const first = addKit(basic, [], autoWire(basic, []), "esc", 0);
+    const second = addKit(first.panel, first.extras, first.wires, "tel", first.seq);
+    const link = labelsLink(second.panel, 1, second.wires);
+    const layout = buildPanelLayout({ circuits: link.circuits, mainBreakerA: 25, rcdCount: 1, rcdRatingA: 40, rcdSensitivityMa: 30, modules: { main: 2, rcd: 2, breaker: 1 }, rowModules: 12, groupSizes: link.groupSizes });
+    expect(layout.devices.map((device) => device.heading.replace(" ", ""))).toEqual(second.panel.devices.map((device) => device.name));
+  });
+
   it("una dirección rota o de otra cosa no se lee", () => {
     expect(panelFromQuery("sup=90&luz=20")).toBeNull();
     expect(panelFromQuery("cuadro=1&iga=25&id=40&g=2&c=C1|Luz|10|1.5")).toBeNull();
     expect(panelFromQuery("cuadro=1&iga=25&id=40&g=1&c=C1|Luz|10")).toBeNull();
     expect(panelFromQuery("cuadro=1&iga=0&id=40&g=1&c=C1|Luz|10|1.5")).toBeNull();
     expect(panelFromQuery("cuadro=1&iga=25&id=40&g=1&c=C1|Luz|10|1.5")?.circuits).toHaveLength(1);
+    expect(panelFromQuery("cuadro=1&iga=25&id=40&g=1&c=C1|Luz|10|1.5&h=2|1")).toBeNull();
+    expect(panelFromQuery("cuadro=1&iga=25&id=40&g=1&c=C1|Luz|10|1.5&m=1|TL1|Telerruptor|99")).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 // Texto explicativo de la medición sobre plano.
 // BORRADOR pendiente de revisión por el titular (contenido técnico y redacción).
 
+import Link from "next/link";
 import type { Faq } from "@/content/preguntas";
 import { formatNumber } from "@/lib/formato";
 import { EMERGENCY_LINE, OCCUPANCY_M2_PER_PERSON, PUBLIC_CONCURRENCE_OCCUPANCY, PUBLIC_CONCURRENCE_PARKING_VEHICLES } from "@/lib/normativa/edificios";
@@ -11,7 +12,7 @@ export const planMeasureFaqs: Faq[] = [
   {
     question: "Mi plano está en DWG o en PDF. ¿Puedo usarlo?",
     answer:
-      "Sí, las dos. El DWG necesita un paso previo: ábrelo en tu programa de CAD y usa «Guardar como» DXF, o pásalo con ODA File Converter, que es gratuito. El PDF se sube tal cual si sale del programa de CAD («Exportar a PDF» o «Imprimir» a PDF): se leen sus líneas y textos, la escala se busca en el rótulo del plano o se deduce por las puertas, y los símbolos que se repiten se reconocen por la leyenda o los asignas tú. Sale mejor si el PDF trae las capas.",
+      "Sí, los dos. El DWG necesita un paso previo: ábrelo en tu programa de CAD y usa «Guardar como» DXF, o pásalo con ODA File Converter, que es gratuito. El PDF se sube tal cual si sale del programa de CAD («Exportar a PDF» o «Imprimir» a PDF): se leen sus líneas y textos, la escala se busca en el rótulo del plano o se deduce por las puertas, y los símbolos que se repiten se reconocen por la leyenda o los asignas tú. Sale mejor si el PDF trae las capas.",
   },
   {
     question: "¿Y si solo tengo una foto, un escaneo o ningún plano?",
@@ -30,7 +31,7 @@ export const planMeasureFaqs: Faq[] = [
   {
     question: "¿Qué incluye el modelo de telecomunicaciones?",
     answer:
-      "Va aparte del eléctrico: un símbolo de teleco nunca cuenta como punto eléctrico. Desde el PAU de cada vivienda, local u oficina sale un cable por toma y por servicio (pares trenzados, coaxial y fibra óptica) y se comprueba que haya los registros de toma mínimos del reglamento de ICT. En el edificio se miden la canalización principal entre los recintos de telecomunicaciones y la secundaria hasta cada PAU. Tiene su propio modelo 3D, su planta, su lista de material y su archivo para Excel.",
+      "Sale con los edificios y va aparte del eléctrico: un símbolo de teleco nunca cuenta como punto eléctrico. Dentro de cada vivienda, local u oficina sale del PAU un cable por toma y por servicio (pares trenzados, coaxial y fibra óptica) y se comprueba que haya los registros de toma mínimos del reglamento de ICT. Del edificio se monta la red entera, de las antenas al RITI: se cuentan los derivadores, los PAU, los distribuidores, las cargas y los registros, se calcula el nivel de la TDT en cada toma y salen el esquema de principio, la lista de material y el montaje paso a paso. Tiene su propio modelo 3D, su planta y su archivo para Excel.",
   },
   {
     question: "¿Se sube mi plano a algún servidor?",
@@ -81,11 +82,13 @@ export function PlanMeasureContent() {
         <li>
           <strong>Los mecanismos, como bloques.</strong> Cada enchufe, interruptor o punto de luz debe ser un bloque con un nombre que diga lo que es. Cada vivienda, local u oficina
           necesita su cuadro: de él salen todos sus recorridos. En un edificio dibuja también la centralización de contadores y la caja general de protección y, para la parte de
-          telecomunicaciones, el PAU de cada unidad y sus tomas (datos, televisión, banda ancha, fibra).
+          telecomunicaciones, el PAU de cada unidad y sus tomas (datos, televisión, banda ancha, fibra). Los registros secundarios, el mástil de las antenas y la arqueta de entrada se usan
+          si están dibujados; si no, se suponen y se dice.
         </li>
         <li>
           <strong>El nombre de cada estancia, escrito dentro.</strong> Sirve para saber cuáles son baño y cocina (sus bases van a otro circuito) y para separar bien las estancias. En un
-          edificio, escribe también el nombre de cada unidad («VIVIENDA 1ºA», «LOCAL 1», «OFICINA») y de las zonas comunes («PORTAL», «RELLANO», «ESCALERA», «CONTADORES»).
+          edificio, escribe también el nombre de cada unidad («VIVIENDA 1ºA», «LOCAL 1», «OFICINA») y de las zonas comunes («PORTAL», «RELLANO», «ESCALERA», «CONTADORES» y, para las
+          telecomunicaciones, «RITI» y «RITS», o «RITU»).
         </li>
         <li>
           <strong>La escala real.</strong> El plano debe estar dibujado a tamaño real, en milímetros, centímetros o metros. La unidad se toma del archivo o se deduce del tamaño, y se puede
@@ -126,9 +129,38 @@ export function PlanMeasureContent() {
 
       <h2>Telecomunicaciones</h2>
       <p>
-        Es un modelo aparte. Desde el PAU de cada vivienda, local u oficina sale un cable por toma y por servicio, en estrella: pares trenzados para datos y teléfono, coaxial para
-        televisión y banda ancha, y fibra óptica. Se comprueba que haya los registros de toma mínimos del reglamento de ICT (RD 346/2011 con los cambios de la Orden ECE/983/2019) y, en el
-        edificio, se miden la canalización principal entre los recintos de telecomunicaciones y la secundaria hasta cada PAU.
+        Es un modelo aparte, que sale con los edificios. Dentro de cada vivienda, local u oficina, del PAU sale un cable por toma y por servicio, en estrella: pares trenzados para datos y
+        teléfono, coaxial para televisión y banda ancha, y fibra óptica. Se comprueba que haya los registros de toma mínimos del reglamento de ICT (RD 346/2011 con los cambios de la Orden
+        ECE/983/2019).
+      </p>
+      <p>
+        Del edificio se monta además la red entera, de las antenas al RITI. La radio y la televisión bajan desde las antenas: la cabecera, dos bajantes con un derivador cada una en el
+        registro secundario de cada planta, dos cables hasta el PAU de cada usuario y, en las viviendas, un distribuidor con una salida por estancia, sin contar baños ni trasteros. Los
+        servicios de los operadores suben desde la arqueta de entrada: canalización externa y de enlace, registros principales y acometidas de pares, de coaxial y de fibra hasta cada
+        PAU. La página lo enseña en este orden, con un índice arriba para saltar a cada parte:
+      </p>
+      <ul>
+        <li>
+          <strong>La red y su esquema.</strong> El recuento de antenas, derivadores, PAU, distribuidores, tomas, cargas, registros secundarios y tubos de la canalización principal, y el
+          esquema de principio del edificio, que se puede descargar.
+        </li>
+        <li>
+          <strong>Los niveles de señal.</strong> El nivel de la TDT en las tomas de cada usuario frente al que pide el reglamento, con el derivador de cada planta elegido para que las
+          tomas queden parejas. Las pérdidas de derivadores, distribuidores, cable y tomas no las fija el reglamento: son valores orientativos de catálogo. Puedes poner las de tu cable y
+          tus tomas y elegir el derivador de cada planta.
+        </li>
+        <li>
+          <strong>La parte común.</strong> Los recintos, las canalizaciones, las redes de los operadores y las medidas mínimas de arqueta, tubos, registros y recintos para ese edificio.
+        </li>
+        <li>
+          <strong>Las redes interiores.</strong> Lo de dentro de cada vivienda, local u oficina: sus tomas frente al mínimo y sus metros de cable y de tubo.
+        </li>
+        <li>
+          <strong>La lista de material y el montaje paso a paso</strong>, con las cantidades de ese edificio y el apartado del reglamento de cada paso.
+        </li>
+      </ul>
+      <p>
+        La obra entera, papeles incluidos, está contada en la guía <Link href="/guias/como-se-hace-una-ict-paso-a-paso">Cómo se hace una ICT paso a paso</Link>.
       </p>
 
       <h2>El modelo en 3D</h2>
@@ -151,7 +183,10 @@ export function PlanMeasureContent() {
         <li>
           En una vivienda suelta no calcula la derivación individual: para eso hace falta el edificio, con la centralización de contadores dibujada.
         </li>
-        <li>En telecomunicaciones no dice cuántos tubos lleva la canalización principal (depende del número de PAU): da su longitud.</li>
+        <li>En el plano de una sola vivienda en una planta no se miden las telecomunicaciones: salen con un edificio, un local o una oficina.</li>
+        <li>
+          Los niveles de señal son un cálculo de la TDT con pérdidas de catálogo: no sustituyen a la medida en la toma ni al proyecto técnico de la ICT, que es el que manda.
+        </li>
         <li>No sustituye al proyecto ni a la memoria técnica: es una ayuda para medir y presupuestar.</li>
       </ul>
     </>

@@ -24,6 +24,7 @@ import type { Tally } from "@/lib/cuadro/veredicto";
 import { saveLocal } from "@/lib/dispositivo/guardar";
 import { panelHandoff } from "@/lib/documentos/traer";
 import { panelToQuery } from "@/lib/etiquetas/enlace";
+import { countError } from "@/lib/medida/cliente";
 import { browserStorage } from "@/lib/obras/agenda-obras";
 import { parsePlanExtract, PLAN_EXTRACT_STORAGE_KEY } from "@/lib/planos/extracto";
 import { catalogStart } from "@/lib/presupuesto/catalogo";
@@ -106,6 +107,7 @@ export function Delivery({ name, ownName, panel, wires, checks, tally, breakerMo
       const bytes = await buildPdf();
       await saveFile(`${fileBase(name)}.pdf`, new Blob([bytes as BlobPart], { type: "application/pdf" }));
     } catch (cause) {
+      countError(cause);
       setError(cause instanceof SaveError ? cause.message : "No se ha podido preparar el PDF. Vuelve a pulsar.");
     } finally {
       setBusy(false);
@@ -165,7 +167,7 @@ export function Delivery({ name, ownName, panel, wires, checks, tally, breakerMo
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Un presupuesto nuevo con los aparatos, la caja y el montaje como partidas, con tus precios. Lo que no tiene precio de partida sale a 0 para que lo pongas.</p>
         </div>
         <div>
-          <Link href={`/electricidad/etiquetas-cuadro?${panelToQuery(labelsLink(panel, breakerModules))}`} className={buttonVariants({ variant: "outline", block: true })}>
+          <Link href={`/electricidad/etiquetas-cuadro?${panelToQuery(labelsLink(panel, breakerModules, wires))}`} className={buttonVariants({ variant: "outline", block: true })}>
             <Tags aria-hidden />
             Hacer las etiquetas
           </Link>

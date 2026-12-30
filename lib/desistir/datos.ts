@@ -32,6 +32,13 @@ export type Contract = (typeof CONTRACTS)[number]["value"];
 
 export const MAX_NAME_LENGTH = 120;
 
+/**
+ * Enlaces en el nombre: con «http://» o «www.», o una dirección a secas
+ * («malo.com»), que muchos programas de correo convierten en enlace. Solo las
+ * terminaciones corrientes, para no rechazar «M.Carmen» o «Reformas Ruiz S.L.».
+ */
+const LINK = /:\/\/|www\.|[@<>]|[\p{L}\d-]\.(?:com|net|org|es|eu|info|biz|io|co|me|ly|app|dev|shop|store|online|site|web|xyz|top|club|link|click|vip|pro|live|ru|cn|tk)(?![\p{L}\d])/iu;
+
 /** Lo que declara el comprador. */
 export interface Declaration {
   name: string;
@@ -81,7 +88,7 @@ export function parseDeclaration(input: unknown, now: Date = new Date()): Declar
   const name = text("name").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
   if (!name) return fail("name", "Escribe tu nombre.");
   // El nombre sale en un correo: sin enlaces, para que nadie lo use para mandar publicidad.
-  if (name.length > MAX_NAME_LENGTH || /:\/\/|www\.|[@<>]/i.test(name)) return fail("name", "Escribe solo tu nombre y apellidos.");
+  if (name.length > MAX_NAME_LENGTH || LINK.test(name)) return fail("name", "Escribe solo tu nombre y apellidos.");
 
   const contract = CONTRACTS.find((option) => option.value === data.contract)?.value;
   if (!contract) return fail("contract", "Elige qué compraste.");

@@ -59,7 +59,8 @@ export function buildIcs(alerts: ReadonlyArray<AlertItem>, now: Date = new Date(
   const dtstamp = `DTSTAMP:${stamp(now)}`;
 
   for (const alert of alerts) {
-    if (!alert.date) continue;
+    // Una inspección negativa está pendiente, pero no tiene una fecha límite que apuntar
+    if (!alert.date || alert.type === "negativa") continue;
     const uid = `UID:${alert.id}@instalacalc`;
     const allDay = [`DTSTART;VALUE=DATE:${compact(alert.date)}`, `DTEND;VALUE=DATE:${compact(addDays(alert.date, 1))}`];
 

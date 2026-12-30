@@ -16,7 +16,7 @@ import { DEVICES, ROLE_NAMES, WIRE_COLORS, type Role } from "./aparatos";
 import { SOURCE_TERMINALS, type Device, type Leaf, type Panel } from "./modelo";
 import { buildNets, culprits, type Wire } from "./red";
 import { bt19Ampacity } from "@/lib/normativa/itc-bt-19";
-import { ELECTRIFICATION_MIN_POWER_W, DWELLING_MAIN_BREAKER_MIN_A, DWELLING_RCD } from "@/lib/normativa/rebt";
+import { DWELLING_CIRCUITS, ELECTRIFICATION_MIN_POWER_W, DWELLING_MAIN_BREAKER_MIN_A, DWELLING_RCD } from "@/lib/normativa/rebt";
 import { HIGH_MAIN_BREAKER_A } from "./origen";
 
 export type CheckLevel = "err" | "warn" | "ok";
@@ -35,6 +35,9 @@ export interface Check {
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const formatW = (watts: number) => watts.toLocaleString("es-ES");
 const decimal = (value: number) => String(value).replace(".", ",");
+
+/** Cable de los puntos de luz con mando, los que no son de ningún circuito: el de iluminación (ITC-BT-25, tabla 1, C1). */
+const LIGHT_SECTION_MM2 = DWELLING_CIRCUITS.C1.sectionMm2;
 
 /**
  * Si el PIA no protege el cable de su circuito, por qué. El cuadro no pregunta
@@ -82,7 +85,15 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
     const blame = culprits(panel, wires, {}, "closed", "LPE");
     add("err", "Fase unida a tierra", `Con todo cerrado, la fase toca el conductor de protección.${blame.length ? ` Cable: ${listWires(blame)}.` : ""}`);
   }
-  if (!shortLN && !shortLPE && N === PE) add("err", "Neutro unido a tierra", "El neutro y la tierra no se unen dentro de la instalación: haría saltar el diferencial.");
+  if (!shortLN && !shortLPE && N === PE) {
+    // Solo salta el diferencial que tiene la unión por debajo: por encima no la nota
+    const tripping = panel.devices.find((device) => device.kind === "id" && buildNets(panel, wires, {}, "closed", { open: new Set([device.id]) }).same(`${device.id}.Nb`, SOURCE_TERMINALS.PE));
+    add(
+      "err",
+      "Neutro unido a tierra",
+      `El neutro y la tierra no se unen dentro de la instalación: ${tripping ? `hace saltar ${tripping.name}.` : "aquí están unidos antes del diferencial, que no lo nota y no salta."}`,
+    );
+  }
   const short = shortLN || shortLPE;
 
   // ----- Interruptor general -----
@@ -98,12 +109,25 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
     );
   } else if (!short) {
     const opened = buildNets(panel, wires, {}, "closed", { open: new Set(["IGA"]) });
-    const live = opened.find(SOURCE_TERMINALS.L);
-    const bypass = [
-      ...panel.devices.slice(1).filter((device) => opened.find(`${device.id}.${DEVICES[device.kind].input}`) === live).map((device) => device.name),
-      ...panel.leaves.filter((leaf) => opened.find(leaf.L) === live).map((leaf) => leaf.name),
-    ];
-    if (bypass.length) add("err", "Hay aparatos que se saltan el IGA", `${bypass.join(", ")} reciben fase aunque el IGA esté abierto.`);
+    /** Lo que sigue unido a la llegada con el IGA abierto: por cualquier borna, también las bobinas y los pulsadores. */
+    const stillOn = (reference: string) => {
+      const net = opened.find(reference);
+      const reached = (ids: readonly string[]) => ids.some((id) => opened.find(id) === net);
+      const names = [
+        ...panel.devices.slice(1).filter((device) => reached([...DEVICES[device.kind].top, ...DEVICES[device.kind].bottom].map((terminal) => `${device.id}.${terminal.key}`))).map((device) => device.name),
+        ...panel.leaves.filter((leaf) => reached([leaf.L, leaf.N])).map((leaf) => leaf.name),
+        ...panel.field.filter((item) => item.kind === "push" && reached([`${item.id}.a`, `${item.id}.b`])).map((item) => item.name),
+      ];
+      // El PIA y la salida de un circuito se llaman igual: una vez basta
+      return [...new Set(names)];
+    };
+    const byPhase = stillOn(SOURCE_TERMINALS.L);
+    // Con el neutro unido a tierra todo lo que lleva tierra saldría aquí: ese fallo ya se dice aparte
+    const byNeutral = N === PE ? [] : stillOn(SOURCE_TERMINALS.N);
+    const bypass: string[] = [];
+    if (byPhase.length) bypass.push(`${byPhase.join(", ")} ${byPhase.length > 1 ? "reciben" : "recibe"} fase aunque el IGA esté abierto.`);
+    if (byNeutral.length) bypass.push(`El neutro de ${byNeutral.join(", ")} sigue unido a la llegada con el IGA abierto: el corte tiene que ser omnipolar.`);
+    if (bypass.length) add("err", "Hay aparatos que se saltan el IGA", bypass.join(" "));
     else add("ok", "El IGA va en cabeza", "Todo pasa por él y corta fase y neutro.");
   }
   if (setup.kind === "dwelling") {
@@ -172,6 +196,11 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
         if (!breaker) errors.push("no pasa por ningún PIA");
         else {
           if (own && breaker !== own) errors.push(`va por ${breaker.name} y no por su PIA`);
+          else if (own) {
+            // Un PIA añadido por encima de varios circuitos es otra cosa: aquí solo cuentan los que ya son de otro circuito
+            const others = breakers.filter((device) => device !== own && device.circuit && (cuts(device, phase, SOURCE_TERMINALS.L) || cuts(device, neutral, SOURCE_TERMINALS.N)));
+            if (others.length) errors.push(`pasa también por el PIA de ${others.map((device) => device.name).join(" y de ")}: si se baja, se queda sin tensión (cada circuito va solo por el suyo; ITC-BT-25, 2.3)`);
+          }
           if (!cuts(breaker, neutral, SOURCE_TERMINALS.N)) errors.push("el neutro no pasa por su PIA: el corte tiene que ser omnipolar");
           byBreaker.set(breaker.id, [...(byBreaker.get(breaker.id) ?? []), leaf]);
           breakerId = breaker.id;
@@ -197,10 +226,19 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
       const overload = cableOverload(own.ratingA, circuit.sectionMm2);
       if (overload) (overload.level === "err" ? errors : warnings).push(overload.text);
     }
-    if (own && own.ratingA > main.ratingA) warnings.push(`PIA de ${own.ratingA} A, más que el IGA de ${main.ratingA} A: con carga saltaría antes el IGA`);
+    if (circuit?.planSectionMm2 && circuit.sectionMm2 < circuit.planSectionMm2) {
+      warnings.push(`cable de ${decimal(circuit.sectionMm2)} mm², y el plano calculó ${decimal(circuit.planSectionMm2)} mm²: comprueba la caída de tensión antes de dejarlo`);
+    }
+    // El punto de luz con mando no es de ningún circuito: su PIA es el que se ha añadido
+    const used = own ?? (leaf.field ? panel.devices.find((device) => device.id === breakerId) : undefined);
+    if (leaf.field && used) {
+      const overload = cableOverload(used.ratingA, LIGHT_SECTION_MM2);
+      if (overload) (overload.level === "err" ? errors : warnings).push(overload.text);
+    }
+    if (used && used.ratingA > main.ratingA) warnings.push(`PIA de ${used.ratingA} A, más que el IGA de ${main.ratingA} A: con carga saltaría antes el IGA`);
     const level: CheckLevel = errors.length ? "err" : warnings.length ? "warn" : "ok";
     const okText = circuit
-      ? `Por su PIA de ${own?.ratingA ?? circuit.breakerA} A y su diferencial, con tierra.${circuit.base === "C13" ? " El calibre del PIA lo fija la ITC-BT-52 según el punto de recarga." : ""}`
+      ? `Por su PIA de ${own?.ratingA ?? circuit.breakerA} A y su diferencial, con tierra.${circuit.base === "C13" ? " El calibre del PIA lo fija la ITC-BT-52 según el punto de recarga. Le falta la protección contra sobretensiones temporales y transitorias, que este simulador no dibuja: móntala tú (ITC-BT-52, apdo. 6.4)." : ""}`
       : "Con PIA, diferencial y tierra.";
     add(level, `${leaf.name} · ${leaf.use}`, capitalize([...errors, ...warnings].join("; ")) || okText, errors.length > 0 && missing === errors.length);
   }
@@ -244,6 +282,19 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
     const idleL = idle.find(SOURCE_TERMINALS.L);
     const idleN = idle.find(SOURCE_TERMINALS.N);
     const used = new Set(wires.flatMap((wire) => [wire.a, wire.b]));
+    /** Los fallos de protección de un circuito de mando: pide lo mismo que otro cualquiera (ITC-BT-17, 1.2): PIA que corte los dos polos y diferencial. */
+    const controlErrors = (what: string, terminalA: string, terminalB: string): string[] => {
+      const [phase, neutral] = closed.find(terminalA) === L ? [terminalA, terminalB] : [terminalB, terminalA];
+      const found: string[] = [];
+      const cutting = breakers.filter((item) => cuts(item, phase, SOURCE_TERMINALS.L));
+      if (cutting.length === 0) found.push(`la fase de ${what} no pasa por ningún PIA`);
+      else if (!cutting.some((item) => cuts(item, neutral, SOURCE_TERMINALS.N))) found.push(`el neutro de ${what} no pasa por el mismo PIA que su fase: el corte tiene que ser omnipolar`);
+      const byL = rcds.filter((item) => cuts(item, phase, SOURCE_TERMINALS.L));
+      const byN = rcds.filter((item) => cuts(item, neutral, SOURCE_TERMINALS.N));
+      if (byL.length === 0) found.push(`la fase de ${what} no pasa por ningún diferencial`);
+      else if (!byL.some((item) => byN.includes(item))) found.push(`la fase y el neutro de ${what} no pasan por el mismo diferencial`);
+      return found;
+    };
     for (const device of panel.devices) {
       const spec = DEVICES[device.kind];
       const wired = [...spec.top, ...spec.bottom].some((terminal) => used.has(`${device.id}.${terminal.key}`));
@@ -259,7 +310,8 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
         const b = closed.find(`${device.id}.A2`);
         const energized = (a === L && b === N) || (a === N && b === L);
         if (!energized) errors.push("la bobina A1-A2 no recibe fase y neutro ni con los pulsadores apretados");
-        else if (device.kind === "tele") {
+        else errors.push(...controlErrors("la bobina", `${device.id}.A1`, `${device.id}.A2`));
+        if (energized && device.kind === "tele") {
           const a2 = idle.find(`${device.id}.A1`);
           const b2 = idle.find(`${device.id}.A2`);
           if ((a2 === idleL && b2 === idleN) || (a2 === idleN && b2 === idleL)) warnings.push("la bobina tiene tensión sin pulsar: el telerruptor no cambiaría");
@@ -268,7 +320,11 @@ export function runChecks(panel: Panel, wires: readonly Wire[]): Check[] {
       if (device.kind === "mint") {
         if (closed.find(`${device.id}.L`) !== L || closed.find(`${device.id}.N`) !== N) errors.push("no le llegan fase y neutro por L y N");
         else if (closed.find(`${device.id}.P`) !== L) errors.push("a la borna 3 no le llega la fase al pulsar");
-        else if (idle.find(`${device.id}.P`) === idleL) warnings.push("la borna 3 tiene fase sin pulsar: no se apagaría nunca");
+        else {
+          errors.push(...controlErrors("su alimentación", `${device.id}.L`, `${device.id}.N`));
+          if (errors.length === 0) errors.push(...controlErrors("los pulsadores", `${device.id}.P`, `${device.id}.N`));
+          if (idle.find(`${device.id}.P`) === idleL) warnings.push("la borna 3 tiene fase sin pulsar: no se apagaría nunca");
+        }
       }
       const input = `${device.id}.${spec.input}`;
       const output = `${device.id}.${spec.output}`;

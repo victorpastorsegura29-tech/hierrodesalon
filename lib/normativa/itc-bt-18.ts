@@ -108,6 +108,18 @@ export const EARTH_TARGETS = {
 } as const;
 
 /**
+ * Revisión de las tomas de tierra. ITC-BT-18, apdo. 12: la hace personal
+ * técnicamente competente al menos una vez al año, con el terreno más seco; en
+ * terrenos poco favorables a la conservación de los electrodos se destapan para
+ * verlos al menos cada cinco años.
+ */
+export const EARTH_REVIEW = {
+  everyYears: 1,
+  uncoverElectrodesYears: 5,
+  reference: "ITC-BT-18, apdo. 12",
+} as const;
+
+/**
  * Separación entre la tierra de las masas de la instalación y la del centro de
  * transformación. ITC-BT-18, apdo. 11: 15 m con menos de 100 Ω·m; si el terreno
  * conduce peor, D = ρ · Id / (2π · U), con U = 1.200 V si el defecto en alta

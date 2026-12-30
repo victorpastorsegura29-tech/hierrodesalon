@@ -60,6 +60,13 @@ export function DishPointingCalculator() {
     else set(text);
   }
 
+  /** Escrita con signo menos, es Oeste: se marca el lado y se quita el signo. */
+  function takeSign(text: string, set: (value: string) => void, setSide: (side: Hemisphere) => void) {
+    if (!text.trim().startsWith("-")) return set(text);
+    setSide("O");
+    set(text.trim().slice(1));
+  }
+
   function useMyLocation() {
     if (!("geolocation" in navigator)) {
       setGeo("error");
@@ -144,6 +151,7 @@ export function DishPointingCalculator() {
             unit="° N"
             value={latitude}
             onChange={(text) => handleCoordinateText(text, setLatitude)}
+            signed
             help="Grados al norte del ecuador. Toda España está entre 27° y 44° N. En el hemisferio sur, escríbela en negativo."
             warning={latWarning}
           />
@@ -153,7 +161,7 @@ export function DishPointingCalculator() {
               label="Longitud"
               unit="°"
               value={longitude}
-              onChange={(text) => handleCoordinateText(text, setLongitude)}
+              onChange={(text) => handleCoordinateText(text, (value) => takeSign(value, setLongitude, setLongitudeSide))}
               help="Grados respecto al meridiano de Greenwich. Casi toda la península y Canarias quedan al oeste; Cataluña, Baleares y parte de Aragón y Valencia, al este."
               warning={lonWarning}
             />
@@ -168,7 +176,7 @@ export function DishPointingCalculator() {
                 label="Posición orbital del satélite"
                 unit="°"
                 value={customPosition}
-                onChange={setCustomPosition}
+                onChange={(text) => takeSign(text, setCustomPosition, setCustomSide)}
                 help="La que da el operador o la lista de satélites: por ejemplo 9 para Eutelsat 9° E, o 61 Oeste para Amazonas."
               />
               <SegmentedField label="Lado de la posición orbital" options={hemisphereOptions} value={customSide} onChange={setCustomSide} />

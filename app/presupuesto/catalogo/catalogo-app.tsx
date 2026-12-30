@@ -5,7 +5,7 @@
 // artículos con sus precios y el material elegido para las partidas del
 // plano. Todo lo que se pone aquí lo usa el presupuesto.
 
-import { useDeferredValue, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Check, Cloud, CloudOff, FileUp, HardDrive, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
@@ -248,6 +248,8 @@ function TariffsSection({ tariff, save, tariffs, loadError }: Shared & { tariffs
     const refreshed = refreshFromTariff(tariff.catalog, tariffData, stamp());
     if (refreshed.updated > 0) save(refreshed.catalog);
     setReview(null);
+    // La revisión desaparece con el foco dentro: vuelve a donde empezó
+    input.current?.focus();
     setDone(
       `«${tariffData.name}» importada: ${count(tariffData.items.length)} artículos. Búscalos al hacer un presupuesto con «Añadir del catálogo» o aquí abajo, en «Tus artículos».${
         refreshed.updated > 0 ? ` ${count(refreshed.updated)} artículos de tu catálogo que salieron de ella tienen ya el precio nuevo.` : ""
@@ -302,7 +304,7 @@ function TariffsSection({ tariff, save, tariffs, loadError }: Shared & { tariffs
           id={inputId}
           type="file"
           accept=".xlsx,.csv,.txt,.bc3,.xls,.ods"
-          className="sr-only"
+          className="peer sr-only"
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (file) void openFile(file);
@@ -311,7 +313,7 @@ function TariffsSection({ tariff, save, tariffs, loadError }: Shared & { tariffs
         <label
           htmlFor={inputId}
           className={cn(
-            "inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-control border-[1.5px] border-foreground bg-card px-5 text-[0.9375rem] font-semibold text-foreground transition-colors hover:bg-muted focus-within:ring-3 focus-within:ring-accent",
+            "inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-control border-[1.5px] border-foreground bg-card px-5 text-[0.9375rem] font-semibold text-foreground transition-colors hover:bg-muted peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring",
             reading && "pointer-events-none opacity-55",
           )}
         >
@@ -345,7 +347,10 @@ function TariffsSection({ tariff, save, tariffs, loadError }: Shared & { tariffs
           margin={tariff.catalog.marginPercent}
           tariffs={tariffs ?? []}
           onChange={setReview}
-          onCancel={() => setReview(null)}
+          onCancel={() => {
+            setReview(null);
+            input.current?.focus();
+          }}
           onImported={imported}
         />
       ) : null}
@@ -441,11 +446,16 @@ function ImportReview({
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Aparece al elegir el archivo: el foco pasa a su título para seguir desde aquí
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
   const { file, mapping } = review;
   const sheet = file.kind === "sheet" ? file.sheets[review.sheetIndex] : null;
 
   const result: ConvertResult & { composite?: number } = useMemo(() => {
-    if (file.kind === "bc3") return { items: file.items, skipped: file.skipped, truncated: file.truncated, composite: file.composite };
+    if (file.kind === "bc3") return { items: file.items, skipped: file.skipped, truncated: file.truncated, unreadDiscounts: 0, composite: file.composite };
     return rowsToItems(sheet?.rows ?? [], mapping, review.per);
   }, [file, sheet, mapping, review.per]);
 
@@ -518,7 +528,7 @@ function ImportReview({
     <section aria-label="Revisar la tarifa antes de importarla" className="mt-5 rounded-card border-[1.5px] border-foreground bg-card p-4 sm:p-5" data-import-review>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-lg leading-tight font-bold text-foreground">Revisa la tarifa antes de importarla</h3>
+          <h3 ref={heading} tabIndex={-1} className="text-lg leading-tight font-bold text-foreground outline-none">Revisa la tarifa antes de importarla</h3>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{review.fileName}</p>
         </div>
         <button type="button" onClick={onCancel} aria-label="Cancelar la importación" className="-m-1.5 rounded-control p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
@@ -632,6 +642,9 @@ function ImportReview({
       <p className="mt-4 text-sm text-foreground" role="status">
         {result.items.length > 0 ? `Se importan ${count(result.items.length)} artículos.` : "No sale ningún artículo con estas columnas."}
         {result.skipped > 0 ? ` ${count(result.skipped)} filas sin descripción o sin precio se saltan (títulos, familias o líneas en blanco).` : ""}
+        {result.unreadDiscounts > 0
+          ? ` En ${count(result.unreadDiscounts)} ${result.unreadDiscounts === 1 ? "artículo" : "artículos"} no se entiende el descuento de la línea: se usa tu descuento sobre la tarifa.`
+          : ""}
         {result.truncated ? ` La tarifa tiene más de ${count(MAX_TARIFF_ITEMS)} artículos: entran los ${count(MAX_TARIFF_ITEMS)} primeros.` : ""}
       </p>
       {error ? (

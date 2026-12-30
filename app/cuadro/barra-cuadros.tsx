@@ -7,7 +7,7 @@ import { defaultDesign, withPlan, type CuadroDesign } from "@/lib/cuadro/diseno"
 import type { EditorMessage } from "@/lib/cuadro/editor";
 import { snapshotFromExtract } from "@/lib/cuadro/origen";
 import { TEMPLATES } from "@/lib/cuadro/plantillas";
-import type { PlanExtract } from "@/lib/planos/extracto";
+import { planPanelProblem, type PlanExtract } from "@/lib/planos/extracto";
 import { cn } from "@/lib/utils";
 import { control } from "./configuracion";
 import { toolButton, toolButtonPrimary } from "./estilos";
@@ -109,7 +109,7 @@ export function CuadroBar({ store, extract, onSelect, onAdd, onDuplicate, onRena
         <div className="mt-3 border-t border-border pt-3">
           <p className="text-[0.9375rem] font-semibold text-foreground">Empieza con una instalación parecida y ajústala</p>
           <div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {extract && extract.circuits.length > 0 ? (
+            {extract && extract.circuits.length > 0 && planPanelProblem(extract) === null ? (
               <button
                 type="button"
                 className={cn(templateButton, "border-foreground")}

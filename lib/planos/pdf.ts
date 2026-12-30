@@ -30,6 +30,8 @@ interface PdfJsDocument {
 
 interface PdfJsPage {
   view: number[];
+  /** Giro con el que se enseña la página, en grados y en el sentido del reloj. */
+  rotate: number;
   getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[] }>;
   getAnnotations(): Promise<unknown[]>;
 }
@@ -105,6 +107,17 @@ interface GraphicsState {
 /** Nombre de la capa de un grupo de contenido opcional (o de un grupo de grupos). */
 type LayerResolver = (data: unknown) => string | null;
 
+/**
+ * Lleva la hoja [x0, y0, x1, y1] a como se ve en pantalla, con el origen abajo a
+ * la izquierda: hay programas que la guardan tumbada y apuntan aparte el giro.
+ */
+function sheetMatrix([x0, y0, x1, y1]: number[], rotate: number): Matrix {
+  if (rotate === 90) return [0, -1, 1, 0, -y0, x1];
+  if (rotate === 180) return [-1, 0, 0, -1, x1, y1];
+  if (rotate === 270) return [0, 1, -1, 0, y1, -x0];
+  return [1, 0, 0, 1, -x0, -y0];
+}
+
 async function readPage(document: PdfJsDocument, number: number, ops: Record<string, number>, layerOf: LayerResolver, layerList: PdfPage["layers"]): Promise<PdfPage> {
   const page = await document.getPage(number);
   const [x0, y0, x1, y1] = page.view;
@@ -112,8 +125,9 @@ async function readPage(document: PdfJsDocument, number: number, ops: Record<str
   const paths: PdfPath[] = [];
   let images = 0;
 
-  // El origen de la página se lleva a la esquina inferior izquierda.
-  let state: GraphicsState = { ctm: [1, 0, 0, 1, -x0, -y0], lineWidth: 1, stroke: [0, 0, 0], fill: [0, 0, 0] };
+  const sheet = sheetMatrix(page.view, page.rotate);
+  const lying = page.rotate === 90 || page.rotate === 270;
+  let state: GraphicsState = { ctm: sheet, lineWidth: 1, stroke: [0, 0, 0], fill: [0, 0, 0] };
   const stack: GraphicsState[] = [];
   /** Capa de cada nivel de contenido marcado (`null` si ese nivel no es una capa). */
   const marked: Array<string | null> = [];
@@ -305,15 +319,15 @@ async function readPage(document: PdfJsDocument, number: number, ops: Record<str
       const text = annotation.contentsObj?.str?.trim() ?? "";
       const title = `${annotation.titleObj?.str ?? ""} ${annotation.subject ?? ""}`;
       if (!text || text.length > 80 || !/shx/i.test(title) || !annotation.rect || annotation.rect.length < 4) continue;
-      const [ax0, ay0, ax1, ay1] = annotation.rect;
-      const height = Math.abs(ay1 - ay0);
-      const width = Math.abs(ax1 - ax0);
+      const [from, to] = [apply(sheet, annotation.rect[0], annotation.rect[1]), apply(sheet, annotation.rect[2], annotation.rect[3])];
+      const height = Math.abs(to.y - from.y);
+      const width = Math.abs(to.x - from.x);
       // Un texto vertical deja un rectángulo más alto que ancho.
       const vertical = height > width * 1.5 && text.length > 2;
       texts.push({
         text,
-        x: Math.min(ax0, ax1) - x0 + (vertical ? width * 0.9 : 0),
-        y: Math.min(ay0, ay1) - y0 + (vertical ? 0 : height * 0.1),
+        x: Math.min(from.x, to.x) + (vertical ? width * 0.9 : 0),
+        y: Math.min(from.y, to.y) + (vertical ? 0 : height * 0.1),
         height: (vertical ? width : height) * 0.8,
         width: vertical ? height : width,
         angleDeg: vertical ? 90 : 0,
@@ -324,7 +338,7 @@ async function readPage(document: PdfJsDocument, number: number, ops: Record<str
     // Sin comentarios: no pasa nada.
   }
 
-  return { number, width: x1 - x0, height: y1 - y0, paths, texts, layers: layerList, images };
+  return { number, width: lying ? y1 - y0 : x1 - x0, height: lying ? x1 - x0 : y1 - y0, paths, texts, layers: layerList, images };
 }
 
 /** Convierte el trazo que da PDF.js (órdenes y coordenadas seguidas) en subtrazos ya en la página. */

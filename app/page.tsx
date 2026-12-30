@@ -22,11 +22,11 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
-/** El ejemplo de la portada: los mismos datos con los que se abre la calculadora. */
-const example = { lengthM: 25, sectionMm2: 2.5 };
+/** El ejemplo de la portada: 3.680 W, que son los 16 A del automático con los que la ITC-BT-25 calcula la caída. */
+const example = { lengthM: 20, sectionMm2: 2.5 };
 const drop = calculateVoltageDrop({
   lineType: "singlePhase",
-  load: { kind: "power", powerW: 3000 },
+  load: { kind: "power", powerW: 3680 },
   ...example,
   material: "copper",
   insulation: "PVC",
@@ -123,7 +123,7 @@ export default function HomePage() {
             <h2 id="calculo-titulo" className="text-[1.75rem] leading-[1.05] font-extrabold text-balance sm:text-5xl sm:leading-[0.95]">La cuenta, a la vista</h2>
             <p className="mt-4 max-w-[30rem] text-[1.0625rem] leading-relaxed text-pretty text-muted-foreground">
               Cada calculadora enseña la fórmula con tus valores y la norma en la que se basa, para que puedas repetirla a mano.
-              Este es un circuito de vivienda de 3.000 W a 25 m del cuadro.
+              Este es un circuito de vivienda de 3.680 W (16 A) a 20 m del cuadro.
             </p>
             <Link href="/electricidad/caida-de-tension" className={textLink + " mt-3"}>Calcular una caída de tensión</Link>
           </div>

@@ -103,6 +103,16 @@ describe("tabla y funciones de los informes", () => {
     expect((await add({ ip: "otra-ip" })).ok).toBe(true);
   });
 
+  it("tampoco deja pasar de 200 al día desde el mismo sitio, aunque los reparta", async () => {
+    for (let hour = 1; hour <= 4; hour += 1) {
+      for (let index = 0; index < 50; index += 1) expect((await add({ ip: "ip-paciente" })).ok).toBe(true);
+      await base.admin("update public.report_checks set created_at = created_at - interval '2 hours' where ip_hash = $1", ["ip-paciente"]);
+    }
+    expect(await add({ ip: "ip-paciente" })).toEqual({ ok: false, reason: "muchos" });
+    await base.admin("update public.report_checks set created_at = created_at - interval '1 day' where ip_hash = $1", ["ip-paciente"]);
+    expect((await add({ ip: "ip-paciente" })).ok).toBe(true);
+  });
+
   it("al borrar la cuenta se borran sus informes; la limpieza quita la IP al día y el informe a los 5 años", async () => {
     const uid = await base.createUser(`borrar${counter}@ejemplo.es`);
     const mine = code();

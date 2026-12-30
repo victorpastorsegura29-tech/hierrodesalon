@@ -4,6 +4,7 @@
 import { UPGRADE_PATH, type PurchaseRequest } from "./catalogo";
 import type { UpgradeQuote } from "./cambio";
 import { getSupabase } from "../cuentas/supabase";
+import { countUse } from "../medida/cliente";
 
 export type PaymentResult = { ok: true } | { ok: false; message: string };
 
@@ -39,6 +40,7 @@ async function go(path: string, body: unknown): Promise<PaymentResult> {
       return { ok: true };
     }
     if (result.ok && result.url) {
+      if (path === "/api/pagos/crear") countUse("pagar");
       window.location.assign(result.url);
       return { ok: true };
     }
@@ -80,6 +82,7 @@ export function quoteUpgrade(): Promise<UpgradeResult> {
 
 /** Cambia de plan y cobra ese importe. */
 export function confirmUpgrade(quote: UpgradeQuote): Promise<UpgradeResult> {
+  countUse("pagar");
   // Si se corta justo al pagar no se sabe si llegó a cobrarse: no se dice ni que sí ni que no
   return upgrade(
     { action: "confirm", at: quote.at, dueCents: quote.dueCents },

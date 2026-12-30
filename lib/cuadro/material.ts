@@ -15,6 +15,9 @@ export const CONTROL_NAMES: Partial<Record<DeviceKind, string>> = {
   cont: "Contactor modular 2 NA",
 };
 
+/** La recarga de coche obliga a proteger contra sobretensiones temporales y transitorias (ITC-BT-52, apdo. 6.4). */
+export const needsSurgeProtector = (panel: Panel): boolean => panel.setup.circuits.some((circuit) => circuit.ev);
+
 export function materialLines(panel: Panel): string[] {
   const lines: string[] = [];
   const main = panel.devices[0];
@@ -34,6 +37,7 @@ export function materialLines(panel: Panel): string[] {
     (device) => CONTROL_NAMES[device.kind] ?? "",
   );
   for (const [text, count] of control) lines.push(`${count} × ${text}`);
+  if (needsSurgeProtector(panel)) lines.push("1 × Protección contra sobretensiones temporales y transitorias, por la recarga de coche (ITC-BT-52, apdo. 6.4). No sale en el dibujo ni en la cuenta de módulos: déjale sitio en la caja");
   lines.push(`1 × Borna o pletina de tierra con ${panel.bar.length} entradas`);
   lines.push("1 × Placa del instalador: nombre o marca, fecha e intensidad del IGA (ITC-BT-26, apdo. 5)");
   const pushes = panel.field.filter((item) => item.kind === "push").length;

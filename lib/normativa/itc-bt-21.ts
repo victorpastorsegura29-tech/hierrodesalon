@@ -99,6 +99,13 @@ export const CONDUIT_TABLES: Record<ConduitMounting, ConduitTable> = {
 };
 
 /**
+ * Para que los cables entren y salgan: metros como máximo entre registros en
+ * tramos rectos y curvas en ángulo entre dos registros seguidos. ITC-BT-21,
+ * apdo. 2.1 (leído en boe.es el 25/12/2026). Comprobado.
+ */
+export const CONDUIT_REGISTERS = { maxStraightM: 15, maxBends: 3, reference: "ITC-BT-21, apdo. 2.1" } as const;
+
+/**
  * Diámetro exterior mínimo del tubo, en mm, para `conductors` conductores
  * unipolares de la misma sección. Devuelve `null` si la tabla no recoge ese
  * caso (sección no normalizada o demasiados conductores).

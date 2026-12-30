@@ -30,6 +30,8 @@ export type AnalysisRequest =
   | { type: "geometry"; id: number; analysisId: number; request: FloorRequest };
 
 export type AnalysisResponse =
+  /** Ya ha arrancado: si se rompe después, es por el plano y no por el navegador. */
+  | { ready: true }
   | { id: number; building: BuildingAnalysis }
   /** `fileId`: archivo que no se ha podido leer, si el fallo es de un archivo. */
   | { id: number; error: string; dxf: boolean; fileId: number | null }
@@ -99,3 +101,4 @@ scope.onmessage = async (event) => {
     scope.postMessage({ id, error: problem instanceof Error ? problem.message : String(problem), dxf: problem instanceof DxfError, fileId: current });
   }
 };
+scope.postMessage({ ready: true });

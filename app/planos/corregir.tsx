@@ -211,7 +211,7 @@ function NameField({ value, label, onCommit }: { value: string; label: string; o
 export function RoomsEditor({ rooms, editor }: { rooms: Room[]; editor: PlanEditor }) {
   return (
     <details className="mt-5 border-t border-border pt-4" data-editor="estancias">
-      <summary className="cursor-pointer text-[0.9375rem] font-medium text-foreground">Corregir estancias</summary>
+      <summary className="cursor-pointer py-2.5 text-[0.9375rem] font-medium text-foreground">Corregir estancias</summary>
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
         El tipo cuenta para la medición: las bases de enchufe de una cocina o un baño van al C5 (ITC-BT-25). Cambia el nombre si el plano no lo traía o se ha leído mal.
       </p>

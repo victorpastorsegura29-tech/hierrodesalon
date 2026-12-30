@@ -19,7 +19,29 @@ const SUPABASE_STUBS = `
   create table auth.users (
     id uuid primary key default gen_random_uuid(),
     email text not null,
-    email_confirmed_at timestamptz
+    email_confirmed_at timestamptz,
+    instance_id uuid,
+    aud text,
+    role text,
+    encrypted_password text,
+    created_at timestamptz default now(),
+    updated_at timestamptz default now(),
+    raw_app_meta_data jsonb,
+    raw_user_meta_data jsonb,
+    confirmation_token text,
+    recovery_token text,
+    email_change text,
+    email_change_token_new text
+  );
+  create table auth.identities (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users (id) on delete cascade,
+    provider text not null,
+    provider_id text not null,
+    identity_data jsonb not null,
+    created_at timestamptz default now(),
+    updated_at timestamptz default now(),
+    unique (provider_id, provider)
   );
   -- Quién ha iniciado sesión: Supabase lo saca del token; aquí, de un ajuste de la sesión.
   create function auth.uid() returns uuid language sql stable as $$
@@ -87,6 +109,10 @@ const ARGUMENT_CASTS: Record<string, Record<string, string>> = {
   withdrawal_add: { p_id: "uuid", p_purchased_on: "date" },
   withdrawal_emailed: { p_id: "uuid" },
   report_check_add: { p_summary: "jsonb", p_user_id: "uuid" },
+  metrics_add: { p_events: "jsonb", p_errors: "jsonb" },
+  errors_notified: { p_fingerprints: "text[]" },
+  backup_done: { p_bytes: "integer" },
+  admin_stats: { p_days: "integer" },
 };
 
 export async function createTestDatabase(): Promise<TestDatabase> {

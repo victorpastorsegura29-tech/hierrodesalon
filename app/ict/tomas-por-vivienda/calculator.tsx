@@ -63,7 +63,7 @@ export function OutletsCalculator() {
             cells: [
               "Pares trenzados (RJ45)",
               registers(result.twistedPairRegisters),
-              `${rules.perMainRoom.twistedPair} en cada estancia principal (o 1 con base doble) y ${rules.perOtherRoom.twistedPair} en cada una de las demás`,
+              `${rules.perMainRoom.twistedPair} en cada estancia principal y ${rules.perOtherRoom.twistedPair} en cada una de las demás`,
             ],
           },
           {

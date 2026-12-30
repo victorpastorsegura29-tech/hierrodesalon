@@ -42,7 +42,7 @@ async function check(browser, width) {
     }
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     for (const id of ["piso", "edificio"]) {
-      assert.ok(await page.evaluate(async path => !!(await caches.match(path)), "/modelos/" + id + "-v1.bin"));
+      assert.ok(await page.evaluate(async path => !!(await caches.match(path)), "/modelos/" + id + "-v2.bin"));
     }
     await context.setOffline(true);
     await page.reload();
@@ -116,7 +116,7 @@ async function checkFallback(browser) {
       await page.getByRole("button", { name, exact: true }).click();
     }
     await ready(/Edificio/);
-    assert.deepEqual(requests, ["/modelos/piso-v1.bin", "/modelos/edificio-v1.bin"]);
+    assert.deepEqual(requests, ["/modelos/piso-v2.bin", "/modelos/edificio-v2.bin"]);
     console.log("Respaldo local y cambio rápido OK");
   } finally {
     await context.close();

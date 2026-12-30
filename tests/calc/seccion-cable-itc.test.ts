@@ -379,6 +379,14 @@ describe("calculateCableSection · línea general de alimentación", () => {
     // ITC-BT-14, tabla 1: fase de 35 mm² → neutro de 16 mm² y tubo de 110 mm
     expect(result.generalLine).toEqual({ neutralMm2: 16, conduitMm: 110 });
     expect(result.steps.some((step) => step.title.includes("Conductor de protección"))).toBe(false);
+    expect(result.warnings.map((warning) => warning.code)).not.toContain("general-line-protective-conductor");
+  });
+
+  it("con los contadores por plantas avisa de que lleva conductor de protección (ITC-BT-14, apdo. 1)", () => {
+    const result = solve({ ...dwelling, lineType: "threePhase", load: { kind: "power", powerW: 50_000 }, powerFactor: 0.9, lengthM: 10, insulation: "XLPE", stretch: "lgaPartial" });
+    // Fase de 35 mm² → 16 mm² de protección (ITC-BT-18)
+    expect(result.sectionMm2).toBe(35);
+    expect(result.warnings.find((warning) => warning.code === "general-line-protective-conductor")?.message).toContain(": 16 mm² como mínimo");
   });
 });
 

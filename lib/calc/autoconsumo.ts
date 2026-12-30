@@ -26,6 +26,7 @@ import {
   ANTI_EXPORT_REFERENCE,
   COMPENSATION_MAX_KW,
   COMPENSATION_REFERENCE,
+  DEDICATED_CIRCUIT,
   GENERATOR_CABLE,
   INSTALLED_POWER_REFERENCE,
   LV_INTERCONNECTION_MAX_KVA,
@@ -48,6 +49,7 @@ import {
   STANDARD_SECTIONS_MM2,
 } from "@/lib/normativa/rebt";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
+import { cableCapacity, cableCurrentVerdict, minimumSectionInConduit } from "./intensidad-cable";
 import { LIMIT_TOLERANCE, SQRT3, nonNegativeNumber, positiveNumber, powerFactorNumber, reactanceFactor, reactanceStep } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning, ComplianceStatus } from "./tipos";
 
@@ -505,6 +507,11 @@ export interface InverterConnectionResult extends CalcResult {
   voltageV: number;
   /** La menor sección normalizada que cumple la caída (null si ninguna cumple). */
   minimumSectionMm2: number | null;
+  /**
+   * La menor sección normalizada que cumple la caída y además aguanta la
+   * intensidad en tubo (null si ninguna, o con aluminio, que no tiene tabla).
+   */
+  suggestedSectionMm2: number | null;
   checks: RequirementCheck[];
 }
 
@@ -542,6 +549,13 @@ export function calculateInverterConnection(input: InverterConnectionInput): Inv
     }
   }
 
+  const loaded = lineType === "singlePhase" ? 2 : 3;
+  const capacity = cableCapacity(material, insulation, loaded, sectionMm2);
+  const ampacity = cableCurrentVerdict(designCurrentA, capacity);
+  const conduitSectionMm2 = material === "copper" ? minimumSectionInConduit(designCurrentA, insulation, loaded) : null;
+  const suggestedSectionMm2 =
+    minimumSectionMm2 !== null && conduitSectionMm2 !== null ? Math.max(minimumSectionMm2, conduitSectionMm2) : null;
+
   // ----- Qué le aplica -----
   const withSurplus = mode !== "noSurplus";
   const kw = (value: number) => `${formatCompact(value)} kW`;
@@ -549,22 +563,27 @@ export function calculateInverterConnection(input: InverterConnectionInput): Inv
 
   const needsThreePhase = P > THREE_PHASE_REQUIRED_ABOVE_KW;
   const threePhaseSupply = supplyType === "threePhase";
+  /** Un inversor trifásico no se puede conectar a un suministro monofásico. */
+  const missingPhases = lineType === "threePhase" && !threePhaseSupply;
   checks.push({
     key: "phases",
     topic: "Conexión trifásica",
-    verdict:
-      lineType === "threePhase"
+    verdict: missingPhases
+      ? "Falta suministro trifásico"
+      : lineType === "threePhase"
         ? "Trifásica: correcto"
         : needsThreePhase || threePhaseSupply
           ? "Tiene que ser trifásica"
           : "Monofásica permitida",
-    detail: needsThreePhase
-      ? `Más de ${kw(THREE_PHASE_REQUIRED_ABOVE_KW)}: conexión trifásica con un desequilibrio entre fases menor de ${kw(MAX_PHASE_IMBALANCE_KW)}.`
-      : threePhaseSupply
-        ? "Si el consumo es trifásico, la generación conectada en la red interior también tiene que serlo."
-        : `Hasta ${kw(THREE_PHASE_REQUIRED_ABOVE_KW)} con suministro monofásico se puede conectar en monofásica.`,
+    detail: missingPhases
+      ? "El inversor es trifásico y el suministro, monofásico: así no se puede conectar. Cambia el inversor o pide el suministro trifásico."
+      : needsThreePhase
+        ? `Más de ${kw(THREE_PHASE_REQUIRED_ABOVE_KW)}: conexión trifásica con un desequilibrio entre fases menor de ${kw(MAX_PHASE_IMBALANCE_KW)}.`
+        : threePhaseSupply
+          ? "Si el consumo es trifásico, la generación conectada en la red interior también tiene que serlo."
+          : `Hasta ${kw(THREE_PHASE_REQUIRED_ABOVE_KW)} con suministro monofásico se puede conectar en monofásica.`,
     reference: THREE_PHASE_REFERENCE,
-    tone: lineType === "singlePhase" && (needsThreePhase || threePhaseSupply) ? "fail" : "ok",
+    tone: missingPhases || (lineType === "singlePhase" && (needsThreePhase || threePhaseSupply)) ? "fail" : "ok",
   });
 
   if (withSurplus && P / powerFactor > LV_INTERCONNECTION_MAX_KVA) {
@@ -588,6 +607,19 @@ export function calculateInverterConnection(input: InverterConnectionInput): Inv
       tone: "todo",
     });
   }
+
+  const dedicated = withSurplus || powerW / powerFactor > DEDICATED_CIRCUIT.noSurplusAboveVA * (1 + LIMIT_TOLERANCE);
+  const rcd = `diferencial tipo ${DEDICATED_CIRCUIT.rcdType}, de ${DEDICATED_CIRCUIT.dwellingSensitivityMa} mA en viviendas, en zonas residenciales o análogas y si está al alcance del público`;
+  checks.push({
+    key: "dedicated-circuit",
+    topic: "Circuito y diferencial",
+    verdict: dedicated ? "Circuito dedicado" : "Puede compartir circuito",
+    detail: dedicated
+      ? `Si se conecta a la instalación interior, va por un circuito independiente, solo para el inversor, desde un cuadro con ${rcd}.`
+      : `Sin excedentes y hasta ${DEDICATED_CIRCUIT.noSurplusAboveVA} VA no se exige circuito propio. El cuadro lleva ${rcd}. En viviendas, sin circuito dedicado ni transformador de aislamiento, la fuga a tierra del generador no puede pasar de ${DEDICATED_CIRCUIT.maxLeakageWithoutCircuitMa} mA.`,
+    reference: DEDICATED_CIRCUIT.reference,
+    tone: "todo",
+  });
 
   const permitExempt = !withSurplus || (P <= ACCESS_PERMIT_EXEMPT_MAX_KW && input.urbanLand);
   checks.push({
@@ -663,8 +695,11 @@ export function calculateInverterConnection(input: InverterConnectionInput): Inv
   });
 
   const anyFail = checks.some((check) => check.tone === "fail");
-  let status: ComplianceStatus = dropOk && !anyFail ? "cumple" : "no-cumple";
+  const cableOk = ampacity !== "too-small" && ampacity !== "not-in-conduit";
+  let status: ComplianceStatus = dropOk && !anyFail && cableOk ? "cumple" : "no-cumple";
   if (status === "cumple" && dropPercent >= limit * 0.95) status = "limite";
+  // Sin tabla para ese cable no se puede decir que cumple
+  if (status !== "no-cumple" && ampacity === "unknown") status = "informativo";
 
   // ----- Paso a paso -----
   const isSingle = lineType === "singlePhase";
@@ -713,11 +748,32 @@ export function calculateInverterConnection(input: InverterConnectionInput): Inv
     });
   }
 
+  const conduitText = capacity.conduitA !== null ? `en tubo admite ${formatCompact(capacity.conduitA)} A` : null;
+  steps.push({
+    title: "Intensidad que admite el cable (ITC-BT-19, tabla 1)",
+    formula: "I_cable ≤ I admisible",
+    substitution:
+      ampacity === "too-small"
+        ? `${formatNumber(designCurrentA, 1)} A > ${formatCompact(capacity.maxA!)} A, lo máximo de las tablas`
+        : conduitText
+          ? `${formatNumber(designCurrentA, 1)} A ${ampacity === "ok" ? "≤" : ">"} ${formatCompact(capacity.conduitA!)} A en tubo`
+          : "Sin tabla para este cable",
+    result: ampacity === "ok" ? "CUMPLE" : ampacity === "unknown" ? "POR COMPROBAR" : "NO CUMPLE",
+  });
+
   // ----- Avisos -----
+  const useInstead = conduitSectionMm2 !== null ? ` En tubo hacen falta ${formatCompact(conduitSectionMm2)} mm².` : "";
   const warnings: CalcWarning[] = [
     {
       code: "check-ampacity",
-      message: `Comprueba también que el cable admite ${formatNumber(designCurrentA, 1)} A según cómo va instalado (tablas de intensidades admisibles) y que la protección lo cubre.`,
+      message:
+        ampacity === "too-small"
+          ? `El cable no aguanta: tiene que admitir ${formatNumber(designCurrentA, 1)} A y con esa sección llega como mucho a ${formatCompact(capacity.maxA!)} A.${useInstead}`
+          : ampacity === "ok"
+            ? `El cable aguanta los ${formatNumber(designCurrentA, 1)} A que pide la norma: ${conduitText}. Si va en una pared aislante, junto a otros circuitos o con más de 40 °C, admite menos: compruébalo en la calculadora de sección de cable. Mira también que la protección lo cubre.`
+            : conduitText
+              ? `El cable tiene que admitir ${formatNumber(designCurrentA, 1)} A y ${conduitText}.${useInstead} Si no va en tubo (enterrado, en bandeja o sobre la pared), puede que sí valga: compruébalo en la calculadora de sección de cable.`
+              : `Comprueba que el cable admite ${formatNumber(designCurrentA, 1)} A según cómo va instalado: el reglamento no da la intensidad de este cable al aire.`,
     },
     {
       code: "installed-power-is-inverter",
@@ -753,6 +809,7 @@ export function calculateInverterConnection(input: InverterConnectionInput): Inv
     dropPercent,
     voltageV,
     minimumSectionMm2,
+    suggestedSectionMm2,
     checks,
   };
 }

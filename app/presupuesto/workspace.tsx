@@ -37,6 +37,7 @@ import { SaveError, saveFile } from "@/app/documentos/descargar";
 import { csvNumber, toCsvText } from "@/app/planos/descargar";
 import { loadAgenda } from "@/lib/agenda/almacen";
 import { todayIso } from "@/lib/agenda/fechas";
+import { countError } from "@/lib/medida/cliente";
 import { browserStorage } from "@/lib/obras/agenda-obras";
 import { agendaChoiceFor, budgetClientFromAgenda } from "@/lib/obras/obra";
 import { useDropParam } from "@/components/obras/use-drop-param";
@@ -46,8 +47,10 @@ import { budgetShareText } from "@/lib/compartir/textos";
 import { saveLocal, type LocalSaveProblem } from "@/lib/dispositivo/guardar";
 import { DOSSIER_DRAFT_KEY, parseDossier } from "@/lib/documentos/expediente";
 import { formatNumber } from "@/lib/formato";
+import { shownDecimals } from "@/lib/presupuesto/redondeo";
+import { cn } from "@/lib/utils";
 import { brandTrader } from "@/lib/marca/marca";
-import { hasLetterhead } from "@/lib/marca/pdf";
+import { hasLetterhead } from "@/lib/marca/membrete";
 import { stamp } from "@/lib/nube/api";
 import { isoAt } from "@/lib/nube/fusion";
 import { LIST_SYNC_EVENT, noteDeletion, type ListSyncDetail } from "@/lib/nube/listas";
@@ -63,6 +66,7 @@ import {
   isTouched,
   newBudget,
   onlyBudgets,
+  MAX_EXTRAS,
   OPEN_BUDGET_KEY,
   parseBudgetDetails,
   parseSavedBudget,
@@ -76,7 +80,7 @@ import {
 } from "@/lib/presupuesto/guardados";
 import { installerTrader, mergeTrader, missingTraderFields, parseTrader } from "@/lib/presupuesto/desistimiento";
 import { savedBudgetsAdapter } from "@/lib/presupuesto/nube";
-import { baseArticle, canonicalPriceId, catalogStart, findArticle, isCostPriced, lineMaterial, MAX_OWN_ARTICLES, type CatalogData, type CatalogFamily } from "@/lib/presupuesto/catalogo";
+import { baseArticle, canonicalPriceId, catalogStart, findArticle, isCostPriced, lineMaterial, MAX_OWN_ARTICLES, planLineUnit, type CatalogData, type CatalogFamily } from "@/lib/presupuesto/catalogo";
 import type { CatalogEntry } from "@/lib/presupuesto/entradas";
 import { budgetMargin } from "@/lib/presupuesto/margen";
 import { budgetFromTemplate, duplicateBudget, templateFrom, templateNamed, templatesIn, withoutClient } from "@/lib/presupuesto/plantillas";
@@ -105,6 +109,8 @@ const WORDS: SyncWords = { thisOne: "Este presupuesto", saved: "guardado", alone
 
 const UNIT_NAMES: Record<BudgetUnit, string> = { ud: "unidades", m: "metros", h: "horas", m2: "metros cuadrados", kg: "kilos" };
 
+const EACH_UNIT: Record<BudgetUnit, string> = { ud: "cada unidad", m: "cada metro", h: "cada hora", m2: "cada metro cuadrado", kg: "cada kilo" };
+
 const euros = (value: number) => `${formatNumber(value, 2)} €`;
 const day = (iso: string) => iso.split("-").reverse().join("/");
 
@@ -118,6 +124,25 @@ function materialSearch(lineId: string): { query: string; family: CatalogFamily 
   const size = at < 0 ? "" : canonical.slice(at + 1).replace(".", ",");
   const words: Record<string, string> = { rcd: "diferencial", "mech-socket": "enchufe", "mech-switch": "interruptor", "mech-cooker": "25", "box-mechanism": "caja", "box-junction": "registro" };
   return { query: words[canonical] ?? size, family };
+}
+
+/** Papelera de una partida, en dos toques: junto a los números es fácil darle sin querer y no hay «Deshacer». */
+function RemoveLine({ name, onConfirm }: { name: string; onConfirm: () => void }) {
+  const [armed, setArmed] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-label={armed ? `Pulsa otra vez para quitar la partida ${name}` : `Quitar la partida ${name}`}
+      onClick={() => (armed ? onConfirm() : setArmed(true))}
+      onBlur={() => setArmed(false)}
+      className={cn(
+        "-mr-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-control px-2 font-sans text-sm font-semibold",
+        armed ? "bg-bad-soft text-bad-text" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+      )}
+    >
+      {armed ? "¿Quitar?" : <Trash2 className="size-4" aria-hidden />}
+    </button>
+  );
 }
 
 function readStorage(key: string): string | null {
@@ -143,7 +168,14 @@ export function BudgetWorkspace() {
     () => true,
     () => false,
   );
-  if (!inBrowser) return <Skeleton className="h-[32rem] rounded-card" />;
+  if (!inBrowser) {
+    return (
+      // La altura es la de un presupuesto vacío: si es menos, lo de debajo salta al montarlo
+      <div className="min-h-[110rem] sm:min-h-[78rem]">
+        <Skeleton className="h-[32rem] rounded-card" />
+      </div>
+    );
+  }
   return <Editor />;
 }
 
@@ -389,7 +421,9 @@ function Editor() {
    * los siguientes; salvo si el artículo tiene precio de compra: entonces sigue
    * saliendo de la compra y el margen, y el cambio vale solo para este.
    */
-  const rememberPrice = (articleId: string, value: number | null) => {
+  const rememberPrice = (articleId: string, value: number | null, unit?: BudgetUnit) => {
+    // Lo que aquí vale cada metro no es lo que vale en el catálogo cada unidad
+    if (unit && articleUnit(articleId, unit) !== unit) return;
     const own = tariff.catalog.items.find((item) => item.id === articleId);
     if (own) {
       if (own.cost !== null) return;
@@ -404,16 +438,28 @@ function Editor() {
     tariff.save(next);
   };
 
+  /** Unidad de un artículo en el catálogo (`fallback` si ya no está en él). */
+  const articleUnit = (catalogId: string, fallback: BudgetUnit): BudgetUnit => findArticle(catalogId, tariff.prices, tariff.catalog)?.unit ?? fallback;
+  /** El artículo elegido se mide de otra forma que la partida (un rollo para una partida en metros): su precio no vale aquí. */
+  const otherUnit = (line: Pick<BudgetLine, "catalogId" | "unit">): BudgetUnit | null => {
+    if (!line.catalogId) return null;
+    const unit = articleUnit(line.catalogId, line.unit);
+    return unit === line.unit ? null : unit;
+  };
+
   /** Precio que pone el catálogo a una partida del plano (con su material, si se le eligió). */
   const catalogLinePrice = (lineId: string, catalogId?: string): number => {
     if (catalogId) {
       const article = findArticle(catalogId, tariff.prices, tariff.catalog);
-      if (article && article.origin !== "none") return article.price;
+      if (article && article.origin !== "none" && article.unit === planLineUnit(lineId)) return article.price;
     }
     return startPrices[lineId] ?? defaultPrice(lineId);
   };
 
-  const setPrice = (line: BudgetLine, value: number | null) => {
+  /** Ni precios ni cantidades por debajo de 0: al volver a abrir, un presupuesto con uno negativo no se puede leer. */
+  const notNegative = (value: number | null) => (value === null ? null : Math.max(0, value));
+  const setPrice = (line: BudgetLine, typed: number | null) => {
+    const value = notNegative(typed);
     change((draft) => {
       // Al vaciar el precio vuelve el del catálogo
       if (value === null) {
@@ -422,14 +468,16 @@ function Editor() {
         if (back !== defaultPrice(line.id)) draft.settings.prices[line.id] = back;
       } else draft.settings.prices[line.id] = value;
     });
-    rememberPrice(line.catalogId ?? line.id, value);
+    rememberPrice(line.catalogId ?? line.id, value, line.unit);
   };
-  const setExtraPrice = (line: BudgetLine, value: number | null) => {
-    changeExtra(line.id, (extra) => void (extra.price = Math.max(0, value ?? 0)));
-    if (line.catalogId) rememberPrice(line.catalogId, value);
+  const setExtraPrice = (line: BudgetLine, typed: number | null) => {
+    const value = notNegative(typed);
+    changeExtra(line.id, (extra) => void (extra.price = value ?? 0));
+    if (line.catalogId) rememberPrice(line.catalogId, value, line.unit);
   };
-  const setQuantity = (line: BudgetLine, value: number | null) =>
+  const setQuantity = (line: BudgetLine, typed: number | null) =>
     change((draft) => {
+      const value = notNegative(typed);
       // Las cantidades cambiadas son siempre las del plano de este presupuesto
       draft.settings.quantitiesFor = draft.extract?.createdAt ?? "";
       if (value === null) delete draft.settings.quantities[line.id];
@@ -439,6 +487,7 @@ function Editor() {
   /** Precio de cada partida según el catálogo de ahora (las que no salen del catálogo no están). */
   const catalogNow = new Map<string, number>();
   for (const line of totals.lines) {
+    if (otherUnit(line)) continue;
     const extra = settings.extras.find((item) => item.id === line.id);
     if (extra) {
       const article = extra.catalogId ? findArticle(extra.catalogId, tariff.prices, tariff.catalog) : undefined;
@@ -466,13 +515,17 @@ function Editor() {
     return { catalogId: adopted.article.id, catalog: adopted.catalog };
   };
 
+  const full = settings.extras.length >= MAX_EXTRAS;
+  const fullNote = `En un presupuesto caben ${MAX_EXTRAS} partidas añadidas y este ya las tiene. Junta varias en una o sigue en otro presupuesto.`;
+
   const addFromCatalog = (entry: CatalogEntry) => {
+    if (full) return;
     const placed = toCatalog(entry);
     if (placed && placed.catalog !== tariff.catalog) tariff.saveCatalog(placed.catalog);
     setCatalogNote(placed ? null : `Tu catálogo ya tiene ${MAX_OWN_ARTICLES} artículos: la partida se ha añadido, pero no se guarda en él. Borra los que ya no uses en «Tu catálogo».`);
     change((draft) => {
       const catalogId = placed?.catalogId;
-      const existing = catalogId ? draft.settings.extras.find((extra) => extra.catalogId === catalogId) : undefined;
+      const existing = catalogId ? draft.settings.extras.find((extra) => extra.catalogId === catalogId && extra.unit === entry.unit) : undefined;
       // Si ya está en el presupuesto, se suma uno a esa partida
       if (existing) {
         existing.quantity += 1;
@@ -504,7 +557,12 @@ function Editor() {
     const material = lineMaterial({ catalogId: placed.catalogId, description: entry.description, ...(entry.code ? { code: entry.code } : {}) });
     change((draft) => {
       draft.settings.materials[line.id] = material;
-      if (entry.origin !== "none") draft.settings.prices[line.id] = entry.price;
+      if (entry.unit !== line.unit) {
+        // Su precio es de otra cosa (un rollo, no un metro): se queda el de la partida y se avisa debajo de ella
+        const back = startPricesWithout(line.id);
+        if (back === undefined) delete draft.settings.prices[line.id];
+        else draft.settings.prices[line.id] = back;
+      } else if (entry.origin !== "none") draft.settings.prices[line.id] = entry.price;
     });
     setPicker(null);
   };
@@ -607,6 +665,7 @@ function Editor() {
       const bytes = await buildPdf();
       await saveFile(`${fileBase}.pdf`, new Blob([bytes as BlobPart], { type: "application/pdf" }));
     } catch (cause) {
+      countError(cause);
       setError(cause instanceof SaveError ? cause.message : "No se ha podido preparar el PDF.");
     } finally {
       setSaving(false);
@@ -618,7 +677,7 @@ function Editor() {
     const rows: string[][] = [["Capítulo", "Descripción", "Referencia", "Cantidad", "Unidad", "Precio (€)", "Importe (€)"]];
     // En el orden de los capítulos, como en pantalla y en el PDF
     for (const line of deliverable.chapters.flatMap(({ chapter }) => deliverable.lines.filter((item) => item.chapter === chapter))) {
-      rows.push([budgetChapterName(line.chapter, manual), line.description, line.code ?? "", csvNumber(line.quantity, 2), unitLabel(line.unit), csvNumber(line.price), csvNumber(line.amount)]);
+      rows.push([budgetChapterName(line.chapter, manual), line.description, line.code ?? "", csvNumber(line.quantity, shownDecimals(line.quantity, 2, 3)), unitLabel(line.unit), csvNumber(line.price, shownDecimals(line.price)), csvNumber(line.amount)]);
     }
     rows.push([], ["", "Base imponible", "", "", "", "", csvNumber(totals.subtotal)], ["", `IVA (${totals.vatPercent} %)`, "", "", "", "", csvNumber(totals.vat)], ["", "Total", "", "", "", "", csvNumber(totals.total)]);
     try {
@@ -743,7 +802,7 @@ function Editor() {
           {formatNumber(extract.marginPercent, 0)} %; puedes cambiarlas. Los precios son sin IVA y salen de tu catálogo; los de partida son orientativos. Pon los
           tuyos o elige el material de cada partida, y valdrán también para los presupuestos siguientes.
           {gaps.length > 0 ? ` No están en las partidas: ${gaps.join("; ")}. Añádelo si entra en la obra.` : ""}{" "}
-          <Link href="/planos" className="font-semibold text-primary-text underline underline-offset-2">
+          <Link href="/planos" className="inline-block py-1.5 font-semibold text-primary-text underline underline-offset-2">
             Medir otro plano
           </Link>
         </Notice>
@@ -751,7 +810,7 @@ function Editor() {
         <Notice title="Presupuesto a mano">
           Elige el material con «Añadir del catálogo» y sale con tu precio, o escribe la partida con «Añadir partida». Precios sin IVA. Si mides un plano, las partidas de
           cable, tubo, mecanismos y cuadro salen solas con sus metros.{" "}
-          <Link href="/planos" className="font-semibold text-primary-text underline underline-offset-2">
+          <Link href="/planos" className="inline-block py-1.5 font-semibold text-primary-text underline underline-offset-2">
             Medir un plano
           </Link>
         </Notice>
@@ -763,7 +822,7 @@ function Editor() {
           <fieldset disabled={signed} className="contents">
           <TextInput label="Cliente" value={settings.client} onChange={(value) => change((draft) => void (draft.settings.client = value))} placeholder="Nombre del cliente" />
           <TextInput label="Obra" value={settings.site} onChange={(value) => change((draft) => void (draft.settings.site = value))} placeholder={extract?.unitName ?? "Dirección o nombre de la obra"} />
-          <TextInput label="Referencia" value={settings.reference} onChange={(value) => change((draft) => void (draft.settings.reference = value))} placeholder="P-2026-001" />
+          <TextInput label="Referencia" value={settings.reference} onChange={(value) => change((draft) => void (draft.settings.reference = value))} placeholder={`Por ejemplo, ${budget.date.slice(0, 4)}/015`} />
           <TextInput label="Fecha" type="date" value={budget.date} onChange={(value) => change((draft) => void (draft.date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : draft.date))} />
           <div className="grid grid-cols-2 gap-3">
             <NumberInput label="IVA" unit="%" value={settings.vatPercent} onChange={(value) => change((draft) => void (draft.settings.vatPercent = Math.min(100, Math.max(0, value ?? 0))))} />
@@ -790,9 +849,9 @@ function Editor() {
             <h2 className="panel-title">{budgetChapterName(chapter, manual)}</h2>
             <span className="font-mono text-sm font-semibold whitespace-nowrap">{euros(amount)}</span>
           </div>
-          {/* En el móvil cada partida ocupa dos filas: la descripción y, debajo, cantidad, precio e importe */}
+          {/* En el móvil cada partida ocupa tres filas: la descripción, la cantidad con el precio (los tres juntos no caben) y el importe */}
           <div className="-mx-4 border-t border-border sm:-mx-6" role="table" aria-label={budgetChapterName(chapter, manual)}>
-            <div role="row" className="hidden grid-cols-[minmax(0,1fr)_7rem_7rem_7rem] gap-3 border-b border-border bg-muted/60 px-6 py-2 text-xs text-muted-foreground sm:grid">
+            <div role="row" className="hidden grid-cols-[minmax(0,1fr)_7.5rem_7.5rem_9rem] gap-3 border-b border-border bg-muted/60 px-6 py-2 text-xs text-muted-foreground lg:grid">
               <span role="columnheader">Partida</span>
               <span role="columnheader" className="text-right">Cantidad</span>
               <span role="columnheader" className="text-right">Precio</span>
@@ -805,9 +864,9 @@ function Editor() {
                   key={`${budget.id}-${line.id}`}
                   role="row"
                   data-line={line.id}
-                  className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_7rem] sm:px-6"
+                  className="grid grid-cols-2 items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2.5 last:border-b-0 max-[22rem]:grid-cols-1 sm:px-6 lg:grid-cols-[minmax(0,1fr)_7.5rem_7.5rem_9rem]"
                 >
-                  <div role="cell" className="col-span-3 sm:col-span-1">
+                  <div role="cell" className="col-span-full lg:col-span-1">
                     {isExtra(line.id) ? (
                       <>
                         <div className="flex gap-2">
@@ -841,12 +900,12 @@ function Editor() {
                       <>
                         <span className="text-sm font-medium">{line.description}</span>
                         <span className="block text-xs text-muted-foreground">{[line.code ? `Ref. ${line.code}` : "", line.origin].filter(Boolean).join(" · ")}</span>
-                        <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                        <span className="flex flex-wrap gap-x-4 pointer-fine:mt-1">
                           <button
                             type="button"
                             onClick={() => setPicker({ mode: "material", line })}
                             aria-label={`${line.catalogId ? "Cambiar el material" : "Elegir el material"} de ${line.description}`}
-                            className="text-xs font-semibold text-primary-text underline underline-offset-2"
+                            className="min-h-11 text-xs font-semibold text-primary-text underline underline-offset-2 pointer-fine:min-h-0"
                           >
                             {line.catalogId ? "Cambiar material" : "Elegir material"}
                           </button>
@@ -855,7 +914,7 @@ function Editor() {
                               type="button"
                               onClick={() => clearMaterial(line)}
                               aria-label={`Quitar el material elegido para ${line.description}`}
-                              className="text-xs font-semibold text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                              className="min-h-11 text-xs font-semibold text-muted-foreground underline underline-offset-2 hover:text-foreground pointer-fine:min-h-0"
                             >
                               Quitar material
                             </button>
@@ -882,19 +941,24 @@ function Editor() {
                       onChange={(value) => (isExtra(line.id) ? setExtraPrice(line, value) : setPrice(line, value))}
                     />
                   </div>
-                  <div role="cell" className="flex items-center justify-end gap-1 text-right font-mono text-sm">
-                    {euros(line.amount)}
+                  <div role="cell" className="col-span-full flex items-center justify-end gap-1 text-right font-mono text-sm lg:col-span-1">
+                    <span aria-hidden className="mr-auto font-sans text-xs text-muted-foreground lg:hidden">
+                      Importe
+                    </span>
+                    <span className="whitespace-nowrap">{euros(line.amount)}</span>
                     {isExtra(line.id) ? (
-                      <button
-                        type="button"
-                        aria-label={`Quitar la partida ${line.description || "sin nombre"}`}
-                        onClick={() => change((draft) => void (draft.settings.extras = draft.settings.extras.filter((extra) => extra.id !== line.id)))}
-                        className="rounded-control p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                      >
-                        <Trash2 className="size-4" aria-hidden />
-                      </button>
+                      <RemoveLine
+                        name={line.description || "sin nombre"}
+                        onConfirm={() => change((draft) => void (draft.settings.extras = draft.settings.extras.filter((extra) => extra.id !== line.id)))}
+                      />
                     ) : null}
                   </div>
+                  {otherUnit(line) && !signed ? (
+                    <p className="col-span-full text-sm leading-snug text-warn-text">
+                      En tu catálogo este material va por {UNIT_NAMES[otherUnit(line)!]} y aquí se mide en {UNIT_NAMES[line.unit]}: su precio no se usa. Comprueba que el que
+                      pone es el de {EACH_UNIT[line.unit]}.
+                    </p>
+                  ) : null}
                 </div>
               ))}
           </div>
@@ -928,7 +992,7 @@ function Editor() {
           <PackageSearch aria-hidden />
           Añadir del catálogo
         </Button>
-        <Button variant="outline" size="compact" onClick={addLine}>
+        <Button variant="outline" size="compact" onClick={addLine} disabled={full}>
           <Plus aria-hidden />
           Añadir partida
         </Button>
@@ -939,6 +1003,7 @@ function Editor() {
           </Button>
         ) : null}
       </div>
+      {full && !signed ? <Notice tone="warn">{fullNote}</Notice> : null}
       {catalogNote ? <Notice tone="warn">{catalogNote}</Notice> : null}
       {picker?.mode === "add" ? (
         <CatalogPicker prices={tariff.prices} catalog={tariff.catalog} title="Añadir del catálogo" onPick={addFromCatalog} onClose={() => setPicker(null)} />

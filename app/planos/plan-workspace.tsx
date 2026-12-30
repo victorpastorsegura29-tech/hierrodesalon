@@ -25,7 +25,9 @@ import { LimitNotice, UpgradeCard, useEntitlement } from "@/components/cuentas/l
 import { DISCLAIMER } from "@/config/sitio";
 import { firstPlanUnused, limitsActive, loadEntitlement, requestPlan, sha256Hex, type LimitResult } from "@/lib/cuentas/limites";
 import { formatNumber, parseDecimal } from "@/lib/formato";
+import { countError } from "@/lib/medida/cliente";
 import type { LayerInfo, PlanAnalysis } from "@/lib/planos/analizar";
+import { openAirRooms } from "@/lib/planos/carpinteria";
 import { POINT_KIND_NAMES, type LayerRole, type PointKind } from "@/lib/planos/clasificar";
 import { decodeDxfBytes, DxfError } from "@/lib/planos/dxf";
 import { looksLikePdf, PdfError, type ExtractedPdf } from "@/lib/planos/pdf";
@@ -515,7 +517,9 @@ export function PlanWorkspace() {
         }
         setUnspentPlan(unspent);
       } catch (problem) {
-        setReadError(problem instanceof DxfError || problem instanceof PdfError ? problem.message : "No se ha podido leer el archivo.");
+        const known = problem instanceof DxfError || problem instanceof PdfError;
+        if (!known) countError(problem);
+        setReadError(known ? problem.message : "No se ha podido leer el archivo.");
         if (problem instanceof PdfError && (problem.code === "scanned" || problem.code === "no-drawing") && chosen.length === 1) setTraceable(chosen[0]);
       } finally {
         setReading(false);
@@ -627,7 +631,8 @@ export function PlanWorkspace() {
         setUnspentPlan(null);
         applyFiles([{ id, name: chosen.name.trim() || "Plano sin nombre", text: plan.text, size: plan.text.length, print: plan.print }], false, "nothing", text(chosen.ceilingM));
         setDrawn({ file: id, drawing: chosen });
-      } catch {
+      } catch (problem) {
+        countError(problem);
         setReadError("No se ha podido abrir el dibujo. Vuelve a intentarlo.");
       } finally {
         setReading(false);
@@ -753,6 +758,8 @@ export function PlanWorkspace() {
     };
   }, [floorKey, settings.edits]);
   const editCount = floorKey !== null ? countFloorEdits(settings.edits[floorKey]) : 0;
+  const appliedEdits = analysis?.warnings.find((warning) => warning.code === "manual-edits")?.message.replace("Medición con correcciones a mano: ", "Has hecho ");
+  const editsText = appliedEdits ? `${appliedEdits} Los circuitos, los metros y la caída de tensión ya las tienen en cuenta.` : "Ninguna de las correcciones que hiciste se ha podido aplicar.";
 
   const wiredPoints = analysis ? analysis.points.filter((point) => point.kind !== "panel").length : 0;
   // Símbolos sacados de los PDF, por nombre, para enseñar su dibujo al asignarlos.
@@ -808,6 +815,8 @@ export function PlanWorkspace() {
             multiple
             accept=".dxf,.pdf,application/dxf,image/vnd.dxf,application/pdf"
             className="sr-only"
+            // Con el tabulador se llega al botón, que se ve; esto sería una parada en blanco.
+            tabIndex={-1}
             aria-label="Archivos DXF o PDF del plano"
             onChange={(event) => {
               void openFiles([...(event.target.files ?? [])], "replace");
@@ -821,6 +830,7 @@ export function PlanWorkspace() {
             multiple
             accept=".dxf,.pdf,application/dxf,image/vnd.dxf,application/pdf"
             className="sr-only"
+            tabIndex={-1}
             aria-label="Añadir archivos DXF o PDF de otras plantas"
             onChange={(event) => {
               void openFiles([...(event.target.files ?? [])], "add");
@@ -840,7 +850,7 @@ export function PlanWorkspace() {
                 {drawing ? "Editar el dibujo" : "Dibujar el plano"}
               </Link>
             ) : null}
-            <Button onClick={() => replaceRef.current?.click()} loading={busy}>
+            <Button onClick={() => replaceRef.current?.click()} loading={reading || planToSpend !== null}>
               <FileUp aria-hidden />
               {files.length > 0 ? "Cambiar de plano" : "Elegir DXF o PDF"}
             </Button>
@@ -1011,10 +1021,7 @@ export function PlanWorkspace() {
           {/* ----- Correcciones a mano ----- */}
           {!fullPlans ? null : editCount > 0 ? (
             <Notice title="Medición corregida a mano">
-              <span className="block">
-                {analysis.warnings.find((warning) => warning.code === "manual-edits")?.message.replace("Medición con correcciones a mano: ", "Has hecho ") ?? `Has hecho ${editCount} correcciones`}. Los circuitos, los metros y la caída de tensión ya
-                las tienen en cuenta.
-              </span>
+              <span className="block">{editsText}</span>
               <Button
                 variant="outline"
                 size="compact"
@@ -1165,6 +1172,11 @@ export function PlanWorkspace() {
                   return { key: String(room.id), cells: [room.name, `${formatNumber(room.areaM2, 2)} m²`, counts.lights, counts.sockets, counts.others] };
                 })}
               />
+              {openAirRooms(analysis.rooms).size > 0 ? (
+                <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                  La superficie útil no cuenta las terrazas, los balcones ni los patios.{editor && fullPlans ? " Si alguno está cerrado, elige otro tipo de estancia aquí abajo." : ""}
+                </p>
+              ) : null}
               {editor && fullPlans ? <RoomsEditor rooms={analysis.rooms} editor={editor} /> : null}
               {analysis.dwelling ? (
                 <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
@@ -1308,7 +1320,7 @@ export function PlanWorkspace() {
 
             {info.unknownBlocks.length > 0 ? (
               <details className="mt-6 border-t border-border pt-4">
-                <summary className="cursor-pointer text-[0.9375rem] font-medium text-foreground">Bloques sin reconocer ({info.unknownBlocks.length})</summary>
+                <summary className="cursor-pointer py-2.5 text-[0.9375rem] font-medium text-foreground">Bloques sin reconocer ({info.unknownBlocks.length})</summary>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Si alguno es un mecanismo eléctrico, di cuál y se añadirá a la medición. Para no tener que hacerlo en el próximo plano, dibújalo con nuestros{" "}
                   <Link href="/planos/bloques" className="font-medium text-primary-text underline underline-offset-2">
                     bloques DXF gratis
@@ -1345,7 +1357,7 @@ export function PlanWorkspace() {
             ) : null}
 
             <details className="mt-6 border-t border-border pt-4">
-              <summary className="cursor-pointer text-[0.9375rem] font-medium text-foreground">Capas del plano ({info.layers.length})</summary>
+              <summary className="cursor-pointer py-2.5 text-[0.9375rem] font-medium text-foreground">Capas del plano ({info.layers.length})</summary>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Así se ha entendido cada capa por su nombre. Cámbialo si alguna está mal.</p>
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 {info.layers.map((layer) => (

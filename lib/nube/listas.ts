@@ -265,6 +265,20 @@ export async function syncList<T>(adapter: ListAdapter<T>, options: ListSyncOpti
   }
 }
 
+/**
+ * Qué ha cambiado en la lista entre dos textos guardados: lo nuevo o más
+ * reciente y lo que ya no está. Con esto, lo que se guarda en otra pestaña se
+ * trata aquí igual que lo que llega de la cuenta. `null` si no cambia nada (el
+ * orden de la lista no cuenta).
+ */
+export function listChanges<T>(adapter: ListAdapter<T>, before: string | null, after: string | null): ListSyncDetail | null {
+  const old = new Map(adapter.parseList(before).map((item) => [adapter.id(item), isoAt(adapter.at(item))]));
+  const now = new Map(adapter.parseList(after).map((item) => [adapter.id(item), isoAt(adapter.at(item))]));
+  const updated = [...now].filter(([id, at]) => at > (old.get(id) ?? "")).map(([id]) => id);
+  const removed = [...old.keys()].filter((id) => !now.has(id));
+  return updated.length + removed.length > 0 ? { kind: adapter.kind, updated, removed } : null;
+}
+
 /** Cuenta con la que se sincroniza esa lista en este aparato (null si con ninguna todavía). */
 export function listOwner(kind: ListKind): string | null {
   return readState(kind).owner;

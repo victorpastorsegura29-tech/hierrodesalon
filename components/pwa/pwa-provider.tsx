@@ -2,13 +2,17 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { WifiOff } from "lucide-react";
+import { markStarted } from "./aviso-arranque";
 import { listenForInstallPrompt } from "./install-store";
+import { keepWebSaved } from "./registro";
 
 // Pieza que va en todas las páginas:
 //  1. instala el service worker (solo en la web publicada, no en `npm run dev`,
 //     para que al programar no se vean páginas viejas guardadas);
 //  2. recoge el aviso de "instalar app" del navegador;
-//  3. avisa cuando no hay cobertura.
+//  3. avisa cuando no hay cobertura;
+//  4. dice que la página ya funciona (si no lo dice, sale el aviso de
+//     aviso-arranque.tsx).
 
 function subscribeOnline(callback: () => void) {
   window.addEventListener("online", callback);
@@ -30,13 +34,13 @@ export function useIsOffline(): boolean {
 export function PwaProvider() {
   const offline = useIsOffline();
 
+  useEffect(() => markStarted(), []);
+
   useEffect(() => listenForInstallPrompt(), []);
 
   useEffect(() => {
     if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
-    navigator.serviceWorker
-      .register("/sw.js", { scope: "/", updateViaCache: "none" })
-      .catch((error: unknown) => console.warn("[sin conexión] no se pudo instalar", error));
+    return keepWebSaved();
   }, []);
 
   if (!offline) return null;

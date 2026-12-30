@@ -29,7 +29,7 @@ export const outletsFaqs: Faq[] = [
   {
     question: "¿Qué diferencia hay entre toma y registro de toma?",
     answer:
-      "El registro de toma es la caja empotrada en la pared; la toma (o base de acceso terminal) es el mecanismo que se monta en ella. En las estancias principales se piden dos registros de pares trenzados, pero se admite uno solo con una base doble de dos conectores RJ45.",
+      "El registro de toma es la caja empotrada en la pared; la toma (o base de acceso terminal) es el mecanismo que se monta en ella. En cada estancia principal van dos registros de pares trenzados. En uno de los del salón la base es doble, con dos conectores RJ45, y en el de otra estancia, también. Cada base doble se puede cambiar por dos simples.",
   },
   {
     question: "¿Para qué sirve el registro configurable?",
@@ -69,7 +69,7 @@ export function OutletsContent() {
       <ul>
         <li>
           <strong>En cada una de las {rules.mainRooms} estancias principales:</strong>{" "}
-          {rules.perMainRoom.twistedPair} registros de pares trenzados (o uno con base doble),{" "}
+          {rules.perMainRoom.twistedPair} registros de pares trenzados,{" "}
           {rules.perMainRoom.tba} de coaxial para TBA y {rules.perMainRoom.rtv} de coaxial para RTV. En una de ellas,
           preferiblemente el salón, {rules.fiber} registro para toma de fibra óptica.
         </li>

@@ -143,6 +143,15 @@ export const EV_PROJECT_LIMITS = {
 export const EXTENSION_ALWAYS_PROJECT_GROUPS: ReadonlyArray<ProjectGroup> = ["b", "c", "g", "i", "j", "l", "m"];
 export const EXTENSION_OVER_PREVIOUS_PROJECT_RATIO = 0.5;
 
+/**
+ * Modificación de importancia: la que afecta a más del 50 % de la potencia
+ * instalada, y también la que afecta a líneas completas de procesos
+ * productivos con nuevos circuitos y cuadros, aunque baje la potencia.
+ * REBT, art. 2.2. Cuenta para la documentación y para la inspección inicial.
+ */
+export const MAJOR_MODIFICATION_TEXT =
+  "la que afecta a más del 50 % de la potencia instalada, o a líneas completas de producción con circuitos y cuadros nuevos (REBT, art. 2.2)";
+
 /** Datos que debe incluir, como mínimo, la memoria técnica de diseño. ITC-BT-04, apdo. 2.2. */
 export const MTD_MINIMUM_CONTENT = [
   "Los datos referentes al propietario",

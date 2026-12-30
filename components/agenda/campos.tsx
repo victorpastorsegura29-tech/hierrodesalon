@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 // calculadoras: 52 px de alto, borde marcado para verse al sol.
 
 const inputClass =
-  "w-full rounded-control border-[1.5px] border-input bg-card px-3.5 text-base text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/70 focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none";
+  "w-full rounded-control border-[1.5px] border-input bg-card px-3.5 text-base text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground/70 focus:border-primary focus:ring-3 focus:ring-accent focus:outline-none aria-invalid:border-bad aria-invalid:focus:border-bad aria-invalid:focus:ring-bad/25";
 
 interface FieldShellProps {
   label: string;
@@ -49,7 +49,7 @@ export function TextField({ label, value, onChange, hint, className, type = "tex
         type={type}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-describedby={[props["aria-invalid"] ? FORM_ERROR_ID : null, hint ? `${id}-hint` : null].filter(Boolean).join(" ") || undefined}
         className={cn(inputClass, "h-[3.25rem]")}
         {...props}
       />
@@ -81,10 +81,13 @@ export function TextAreaField({ label, value, onChange, hint, className, rows = 
   );
 }
 
+/** Id del mensaje de error, para que el campo que falla lo nombre. Solo hay un formulario abierto a la vez. */
+export const FORM_ERROR_ID = "error-del-formulario";
+
 /** Mensaje de error de un formulario. */
 export function FormError({ children }: { children: React.ReactNode }) {
   return (
-    <p role="alert" className="rounded-control border border-bad/40 bg-bad-soft px-3.5 py-2.5 text-[0.9375rem] font-medium text-bad-text">
+    <p id={FORM_ERROR_ID} role="alert" className="rounded-control border border-bad/40 bg-bad-soft px-3.5 py-2.5 text-[0.9375rem] font-medium text-bad-text">
       {children}
     </p>
   );

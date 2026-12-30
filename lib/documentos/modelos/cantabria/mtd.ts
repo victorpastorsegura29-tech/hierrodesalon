@@ -13,7 +13,7 @@ import { formatCompact, formatNumber } from "@/lib/formato";
 import { isDwelling, type CircuitResult, type DossierResult, type LineResult } from "../../calculo";
 import { fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
 import type { Dossier } from "../../tipos";
-import { cableRatedKv, electrodeKind, linkLineKind, mostSignificant, num, splitAddress } from "../comunes";
+import { cableRatedKv, electrodeKind, linkLineKind, mostSignificant, num, splitAddress, surgeProtector } from "../comunes";
 import { KIND_NAMES, METER_NAMES } from "../hojas";
 import { P1, P2, P3, type CalcRow } from "./casillas";
 import { MTD_CANTABRIA_FILES, MTD_CANTABRIA_SOURCE } from "./origen";
@@ -210,7 +210,8 @@ export function buildMtdCantabria(dossier: Dossier, result: DossierResult): MtdC
   }
   const feeder = link.lga.present ? link.lga : null;
   if (feeder) remarks.push(`Línea general de alimentación: ${linkLineKind(feeder.system).toLowerCase()}, ${feeder.cable.trim()}${feeder.sectionMm2 !== null ? ` de ${formatCompact(feeder.sectionMm2)} mm²` : ""}.`);
-  if (board.surge.trim()) remarks.push(`Protección contra sobretensiones: ${board.surge.trim()}.`);
+  const surge = surgeProtector(dossier);
+  if (surge) remarks.push(`Protección contra sobretensiones: ${surge}.`);
   put(P2.remarks, "Observaciones", remarks.join("\n"), { size: 8 });
 
   // ===== Hoja 3 · Documentación adjunta y firma =====

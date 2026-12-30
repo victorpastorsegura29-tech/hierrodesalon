@@ -2,10 +2,11 @@
 // material y la firma del cliente.
 
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
-import { sanitizeText, textRuns } from "@/lib/documentos/texto";
+import { sanitizeText, textRuns, wrapText } from "@/lib/documentos/texto";
 import { formatCompact } from "@/lib/formato";
 import { drawPhotoSheets, type PdfPhoto } from "@/lib/fotos/pdf";
-import { drawFreeMark, drawLetterhead, hasLetterhead, setPdfCreator, type PdfBranding } from "@/lib/marca/pdf";
+import { hasLetterhead, type PdfBranding } from "@/lib/marca/membrete";
+import { drawFreeMark, drawLetterhead, setPdfCreator } from "@/lib/marca/pdf";
 import { workedHours, type WorkOrder } from "./partes";
 
 const A4 = { width: 595.28, height: 841.89 };
@@ -38,21 +39,7 @@ export async function workOrderPdf(order: WorkOrder, issuer?: string, branding?:
       cursor += run.width;
     }
   };
-  const wrap = (content: string, width: number, size: number): string[] => {
-    const lines: string[] = [];
-    for (const paragraph of content.split(/\n+/)) {
-      let current = "";
-      for (const word of sanitizeText(paragraph).split(" ")) {
-        const next = current ? `${current} ${word}` : word;
-        if (regular.widthOfTextAtSize(next.replace(/[^\x20-\x7e\xa0-\xff]/g, "x"), size) > width && current) {
-          lines.push(current);
-          current = word;
-        } else current = next;
-      }
-      lines.push(current);
-    }
-    return lines;
-  };
+  const wrap = (content: string, width: number, size: number) => wrapText(content, width, size).filter((line) => line !== "");
   const rule = () => page.drawLine({ start: { x: MARGIN, y: y + 4 }, end: { x: A4.width - MARGIN, y: y + 4 }, thickness: 0.5, color: LINE });
   const ensure = (space: number) => {
     if (y - space > MARGIN + 20) return;
@@ -91,8 +78,11 @@ export async function workOrderPdf(order: WorkOrder, issuer?: string, branding?:
   for (const [label, content] of header) {
     if (!content) continue;
     write(label, MARGIN, 9, bold, GREY);
-    write(content, MARGIN + 80, 10);
-    y -= 14;
+    // Un nombre o una dirección largos siguen en la línea de abajo, sin salirse de la hoja
+    for (const line of wrap(content, A4.width - 2 * MARGIN - 80, 10)) {
+      write(line, MARGIN + 80, 10);
+      y -= 14;
+    }
   }
 
   heading("Trabajo realizado");
@@ -149,13 +139,12 @@ export async function workOrderPdf(order: WorkOrder, issuer?: string, branding?:
     page.drawImage(image, { x: MARGIN, y: y - image.height * scale, width: image.width * scale, height: image.height * scale });
     y -= image.height * scale + 14;
     const signedAt = new Date(order.signature.signedAt);
-    write(
-      `${order.signature.signer}${Number.isNaN(signedAt.getTime()) ? "" : ` · firmado el ${signedAt.toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}`}`,
-      MARGIN,
-      9,
-      regular,
-      GREY,
-    );
+    const when = Number.isNaN(signedAt.getTime()) ? "" : `firmado el ${signedAt.toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}`;
+    // Los partes antiguos se podían firmar sin nombre
+    for (const line of wrap([order.signature.signer.trim() || "Sin el nombre de quien firma", when].filter(Boolean).join(" · "), A4.width - 2 * MARGIN, 9)) {
+      write(line, MARGIN, 9, regular, GREY);
+      y -= 12;
+    }
   } else {
     y -= 70;
     page.drawLine({ start: { x: MARGIN, y }, end: { x: MARGIN + 220, y }, thickness: 0.5, color: GREY });

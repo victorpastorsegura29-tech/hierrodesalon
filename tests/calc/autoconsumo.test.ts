@@ -217,6 +217,16 @@ describe("calculateInverterConnection · ejemplos resueltos a mano", () => {
     expect(check(r, "anti-export")).toBeDefined();
   });
 
+  it("Circuito dedicado: con excedentes siempre; sin ellos, por encima de 800 VA (ITC-BT-40, 4.3)", () => {
+    const of = (changes: Partial<InverterConnectionInput>) => check(calculateInverterConnection({ ...inverter, ...changes }), "dedicated-circuit");
+    expect(of({ inverterPowerKW: 0.6 }).verdict).toBe("Circuito dedicado");
+    expect(of({ inverterPowerKW: 0.6 }).detail).toContain("tipo A, de 30 mA");
+    expect(of({ mode: "noSurplus", inverterPowerKW: 0.8, powerFactor: 1 }).verdict).toBe("Puede compartir circuito");
+    expect(of({ mode: "noSurplus", inverterPowerKW: 0.8, powerFactor: 1 }).detail).toContain("10 mA");
+    expect(of({ mode: "noSurplus", inverterPowerKW: 0.8, powerFactor: 0.9 }).verdict).toBe("Circuito dedicado");
+    expect(of({ mode: "noSurplus" }).verdict).toBe("Circuito dedicado");
+  });
+
   it("Con excedentes fuera de suelo urbanizado hay que pedir permisos aunque sea pequeña", () => {
     const r = calculateInverterConnection({ ...inverter, urbanLand: false });
     expect(check(r, "access-permit").verdict).toBe("Hay que pedirlos");

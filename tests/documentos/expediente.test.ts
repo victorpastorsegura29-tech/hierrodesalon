@@ -8,6 +8,8 @@ import {
   exampleDossier,
   gradeDefaults,
   parseDossier,
+  setInsulation,
+  setMeasuredEarth,
 } from "@/lib/documentos/expediente";
 
 const DATE = "2026-12-14";
@@ -127,5 +129,41 @@ describe("borradores guardados", () => {
     const old: Record<string, unknown> = { ...emptyDossier("2026-12-18") };
     delete old.plan;
     expect(parseDossier(JSON.stringify(old))?.plan).toBeNull();
+  });
+
+  it("los fusibles escritos en la línea general pasan a la CGP, sin pisar los que ya tuviera", () => {
+    const old = (fuseA: number | null, protectionA: number | null) => {
+      const dossier = exampleDossier("premises", DATE);
+      dossier.link.lga = { ...dossier.link.lga, present: true, protectionA };
+      dossier.link.cgp.fuseA = fuseA;
+      const { cgp, lga } = parseDossier(JSON.stringify(dossier))!.link;
+      return [cgp.fuseA, lga.protectionA];
+    };
+    expect(old(null, 100)).toEqual([100, null]);
+    expect(old(125, 100)).toEqual([125, null]);
+    expect(old(125, null)).toEqual([125, null]);
+  });
+
+  it("los borradores de antes no traen los límites del acta y se abren igual", () => {
+    const raw = exampleDossier("dwelling", DATE) as unknown as { verification: Record<string, unknown> };
+    delete raw.verification.reportLimits;
+    const parsed = parseDossier(JSON.stringify(raw))!;
+    expect(parsed.verification.reportLimits).toBeNull();
+    expect(parsed.verification.insulationMohm).toBe(150);
+  });
+});
+
+describe("medidas escritas a mano sobre las del acta", () => {
+  const fromReport = () => ({ ...exampleDossier("dwelling", DATE).verification, reportLimits: { insulationMohm: 1, earthOhm: 80, unmeasuredCircuits: 2 } });
+
+  it("cambiar una medida no quita el límite con el que se juzga; borrar la casilla, sí", () => {
+    const verification = fromReport();
+    setInsulation(verification, 0.7);
+    setMeasuredEarth(verification, 100);
+    expect(verification.reportLimits).toEqual({ insulationMohm: 1, earthOhm: 80, unmeasuredCircuits: 0 });
+    setMeasuredEarth(verification, null);
+    expect(verification.reportLimits).toMatchObject({ insulationMohm: 1, earthOhm: null });
+    setInsulation(verification, null);
+    expect(verification.reportLimits).toBeNull();
   });
 });

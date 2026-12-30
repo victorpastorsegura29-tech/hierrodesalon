@@ -5,7 +5,7 @@ import { defaultDesign } from "@/lib/cuadro/diseno";
 import { labelsLink } from "@/lib/cuadro/entrega";
 import { buildPanel } from "@/lib/cuadro/modelo";
 import { setupFromDwelling } from "@/lib/cuadro/origen";
-import { buildPanelLayout, DEFAULT_DEVICE_MODULES, describeRange, dwellingLabelPanel, type LabelCircuit } from "@/lib/etiquetas/cuadro";
+import { buildPanelLayout, DEFAULT_DEVICE_MODULES, describeRange, dwellingLabelPanel, nextCircuitCode, type LabelCircuit } from "@/lib/etiquetas/cuadro";
 
 const list = (...codes: string[]): LabelCircuit[] => codes.map((code) => ({ id: code, code, label: "", breakerA: 16, sectionMm2: 2.5 }));
 const EQUIPPED = { surfaceM2: 95, lightPoints: 25, generalSockets: 18, wetSockets: 5, electricHeating: true, airConditioning: true, dryer: true, automation: false, evCharging: false };
@@ -65,5 +65,37 @@ describe("reparto de partida de las etiquetas", () => {
 describe("calibre habitual de los diferenciales", () => {
   it("40 A o el primero que no baje del interruptor general", () => {
     expect([null, 25, 40, 50, 63, 80, 125].map(usualRcdRating)).toEqual([40, 40, 40, 63, 63, 80, 125]);
+  });
+});
+
+describe("la recarga de coche, siempre sola en su diferencial (ITC-BT-25, apdo. 2.3)", () => {
+  const codes = (circuits: LabelCircuit[], rcdCount: number) => {
+    const layout = buildPanelLayout({ circuits, mainBreakerA: 40, rcdCount, rcdRatingA: 40, rcdSensitivityMa: 30, modules: DEFAULT_DEVICE_MODULES, rowModules: 12 });
+    return { groups: layout.groups.map((group) => group.circuits.map((circuit) => circuit.code).join("+")), layout };
+  };
+  const { circuits } = dwellingLabelPanel(calculateDwellingCircuits({ ...EQUIPPED, electricHeating: false, airConditioning: false, dryer: false, evCharging: true }).circuits, true);
+
+  it("al quitar un circuito", () => {
+    expect(circuits.map((circuit) => circuit.code)).toEqual(["C1", "C2", "C3", "C4", "C5", "C13"]);
+    expect(codes(circuits.filter((circuit) => circuit.code !== "C3"), 2).groups).toEqual(["C1+C2+C4+C5", "C13"]);
+  });
+
+  it("al añadir uno: con seis circuitos más la recarga hacen falta tres diferenciales, y se avisa", () => {
+    const { groups, layout } = codes([...circuits, { id: "nuevo", code: "C7", label: "", breakerA: 16, sectionMm2: 2.5 }], 2);
+    expect(groups).toEqual(["C1+C2+C3", "C4+C5+C7", "C13"]);
+    expect(layout.minRcdCount).toBe(3);
+    expect(layout.warnings.find((warning) => warning.code === "rcd-raised")?.message).toContain("uno solo para la recarga de coche");
+    expect(layout.devices.filter((device) => device.kind === "rcd").map((device) => device.heading)).toEqual(["ID 1", "ID 2", "ID VE"]);
+  });
+
+  it("con la recarga sola no sobra ningún diferencial", () => {
+    expect(codes(circuits.filter((circuit) => circuit.code === "C13"), 1).groups).toEqual(["C13"]);
+  });
+
+  it("un circuito nuevo no se llama C13 ni repite código", () => {
+    const twelve = Array.from({ length: 12 }, (_, index) => ({ code: `C${index + 1}` }) as LabelCircuit);
+    expect(nextCircuitCode(twelve)).toBe("C14");
+    expect(nextCircuitCode(circuits)).toBe("C7");
+    expect(nextCircuitCode([{ code: "C1" }, { code: "C3" }] as LabelCircuit[])).toBe("C4");
   });
 });

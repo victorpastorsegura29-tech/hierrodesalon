@@ -14,7 +14,7 @@ import { fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOption
 import type { Dossier, Line, LinkLine } from "../../tipos";
 import { compactUnifilarFits, drawBlockDiagram, drawUnifilar } from "../../unifilar";
 import { conduitColumn } from "../cataluna/mtd";
-import { bt20Code, circuitWithPoints, conductorsText, num } from "../comunes";
+import { bt20Code, circuitWithPoints, conductorsText, num, surgeProtector } from "../comunes";
 import { sketchInField } from "../croquis";
 import { layoutText } from "../descripcion";
 import { KIND_NAMES } from "../hojas";
@@ -160,7 +160,8 @@ export function buildMtdAsturias(dossier: Dossier, result: DossierResult): MtdAs
   cross(P2.indirect.equipotential, (dossier.bathroom.present && dossier.bathroom.equipotential) || dossier.pool.present);
 
   // 4.8 Observaciones: la protección contra sobretensiones (la categoría de 4.4 la elige quien firma)
-  const remarks = [board.surge.trim() ? `Protección contra sobretensiones: ${board.surge.trim()}.` : "", "Esquema unifilar y cálculos justificativos en las hojas adjuntas."]
+  const surge = surgeProtector(dossier);
+  const remarks = [surge ? `Protección contra sobretensiones: ${surge}.` : "", "Esquema unifilar y cálculos justificativos en las hojas adjuntas."]
     .filter(Boolean)
     .join(" ");
   put(P2.remarks, "Observaciones", remarks, { size: 8 });

@@ -253,3 +253,13 @@ export function parsePlanExtract(raw: string | null): PlanExtract | null {
     return null;
   }
 }
+
+/**
+ * Por qué no se puede montar en /cuadro el cuadro de un plano, o `null` si se puede.
+ * El cuadro es monofásico (aparatos de dos polos, un hilo de fase): con un
+ * suministro trifásico el IGA saldría calculado a 230 V, que no es el suyo.
+ */
+export function planPanelProblem(extract: PlanExtract): string | null {
+  if (extract.individualLine?.phases !== 3) return null;
+  return `«${extract.unitName}» lleva suministro trifásico y el cuadro de esta web es solo monofásico: no se puede montar. Sus protecciones, con el interruptor general de cuatro polos, salen en el presupuesto y en la memoria.`;
+}

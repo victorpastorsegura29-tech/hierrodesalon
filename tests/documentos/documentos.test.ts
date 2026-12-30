@@ -60,7 +60,7 @@ function fullDossier(circuitCount: number): Dossier {
   dossier.otherInstallations = otherTypes.map((type, index) => ({ type, description: `Instalación ${type}`, powerKw: index + 1 }));
   dossier.pool = { ...dossier.pool, present: true, kind: "fountain", equipotential: "Conductor de 4 mm²", accessibleParts: "Barandilla", powerKw: 3 };
   dossier.pool.volumes = dossier.pool.volumes.map((volume, index) => ({ mechanisms: `Mecanismos ${index}`, devices: `Aparatos ${index}` }));
-  dossier.ev = { present: true, powerKw: 22, schemes: ["1a", "2", "3a", "4b"], outdoor: false, mode4: false };
+  dossier.ev = { present: true, powerKw: 22, schemes: ["1a", "2", "3a", "4b"], outdoor: false, mode4: false, existingResidentialGarage: false };
   dossier.designer = { signs: true, name: "Técnica Ejemplo", collegiateNumber: "0000", college: "Colegio de ejemplo" };
   dossier.installer.category = "IBTE";
   dossier.installer.specialities = [1, 2, 3, 4, 5, 6, 7, 8, 9];

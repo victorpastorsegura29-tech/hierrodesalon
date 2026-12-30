@@ -6,15 +6,8 @@ import { rgb, type PDFDocument, type PDFFont, type PDFImage, type PDFPage } from
 import { embedDataImage } from "@/lib/documentos/pdf";
 import { sanitizeText, textRuns, truncateText } from "@/lib/documentos/texto";
 import { siteConfig } from "@/config/sitio";
-import { fitLogo, hasCompanyData, issuerLines, issuerName, type Brand } from "./marca";
-
-/** Con qué marca sale un PDF. */
-export interface PdfBranding {
-  /** Datos de la empresa guardados en la cuenta (null si no hay). */
-  brand: Brand | null;
-  /** true = con el logo propio y sin la marca de InstalaCalc (Pro, o proyecto con el expediente pagado). */
-  own: boolean;
-}
+import { fitLogo, issuerLines, issuerName } from "./marca";
+import { hasLetterhead, type PdfBranding } from "./membrete";
 
 export interface PdfFonts {
   regular: PDFFont;
@@ -38,12 +31,6 @@ function write(page: PDFPage, fonts: PdfFonts, content: string, x: number, y: nu
     page.drawText(run.text, { x: cursor, y, size, font: run.symbol ? fonts.symbol : options.bold ? fonts.bold : fonts.regular, color: options.color ?? INK });
     cursor += run.width;
   }
-}
-
-/** true si hay algo que poner en el membrete. */
-export function hasLetterhead(branding: PdfBranding | undefined): boolean {
-  if (!branding?.brand) return false;
-  return hasCompanyData(branding.brand) || (branding.own && branding.brand.logo !== null);
 }
 
 /**

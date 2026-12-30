@@ -12,6 +12,8 @@ export interface PaymentsEnv {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   SUPABASE_SECRET_KEY?: string;
+  /** Para avisar al titular de un cobro sin cuenta. */
+  RESEND_API_KEY?: string;
 }
 
 export function json(status: number, body: Record<string, unknown>): Response {

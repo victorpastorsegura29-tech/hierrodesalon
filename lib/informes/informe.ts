@@ -80,6 +80,12 @@ export const STATUS_TEXT: Record<ComplianceStatus, string> = {
   informativo: "RESULTADO INFORMATIVO",
 };
 
+/** Número tal como sale impreso («1.234,5») o `null` si el texto no es un número. */
+function printedNumber(text: string): number | null {
+  const match = /^-?\d{1,3}(\.\d{3})*(,\d+)?$|^-?\d+(,\d+)?$/.exec(text.trim());
+  return match ? Number(match[0].replaceAll(".", "").replace(",", ".")) : null;
+}
+
 /** Explicación corta de la conclusión, bajo el recuadro de color. */
 export function conclusionText(report: Pick<CalcReport, "result">): string {
   const { result } = report;
@@ -97,6 +103,16 @@ export function conclusionText(report: Pick<CalcReport, "result">): string {
     }
   }
   const limit = `${result.limit.valueText} ${result.limit.unit}`.trim();
+  // El estado puede venir de otra comprobación (la intensidad del cable, un requisito), no de este límite
+  const amount = printedNumber(result.valueText);
+  const maximum = printedNumber(result.limit.valueText);
+  const known = amount !== null && maximum !== null;
+  if (known && amount <= maximum && result.status === "no-cumple") {
+    return `${result.label}: ${value}, dentro del límite de ${limit} (${result.limit.reference}), pero no cumple otra de las comprobaciones de la norma del desarrollo del cálculo.`;
+  }
+  if (known && amount < maximum * 0.9 && result.status === "limite") {
+    return `${result.label}: ${value}, dentro del límite de ${limit} (${result.limit.reference}), pero hay otra comprobación que mirar en el desarrollo del cálculo.`;
+  }
   switch (result.status) {
     case "cumple":
       return `${result.label}: ${value}, dentro del límite de ${limit} (${result.limit.reference}).`;
@@ -127,6 +143,9 @@ export function summaryConclusion(summary: ReportSummary): string {
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
+/** Datos de entrada que admite el resumen guardado (`summarySchema`). */
+const MAX_INPUTS = 80;
+
 /**
  * Datos de entrada del resumen: sin los títulos de grupo, así que cada dato
  * lleva delante el suyo («1. Planta 3 · Pérdida de derivación») para que no
@@ -143,7 +162,10 @@ function summaryInputs(inputs: ReportInput[]): ReportSummary["inputs"] {
     const label = group ? `${group} · ${input.label}` : input.label;
     rows.push([clip(label, 160), clip(input.value, 200), clip(input.unit, 24)]);
   }
-  return rows.slice(0, 80);
+  if (rows.length <= MAX_INPUTS) return rows;
+  // La última fila dice cuántos se quedan fuera: si no, /verificar parecería tenerlos todos
+  const kept = rows.slice(0, MAX_INPUTS - 1);
+  return [...kept, ["Datos que solo están en el PDF", `${rows.length - kept.length} más: aquí caben los ${kept.length} primeros`, ""]];
 }
 
 /**
@@ -182,6 +204,7 @@ export function reportSummary(report: CalcReport): ReportSummary {
 /** Nombre del archivo: «informe-caida-de-tension-2026-12-17.pdf». */
 export function reportFileName(report: Pick<CalcReport, "calculator" | "date">): string {
   const slug = report.calculator.path.split("/").filter(Boolean).pop() ?? "calculo";
-  const day = [report.date.getFullYear(), String(report.date.getMonth() + 1).padStart(2, "0"), String(report.date.getDate()).padStart(2, "0")].join("-");
+  // La misma hora que la fecha de dentro del PDF; «sv-SE» escribe AAAA-MM-DD
+  const day = report.date.toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
   return `informe-${slug}-${day}.pdf`;
 }

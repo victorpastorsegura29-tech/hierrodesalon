@@ -2,6 +2,8 @@
 // del expediente). Está aparte para que una versión de la página que funcione
 // fuera de la web pueda cambiar solo esta pieza por su forma de guardar.
 
+import { countUse } from "@/lib/medida/cliente";
+
 /** Error con un mensaje que se puede enseñar tal cual a quien usa la página. */
 export class SaveError extends Error {}
 
@@ -14,6 +16,7 @@ export async function saveFile(fileName: string, blob: Blob): Promise<void> {
   document.body.appendChild(link);
   link.click();
   link.remove();
+  countUse("descargar");
   // El navegador necesita un momento para empezar la descarga antes de soltar la dirección
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }

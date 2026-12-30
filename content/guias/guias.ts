@@ -33,7 +33,12 @@ export interface GuideEntry {
   /** Norma de la que salen los datos, para la etiqueta de la cabecera. */
   norm: string;
   /** Herramienta que lo calcula: el botón principal de la guía. */
-  tool: { href: string; label: string };
+  tool: {
+    href: string;
+    label: string;
+    /** Qué sale de la herramienta, si no es una calculadora con el paso a paso y su norma. */
+    outcome?: string;
+  };
   /** Fecha de la última edición del texto (AAAA-MM-DD). No es una revisión técnica. */
   updated: string;
   /** Revisión técnica por un profesional competente, si la hay. */
@@ -105,6 +110,50 @@ export const guides: GuideEntry[] = [
     updated: "2026-12-16",
   },
   {
+    slug: "caida-de-tension-maxima-permitida-rebt",
+    title: "Caída de tensión máxima permitida por el REBT: tabla por tramos",
+    metaTitle: "Caída de tensión máxima permitida (REBT)",
+    description:
+      "Límites de caída de tensión en vivienda, alumbrado, fuerza, derivación individual y LGA, en % y en voltios, y cuándo se puede compensar un tramo con otro.",
+    category: "electricidad",
+    norm: "REBT · ITC-BT-19 · ITC-BT-15 · ITC-BT-14",
+    tool: { href: "/electricidad/caida-de-tension", label: "Comprobar mi línea" },
+    updated: "2026-12-25",
+  },
+  {
+    slug: "seccion-de-cable-segun-potencia",
+    title: "Qué sección de cable poner según la potencia (kW) y los metros",
+    metaTitle: "Sección de cable según los kW: tabla",
+    description:
+      "Tabla de sección de cable de cobre según los kW y la distancia, en monofásica y trifásica, con la intensidad y el automático que le toca a cada una.",
+    category: "electricidad",
+    norm: "REBT · ITC-BT-19 · ITC-BT-25",
+    tool: { href: "/electricidad/seccion-de-cable", label: "Calcular la sección de mi línea" },
+    updated: "2026-12-25",
+  },
+  {
+    slug: "diametro-de-tubo-segun-cables",
+    title: "Diámetro de tubo según el número de cables y su sección: tablas",
+    metaTitle: "Diámetro de tubo según los cables: tablas",
+    description:
+      "Qué tubo poner para 2, 3, 4 o 5 cables de 1,5 a 50 mm², empotrado, en superficie o enterrado, con las tablas de la ITC-BT-21 y qué hacer si no llegan.",
+    category: "electricidad",
+    norm: "REBT · ITC-BT-21 · ITC-BT-25",
+    tool: { href: "/electricidad/diametro-de-tubo", label: "Calcular el tubo de mi línea" },
+    updated: "2026-12-25",
+  },
+  {
+    slug: "toma-de-tierra-vivienda-ohmios-picas",
+    title: "Toma de tierra: cuántos ohmios tiene que dar y cuántas picas poner",
+    metaTitle: "Toma de tierra: ohmios y número de picas",
+    description:
+      "Qué resistencia de tierra buscar en una vivienda o un edificio, qué admite el diferencial y cuántas picas de 2 m hacen falta según el terreno.",
+    category: "electricidad",
+    norm: "REBT · ITC-BT-18 · ITC-BT-26",
+    tool: { href: "/electricidad/puesta-a-tierra", label: "Calcular mi puesta a tierra" },
+    updated: "2026-12-25",
+  },
+  {
     slug: "circuitos-vivienda-electrificacion-basica-elevada",
     title: "Circuitos de una vivienda: electrificación básica y elevada",
     metaTitle: "Circuitos de una vivienda: básica y elevada",
@@ -113,7 +162,7 @@ export const guides: GuideEntry[] = [
     category: "electricidad",
     norm: "REBT · ITC-BT-10 · ITC-BT-25",
     tool: { href: "/electricidad/circuitos-vivienda", label: "Sacar los circuitos de mi vivienda" },
-    updated: "2026-12-16",
+    updated: "2026-12-28",
   },
   {
     slug: "cuadro-electrico-vivienda-que-lleva",
@@ -123,8 +172,12 @@ export const guides: GuideEntry[] = [
       "Qué lleva el cuadro de una vivienda (IGA, diferenciales y un PIA por circuito), a qué altura va, qué caja pide el REBT y qué pone la placa del instalador.",
     category: "electricidad",
     norm: "REBT · ITC-BT-17 · ITC-BT-25 · ITC-BT-26",
-    tool: { href: "/cuadro", label: "Montar y cablear mi cuadro" },
-    updated: "2026-12-22",
+    tool: {
+      href: "/cuadro",
+      label: "Montar y cablear mi cuadro",
+      outcome: "Elige las estancias de la vivienda, cablea el cuadro y comprueba el reparto de los circuitos.",
+    },
+    updated: "2026-12-28",
   },
   {
     slug: "prevision-de-cargas-edificio-viviendas",
@@ -135,7 +188,7 @@ export const guides: GuideEntry[] = [
     category: "electricidad",
     norm: "REBT · ITC-BT-10",
     tool: { href: "/electricidad/prevision-de-cargas", label: "Calcular la previsión de mi edificio" },
-    updated: "2026-12-16",
+    updated: "2026-12-28",
   },
   {
     slug: "punto-de-recarga-coche-electrico-garaje",
@@ -146,7 +199,7 @@ export const guides: GuideEntry[] = [
     category: "electricidad",
     norm: "REBT · ITC-BT-52 · ITC-BT-10",
     tool: { href: "/electricidad/recarga-vehiculo-electrico", label: "Calcular el punto de recarga" },
-    updated: "2026-12-16",
+    updated: "2026-12-28",
   },
   {
     slug: "memoria-tecnica-de-diseno-comunitat-valenciana",
@@ -156,8 +209,12 @@ export const guides: GuideEntry[] = [
       "Qué es la MTD, cuándo basta y cuándo hace falta proyecto, qué tiene que llevar según la ITC-BT-04 y cómo se presenta con el impreso de la Generalitat.",
     category: "documentos",
     norm: "REBT · ITC-BT-04",
-    tool: { href: "/documentos", label: "Hacer la memoria técnica" },
-    updated: "2026-12-16",
+    tool: {
+      href: "/documentos",
+      label: "Hacer la memoria técnica",
+      outcome: "Mete los datos de tu instalación y salen la memoria, los cálculos y el esquema unifilar.",
+    },
+    updated: "2026-12-28",
   },
   {
     slug: "inspeccion-periodica-instalacion-electrica",
@@ -167,7 +224,11 @@ export const guides: GuideEntry[] = [
       "Qué instalaciones pasan inspección inicial de un organismo de control y cada cuántos años toca la periódica, según el apartado 4 de la ITC-BT-05.",
     category: "documentos",
     norm: "REBT · ITC-BT-05",
-    tool: { href: "/agenda", label: "Llevar las inspecciones en la agenda" },
+    tool: {
+      href: "/agenda",
+      label: "Llevar las inspecciones en la agenda",
+      outcome: "Apunta la instalación y la fecha de su certificado, y la agenda calcula cuándo le toca la inspección.",
+    },
     updated: "2026-12-16",
   },
   {
@@ -178,7 +239,11 @@ export const guides: GuideEntry[] = [
       "Las pruebas antes de firmar el boletín: aislamiento, continuidad del conductor de protección, tierra y diferenciales, y lo que pide el REBT en cada una.",
     category: "documentos",
     norm: "REBT · ITC-BT-19 · ITC-BT-18 · ITC-BT-24",
-    tool: { href: "/acta-pruebas", label: "Hacer el acta en el móvil" },
+    tool: {
+      href: "/acta-pruebas",
+      label: "Hacer el acta en el móvil",
+      outcome: "Apunta lo que mides y el acta lo compara con los valores que pide el reglamento.",
+    },
     updated: "2026-12-22",
   },
   {
@@ -189,8 +254,27 @@ export const guides: GuideEntry[] = [
       "Qué apuntar en el parte de trabajo de una obra (lo hecho, lo pendiente, las horas y el material) y cómo hacer que el cliente lo firme en el móvil.",
     category: "documentos",
     norm: "Sin norma específica",
-    tool: { href: "/partes", label: "Hacer un parte con firma" },
+    tool: {
+      href: "/partes",
+      label: "Hacer un parte con firma",
+      outcome: "Apunta lo hecho, las horas y el material, y el cliente firma en la pantalla.",
+    },
     updated: "2026-12-22",
+  },
+  {
+    slug: "como-se-hace-una-ict-paso-a-paso",
+    title: "Cómo se hace una ICT paso a paso: papeles, montaje y medidas",
+    metaTitle: "Cómo se hace una ICT: papeles y montaje",
+    description:
+      "Quién firma cada papel de una ICT, en qué orden se monta, de la arqueta de entrada a las antenas, y qué se mide al acabar, según el reglamento y su orden.",
+    category: "telecomunicaciones",
+    norm: "ICT · RD 346/2011 · Orden ITC/1644/2011",
+    tool: {
+      href: "/planos",
+      label: "Sacar la red de mi edificio desde el plano",
+      outcome: "Sube el plano del edificio y sale su red de telecomunicaciones, con el material y el montaje paso a paso.",
+    },
+    updated: "2026-12-28",
   },
   {
     slug: "nivel-de-senal-tdt-en-la-toma",
@@ -215,6 +299,17 @@ export const guides: GuideEntry[] = [
     updated: "2026-12-16",
   },
   {
+    slug: "cuadro-de-telecomunicaciones-vivienda",
+    title: "Cuadro de telecomunicaciones de una vivienda (RTR): medidas y qué lleva",
+    metaTitle: "Cuadro de telecomunicaciones de vivienda",
+    description:
+      "Medidas mínimas de la caja de telecomunicaciones de una vivienda, enchufes, ventilación, altura y tubos que entran y salen, según el reglamento de ICT.",
+    category: "telecomunicaciones",
+    norm: "ICT · RD 346/2011",
+    tool: { href: "/ict/canalizaciones", label: "Calcular las canalizaciones del edificio" },
+    updated: "2026-12-25",
+  },
+  {
     slug: "orientar-parabolica-astra-hispasat",
     title: "Orientar la parabólica a Astra e Hispasat: tabla por ciudades",
     metaTitle: "Orientar parabólica a Astra e Hispasat",
@@ -222,8 +317,8 @@ export const guides: GuideEntry[] = [
       "Azimut, elevación y giro del LNB para apuntar a Astra 19,2° E e Hispasat 30° O desde las principales ciudades de España, calculados con la misma fórmula.",
     category: "telecomunicaciones",
     norm: "Geometría de la órbita geoestacionaria",
-    tool: { href: "/ict/orientacion-parabolica", label: "Calcular desde mi dirección" },
-    updated: "2026-12-16",
+    tool: { href: "/ict/orientacion-parabolica", label: "Calcular desde mi ubicación" },
+    updated: "2026-12-28",
   },
   {
     slug: "pasar-dbuv-a-dbm",
@@ -245,6 +340,17 @@ export function guidePath(guide: GuideEntry): string {
 /** Imagen al compartir de la guía (la genera scripts/og/generar-og.cjs en public/og/guias). */
 export function guideImagePath(guide: GuideEntry): string {
   return `/og/guias/${guide.slug}.png`;
+}
+
+/**
+ * Otras guías del mismo tema: las que siguen a esta en la lista y, al llegar al
+ * final, otra vez desde el principio. Así todas reciben enlaces de otras guías,
+ * también las últimas (antes salían siempre las tres primeras del tema).
+ */
+export function relatedGuides(guide: GuideEntry, count = 4): GuideEntry[] {
+  const sameTopic = guides.filter((other) => other.category === guide.category);
+  const position = sameTopic.findIndex((other) => other.slug === guide.slug);
+  return [...sameTopic.slice(position + 1), ...sameTopic.slice(0, position)].slice(0, count);
 }
 
 /** Guías que llevan a una herramienta (para enlazarlas desde su página). */

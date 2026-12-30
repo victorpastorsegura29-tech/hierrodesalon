@@ -7,6 +7,8 @@
 //   2. Sección por intensidad admisible: la menor cuya Iz, corregida por
 //      temperatura, agrupamiento y terreno, es mayor o igual que esa intensidad.
 //   3. Sección por caída de tensión: la menor que no supera el límite del tramo.
+//      En una vivienda, la caída se calcula con la intensidad nominal del
+//      automático y no con la de la carga (ITC-BT-25, apdo. 3).
 //   4. Mínimo fijo del tramo: ITC-BT-14 en la LGA e ITC-BT-15 en la derivación
 //      individual.
 //   5. Se elige la mayor de las tres.
@@ -33,6 +35,7 @@ import {
 import { BT07_MIN_SECTION_MM2 } from "@/lib/normativa/itc-bt-07";
 import { DISCHARGE_LAMP_VA_PER_W, MOTOR_CABLE_CURRENT_FACTOR } from "@/lib/normativa/receptores";
 import {
+  DWELLING_CIRCUIT_CODES,
   NOMINAL_VOLTAGE,
   OVERLOAD_PROTECTION,
   PROTECTIVE_CONDUCTOR,
@@ -43,7 +46,7 @@ import {
   type InstallationStretch,
 } from "@/lib/normativa/rebt";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
-import { calculateVoltageDrop, type VoltageDropInput } from "./caida-tension";
+import { breakerBelowLoadWarning, breakerForCurrent, calculateVoltageDrop, type VoltageDropInput } from "./caida-tension";
 import { LIMIT_TOLERANCE, positiveNumber, powerFactorNumber, SQRT3 } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning } from "./tipos";
 import { isGeneralLine, isIndividualLine, stretchAllowsMaterial, stretchAllowsMethod, stretchMinimum } from "./tramos";
@@ -79,6 +82,13 @@ export const cableSectionInputSchema = z.object({
   arrangement: z.string().max(24).optional(),
   /** Regla de la norma según la carga: motor (125 % para el cable) o lámparas de descarga (1,8 veces su potencia). */
   loadRule: z.enum(["motor", "discharge"]).optional(),
+  /**
+   * Automático ya decidido, en A. Solo cuenta en una vivienda, donde la caída se
+   * calcula con él (ITC-BT-25, apdo. 3). Sin este dato, el que toca por la carga.
+   */
+  breakerA: positiveNumber.optional(),
+  /** Qué circuito de la vivienda es: fija su sección mínima (ITC-BT-25, tabla 1). Solo cuenta en una vivienda. */
+  circuit: z.enum(DWELLING_CIRCUIT_CODES).optional(),
   /** Enterrado directamente (D2): unipolares en contacto o un cable multiconductor. */
   buriedCable: z.enum(["singleCore", "multiCore"]).optional(),
   /** Enterrado directamente (D2): resistividad térmica del terreno, en K·m/W. Sin ella, la de la tabla. */
@@ -154,6 +164,8 @@ export interface CableSectionResult extends CalcResult {
   /** Caída de tensión con la sección elegida, en %. */
   voltageDropPercent: number;
   voltageDropLimitPercent: number;
+  /** Automático con el que se ha calculado la caída (vivienda), en A; `null` si se ha calculado con la carga. */
+  dropBreakerA: number | null;
   /** Tabla de la norma de la que salen las intensidades. */
   tableReference: string;
 }
@@ -199,9 +211,8 @@ export function protectiveConductorSection(phaseSectionMm2: number): number {
 
 /** Menor calibre normalizado con Ib ≤ In ≤ Iz, o `null` si no hay ninguno. */
 export function selectBreaker(designCurrentA: number, ampacityA: number): number | null {
-  const rating = STANDARD_BREAKER_RATINGS_A.find((candidate) => candidate >= designCurrentA * (1 - LIMIT_TOLERANCE));
-  if (rating === undefined || rating > ampacityA * (1 + LIMIT_TOLERANCE)) return null;
-  return rating;
+  const rating = breakerForCurrent(designCurrentA);
+  return rating !== null && rating <= ampacityA * (1 + LIMIT_TOLERANCE) ? rating : null;
 }
 
 /** Menor calibre de fusible gG con Ib ≤ In y 1,60 · In ≤ 1,45 · Iz, o `null` si no hay ninguno. */
@@ -325,10 +336,17 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   const correctionFactor = corrections.reduce((product, factor) => product * factor.value, 1);
 
   // ----- 1. Intensidad de cálculo -----
-  const designCurrentA = designCurrent(input);
+  const loadCurrentA = designCurrent(input);
+  // En una vivienda se puede dar el automático (el del circuito en la ITC-BT-25): por la línea no pasa más que su calibre
+  const isDwelling = input.stretch === "dwelling";
+  const givenBreakerA = isDwelling ? (input.breakerA ?? null) : null;
+  const limitedByBreaker = givenBreakerA !== null && loadCurrentA > givenBreakerA * (1 + LIMIT_TOLERANCE);
+  const designCurrentA = limitedByBreaker ? givenBreakerA : loadCurrentA;
+  // ...y la caída se calcula con la intensidad del automático, no con la de la carga (ITC-BT-25, apdo. 3)
+  const dropBreakerA = isDwelling ? (givenBreakerA ?? breakerForCurrent(designCurrentA)) : null;
   // Los conductores de un solo motor se eligen para el 125 % de su intensidad (ITC-BT-47)
   const isMotor = input.loadRule === "motor";
-  const cableCurrentA = isMotor ? MOTOR_CABLE_CURRENT_FACTOR * designCurrentA : designCurrentA;
+  const cableCurrentA = isMotor ? MOTOR_CABLE_CURRENT_FACTOR * loadCurrentA : designCurrentA;
 
   // ----- 2. Sección por intensidad admisible -----
   const ampacityIndex = rows.findIndex((row) => row.ampacityA * correctionFactor >= cableCurrentA * (1 - LIMIT_TOLERANCE));
@@ -356,6 +374,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
     material: input.material,
     insulation: input.insulation,
     stretch: input.stretch,
+    breakerA: dropBreakerA ?? undefined,
   });
   const drops = rows.map((row) => calculateVoltageDrop(dropInput(row.sectionMm2)));
   const dropIndex = drops.findIndex((drop) => drop.compliant);
@@ -370,7 +389,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
 
   // ----- 4 y 5. Mínimo del tramo y la mayor de las tres -----
   const buried = conditions?.medium === "ground";
-  const minimum = stretchMinimum(input.stretch, input.material, buried);
+  const minimum = stretchMinimum(input.stretch, input.material, buried, input.circuit);
   const minimumIndex = minimum ? rows.findIndex((row) => row.sectionMm2 >= minimum.sectionMm2) : 0;
   let chosenIndex = Math.max(ampacityIndex, dropIndex, minimumIndex);
   let governing: GoverningCriterion =
@@ -388,7 +407,13 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   let ratedA: number | null = null;
   for (let index = chosenIndex; index < rows.length; index += 1) {
     const ampacityA = rows[index].ampacityA * correctionFactor;
-    const candidate = withFuses ? selectFuse(designCurrentA, ampacityA) : selectBreaker(designCurrentA, ampacityA);
+    const candidate = withFuses
+      ? selectFuse(designCurrentA, ampacityA)
+      : givenBreakerA !== null
+        ? givenBreakerA <= ampacityA * (1 + LIMIT_TOLERANCE)
+          ? givenBreakerA
+          : null
+        : selectBreaker(designCurrentA, ampacityA);
     if (candidate !== null) {
       ratedA = candidate;
       if (index > chosenIndex) {
@@ -431,13 +456,21 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
               ? `Ib = ${formatCompact(input.load.powerW, 1)} / (${voltageV} · ${formatCompact(input.powerFactor)})`
               : `Ib = ${formatCompact(input.load.powerW, 1)} / (1,732 · ${voltageV} · ${formatCompact(input.powerFactor)})`,
           }),
-      result: `${ib} A`,
+      result: `${formatNumber(loadCurrentA, 2)} A`,
     });
   } else {
     steps.push({
       title: "Intensidad de cálculo",
       formula: "Ib = intensidad de la carga",
       substitution: "Dato introducido",
+      result: `${formatNumber(loadCurrentA, 2)} A`,
+    });
+  }
+  if (limitedByBreaker) {
+    steps.push({
+      title: "Intensidad del circuito: la limita su automático",
+      formula: "Ib = In, porque la carga pasa de In",
+      substitution: `${formatNumber(loadCurrentA, 2)} A > ${ib} A`,
       result: `${ib} A`,
     });
   }
@@ -447,7 +480,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
     steps.push({
       title: "Intensidad para elegir el cable de un motor (ITC-BT-47)",
       formula: "I cable = 1,25 · Ib",
-      substitution: `I cable = ${formatCompact(MOTOR_CABLE_CURRENT_FACTOR)} · ${ib}`,
+      substitution: `I cable = ${formatCompact(MOTOR_CABLE_CURRENT_FACTOR)} · ${formatNumber(loadCurrentA, 2)}`,
       result: `${cableText} A`,
     });
   }
@@ -469,7 +502,10 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
 
   steps.push({
     title: `Sección por caída de tensión (límite ${formatCompact(limit.percent)} %, ${limit.reference})`,
-    formula: "Menor sección con e (%) ≤ límite",
+    formula:
+      dropBreakerA === null
+        ? "Menor sección con e (%) ≤ límite"
+        : `Menor sección con e (%) ≤ límite, con los ${formatCompact(dropBreakerA)} A del automático (ITC-BT-25, apdo. 3)`,
     substitution: `${mm2(byDrop.sectionMm2)}: e = ${formatNumber(drops[dropIndex].dropPercent, 2)} % ≤ ${formatCompact(limit.percent)} %`,
     result: mm2(byDrop.sectionMm2),
   });
@@ -507,7 +543,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   }
 
   if (withFuses) {
-    // La LGA lleva fases y neutro: el conductor de protección no forma parte de ella
+    // En la tabla 1 van fases, neutro y tubo; el conductor de protección se avisa aparte cuando hay contadores por plantas
     if (generalLine) {
       steps.push({
         title: "Neutro y tubo de la LGA (ITC-BT-14, tabla 1)",
@@ -528,6 +564,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   // ----- Avisos (no bloquean el cálculo) -----
   const isLighting = input.stretch === "otherLighting" || input.stretch === "ownTransformerLighting";
   const warnings: CalcWarning[] = [];
+  if (limitedByBreaker) warnings.push(breakerBelowLoadWarning(givenBreakerA, loadCurrentA));
   if (withFuses && isSinglePhase) {
     warnings.push({
       code: "general-line-single-phase",
@@ -540,6 +577,12 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
       message: `La tabla 1 de la ITC-BT-14 llega hasta ${LGA_TABLE[LGA_TABLE.length - 1].phaseMm2} mm²: el neutro y el tubo de esta LGA hay que justificarlos aparte.`,
     });
   }
+  if (input.stretch === "lgaPartial") {
+    warnings.push({
+      code: "general-line-protective-conductor",
+      message: `Con los contadores repartidos por plantas, la línea general lleva también el conductor de protección, en la misma canalización, desde la primera centralización hasta las siguientes: ${formatCompact(protectiveConductorMm2)} mm² como mínimo (ITC-BT-14, apdo. 1, y su guía técnica; ITC-BT-18).`,
+    });
+  }
   if (isIndividualLine(input.stretch)) {
     warnings.push({
       code: "individual-line-extras",
@@ -547,7 +590,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
     });
   }
   const buriedMinimumMm2 = BT07_MIN_SECTION_MM2[input.material];
-  if (buried && !minimum && sectionMm2 < buriedMinimumMm2) {
+  if (buried && !isIndividualLine(input.stretch) && !isGeneralLine(input.stretch) && sectionMm2 < buriedMinimumMm2) {
     warnings.push({
       code: "buried-minimum",
       message:
@@ -628,6 +671,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
       generalLine,
       voltageDropPercent: chosenDrop.dropPercent,
       voltageDropLimitPercent: limit.percent,
+      dropBreakerA,
       tableReference: table.reference,
     },
   };

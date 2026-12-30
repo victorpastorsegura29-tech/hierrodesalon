@@ -9,6 +9,7 @@ import {
   guessMapping,
   importedSale,
   netCost,
+  parseDiscount,
   parseMoney,
   parsePer,
   rowsToItems,
@@ -17,6 +18,8 @@ import {
 } from "@/lib/presupuesto/importar/tarifa-importada";
 import { decodeBytes } from "@/lib/presupuesto/importar/texto";
 import { readXlsx, xmlText } from "@/lib/presupuesto/importar/xlsx";
+import { emptyCatalog } from "@/lib/presupuesto/catalogo";
+import { adoptImported, refreshFromTariff } from "@/lib/presupuesto/tarifas-importadas";
 
 const data = (name: string) => new Uint8Array(readFileSync(join(__dirname, "datos", name)));
 const sheetItems = (file: TariffFile, per = 1) => {
@@ -123,6 +126,36 @@ describe("tarifa en CSV de Excel en español", () => {
   });
 });
 
+/** Un ZIP sin comprimir, lo justo para probar archivos hechos a mano. */
+function storedZip(files: Record<string, string>): Uint8Array {
+  const local: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, content] of Object.entries(files)) {
+    const nameBytes = Buffer.from(name);
+    const body = Buffer.from(content);
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt32LE(body.length, 18);
+    head.writeUInt32LE(body.length, 22);
+    head.writeUInt16LE(nameBytes.length, 26);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt32LE(body.length, 20);
+    entry.writeUInt32LE(body.length, 24);
+    entry.writeUInt16LE(nameBytes.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    local.push(head, nameBytes, body);
+    central.push(entry, nameBytes);
+    offset += 30 + nameBytes.length + body.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...local, ...central, end]));
+}
+
 describe("tarifa en Excel (.xlsx)", () => {
   it("un Excel guardado con LibreOffice da lo mismo que su CSV", async () => {
     const xlsx = await readTariffFile("tarifa-almacen.xlsx", data("tarifa-almacen.xlsx"));
@@ -161,6 +194,58 @@ describe("tarifa en Excel (.xlsx)", () => {
     ];
     expect(guessMapping(rows)).toEqual({ headerRow: null, columns: { description: 1, price: 2 } });
     expect(rowsToItems(rows, guessMapping(rows)).items.map((item) => item.listPrice)).toEqual([3.1, 0.95, 4.5]);
+  });
+
+  it("un Excel que escribe las etiquetas con prefijo se lee igual", async () => {
+    const xlsx = storedZip({
+      "xl/workbook.xml": '<x:workbook xmlns:x="s" xmlns:r="r"><x:sheets><x:sheet name="Tarifa" sheetId="1" r:id="rId1"/></x:sheets></x:workbook>',
+      "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="rId1" Target="/xl/worksheets/hoja.xml"/></Relationships>',
+      "xl/sharedStrings.xml": '<x:sst xmlns:x="s"><x:si><x:t>Descripción</x:t></x:si><x:si><x:t>PVP</x:t></x:si><x:si><x:t>Caja estanca</x:t></x:si></x:sst>',
+      "xl/worksheets/hoja.xml":
+        '<x:worksheet xmlns:x="s"><x:sheetData><x:row r="1"><x:c r="A1" t="s"><x:v>0</x:v></x:c><x:c r="B1" t="s"><x:v>1</x:v></x:c></x:row><x:row r="2"><x:c r="A2" t="s"><x:v>2</x:v></x:c><x:c r="B2"><x:v>3.1</x:v></x:c></x:row></x:sheetData></x:worksheet>',
+    });
+    expect(await readXlsx(xlsx)).toEqual([{ name: "Tarifa", rows: [["Descripción", "PVP"], ["Caja estanca", 3.1]] }]);
+  });
+
+  it("con el lote en la unidad («100M»), el precio sale por metro; manda la columna «Precio por»", () => {
+    const rows = [
+      ["Descripción", "Unidad", "PVP"],
+      ["Cable H07V-K 2,5 mm²", "100M", "39,90"],
+      ["Cable H07V-K 4 mm²", "KM", "640,00"],
+      ["Brida", "100UD", "5,00"],
+      ["Cable en rollo", "ROLLO", "39,90"],
+    ];
+    const read = (per?: number) => rowsToItems(rows, guessMapping(rows), per).items.map((item) => [item.unit, item.listPrice]);
+    expect(read()).toEqual([["m", 0.399], ["m", 0.64], ["ud", 0.05], ["ud", 39.9]]);
+    // «El precio es por 100» para toda la tarifa: lo que ya dice su lote no se divide otra vez
+    expect(read(100)).toEqual([["m", 0.399], ["m", 0.64], ["ud", 0.05], ["ud", 0.399]]);
+    const both = [["Descripción", "Unidad", "Precio por", "PVP"], ["Cable H07V-K 2,5 mm²", "100M", "1", "0,40"]];
+    expect(rowsToItems(both, guessMapping(both)).items[0]).toMatchObject({ unit: "m", listPrice: 0.4 });
+  });
+
+  it("al volver a importar, un cable que entró por unidades pasa a metros con su precio", () => {
+    const rows = [["Referencia", "Descripción", "Unidad", "PVP"], ["C25", "Cable H07V-K 2,5 mm²", "100M", "39,90"]];
+    const items = rowsToItems(rows, guessMapping(rows)).items;
+    const old = adoptImported(emptyCatalog(), { ...items[0], unit: "ud", listPrice: 39.9 }, { name: "Almacén", discountPercent: 0 }, "2026-12-01T00:00:00.000Z")!;
+    expect(old.article).toMatchObject({ unit: "ud", cost: 39.9 });
+    const { catalog, updated } = refreshFromTariff(old.catalog, { name: "Almacén", discountPercent: 0, items }, "2026-12-02T00:00:00.000Z");
+    expect(updated).toBe(1);
+    expect(catalog.items[0]).toMatchObject({ unit: "m", cost: 0.399 });
+  });
+
+  it("descuentos seguidos («40+10»), en tanto por uno y los que no se entienden", () => {
+    expect(["40+10", "40 % + 10 %", "50+10+5", "35", "0,45", "0,5 %", "12,5"].map((raw) => parseDiscount(raw, "comma"))).toEqual([46, 46, 57.25, 35, 45, 0.5, 12.5]);
+    expect([0.45, 40, 120].map((raw) => parseDiscount(raw, "comma"))).toEqual([45, 40, 100]);
+    expect(["s/tarifa", "40+x", "-5", ""].map((raw) => parseDiscount(raw, "comma"))).toEqual([null, null, null, null]);
+    const rows = [
+      ["Descripción", "PVP", "Dto"],
+      ["Caja estanca", "10,00", "40+10"],
+      ["Regleta", "10,00", "consultar"],
+      ["Brida", "10,00", ""],
+    ];
+    const result = rowsToItems(rows, guessMapping(rows));
+    expect(result.items.map((item) => netCost(item, 30))).toEqual([5.4, 7, 7]);
+    expect(result.unreadDiscounts).toBe(1);
   });
 
   it("sin columna de unidad, el cable y el tubo van por metros y lo demás por unidades", () => {

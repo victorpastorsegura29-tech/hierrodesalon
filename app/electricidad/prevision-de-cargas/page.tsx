@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export default function LoadForecastPage() {
-  const related = calculators.filter((calculator) => ["E5", "E3", "E1"].includes(calculator.code));
+  const related = calculators.filter((calculator) => ["E5", "E12", "E1"].includes(calculator.code));
 
   return (
     <CalculatorPage

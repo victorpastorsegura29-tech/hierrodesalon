@@ -11,26 +11,55 @@
 
 import { normalizeName } from "./clasificar";
 
-export type BuildingSymbolKind = "meters" | "cgp" | "riti" | "rits" | "ritu" | "secondaryRegister";
+export type BuildingSymbolKind = "meters" | "cgp" | "riti" | "rits" | "ritu" | "secondaryRegister" | "antenna" | "entryChamber";
 
-const BUILDING_SYMBOL_RULES: ReadonlyArray<{ kind: BuildingSymbolKind; pattern: RegExp }> = [
+/** Nombres de otras instalaciones: una arqueta suya no es la de entrada de la ICT. */
+const OTHER_UTILITIES = /\b(aguas?|saneamiento|fontaneria|pluviales|fecales|residuales|abastecimiento|riego|gas|electric\w*|bt|mt|baja tension|media tension|alumbrado|tierra)\b/;
+/** Capas de agua, saneamiento y gas. Las de electricidad no cuentan: ahí sí puede estar dibujada la telecomunicación. */
+const WET_UTILITY_LAYERS = /\b(aguas?|saneamiento|fontaneria|pluviales|fecales|residuales|abastecimiento|riego|gas)\b/;
+
+interface BuildingSymbolRule {
+  kind: BuildingSymbolKind;
+  pattern: RegExp;
+  /** Si el nombre o los atributos dicen esto, no es ese símbolo. */
+  unless?: RegExp;
+  /** Si la capa dice esto, tampoco. */
+  unlessLayer?: RegExp;
+}
+
+const BUILDING_SYMBOL_RULES: ReadonlyArray<BuildingSymbolRule> = [
   { kind: "meters", pattern: /\b(contadores|centralizacion\w*|modulo de contadores|bateria de contadores)\b/ },
   { kind: "cgp", pattern: /\b(cgp|caja general (de )?proteccion|cpm|caja de proteccion y medida)\b/ },
   { kind: "ritu", pattern: /\b(ritu|recinto unico( de telecomunicaciones)?)\b/ },
   { kind: "rits", pattern: /\b(rits|recinto superior( de telecomunicaciones)?)\b/ },
   { kind: "riti", pattern: /\b(riti|recinto inferior( de telecomunicaciones)?)\b/ },
   { kind: "secondaryRegister", pattern: /\b(registro secundario|registros secundarios)\b/ },
+  // El conjunto de captación: el mástil o la torreta de las antenas colectivas. El nombre tiene que hablar del mástil o
+  // de un conjunto de antenas, porque un bloque que se lee así deja de contar como punto de la instalación: «ANTENA» a
+  // secas es una toma de televisión; «TORRETA», una caja de enchufes de suelo, y «CAPTACIÓN», la de los paneles solares.
+  {
+    kind: "antenna",
+    pattern:
+      /\b(mastil(es)?|torretas? (de )?antenas?|antenas? (colectivas?|comunitarias?|terrestres?|parabolicas?|uhf|vhf|fm|dab)|(conjunto|sistema|grupo|soporte) de antenas?|captacion (de )?(rtv|tv|tdt|television|senales?))\b/,
+    unless: /\b(tomas?|bases?|registros?|enchufes?|cajas?)\b/,
+  },
+  // La arqueta de entrada de la ICT, no la del agua, el saneamiento o la electricidad.
+  { kind: "entryChamber", pattern: /\barquetas? (de )?(entrada|ict|telecomunicaciones|teleco)\b/, unless: OTHER_UTILITIES, unlessLayer: WET_UTILITY_LAYERS },
 ];
 
 function textOf(name: string, layer: string, attributes: Record<string, string>): string[] {
   return [normalizeName(name), normalizeName(Object.values(attributes).join(" ")), normalizeName(layer)];
 }
 
-/** Símbolo de edificio que es un bloque, o `null`. La capa solo cuenta si el nombre no dice nada. */
+/** Símbolo de edificio que es un bloque, o `null`. Lo dicen el nombre o los atributos; la capa solo puede descartarlo. */
 export function classifyBuildingSymbol(name: string, layer: string, attributes: Record<string, string> = {}): BuildingSymbolKind | null {
-  const [byName, byAttributes] = textOf(name, layer, attributes);
+  const [byName, byAttributes, byLayer] = textOf(name, layer, attributes);
   for (const text of [byName, byAttributes]) {
-    for (const rule of BUILDING_SYMBOL_RULES) if (rule.pattern.test(text)) return rule.kind;
+    for (const rule of BUILDING_SYMBOL_RULES) {
+      if (!rule.pattern.test(text)) continue;
+      if (rule.unless?.test(byName) || rule.unless?.test(byAttributes) || rule.unlessLayer?.test(byLayer)) continue;
+      return rule.kind;
+    }
   }
   return null;
 }

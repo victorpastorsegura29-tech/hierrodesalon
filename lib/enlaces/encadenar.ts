@@ -5,7 +5,7 @@
 //   E4 previsión de cargas ──► E1 / E2 derivación individual o LGA (potencia)
 //   E5 circuitos ──► E1 caída de tensión y E2 sección de cada circuito
 //
-// Ejemplo: /electricidad/caida-de-tension?lin=mono&p=1500&s=1.5&tramo=dwelling&de=C1
+// Ejemplo: /electricidad/caida-de-tension?lin=mono&p=1500&s=1.5&tramo=dwelling&circ=C1&de=C1
 // Aquí no hay nada de interfaz: solo construir y leer direcciones.
 
 import { z } from "zod";
@@ -13,10 +13,14 @@ import type { CircuitRow, DwellingCircuitsInput } from "@/lib/calc/circuitos-viv
 import type { GradeChecklist } from "@/lib/calc/grado-electrificacion";
 import { formatCompact } from "@/lib/formato";
 import {
-  ADDITIONAL_DWELLING_CIRCUITS,
+  baseDwellingCircuit,
+  DWELLING_CIRCUIT_CODES,
   DWELLING_CIRCUIT_LOAD,
   DWELLING_CIRCUITS,
+  dwellingCircuitSpec,
+  STANDARD_BREAKER_RATINGS_A,
   VOLTAGE_DROP_LIMITS,
+  type AnyDwellingCircuitCode,
   type DwellingCircuitCode,
   type InstallationStretch,
   type LineType,
@@ -37,6 +41,10 @@ export interface LinePrefill {
   lengthM?: number;
   sectionMm2?: number;
   stretch?: InstallationStretch;
+  /** Automático del circuito, en A (viviendas: la caída se calcula con él). */
+  breakerA?: number;
+  /** Qué circuito de la vivienda es: fija su sección mínima (ITC-BT-25, tabla 1). */
+  circuit?: AnyDwellingCircuitCode;
   /** De dónde vienen los datos, para el aviso: "Circuito C1 · Iluminación". */
   origin?: string;
 }
@@ -51,6 +59,8 @@ export function lineToQuery(prefill: LinePrefill): string {
   if (prefill.lengthM !== undefined) params.set("l", String(prefill.lengthM));
   if (prefill.sectionMm2 !== undefined) params.set("s", String(prefill.sectionMm2));
   if (prefill.stretch) params.set("tramo", prefill.stretch);
+  if (prefill.breakerA !== undefined) params.set("in", String(prefill.breakerA));
+  if (prefill.circuit) params.set("circ", prefill.circuit);
   if (prefill.origin) params.set("de", prefill.origin);
   return params.toString();
 }
@@ -82,7 +92,15 @@ export function lineFromQuery(search: string | URLSearchParams): LinePrefill | n
   if (sectionMm2 !== undefined) prefill.sectionMm2 = sectionMm2;
   const stretch = z.enum(stretchKeys).safeParse(params.get("tramo"));
   if (stretch.success) prefill.stretch = stretch.data;
+  const breakerA = read("in");
+  if (STANDARD_BREAKER_RATINGS_A.some((rating) => rating === breakerA)) prefill.breakerA = breakerA;
   const origin = params.get("de")?.trim().slice(0, 80);
+  // Los enlaces de antes solo llevan el circuito en el origen: «Circuito C4 · Lavadora…»
+  const fromOrigin = prefill.stretch === "dwelling" ? /^Circuito (C\d+)\b/.exec(origin ?? "")?.[1] : undefined;
+  const circuit = z.enum(DWELLING_CIRCUIT_CODES).safeParse((params.get("circ") ?? fromOrigin)?.toUpperCase());
+  if (circuit.success) prefill.circuit = circuit.data;
+  // ...y los primeros ni siquiera el automático: el de su circuito, que es con el que se calcula la caída
+  if (circuit.success && !params.has("circ")) prefill.breakerA ??= dwellingCircuitSpec(circuit.data).breakerA;
   if (origin) prefill.origin = origin;
   return Object.keys(prefill).length > 0 ? prefill : null;
 }
@@ -101,13 +119,6 @@ export interface CircuitDesignLoad {
   powerW: number;
   /** Cómo se ha sacado, para enseñarlo al lado del enlace. */
   explanation: string;
-}
-
-/** Tipo de circuito base (C6 → C1, C7 → C2, C12 → C5). */
-function baseCode(code: CircuitRow["code"]): DwellingCircuitCode {
-  return code in ADDITIONAL_DWELLING_CIRCUITS
-    ? ADDITIONAL_DWELLING_CIRCUITS[code as keyof typeof ADDITIONAL_DWELLING_CIRCUITS]
-    : (code as DwellingCircuitCode);
 }
 
 /** Puntos que van, como mucho, en cada circuito de un tipo repartido en varios. */
@@ -129,7 +140,7 @@ export function circuitDesignLoad(
   dwelling: DwellingCircuitsInput,
   circuits: ReadonlyArray<Pick<CircuitRow, "code" | "count">>,
 ): CircuitDesignLoad | null {
-  const base = baseCode(circuit.code);
+  const base = baseDwellingCircuit(circuit.code);
   const load = DWELLING_CIRCUIT_LOAD[base];
   if (!load) return null;
   if ("maxPowerW" in load) {
@@ -141,7 +152,7 @@ export function circuitDesignLoad(
 
   // Circuitos del mismo tipo (el básico más sus adicionales)
   const sameType = circuits
-    .filter((candidate) => baseCode(candidate.code) === base)
+    .filter((candidate) => baseDwellingCircuit(candidate.code) === base)
     .reduce((sum, candidate) => sum + candidate.count, 0);
   const pointsByType: Partial<Record<DwellingCircuitCode, number>> = {
     C1: dwelling.lightPoints,
@@ -158,7 +169,7 @@ export function circuitDesignLoad(
   };
 }
 
-/** Enlaces de un circuito de la vivienda a E1 y E2, con potencia y sección puestas. */
+/** Enlaces de un circuito de la vivienda a E1 y E2, con potencia, automático, circuito y sección puestos. */
 export function circuitLinks(
   circuit: CircuitRow,
   dwelling: DwellingCircuitsInput,
@@ -171,6 +182,8 @@ export function circuitLinks(
     powerW: load.powerW,
     sectionMm2: circuit.sectionMm2,
     stretch: "dwelling",
+    breakerA: circuit.breakerA,
+    circuit: circuit.code,
     origin: `Circuito ${circuit.code} · ${circuit.name}`,
   };
   const query = lineToQuery(prefill);

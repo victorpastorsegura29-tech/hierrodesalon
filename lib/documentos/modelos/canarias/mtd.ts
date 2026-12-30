@@ -15,10 +15,11 @@ import { formatCompact, formatNumber } from "@/lib/formato";
 import { protectiveConductorSection } from "@/lib/calc/seccion-cable";
 import { isDwelling, type CircuitResult, type DossierResult, type LineResult } from "../../calculo";
 import { fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
+import { fitText } from "../../texto";
 import type { Circuit, Dossier, InstallationKind, Line } from "../../tipos";
 import { compactUnifilarFits, drawBlockDiagram, drawUnifilar } from "../../unifilar";
 import { conduitColumn } from "../cataluna/mtd";
-import { cableRatedKv, circuitWithPoints, conductorsText, material, mostSignificant, num, splitAddress } from "../comunes";
+import { cableRatedKv, circuitWithPoints, conductorsText, material, mostSignificant, num, splitAddress, surgeProtector } from "../comunes";
 import { sketchInField } from "../croquis";
 import { descriptiveText, layoutText } from "../descripcion";
 import { KIND_NAMES } from "../hojas";
@@ -81,6 +82,29 @@ export function breakersText(circuits: ReadonlyArray<Pick<Circuit, "protectionA"
   const ratings = [...count.keys()].sort((a, b) => b - a);
   if (ratings.length === 0) return "";
   return `${ratings.map((value) => formatCompact(value)).join("-")} / ${ratings.map((value) => count.get(value)).join("-")}`;
+}
+
+/** Caída de la LGA, en %: 0 si no la hay o no se puede calcular. */
+function lgaDropPercent(result: DossierResult): number {
+  return result.lga?.dropPercent ?? 0;
+}
+
+/**
+ * Caída acumulada de un circuito como la define la hoja de instrucciones del
+ * impreso: «suma de todas las disminuciones de tensión», también la de la LGA.
+ */
+function accumulatedDrop(entry: CircuitResult, result: DossierResult): number | null {
+  return entry.totalDropPercent !== null ? entry.totalDropPercent + lgaDropPercent(result) : null;
+}
+
+/** Caída acumulada que admite la misma hoja de instrucciones, en %. */
+const MAX_ACCUMULATED_DROP = { lighting: 3, power: 5 } as const;
+
+/** Circuitos que pasan de la caída acumulada de Canarias, con su código. */
+export function overAccumulatedDrop(result: DossierResult): string[] {
+  return result.circuits
+    .filter((entry) => (accumulatedDrop(entry, result) ?? 0) > MAX_ACCUMULATED_DROP[entry.circuit.use])
+    .map((entry) => entry.circuit.code.trim() || entry.circuit.name.trim() || "un circuito sin nombre");
 }
 
 /** Rellena el impreso canario de la memoria técnica de diseño. */
@@ -180,7 +204,7 @@ export function buildMtdCanarias(dossier: Dossier, result: DossierResult): MtdCa
   const breakers = breakersText(dossier.circuits);
   cross(P1.hasBreakers, breakers !== "");
   put(P1.breakers, "Magnetotérmicos", breakers, centre);
-  const surge = board.surge.trim();
+  const surge = surgeProtector(dossier);
   cross(P1.hasSurge, surge !== "");
   const up = /Up\s*[=:]?\s*(\d+(?:[.,]\d+)?)\s*kV/i.exec(surge);
   put(P1.surgeKv, "Sobretensiones", up ? up[1].replace(".", ",") : "", centre);
@@ -210,7 +234,11 @@ export function buildMtdCanarias(dossier: Dossier, result: DossierResult): MtdCa
   // Cuadros (el expediente describe un cuadro general) y tensión de seguridad del cálculo de tierra
   put(P1.boards, "N.º de cuadros", "1", centre);
   put(P1.mainBoards, "Cuadros principales", "1", centre);
-  cross(result.earth.limitV === 24 ? P1.safety24 : P1.safety50, true);
+  // La hoja de instrucciones pide 12 V en locales mojados, «todas las instalaciones a la intemperie» incluidas, 24 V en húmedos y 50 V en el resto
+  const wet =
+    dossier.kind === "outdoorLighting" || dossier.specialPremises.some((item) => item.type === "wet") || dossier.otherInstallations.some((other) => other.type === "outdoorLighting");
+  const humid = result.earth.limitV === 24 || dossier.specialPremises.some((item) => item.type === "humid");
+  cross(wet ? P1.safety12 : humid ? P1.safety24 : P1.safety50, true);
 
   // Tipo de instalación
   const others = dossier.otherInstallations.filter((other) => other.type !== "homeAutomation");
@@ -304,7 +332,11 @@ export function buildMtdCanarias(dossier: Dossier, result: DossierResult): MtdCa
   }
 
   // ===== Hoja 5 · Memoria descriptiva =====
-  put(P5.memory, "Memoria descriptiva", descriptiveText(dossier, result).join("\n"), { size: 9.5 });
+  const memoryText = descriptiveText(dossier, result).join("\n");
+  const { top, pitch, count } = P5.memoryLines;
+  const memory = fitText(memoryText, { width: P5.memory.w - 4, height: count * pitch }, { size: 9, minSize: 9, multiline: true, lineHeight: pitch / 9 });
+  if (memory.truncated) put(P5.memory, "Memoria descriptiva", memoryText);
+  else memory.lines.forEach((line, index) => put({ ...P5.memory, y: top + index * pitch, h: pitch, multiline: false }, "Memoria descriptiva", line, { size: memory.size }));
 
   // ===== Hoja 6 · Cuadro resumen de cálculo =====
   type CalcRow = (typeof CALC_ROWS)[number];
@@ -332,14 +364,14 @@ export function buildMtdCanarias(dossier: Dossier, result: DossierResult): MtdCa
     // Icc máxima donde está la protección de la línea (Guía-BT, Anexo 3), en A
     put(row.shortCircuitA, `${label}: intensidad de cortocircuito`, shortCircuitA !== null ? Math.round(shortCircuitA) : null, centre);
   };
-  if (link.lga.present) calcRow(CALC_ROWS[CALC.lga], "LGA", "LGA", link.lga, link.lga.powerW, result.lga, { fuseA: link.lga.protectionA }, result.lga?.dropPercent ?? null);
-  const diDrop = result.di.dropPercent !== null ? result.di.dropPercent + (link.lga.present ? (result.lga?.dropPercent ?? 0) : 0) : null;
+  if (link.lga.present) calcRow(CALC_ROWS[CALC.lga], "LGA", "LGA", link.lga, link.lga.powerW, result.lga, { fuseA: link.cgp.fuseA }, result.lga?.dropPercent ?? null);
+  const diDrop = result.di.dropPercent !== null ? result.di.dropPercent + lgaDropPercent(result) : null;
   calcRow(CALC_ROWS[CALC.di], "Derivación individual", "DI", link.di, result.diPowerW, result.di, { fuseA: link.di.protectionA }, diDrop, result.shortCircuit.diOriginA);
   // El cuadro pide los circuitos más significativos por su carga y su caída (nota 2): si no caben todos, van esos
   const placeCircuits = (rows: readonly number[], entries: CircuitResult[]): CircuitResult[] => {
     const { shown, rest } = mostSignificant(entries, rows.length, result);
     shown.forEach((entry, index) =>
-      calcRow(CALC_ROWS[rows[index]], [entry.circuit.code.trim(), entry.circuit.name.trim()].filter(Boolean).join(" "), entry.circuit.code.trim() || entry.circuit.name.trim(), entry.circuit, entry.circuit.powerW, entry.line, { breakerA: entry.circuit.protectionA }, entry.totalDropPercent, result.shortCircuit.boardA),
+      calcRow(CALC_ROWS[rows[index]], [entry.circuit.code.trim(), entry.circuit.name.trim()].filter(Boolean).join(" "), entry.circuit.code.trim() || entry.circuit.name.trim(), entry.circuit, entry.circuit.powerW, entry.line, { breakerA: entry.circuit.protectionA }, accumulatedDrop(entry, result), result.shortCircuit.boardA),
     );
     return rest;
   };

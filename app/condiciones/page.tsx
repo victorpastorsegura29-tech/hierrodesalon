@@ -22,7 +22,7 @@ export default function CondicionesPage() {
       label="Condiciones de compra"
       title="Cómo funcionan los pagos"
       intro="Sin permanencia y sin letra pequeña: lo que pagas, qué recibes, cómo cancelar y cuándo te devolvemos el dinero."
-      updated="23 de diciembre de 2026"
+      updated="28 de diciembre de 2026"
     >
       <LegalSection title="Quién te vende">
         <p>
@@ -142,6 +142,11 @@ export default function CondicionesPage() {
         <p>
           Fuera de esos plazos no se devuelve lo ya pagado, salvo que un fallo nuestro te haya impedido usar lo que
           contrataste. En ese caso escríbenos y te lo compensamos o te devolvemos la parte que corresponda.
+        </p>
+        <p>
+          <Strong>Garantía legal:</Strong> si contratas como consumidor, esos plazos no te quitan la garantía legal de
+          conformidad. Si lo que contrataste no funciona como debe, la ley te da derecho a que lo arreglemos y, según el caso,
+          a una rebaja o a dejar el contrato (artículos 117 a 119 ter del mismo texto refundido).
         </p>
         <div className="rounded-card border border-border bg-card p-4 text-sm leading-relaxed">
           <p className="font-semibold text-foreground">Modelo de desistimiento (puedes copiarlo)</p>

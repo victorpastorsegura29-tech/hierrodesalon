@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { calculateDossier } from "@/lib/documentos/calculo";
 import { emptyDossier, exampleDossier } from "@/lib/documentos/expediente";
 import {
   emptyReport,
@@ -7,6 +8,7 @@ import {
   parseReport,
   parseReports,
   reportFromDossier,
+  reportIssues,
   reportToVerification,
   testReportSchema,
   upsertReport,
@@ -39,6 +41,25 @@ describe("acta de pruebas", () => {
     expect(evaluateReport(emptyReport("2026-12-15")).status).toBe("pendiente");
   });
 
+  it("sin la sensibilidad de un diferencial, o sin circuitos, no se da por buena", () => {
+    // 900 Ω valen con 30 mA (1.667 Ω), pero no con 300 mA (167 Ω): si falta el dato, queda pendiente
+    const earthOf = (sensitivityMa: number | null, earthOhm = 900) => {
+      const report = filled();
+      report.earthOhm = earthOhm;
+      report.rcds = [report.rcds[0], { ...report.rcds[0], id: "otro", name: "ID general", sensitivityMa, tripCurrentMa: null }];
+      const evaluation = evaluateReport(report);
+      return { status: evaluation.status, earth: evaluation.checks.find((check) => check.subject === "Resistencia de tierra")! };
+    };
+    expect(earthOf(300).status).toBe("no-cumple");
+    for (const missing of [null, 0]) {
+      expect(earthOf(missing).status).toBe("pendiente");
+      expect(earthOf(missing).earth.message).toBe("900 Ω medidos. Falta la sensibilidad de ID general para compararla.");
+      // Si ya no vale con el que se conoce, no cumple
+      expect(earthOf(missing, 1800).earth.status).toBe("no-cumple");
+    }
+    expect(evaluateReport({ ...filled(), circuits: [] }).status).toBe("pendiente");
+  });
+
   it("aislamiento bajo, tierra alta o diferencial lento: no cumple", () => {
     const low = filled();
     low.circuits[1].insulationMohm = 0.3;
@@ -60,6 +81,28 @@ describe("acta de pruebas", () => {
     expect(evaluateReport(early).status).toBe("no-cumple");
   });
 
+  it("al comparar, los números que enseña no se contradicen", () => {
+    const messageOf = (change: (report: TestReport) => void, field: string) => {
+      const report = filled();
+      change(report);
+      const check = evaluateReport(report).checks.find((item) => item.field === (field === "tierra" ? field : `${field.startsWith("ais") ? report.circuits[0].id : report.rcds[0].id}:${field}`))!;
+      return `${check.status} | ${check.message}`;
+    };
+    expect(messageOf((report) => (report.circuits[0].insulationMohm = 0.499), "aislamiento")).toBe("no-cumple | 0,499 MΩ < 0,5 MΩ (ensayo a 500 V c.c.)");
+    expect(messageOf((report) => (report.circuits[0].insulationMohm = 0.5), "aislamiento")).toBe("cumple | 0,5 MΩ ≥ 0,5 MΩ (ensayo a 500 V c.c.)");
+    expect(messageOf((report) => (report.earthOhm = 1666.7), "tierra")).toBe("no-cumple | 1.666,7 Ω > 1.666,67 Ω (RA · IΔn ≤ 50 V con 30 mA)");
+    expect(messageOf((report) => (report.earthOhm = 25), "tierra")).toBe("cumple | 25 Ω ≤ 1.667 Ω (RA · IΔn ≤ 50 V con 30 mA)");
+    expect(messageOf((report) => (report.rcds[0].tripCurrentMa = 15), "corriente")).toBe("no-cumple | 15 mA: con 15 mA o menos no debe saltar");
+    expect(messageOf((report) => (report.rcds[0].tripCurrentMa = 30.04), "corriente")).toBe("no-cumple | 30,04 mA > 30 mA");
+  });
+
+  it("0 ms no es un tiempo medido: queda pendiente", () => {
+    const report = filled();
+    report.rcds[0].tripTimeMs = 0;
+    expect(evaluateReport(report).status).toBe("pendiente");
+    expect(reportToVerification(report, emptyDossier().verification).rcdTripOk).toBe(false);
+  });
+
   it("pasa a las verificaciones del expediente", () => {
     const verification = reportToVerification(filled(), emptyDossier().verification);
     expect(verification.insulationMohm).toBe(200);
@@ -78,6 +121,41 @@ describe("acta de pruebas", () => {
     const verification = reportToVerification(report, emptyDossier().verification);
     expect(verification.rcdTripOk).toBe(false);
     expect(verification.continuityOk).toBe(false);
+  });
+
+  /** Lo que dice la memoria de las medidas que le llegan del acta. */
+  const inDossier = (report: TestReport) => {
+    const dossier = exampleDossier("dwelling", "2026-12-15");
+    dossier.verification = reportToVerification(report, dossier.verification);
+    const status = (code: string) => calculateDossier(dossier).checks.find((check) => check.code === code)?.status;
+    return { insulation: status("insulation"), pending: status("insulation-pending"), earth: status("earth-measured") };
+  };
+
+  it("una medida que no cumple en el acta no sale «cumple» en la memoria", () => {
+    expect(inDossier(filled())).toEqual({ insulation: "cumple", pending: undefined, earth: "cumple" });
+
+    // Más de 500 V: el mínimo es 1 MΩ, no 0,5
+    const high: TestReport = { ...filled(), insulationClass: 2 };
+    high.circuits = high.circuits.map((circuit) => ({ ...circuit, insulationMohm: 0.7 }));
+    expect(evaluateReport(high).status).toBe("no-cumple");
+    expect(inDossier(high).insulation).toBe("no-cumple");
+
+    // Emplazamiento conductor y diferencial de 300 mA: 24 V / 0,3 A = 80 Ω
+    const wet = { ...filled(), conductiveLocation: true, earthOhm: 100 };
+    wet.rcds = [{ ...wet.rcds[0], sensitivityMa: 300 }];
+    expect(evaluateReport(wet).maxEarthOhm).toBeCloseTo(80, 6);
+    expect(inDossier(wet).earth).toBe("no-cumple");
+  });
+
+  it("los circuitos sin medir se dicen en la memoria, y lo que falla va a «Revisa»", () => {
+    const report = filled();
+    report.circuits[0].insulationMohm = null;
+    report.rcds[0].tripTimeMs = 900;
+    expect(inDossier(report).pending).toBe("limite");
+    const issues = reportIssues(report);
+    expect(issues.some((line) => line.startsWith("En el acta de pruebas no cumple"))).toBe(true);
+    expect(issues.some((line) => line.startsWith("En el acta de pruebas falta por probar"))).toBe(true);
+    expect(reportIssues(filled())).toEqual([]);
   });
 
   it("se guarda y se lee", () => {

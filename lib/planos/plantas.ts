@@ -160,25 +160,45 @@ function numberAfter(words: string[], index: number): number | null {
   return ORDINAL_WORDS.get(next) ?? null;
 }
 
-/** Cuántas plantas abarca una planta tipo según su texto («1 a 4», «1-4», «x4», «4 plantas»). */
-function repeatOf(normalized: string): { from: number | null; count: number } {
-  const range = /(-?\d{1,2})\s*(?:a|al|-|y|hasta)\s*(-?\d{1,2})\b/.exec(normalized.replace(/(\d)-(\d)/g, "$1 - $2"));
-  if (range) {
-    const from = Number(range[1]);
-    const to = Number(range[2]);
-    if (to > from && to - from < 60) return { from, count: to - from + 1 };
+/** Números de planta enlazados: «1 y 2 y 3», «1 a 4», «1 a la 4 y 6». */
+const FLOOR_LIST = /(?:^| )(-?\d{1,2}(?: (?:y|al?|hasta)(?: (?:y|la))* -?\d{1,2})+)(?!\d)/;
+
+/**
+ * Cuántas plantas abarca una planta tipo según su texto: un rango («1ª a 4ª»,
+ * «1-4»), una lista («1ª, 2ª y 3ª», «2ª, 4ª y 6ª») o las veces («x4», «4 plantas»).
+ */
+function repeatOf(raw: string): { from: number | null; count: number } {
+  let text = raw
+    .replace(/1\s*[:/]\s*\d{2,4}/g, " ") // la escala
+    .replace(/\d+(?:[.,]\d+)?\s*m(?:2|²|\b)/gi, " ") // la superficie
+    .replace(/\p{L}+/gu, (word) => {
+      const ordinal = ORDINAL_WORDS.get(normalizeTitle(word));
+      return ordinal === undefined ? word : `${ordinal}ª`;
+    })
+    .replace(/([ºª°])\s*\//g, "$1 y ") // «1ª/2ª»
+    .replace(/[,;&+]/g, " y ");
+  // «PLANTAS 1ª 2ª 3ª»
+  if (/\bplantas\b/i.test(text)) text = text.replace(/(\d\s*[ºª°])\s+(?=\d+\s*[ºª°])/g, "$1 y ");
+  const normalized = normalizeTitle(text).replace(/(\d) ?-(\d)/g, "$1 a $2");
+
+  const list = FLOOR_LIST.exec(normalized)?.[1];
+  if (list) {
+    const floors = new Set<number>();
+    let last = Infinity;
+    for (const [, link, digits] of list.matchAll(/(?:(y|al?|hasta) (?:(?:y|la) )*)?(-?\d{1,2})/g)) {
+      const floor = Number(digits);
+      // En un rango entran también las de en medio
+      if (link !== undefined && link !== "y") for (let between = last + 1; between < floor; between++) floors.add(between);
+      floors.add(floor);
+      last = floor;
+    }
+    const from = Math.min(...floors);
+    if (floors.size > 1 && Math.max(...floors) - from < 60) return { from, count: floors.size };
   }
   const times = /\bx\s*(\d{1,2})\b|\b(\d{1,2})\s*(?:plantas|veces|floors)\b/.exec(normalized);
   if (times) {
     const count = Number(times[1] ?? times[2]);
     if (count >= 1 && count < 60) return { from: null, count };
-  }
-  const words = normalized.split(" ");
-  const ordinals = words.map((word) => ORDINAL_WORDS.get(word)).filter((value): value is number => value !== undefined);
-  if (ordinals.length >= 2) {
-    const from = Math.min(...ordinals);
-    const to = Math.max(...ordinals);
-    if (to > from) return { from, count: to - from + 1 };
   }
   return { from: null, count: 1 };
 }
@@ -198,6 +218,12 @@ export function floorNameOf(rank: number | null, typical = false): string {
   return `Planta ${rank}ª`;
 }
 
+/** Título de una planta para rotularla en un plano: si se repite, dice cuántas veces de forma que `parseFloorTitle` lo entienda. */
+export function floorTitleText(name: string, rank: number, repeat: number): string {
+  if (repeat <= 1) return name;
+  return rank >= 1 && rank < TOP_RANKS.attic ? `Planta tipo (${Math.floor(rank)}ª a ${Math.floor(rank) + repeat - 1}ª)` : `${name} (x${repeat})`;
+}
+
 /**
  * Lee un texto como título de planta. Devuelve `null` si no lo es.
  * Reconoce, entre otros: «PLANTA BAJA», «P. BAJA», «PLANTA 1ª», «PLANTA
@@ -210,8 +236,8 @@ export function parseFloorTitle(raw: string): Omit<FloorTitle, "text" | "positio
   const normalized = normalizeTitle(raw);
   if (normalized === "") return null;
   const words = normalized.split(" ");
-  // Los títulos son cortos; un texto largo es una nota.
-  if (words.length > 10) return null;
+  // Los títulos son cortos; un texto largo es una nota. Los números de una lista de plantas no cuentan.
+  if (words.filter((word) => !/^\d{1,2}$/.test(word)).length > 10) return null;
   const has = (pattern: RegExp) => pattern.test(normalized);
   const start = words[0];
   const startsLikeTitle =
@@ -225,7 +251,7 @@ export function parseFloorTitle(raw: string): Omit<FloorTitle, "text" | "positio
   if (start === "bajo" && words[1] !== "cubierta") return null;
 
   // Planta tipo: lo dice el título o abarca varias plantas («PLANTAS 1ª A 3ª»).
-  const span = repeatOf(normalized);
+  const span = repeatOf(raw);
   const spansFloors = span.count > 1 && span.from !== null && /^(planta|plantas|pl|p)$/.test(start);
   if (has(/\btipo\b|\btypical\b/) || spansFloors) {
     return { name: "Planta tipo", rank: span.from, typical: true, repeat: span.count };
@@ -599,6 +625,28 @@ export function findFloorCandidates(prepared: PreparedPlan): FloorCandidate[] {
     return b.box.maxY - a.box.maxY;
   });
   return candidates;
+}
+
+/** Por debajo de esta superficie, en m², se lee todo el dibujo aunque haya restos lejos: cabe con todo detalle. */
+const FAR_PIECES_AREA_M2 = 1000;
+/** Y por encima, si todo el dibujo ocupa más de tantas veces lo que ocupa la planta. */
+const FAR_PIECES_RATIO = 4;
+
+/**
+ * Zona que se lee en un archivo con una sola planta: `null` (todo el dibujo) o,
+ * si hay restos tan lejos que la planta quedaría minúscula en la cuadrícula, la
+ * de la planta. Esos restos no son otra planta: si lo fueran, habría dos.
+ */
+export function singleFloorRegion(prepared: PreparedPlan, { box }: FloorCandidate): FloorRegion | null {
+  const all = emptyBox();
+  for (const segment of prepared.plan.segments) {
+    const role = prepared.pieceRole(segment.layer, segment.owner);
+    if (role !== "wall" && role !== "opening") continue;
+    growBox(all, segment.a.x, segment.a.y);
+    growBox(all, segment.b.x, segment.b.y);
+  }
+  if (boxArea(all) <= Math.max(FAR_PIECES_AREA_M2, FAR_PIECES_RATIO * boxArea(box))) return null;
+  return { minX: box.minX - REGION_MARGIN_M, minY: box.minY - REGION_MARGIN_M, maxX: box.maxX + REGION_MARGIN_M, maxY: box.maxY + REGION_MARGIN_M };
 }
 
 // ---------------------------------------------------------------------------

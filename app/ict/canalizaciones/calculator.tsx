@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { DataTable } from "@/components/calculadora/data-table";
 import { FromQuery } from "@/components/calculadora/from-query";
+import { fieldIssue } from "@/components/calculadora/field-issue";
 import { NumberField } from "@/components/calculadora/number-field";
 import { ResultPanel, type SecondaryValue } from "@/components/calculadora/result-panel";
 import { SegmentedField } from "@/components/calculadora/segmented-field";
@@ -102,19 +103,19 @@ function IctConduitsForm({ initial }: { initial?: Fields }) {
             value={pau}
             onChange={set("pau")}
             help="Suma viviendas, locales, oficinas y estancias comunes, como el salón de la comunidad. Cada una cuenta como un usuario (PAU)."
-            warning={wholeWarning(pau)}
+            warning={wholeWarning(pau) ?? fieldIssue(parsed, "pau")}
           />
           {isFlats ? (
             <>
               <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
-                <NumberField label="Plantas, contando la baja" unit="uds" value={floors} onChange={set("floors")} help="Plantas del edificio sobre el suelo, con la baja incluida." warning={wholeWarning(floors)} />
+                <NumberField label="Plantas, contando la baja" unit="uds" value={floors} onChange={set("floors")} help="Plantas del edificio sobre el suelo, con la baja incluida." warning={wholeWarning(floors) ?? fieldIssue(parsed, "floors")} />
                 <NumberField
                   label="Usuarios por planta"
                   unit="uds"
                   value={perFloor}
                   onChange={set("perFloor")}
                   help="Los de la planta que más tiene, en cada escalera."
-                  warning={wholeWarning(perFloor)}
+                  warning={wholeWarning(perFloor) ?? fieldIssue(parsed, "pauPerFloor")}
                 />
               </div>
               <NumberField
@@ -125,7 +126,7 @@ function IctConduitsForm({ initial }: { initial?: Fields }) {
                 help="Cada una lleva su canalización principal. Si no dices otra cosa, los usuarios se reparten por igual."
                 suggestions={["1", "2", "3"]}
                 suggestionsLabel="Número de verticales habitual"
-                warning={wholeWarning(verticals)}
+                warning={wholeWarning(verticals) ?? fieldIssue(parsed, "verticals")}
               />
               {(parseDecimal(verticals) ?? 1) > 1 ? (
                 <NumberField
@@ -134,7 +135,7 @@ function IctConduitsForm({ initial }: { initial?: Fields }) {
                   value={largest}
                   onChange={set("largest")}
                   help="Solo si las escaleras son desiguales: los de la que más tiene. Déjalo vacío para repartirlos por igual."
-                  warning={wholeWarning(largest)}
+                  warning={wholeWarning(largest) ?? fieldIssue(parsed, "pauLargestVertical")}
                 />
               ) : null}
             </>
@@ -146,7 +147,7 @@ function IctConduitsForm({ initial }: { initial?: Fields }) {
                 value={perRegister}
                 onChange={set("perRegister")}
                 help="Cuántas viviendas salen de cada registro de la canalización principal. Lo normal es una pareja."
-                warning={wholeWarning(perRegister)}
+                warning={wholeWarning(perRegister) ?? fieldIssue(parsed, "pauPerRegister")}
               />
               {(parseDecimal(pau) ?? 0) <= small ? (
                 <ToggleField
@@ -159,8 +160,8 @@ function IctConduitsForm({ initial }: { initial?: Fields }) {
             </>
           )}
           <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
-            <NumberField label="Canalización externa" unit="m" value={external} onChange={set("external")} help="De la arqueta de entrada de la calle hasta el edificio." />
-            <NumberField label="Canalización de enlace" unit="m" value={link} onChange={set("link")} help="De la entrada del edificio hasta el recinto inferior, o el único." />
+            <NumberField label="Canalización externa" unit="m" value={external} onChange={set("external")} help="De la arqueta de entrada de la calle hasta el edificio." warning={fieldIssue(parsed, "externalM")} />
+            <NumberField label="Canalización de enlace" unit="m" value={link} onChange={set("link")} help="De la entrada del edificio hasta el recinto inferior, o el único." warning={fieldIssue(parsed, "linkM")} />
           </div>
           <SegmentedField label="Cómo va la de enlace" options={mountingOptions} value={mounting as "embedded" | "surface" | "buried"} onChange={set("mounting")} />
           <NumberField
@@ -169,6 +170,7 @@ function IctConduitsForm({ initial }: { initial?: Fields }) {
             value={secondary}
             onChange={set("secondary")}
             help="Metros de la canalización secundaria más larga. Con más de 15 m hacen falta registros de paso."
+            warning={fieldIssue(parsed, "secondaryM")}
           />
         </>
       }

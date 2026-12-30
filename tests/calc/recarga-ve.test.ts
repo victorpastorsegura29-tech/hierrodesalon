@@ -16,6 +16,7 @@ import {
   dwellingStep,
   evChargingInputSchema,
   stationsPerStep,
+  unbalancedCurrents,
   type BuildingEvInput,
   type DwellingEvInput,
 } from "@/lib/calc/recarga-ve";
@@ -67,6 +68,40 @@ describe("escalones de la tabla 1", () => {
     expect(dwellingStep("threePhase", 11000, 1)?.breakerA).toBe(16);
     // 7.360 · 3 = 22.080 ≤ 22.170 → 32 A
     expect(dwellingStep("threePhase", 7360, 3)?.breakerA).toBe(32);
+  });
+
+  it("trifásico con cargadores monofásicos: manda la fase más cargada", () => {
+    // 7.360 W son 32 A en una fase, aunque quepan en los 11.085 W del escalón de 16 A
+    expect(dwellingStep("threePhase", 7360, 1)?.breakerA).toBe(32);
+    // 4.600 W son 20 A: 1 a 3 cargadores, uno por fase
+    expect(dwellingStep("threePhase", 4600, 1)?.breakerA).toBe(20);
+    expect(dwellingStep("threePhase", 4600, 2)?.breakerA).toBe(20);
+    expect(dwellingStep("threePhase", 4600, 3)?.breakerA).toBe(20);
+    // El cuarto repite fase: 40 A
+    expect(dwellingStep("threePhase", 4600, 4)?.breakerA).toBe(40);
+    // 4 de 7.360 W: 64 A en una fase, fuera de la tabla
+    expect(dwellingStep("threePhase", 7360, 4)).toBeNull();
+  });
+
+  it("trifásico con cargadores trifásicos: la potencia se reparte sola", () => {
+    expect(dwellingStep("threePhase", 7360, 1, "threePhase")?.breakerA).toBe(16);
+    expect(dwellingStep("threePhase", 4600, 2, "threePhase")?.breakerA).toBe(16);
+    expect(dwellingStep("threePhase", 22000, 1, "threePhase")?.breakerA).toBe(32);
+  });
+
+  it("un cargador más pequeño que el de referencia nunca admite menos que la tabla", () => {
+    for (const step of COLLECTIVE_EV_STEPS) {
+      for (const powerW of [1400, 2300, 3000, 3600]) expect(stationsPerStep(step, powerW)).toBeGreaterThanOrEqual(step.maxStations);
+    }
+  });
+
+  it("ningún escalón deja una fase por encima de su automático (más de 3.680 W)", () => {
+    for (const powerW of [3700, 4600, 5750, 7360, 7400, 9200]) {
+      for (let stations = 1; stations <= 8; stations += 1) {
+        const step = dwellingStep("threePhase", powerW, stations);
+        if (step) expect((Math.ceil(stations / 3) * powerW) / 230).toBeLessThanOrEqual(step.breakerA + 1e-6);
+      }
+    }
   });
 
   it("estaciones por circuito colectivo", () => {
@@ -228,5 +263,60 @@ describe("validación", () => {
   });
   it("rechaza 0 estaciones en vivienda", () => {
     expect(evChargingInputSchema.safeParse({ ...dwelling, stations: 0 }).success).toBe(false);
+  });
+});
+
+describe("cargadores monofásicos en un circuito trifásico", () => {
+  const threePhase: DwellingEvInput = { ...dwelling, supply: "threePhase" };
+
+  it("caída con las fases sin equilibrar: un cargador cae como en monofásica", () => {
+    const cable = { lengthM: 20, sectionMm2: 6, material: "copper", insulation: "XLPE" } as const;
+    // Un solo cargador de 7.360 W: 2 · 20 · 32 / (44 · 6) = 4,848 V → 2,108 % de 230 V
+    expect(calculateEvCharging({ ...threePhase, cable }).dropPercent).toBeCloseTo(2.108, 3);
+    // Tres, equilibrados: la del circuito a plena carga, 20 · 22.170 / (44 · 6 · 400) = 4,199 V → 1,050 %
+    expect(calculateEvCharging({ ...threePhase, stations: 3, cable }).dropPercent).toBeCloseTo(1.05, 3);
+    // Uno trifásico de la misma potencia: escalón de 16 A, 20 · 11.085 / (44 · 6 · 400) = 2,099 V → 0,525 %
+    expect(calculateEvCharging({ ...threePhase, stationSupply: "threePhase", cable }).dropPercent).toBeCloseTo(0.525, 3);
+  });
+
+  it("por encima de la tabla, la intensidad es la de la fase más cargada", () => {
+    const result = calculateEvCharging({ ...threePhase, stations: 4 });
+    expect(result.breakerA).toBeNull();
+    expect(result.currentA).toBeCloseTo(64, 6);
+  });
+
+  it("circuito colectivo: 7.360 W no caben en 16 A y son 3 por circuito de 32 A", () => {
+    const collective = (collectiveBreakerA: number, stationSupply?: "singlePhase" | "threePhase") =>
+      calculateEvCharging({ ...building, stationPowerW: 7360, collectiveBreakerA, stationSupply });
+    expect(collective(16).collective).toBeNull();
+    expect(collective(16).status).toBe("no-cumple");
+    expect(collective(16, "threePhase").collective?.stationsPerCircuit).toBe(1);
+    expect(collective(32).collective).toMatchObject({ stationsPerCircuit: 3, circuits: 4 });
+    // 63 A por fase: cabe un cargador de 32 A por fase, no los 5 que salían por potencia
+    expect(collective(63).collective?.stationsPerCircuit).toBe(3);
+  });
+});
+
+describe("reparto entre fases", () => {
+  it("ninguna fase pasa de su automático al calcular la caída", () => {
+    // 4 de 3.680 W en el escalón de 20 A: 2 en una fase serían 32 A, pero no pasan más de 20
+    expect(unbalancedCurrents(3680, 4, 20)).toEqual({ phaseA: 20, neutralA: 4 });
+    expect(unbalancedCurrents(3680, 4, null)).toEqual({ phaseA: 32, neutralA: 16 });
+  });
+
+  it("coincide con la suma de fasores en la fase más cargada", () => {
+    for (let stations = 1; stations <= 9; stations += 1) {
+      const loads = [0, 1, 2].map((phase) => 16 * Math.floor((stations + 2 - phase) / 3));
+      const projected = loads.reduce((sum, current, phase) => sum + current * Math.cos((2 * Math.PI * phase) / 3), 0);
+      const { phaseA, neutralA } = unbalancedCurrents(3680, stations, null);
+      expect(phaseA + neutralA).toBeCloseTo(loads[0] + projected, 9);
+    }
+  });
+
+  it("avisa si con una sola fase cargando se pasa del 5 %", () => {
+    // 3 de 7.360 W a 55 m con 6 mm² de PVC: 2,65 % con las tres; con una, 2 · 55 · 32 / (48 · 6 · 230) = 5,31 %
+    const result = calculateEvCharging({ ...dwelling, supply: "threePhase", stations: 3, cable: { lengthM: 55, sectionMm2: 6, material: "copper", insulation: "PVC" } });
+    expect(result.status).toBe("cumple");
+    expect(result.warnings.find((warning) => warning.code === "single-phase-loaded")?.message).toContain("5,31 %");
   });
 });

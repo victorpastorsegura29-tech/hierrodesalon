@@ -14,13 +14,14 @@ import { isDwelling, type DossierResult } from "@/lib/documentos/calculo";
 import { provinceFromPostalCode, provinceToFill } from "@/lib/documentos/codigo-postal";
 import { REGIONS } from "@/lib/documentos/documentos";
 import { usualRcdRating } from "@/lib/calc/reparto-diferenciales";
-import { gradeDefaults, newRcd } from "@/lib/documentos/expediente";
+import { gradeDefaults, newRcd, setInsulation, setMeasuredEarth } from "@/lib/documentos/expediente";
 import { KIND_NAMES, METER_NAMES, OTHER_INSTALLATION_NAMES, SPECIAL_PREMISES_NAMES, WORK_NAMES } from "@/lib/documentos/modelos/hojas";
 import type { DocFile } from "@/lib/documentos/pagina";
-import type { DocumentationResult } from "@/lib/documentos/requisitos";
+import { inspectionSummary, type DocumentationResult } from "@/lib/documentos/requisitos";
 import type {
   Dossier,
   EvScheme,
+  ExistingInstallation,
   InstallationKind,
   Line,
   LinkLine,
@@ -31,7 +32,7 @@ import type {
   SpecialPremisesType,
   WorkKind,
 } from "@/lib/documentos/tipos";
-import { INSTALLER_SPECIALITIES } from "@/lib/normativa/itc-bt-04";
+import { INSTALLER_SPECIALITIES, MAJOR_MODIFICATION_TEXT } from "@/lib/normativa/itc-bt-04";
 import { STANDARD_BREAKER_RATINGS_A } from "@/lib/normativa/rebt";
 import { AreaInput, CheckInput, ChoiceInput, FieldGrid, GroupTitle, NumberInput, SelectInput, TextInput } from "./campos";
 import { SketchField } from "./croquis";
@@ -48,6 +49,17 @@ const BREAKER_SUGGESTIONS: ReadonlyArray<number> = STANDARD_BREAKER_RATINGS_A;
 
 const KIND_OPTIONS = (Object.keys(KIND_NAMES) as InstallationKind[]).map((kind) => ({ value: kind, label: KIND_NAMES[kind] }));
 const WORK_OPTIONS = (Object.keys(WORK_NAMES) as WorkKind[]).map((work) => ({ value: work, label: WORK_NAMES[work] }));
+
+/** Lo que se pregunta de la instalación que ya existe: puede que el instalador no lo sepa. */
+type Answer = "yes" | "no" | "unknown";
+const ANSWER_OPTIONS: ReadonlyArray<{ value: Answer; label: string }> = [
+  { value: "yes", label: "Sí" },
+  { value: "no", label: "No" },
+  { value: "unknown", label: "No lo sé" },
+];
+const answerOf = (value: boolean | null): Answer => (value === null ? "unknown" : value ? "yes" : "no");
+const answerValue = (answer: Answer) => (answer === "unknown" ? null : answer === "yes");
+
 const REGION_OPTIONS = REGIONS.map((region) => ({ value: region.code, label: region.name }));
 const METER_OPTIONS = (Object.keys(METER_NAMES) as MeterPlacement[]).map((placement) => ({ value: placement, label: METER_NAMES[placement] }));
 const RCD_TYPES: ReadonlyArray<{ value: RcdType; label: string }> = [
@@ -74,6 +86,8 @@ export function KindSection({ dossier, update, documentation }: SectionProps & {
   const dwelling = isDwelling(dossier.kind);
   const garage = dossier.kind === "garageNatural" || dossier.kind === "garageForced";
   const region = REGIONS.find((candidate) => candidate.code === dossier.region) ?? REGIONS[0];
+  const { existing } = dossier;
+  const updateExisting = (changes: Partial<ExistingInstallation>) => update((draft) => void Object.assign(draft.existing, changes));
 
   const setKind = (kind: InstallationKind) =>
     update((draft) => {
@@ -83,6 +97,8 @@ export function KindSection({ dossier, update, documentation }: SectionProps & {
       if (draft.site.use.trim() === "" || draft.site.use === "Vivienda" || Object.values(KIND_NAMES).includes(draft.site.use)) {
         draft.site.use = isDwelling(kind) ? "Vivienda" : KIND_NAMES[kind];
       }
+      // En una vivienda no se enseña esta casilla: marcada en otra clase, seguiría contando
+      if (isDwelling(kind)) draft.fireRisk = false;
       if (isDwelling(kind) && !wasDwelling) {
         draft.supply.lineType = "singlePhase";
         draft.supply.plannedPowerW = gradeDefaults(draft.supply.grade).plannedPowerW;
@@ -101,6 +117,36 @@ export function KindSection({ dossier, update, documentation }: SectionProps & {
         />
         <SelectInput label="Clase de instalación" value={dossier.kind} onChange={setKind} options={KIND_OPTIONS} className="col-span-2" />
         <SelectInput label="Actuación" value={dossier.work} onChange={(value) => update((draft) => void (draft.work = value))} options={WORK_OPTIONS} className="col-span-2" />
+        {dossier.work === "extension" ? (
+          <ChoiceInput
+            label="¿La instalación se hizo con proyecto?"
+            value={answerOf(existing.hadProject)}
+            onChange={(value) => updateExisting({ hadProject: answerValue(value) })}
+            options={ANSWER_OPTIONS}
+            className="col-span-2"
+          />
+        ) : null}
+        {dossier.work === "extension" && existing.hadProject ? (
+          <NumberInput
+            label="Potencia prevista en ese proyecto"
+            unit="kW"
+            value={existing.projectKw}
+            onChange={(value) => updateExisting({ projectKw: value })}
+            hint="La del último proyecto. Si ya se amplió después sin proyecto, esas ampliaciones también cuentan."
+            className="col-span-2"
+          />
+        ) : null}
+        {dossier.work === "modification" ? (
+          <div className="col-span-2">
+            <ChoiceInput
+              label="¿Es una modificación de importancia?"
+              value={answerOf(existing.majorModification)}
+              onChange={(value) => updateExisting({ majorModification: answerValue(value) })}
+              options={ANSWER_OPTIONS}
+            />
+            <p className="mt-1.5 text-xs leading-snug text-muted-foreground">Es {MAJOR_MODIFICATION_TEXT}.</p>
+          </div>
+        ) : null}
         <ChoiceInput
           label="Suministro"
           value={dossier.supply.lineType}
@@ -137,7 +183,7 @@ export function KindSection({ dossier, update, documentation }: SectionProps & {
           />
         ) : null}
         <NumberInput
-          label="Potencia prevista"
+          label={dossier.work === "extension" ? "Potencia prevista total, con la ampliación" : "Potencia prevista"}
           unit="kW"
           value={wToKw(dossier.supply.plannedPowerW)}
           onChange={(value) => update((draft) => void (draft.supply.plannedPowerW = kwToW(value)))}
@@ -164,18 +210,14 @@ export function KindSection({ dossier, update, documentation }: SectionProps & {
       ) : null}
 
       <div className="mt-3 rounded-control bg-muted px-3.5 py-3 text-sm leading-snug">
-        <p className="font-semibold text-foreground">{documentation.document === "project" ? "Precisa proyecto" : "Basta la memoria técnica de diseño"}</p>
+        <p className="font-semibold text-foreground">{documentation.document === "project" ? "Precisa proyecto" : documentation.undecided ? "Falta un dato para saber si basta la memoria" : "Basta la memoria técnica de diseño"}</p>
         <p className="mt-1 text-muted-foreground">{documentation.summary}</p>
         {documentation.findings.map((finding) => (
           <p key={finding.group} className="mt-1 text-muted-foreground">
             Grupo {finding.group} ({finding.limitText}): {finding.reason}
           </p>
         ))}
-        <p className="mt-1 text-muted-foreground">
-          {documentation.inspection.required
-            ? `Pasa inspección inicial de un organismo de control: ${documentation.inspection.reasons.join(" ")}`
-            : "No pasa inspección inicial de un organismo de control (ITC-BT-05, apdo. 4.1)."}
-        </p>
+        <p className="mt-1 text-muted-foreground">{inspectionSummary(documentation.inspection)}</p>
         {documentation.pending.map((item) => (
           <p key={item} className="mt-1 font-medium text-warn-text">
             {item}
@@ -392,13 +434,13 @@ export function InstallerSection({ dossier, update }: SectionProps) {
 // 5 · Instalación de enlace y puesta a tierra
 // ---------------------------------------------------------------------------
 
-function LinkLineFields({ line, onChange, fuseLabel }: { line: LinkLine; onChange: (recipe: (line: LinkLine) => void) => void; fuseLabel: string }) {
+function LinkLineFields({ line, onChange, fuse }: { line: LinkLine; onChange: (recipe: (line: LinkLine) => void) => void; fuse: { label: string; value: number | null; onChange: (value: number | null) => void } | null }) {
   return (
     <FieldGrid>
       <NumberInput label="Sección de fase" unit="mm²" value={line.sectionMm2} onChange={(value) => onChange((draft) => void (draft.sectionMm2 = value))} suggestions={SECTION_SUGGESTIONS} />
       <NumberInput label="Longitud" unit="m" value={line.lengthM} onChange={(value) => onChange((draft) => void (draft.lengthM = value))} />
       <NumberInput label="Tubo" unit="mm" value={line.conduitMm} onChange={(value) => onChange((draft) => void (draft.conduitMm = value))} />
-      <NumberInput label={fuseLabel} unit="A" value={line.protectionA} onChange={(value) => onChange((draft) => void (draft.protectionA = value))} suggestions={BREAKER_SUGGESTIONS} />
+      {fuse ? <NumberInput label={fuse.label} unit="A" value={fuse.value} onChange={fuse.onChange} suggestions={BREAKER_SUGGESTIONS} /> : null}
       <TextInput label="Sistema de instalación" value={line.system} onChange={(value) => onChange((draft) => void (draft.system = value))} suggestions={SYSTEM_SUGGESTIONS} className="col-span-2" />
       <LineAdvancedFields line={line} onChange={(recipe) => onChange((draft) => recipe(draft as Line))} />
     </FieldGrid>
@@ -411,7 +453,11 @@ export function LinkSection({ dossier, update, result }: SectionProps & { result
   return (
     <div>
       <GroupTitle detail="Se calcula con la potencia prevista y la protege el interruptor general del cuadro.">Derivación individual</GroupTitle>
-      <LinkLineFields line={link.di} onChange={(recipe) => update((draft) => recipe(draft.link.di))} fuseLabel="Fusibles de seguridad" />
+      <LinkLineFields
+        line={link.di}
+        onChange={(recipe) => update((draft) => recipe(draft.link.di))}
+        fuse={{ label: "Fusibles de seguridad", value: link.di.protectionA, onChange: (value) => update((draft) => void (draft.link.di.protectionA = value)) }}
+      />
       <LineSummary result={result.di} className="mt-3" />
 
       <GroupTitle detail="De dónde salen los contadores decide el límite de caída de tensión de la derivación individual.">Contadores</GroupTitle>
@@ -495,7 +541,12 @@ export function LinkSection({ dossier, update, result }: SectionProps & { result
               className="col-span-2"
             />
           </FieldGrid>
-          <LinkLineFields line={link.lga} onChange={(recipe) => update((draft) => recipe(draft.link.lga))} fuseLabel="Fusibles de la CGP" />
+          {/* La protegen los fusibles de la CGP: solo se piden aquí si la caja no se instala con esta memoria */}
+          <LinkLineFields
+            line={link.lga}
+            onChange={(recipe) => update((draft) => recipe(draft.link.lga))}
+            fuse={link.cgp.present ? null : { label: "Fusibles de la CGP", value: link.cgp.fuseA, onChange: (value) => update((draft) => void (draft.link.cgp.fuseA = value)) }}
+          />
           {result.lga ? <LineSummary result={result.lga} className="mt-3" /> : null}
         </div>
       ) : null}
@@ -771,6 +822,14 @@ export function SpecialSection({ dossier, update }: SectionProps) {
           </div>
           <CheckInput label="La recarga está en el exterior" checked={ev.outdoor} onChange={(checked) => update((draft) => void (draft.ev.outdoor = checked))} className="mt-2" />
           <CheckInput label="Hay estaciones de recarga en modo 4" detail="Precisa proyecto sea cual sea la potencia." checked={ev.mode4} onChange={(checked) => update((draft) => void (draft.ev.mode4 = checked))} />
+          {dossier.kind === "garageForced" || dossier.kind === "garageNatural" ? (
+            <CheckInput
+              label="Solo se instala la recarga, en un garaje que ya existe de un edificio de viviendas"
+              detail="Entonces el garaje no obliga a hacer proyecto (ITC-BT-04, apdo. 3.1)."
+              checked={ev.existingResidentialGarage}
+              onChange={(checked) => update((draft) => void (draft.ev.existingResidentialGarage = checked))}
+            />
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -804,8 +863,8 @@ export function VerificationSection({ dossier, update, onMakeReport }: SectionPr
         )}
       </Notice>
       <FieldGrid>
-        <NumberInput label="Resistencia de aislamiento" unit="MΩ" value={verification.insulationMohm} onChange={(value) => update((draft) => void (draft.verification.insulationMohm = value))} className="col-span-2" />
-        <NumberInput label="Resistencia de tierra medida" unit="Ω" value={verification.earthResistanceOhm} onChange={(value) => update((draft) => void (draft.verification.earthResistanceOhm = value))} className="col-span-2" />
+        <NumberInput label="Resistencia de aislamiento" unit="MΩ" value={verification.insulationMohm} onChange={(value) => update((draft) => setInsulation(draft.verification, value))} className="col-span-2" />
+        <NumberInput label="Resistencia de tierra medida" unit="Ω" value={verification.earthResistanceOhm} onChange={(value) => update((draft) => setMeasuredEarth(draft.verification, value))} className="col-span-2" />
       </FieldGrid>
       <CheckInput label="Los diferenciales disparan correctamente" checked={verification.rcdTripOk} onChange={(checked) => update((draft) => void (draft.verification.rcdTripOk = checked))} className="mt-1" />
       <CheckInput label="Hay continuidad de los conductores de protección" checked={verification.continuityOk} onChange={(checked) => update((draft) => void (draft.verification.continuityOk = checked))} />

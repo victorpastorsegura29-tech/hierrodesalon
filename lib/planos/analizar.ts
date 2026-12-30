@@ -15,9 +15,19 @@
 
 import { calculateDwellingCircuits, type DwellingCircuitsResult } from "@/lib/calc/circuitos-vivienda";
 import { calculateVoltageDrop } from "@/lib/calc/caida-tension";
+import { GRADE_NAMES } from "@/lib/calc/grado-electrificacion";
 import type { CalcWarning, ComplianceStatus } from "@/lib/calc/tipos";
 import { formatCompact, formatNumber } from "@/lib/formato";
-import { ADDITIONAL_DWELLING_CIRCUITS, DWELLING_CIRCUITS, type DwellingCircuitCode } from "@/lib/normativa/rebt";
+import { minimumConduitDiameter } from "@/lib/normativa/itc-bt-21";
+import {
+  ADDITIONAL_DWELLING_CIRCUITS,
+  DWELLING_CIRCUITS,
+  DWELLING_RCD,
+  ELECTRIFICATION_MIN_POWER_W,
+  HIGH_ELECTRIFICATION_SURFACE_M2,
+  NOMINAL_VOLTAGE,
+  type DwellingCircuitCode,
+} from "@/lib/normativa/rebt";
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import { dominantAngle, flattenDxf, rotatePlan, scalePlan, tessellateArc, tessellateCircle, type FlatArc, type FlatPlan, type Segment } from "./aplanar";
 import {
@@ -185,14 +195,14 @@ export interface PlanAnalysis {
    * resultado están en el plano ya enderezado.
    */
   alignment: { angleDeg: number; pivot: Point2 };
-  /** Superficie útil: suma de las estancias, en m². */
+  /** Superficie útil: suma de las estancias sin las terrazas ni los patios, en m². */
   usefulAreaM2: number;
   rooms: Room[];
   points: PlanPoint[];
   circuits: PlanCircuit[];
   totals: PlanTotals;
   /** Circuitos mínimos, grado de electrificación y diferenciales según la ITC-BT-25. `null` si no hay datos suficientes. */
-  dwelling: DwellingCircuitsResult | null;
+  dwelling: DwellingSummary | null;
   /** Recuento de puntos por tipo. */
   counts: Partial<Record<PointKind, number>>;
   layers: LayerInfo[];
@@ -219,6 +229,8 @@ const DOOR_LEAF_SAME_M = 0.015;
 /** Tamaño razonable del dibujo de una planta, en metros. Fuera de aquí, la unidad está mal. */
 const PLAUSIBLE_SIZE_M = { min: 2, max: 2000 };
 // Para adivinar la unidad cuando el archivo no la dice (criterios de la herramienta):
+/** Radio de la hoja de una puerta normal, en metros. */
+const USUAL_DOOR_M = { min: 0.55, max: 1.1 };
 /** Tamaño normal de una planta, en metros. */
 const USUAL_SIZE_M = { min: 2, max: 150 };
 /** Lo que separa un muro del paralelo más cercano: desde un tabique fino hasta el ancho de una estancia muy grande. */
@@ -261,6 +273,18 @@ function pathSegments(points: Point2[]): Segment[] {
   const segments: Segment[] = [];
   for (let i = 0; i + 1 < points.length; i++) segments.push({ a: points[i], b: points[i + 1] });
   return segments;
+}
+
+/** Rectángulo que encierra unos tramos (infinito y al revés si no hay ninguno). */
+function boxOf(segments: Segment[]): FloorRegion {
+  const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const { a, b } of segments) {
+    box.minX = Math.min(box.minX, a.x, b.x);
+    box.maxX = Math.max(box.maxX, a.x, b.x);
+    box.minY = Math.min(box.minY, a.y, b.y);
+    box.maxY = Math.max(box.maxY, a.y, b.y);
+  }
+  return box;
 }
 
 /** Valor central de una lista de números, o `null` si está vacía. */
@@ -306,46 +330,111 @@ function typicalWallSpacing(walls: Segment[]): number | null {
   return nearest.length >= 3 ? medianOf(nearest) : null;
 }
 
+/** Un grupo de hasta estos tramos no cierra ninguna estancia: no puede ser otra planta. */
+const STRAY_MAX_LINES = 2;
+/** Un trazo suelto está «lejos» a partir de estas veces lo que mide todo lo demás. */
+const STRAY_GAP = 2;
+/** Un tramo tantas veces más largo que todo lo demás junto no es un muro: es un vértice mal puesto (que estira dos). */
+const STRAY_LENGTH = 20;
+
+/**
+ * Trazos sueltos que no son de la planta: una o dos rayas perdidas muy lejos, o
+ * una raya larguísima. No cuentan para saber cuánto mide el plano, en qué unidad
+ * está ni si está girado. Devuelve sus posiciones en `walls`.
+ */
+export function strayLines(walls: Segment[]): Set<number> {
+  const stray = new Set<number>();
+  const extent = (list: number[], axis: "x" | "y"): [number, number] => {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const index of list) {
+      min = Math.min(min, walls[index].a[axis], walls[index].b[axis]);
+      max = Math.max(max, walls[index].a[axis], walls[index].b[axis]);
+    }
+    return [min, max];
+  };
+  const sideOf = (list: number[]): number => Math.max(...(["x", "y"] as const).map((axis) => extent(list, axis)).map(([min, max]) => max - min));
+  const remaining = () => walls.map((_, index) => index).filter((index) => !stray.has(index));
+  for (let before = -1; before !== stray.size; ) {
+    before = stray.size;
+    // Rayas larguísimas: la más larga, o las dos, si dejan muy pequeño a todo el resto
+    const longest = remaining()
+      .map((index) => ({ index, size: Math.hypot(walls[index].b.x - walls[index].a.x, walls[index].b.y - walls[index].a.y) }))
+      .sort((a, b) => b.size - a.size);
+    for (let count = Math.min(2, longest.length - 3); count > 0; count--) {
+      if (longest[count - 1].size <= STRAY_LENGTH * sideOf(longest.slice(count).map(({ index }) => index))) continue;
+      for (const { index } of longest.slice(0, count)) stray.add(index);
+      break;
+    }
+    // Rayas perdidas: grupos de uno o dos tramos separados de los demás en horizontal o en vertical
+    for (const axis of ["x", "y"] as const) {
+      const low = (index: number) => Math.min(walls[index].a[axis], walls[index].b[axis]);
+      const groups: Array<{ lines: number[]; min: number; max: number }> = [];
+      for (const index of remaining().sort((a, b) => low(a) - low(b))) {
+        const high = Math.max(walls[index].a[axis], walls[index].b[axis]);
+        const last = groups.at(-1);
+        if (last && low(index) <= last.max) {
+          last.lines.push(index);
+          last.max = Math.max(last.max, high);
+        } else groups.push({ lines: [index], min: low(index), max: high });
+      }
+      const body = groups.filter((group) => group.lines.length > STRAY_MAX_LINES);
+      if (body.length === 0) continue;
+      const far = STRAY_GAP * sideOf(body.flatMap((group) => group.lines));
+      for (const group of groups) {
+        if (!body.includes(group) && body.every((other) => group.min - other.max > far || other.min - group.max > far)) {
+          for (const index of group.lines) stray.add(index);
+        }
+      }
+    }
+  }
+  return stray;
+}
+
+/** Puertas que se miran para contrastar la unidad que dice el archivo. */
+const DOOR_SAMPLE = 100;
+
+/**
+ * Radio típico de las puertas que se ven sin duda: un cuarto de círculo con su
+ * hoja (una línea del centro a una punta). Una esquina redondeada o la curva de
+ * un lavabo no la tienen. En unidades del dibujo; `null` si no hay ninguna.
+ */
+function clearDoorRadius(arcs: FlatArc[], segments: Segment[]): number | null {
+  const near = (a: Point2, b: Point2, reach: number) => Math.hypot(a.x - b.x, a.y - b.y) <= reach;
+  const doors = arcs.slice(0, DOOR_SAMPLE).filter((arc) => {
+    const reach = arc.radius * 0.1;
+    const isTip = (point: Point2) => near(point, arc.start, reach) || near(point, arc.end, reach);
+    return segments.some(({ a, b }) => (near(a, arc.center, reach) && isTip(b)) || (near(b, arc.center, reach) && isTip(a)));
+  });
+  return medianOf(doors.map((arc) => arc.radius));
+}
+
+/** Por qué no se acepta la unidad que dice el archivo. */
+type UnitRejection = { unit: PlanUnit; reason: "size" | "drawing"; doorM?: undefined } | { unit: PlanUnit; reason: "doors"; doorM: number };
+
 /**
  * Unidad del dibujo a partir de lo que dice el archivo y, si no lo dice, de lo
  * que mide lo dibujado: las puertas, los muros (`wallSpacing`, ver
  * `typicalWallSpacing`), los textos (`textHeight`, su altura típica) y el
- * tamaño total (`rawSize`). Todo en unidades del dibujo.
+ * tamaño total (`rawSize`). `clearDoor` da el radio de las puertas que se ven
+ * sin duda (ver `clearDoorRadius`). Todo en unidades del dibujo.
  */
 function detectUnit(
   document: DxfDocument,
   rawSize: number,
   doorRadii: number[],
+  clearDoor: () => number | null,
   wallSpacing: number | null,
   textHeight: number | null,
   requested: PlanOptions["unit"],
-): { unit: PlanUnit; source: PlanAnalysis["unitSource"]; declaredRejected: PlanUnit | null } {
+): { unit: PlanUnit; source: PlanAnalysis["unitSource"]; declaredRejected: UnitRejection | null; doubtful?: boolean } {
   if (requested !== "auto") return { unit: requested, source: "manual", declaredRejected: null };
 
-  const plausible = (unit: PlanUnit) => {
-    const size = rawSize * UNIT_FACTORS[unit];
-    return size >= PLAUSIBLE_SIZE_M.min && size <= PLAUSIBLE_SIZE_M.max;
-  };
-  const declared = document.insUnits !== null ? INSUNITS_CODES[document.insUnits] : undefined;
-  if (declared && (rawSize === 0 || plausible(declared))) return { unit: declared, source: "file", declaredRejected: null };
-
-  // Si hay puertas dibujadas, su hoja (60 a 100 cm) delata la unidad.
-  const candidates: PlanUnit[] = ["mm", "cm", "m"];
-  if (doorRadii.length > 0) {
-    const sorted = [...doorRadii].sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)];
-    const byDoor = candidates.find((unit) => {
-      const radius = median * UNIT_FACTORS[unit];
-      return radius >= 0.55 && radius <= 1.1;
-    });
-    if (byDoor && plausible(byDoor)) return { unit: byDoor, source: "guessed", declaredRejected: declared ?? null };
-  }
-  // Si no, por el tamaño: una vivienda mide metros, cientos de centímetros o miles de milímetros.
-  const bySize: PlanUnit = rawSize >= 2500 ? "mm" : rawSize >= 250 ? "cm" : "m";
-  // El tamaño solo no distingue una planta grande en centímetros de una pequeña
-  // en milímetros. Entre las unidades que dan un tamaño normal, gana la que deja
-  // muros y textos con medidas creíbles; a igualdad, la del tamaño.
   const within = (value: number, range: { min: number; max: number }) => value >= range.min && value <= range.max;
+  const plausible = (unit: PlanUnit) => within(rawSize * UNIT_FACTORS[unit], PLAUSIBLE_SIZE_M);
+  const candidates: PlanUnit[] = ["mm", "cm", "m"];
+  // Si hay puertas dibujadas, su hoja (60 a 100 cm) delata la unidad.
+  const unitOfDoor = (radius: number | null) => (radius === null ? undefined : candidates.find((unit) => within(radius * UNIT_FACTORS[unit], USUAL_DOOR_M)));
   const oddities = (unit: PlanUnit): number => {
     const scale = UNIT_FACTORS[unit];
     const oddWalls = wallSpacing !== null && !within(wallSpacing * scale, USUAL_WALL_SPACING_M);
@@ -353,9 +442,49 @@ function detectUnit(
     return Number(oddWalls) + Number(oddTexts);
   };
   const usual = candidates.filter((unit) => within(rawSize * UNIT_FACTORS[unit], USUAL_SIZE_M));
+
+  const declared = document.insUnits !== null ? INSUNITS_CODES[document.insUnits] : undefined;
+  let rejected: UnitRejection | null = null;
+  if (declared) {
+    if (rawSize !== 0 && !plausible(declared)) rejected = { unit: declared, reason: "size" };
+    else {
+      // Muchos archivos declaran una unidad que no es la del dibujo (la que traía
+      // la plantilla). Solo se les lleva la contraria si lo dibujado lo deja claro:
+      // las puertas no miden como una puerta y con otra unidad todo encaja, o los
+      // muros y los textos salen los dos mal y con otra salen los dos bien.
+      const radius = clearDoor();
+      const doorM = radius === null ? null : radius * UNIT_FACTORS[declared];
+      const doorsFit = doorM !== null && within(doorM, { min: DOOR_ARC.minRadiusM, max: DOOR_ARC.maxRadiusM });
+      const fits = (unit: PlanUnit) => usual.includes(unit) && oddities(unit) === 0;
+      const byClearDoor = unitOfDoor(radius);
+      if (doorM !== null && !doorsFit && byClearDoor && fits(byClearDoor)) {
+        return { unit: byClearDoor, source: "guessed", declaredRejected: { unit: declared, reason: "doors", doorM } };
+      }
+      const byDrawing = !doorsFit && oddities(declared) === 2 ? candidates.find(fits) : undefined;
+      if (byDrawing) return { unit: byDrawing, source: "guessed", declaredRejected: { unit: declared, reason: "drawing" } };
+      // Sin pruebas para llevarle la contraria, pero con algo raro: se avisa. En
+      // pulgadas o en pies no dibuja nadie aquí; es lo que traen las plantillas americanas.
+      const doubtful = !doorsFit && (declared === "in" || declared === "ft" || (oddities(declared) > 0 && candidates.some(fits)));
+      return { unit: declared, source: "file", declaredRejected: null, doubtful };
+    }
+  }
+
+  const byDoor = unitOfDoor(medianOf(doorRadii));
+  if (byDoor && plausible(byDoor)) return { unit: byDoor, source: "guessed", declaredRejected: rejected };
+  // Si no, por el tamaño: una vivienda mide metros, cientos de centímetros o miles de milímetros.
+  const bySize: PlanUnit = rawSize >= 2500 ? "mm" : rawSize >= 250 ? "cm" : "m";
+  // El tamaño solo no distingue una planta grande en centímetros de una pequeña
+  // en milímetros. Entre las unidades que dan un tamaño normal, gana la que deja
+  // muros y textos con medidas creíbles; a igualdad, la del tamaño.
   let unit: PlanUnit = usual.length === 0 || usual.includes(bySize) ? bySize : usual[0];
   for (const other of usual) if (oddities(other) < oddities(unit)) unit = other;
-  return { unit, source: "guessed", declaredRejected: declared ?? null };
+  return { unit, source: "guessed", declaredRejected: rejected };
+}
+
+/** Lo que no cuadra con la unidad que dice el archivo, para el aviso. */
+function rejectionReason(rejected: UnitRejection): string {
+  if (rejected.reason === "doors") return `las puertas medirían ${formatNumber(rejected.doorM, rejected.doorM < 0.1 ? 3 : 2)} m de ancho`;
+  return rejected.reason === "size" ? "el plano tendría un tamaño imposible" : "los muros y los textos no tendrían un tamaño normal";
 }
 
 /** Reparte los puntos en `groups` grupos compactos de tamaños parecidos, cortando por el lado más largo. */
@@ -469,14 +598,12 @@ export interface FloorReading {
   sizeM: { width: number; height: number };
   /** `true` si hay muros dibujados. */
   hasWalls: boolean;
-  /** `true` si el plano se ha dibujado en la web («Dibuja tu plano»). */
-  drawnHere: boolean;
 }
 
-/** Superficie útil de una planta. En un plano dibujado en la web no cuentan las terrazas ni los patios, igual que en el propio dibujo. */
-export function usefulAreaOf({ floor, drawnHere }: Pick<FloorReading, "floor" | "drawnHere">): number {
-  const outdoors = drawnHere ? openAirRooms(floor.rooms) : null;
-  return floor.rooms.reduce((sum, room) => (outdoors?.has(room.id) ? sum : sum + room.areaM2), 0);
+/** Superficie útil de una planta, o de algunas de sus estancias. No cuentan las terrazas, los balcones ni los patios. */
+export function usefulAreaOf({ floor }: Pick<FloorReading, "floor">, roomIds?: number[]): number {
+  const outdoors = openAirRooms(floor.rooms);
+  return floor.rooms.reduce((sum, room) => (outdoors.has(room.id) || (roomIds && !roomIds.includes(room.id)) ? sum : sum + room.areaM2), 0);
 }
 
 /** Opciones completas a partir de las que se cambian. */
@@ -601,28 +728,21 @@ export function preparePlan(source: string | DxfDocument, partialOptions: Partia
   };
 
   // ----- Unidad -----
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const segment of raw.segments) {
-    if (pieceRole(segment.layer, segment.owner) !== "wall") continue;
-    minX = Math.min(minX, segment.a.x, segment.b.x);
-    maxX = Math.max(maxX, segment.a.x, segment.b.x);
-    minY = Math.min(minY, segment.a.y, segment.b.y);
-    maxY = Math.max(maxY, segment.a.y, segment.b.y);
-  }
-  const hasWalls = Number.isFinite(minX);
-  const rawSize = hasWalls ? Math.max(maxX - minX, maxY - minY) : 0;
-  const doorRadii = raw.arcs
-    .filter((arc) => {
-      const role = pieceRole(arc.layer, arc.owner);
-      return (role === "wall" || role === "opening") && arc.sweep >= DOOR_ARC.minSweep && arc.sweep <= DOOR_ARC.maxSweep;
-    })
-    .map((arc) => arc.radius);
-  const wallSpacing = options.unit === "auto" ? typicalWallSpacing(raw.segments.filter((segment) => pieceRole(segment.layer, segment.owner) === "wall")) : null;
+  const wallsOf = (flat: FlatPlan) => flat.segments.filter((segment) => pieceRole(segment.layer, segment.owner) === "wall");
+  const rawWalls = wallsOf(raw);
+  const hasWalls = rawWalls.length > 0;
+  const stray = strayLines(rawWalls);
+  const isMain = (_: Segment, index: number) => !stray.has(index);
+  const rawBox = boxOf(rawWalls);
+  const mainBox = boxOf(rawWalls.filter(isMain));
+  const rawSize = hasWalls ? Math.max(mainBox.maxX - mainBox.minX, mainBox.maxY - mainBox.minY) : 0;
+  const doorArcs = raw.arcs.filter((arc) => {
+    const role = pieceRole(arc.layer, arc.owner);
+    return (role === "wall" || role === "opening") && arc.sweep >= DOOR_ARC.minSweep && arc.sweep <= DOOR_ARC.maxSweep;
+  });
+  const wallSpacing = options.unit === "auto" ? typicalWallSpacing(rawWalls.filter(isMain)) : null;
   const textHeight = medianOf(raw.texts.map((text) => text.height).filter((height) => height > 0));
-  const detected = detectUnit(document, rawSize, doorRadii, wallSpacing, textHeight, options.unit);
+  const detected = detectUnit(document, rawSize, doorArcs.map((arc) => arc.radius), () => clearDoorRadius(doorArcs, raw.segments), wallSpacing, textHeight, options.unit);
   const factor = UNIT_FACTORS[detected.unit];
   let plan: FlatPlan = factor === 1 ? raw : scalePlan(raw, factor);
 
@@ -631,30 +751,28 @@ export function preparePlan(source: string | DxfDocument, partialOptions: Partia
   // vertical. Si el plano está dibujado girado, se endereza antes de medir.
   const alignment = { angleDeg: 0, pivot: { x: 0, y: 0 } };
   if (hasWalls) {
-    const angle = dominantAngle(plan.segments.filter((segment) => pieceRole(segment.layer, segment.owner) === "wall"));
+    const angle = dominantAngle(wallsOf(plan).filter(isMain));
     if (Math.abs(angle) > MIN_STRAIGHTEN_RAD) {
       alignment.angleDeg = (angle * 180) / Math.PI;
-      alignment.pivot = { x: ((minX + maxX) / 2) * factor, y: ((minY + maxY) / 2) * factor };
+      alignment.pivot = { x: ((rawBox.minX + rawBox.maxX) / 2) * factor, y: ((rawBox.minY + rawBox.maxY) / 2) * factor };
       plan = rotatePlan(plan, -angle, alignment.pivot);
     }
   }
   const sizeM = { width: 0, height: 0 };
   if (hasWalls) {
-    const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-    for (const segment of plan.segments) {
-      if (pieceRole(segment.layer, segment.owner) !== "wall") continue;
-      box.minX = Math.min(box.minX, segment.a.x, segment.b.x);
-      box.maxX = Math.max(box.maxX, segment.a.x, segment.b.x);
-      box.minY = Math.min(box.minY, segment.a.y, segment.b.y);
-      box.maxY = Math.max(box.maxY, segment.a.y, segment.b.y);
-    }
+    const box = boxOf(wallsOf(plan).filter(isMain));
     sizeM.width = box.maxX - box.minX;
     sizeM.height = box.maxY - box.minY;
   }
   if (detected.declaredRejected) {
     warnings.push({
       code: "unit-declared-implausible",
-      message: `El archivo dice que está dibujado en ${UNIT_NAMES[detected.declaredRejected]}, pero con esa unidad el plano tendría un tamaño imposible. Se ha tomado ${UNIT_NAMES[detected.unit]}: compruébalo.`,
+      message: `El archivo dice que está dibujado en ${UNIT_NAMES[detected.declaredRejected.unit]}, pero con esa unidad ${rejectionReason(detected.declaredRejected)}. Se han tomado ${UNIT_NAMES[detected.unit]}: compruébalo.`,
+    });
+  } else if (detected.doubtful) {
+    warnings.push({
+      code: "unit-doubtful",
+      message: `El archivo dice que está dibujado en ${UNIT_NAMES[detected.unit]}. Con esa unidad el plano mide ${formatNumber(sizeM.width, 1)} × ${formatNumber(sizeM.height, 1)} m: si no es lo que mide de verdad, elige la unidad buena en los ajustes de la medición.`,
     });
   } else if (detected.source === "guessed") {
     warnings.push({
@@ -671,6 +789,37 @@ export function preparePlan(source: string | DxfDocument, partialOptions: Partia
     warnings.push({
       code: "walls-guessed",
       message: "No se ha reconocido ninguna capa de muros por su nombre. Se han tomado como muros las capas sin clasificar: revisa abajo la lista de capas.",
+    });
+  }
+
+  if (document.truncated) {
+    warnings.push({
+      code: "file-truncated",
+      message: "El archivo está cortado: se acaba antes de tiempo y falta parte del dibujo, así que la medición no está completa. Vuelve a descargarlo o a exportarlo y súbelo de nuevo.",
+    });
+  }
+  if (raw.brokenPieces > 0) {
+    warnings.push({
+      code: "broken-pieces",
+      message: `El archivo tiene ${countOf(raw.brokenPieces, "pieza con una posición imposible, que no se ha", "piezas con una posición imposible, que no se han")} leído. Comprueba que no falta ningún muro.`,
+    });
+  }
+  // Lo que no se sabe leer y puede ser un muro, en el dibujo y en los bloques que usa
+  const inserted = new Set(raw.inserts.map((insert) => insert.name));
+  const unread = [...document.unread, ...[...inserted].flatMap((name) => document.blocks.get(name)?.unread ?? [])].filter(({ layer }) => {
+    const role = roleOf(layer);
+    return (role === "wall" || role === "other") && document.layers.get(layer)?.visible !== false;
+  });
+  if (unread.length > 0) {
+    const multilines = unread.filter((piece) => piece.type === "MLINE").length;
+    const objects = unread.length - multilines;
+    const parts = [
+      ...(multilines > 0 ? [countOf(multilines, "línea múltiple (MLINE)", "líneas múltiples (MLINE)")] : []),
+      ...(objects > 0 ? [countOf(objects, "objeto especial del programa de CAD", "objetos especiales del programa de CAD")] : []),
+    ];
+    warnings.push({
+      code: "unread-pieces",
+      message: `El plano tiene ${parts.join(" y ")} que no se ${unread.length === 1 ? "puede" : "pueden"} leer. Si son muros o tabiques, faltan en la planta: descomponlos en tu programa de CAD (orden DESCOMP) y sube el archivo otra vez.`,
     });
   }
 
@@ -739,6 +888,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
   const middleOf = (segment: Segment): Point2 => ({ x: (segment.a.x + segment.b.x) / 2, y: (segment.a.y + segment.b.y) / 2 });
 
   // ----- Geometría: muros, carpintería y cierres de hueco -----
+  const gap = (a: Point2, b: Point2): number => Math.hypot(a.x - b.x, a.y - b.y);
   const walls: Segment[] = [];
   const openings: Segment[] = [];
   const doorClosures: Segment[] = [];
@@ -753,6 +903,8 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
       declared.push({ a: segment.a, b: segment.b, declared: { kind, opening: declared.length >> 1 } });
       continue;
     }
+    // Un tramo de kilómetros no es un muro: es un vértice mal puesto.
+    if (gap(segment.a, segment.b) > PLAUSIBLE_SIZE_M.max) continue;
     const role = pieceRole(segment.layer, segment.owner);
     if (role === "wall") walls.push({ a: segment.a, b: segment.b });
     else if (role === "opening") openings.push({ a: segment.a, b: segment.b });
@@ -768,7 +920,6 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
    * línea que va justo de un punto al otro (y su paralela, si la hoja está
    * dibujada con grosor), nunca los demás tramos que pasen por ahí.
    */
-  const gap = (a: Point2, b: Point2): number => Math.hypot(a.x - b.x, a.y - b.y);
   /** Lo lejos que queda un tramo de ir de `from` a `to` (en cualquiera de los dos sentidos). */
   const leafMismatch = (segment: Segment, from: Point2, to: Point2): number =>
     Math.min(Math.max(gap(segment.a, from), gap(segment.b, to)), Math.max(gap(segment.b, from), gap(segment.a, to)));
@@ -1161,13 +1312,7 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
   // Tamaño de lo dibujado en esta planta.
   let sizeM = prepared.sizeM;
   if (region !== null) {
-    const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-    for (const wall of walls) {
-      box.minX = Math.min(box.minX, wall.a.x, wall.b.x);
-      box.maxX = Math.max(box.maxX, wall.a.x, wall.b.x);
-      box.minY = Math.min(box.minY, wall.a.y, wall.b.y);
-      box.maxY = Math.max(box.maxY, wall.a.y, wall.b.y);
-    }
+    const box = boxOf(walls);
     sizeM = Number.isFinite(box.minX) ? { width: box.maxX - box.minX, height: box.maxY - box.minY } : { width: 0, height: 0 };
   }
 
@@ -1187,7 +1332,6 @@ export function readFloor(prepared: PreparedPlan, region: FloorRegion | null, fi
     warnings,
     sizeM,
     hasWalls,
-    drawnHere: declares,
   };
 }
 
@@ -1321,6 +1465,14 @@ export function wireFloor(reading: FloorReading, options: PlanOptions): { circui
     }
   }
 
+  // Con los rótulos en otro idioma o abreviados, los enchufes del baño y de la cocina acabarían en el C2 sin que nadie lo note.
+  if (floor.rooms.length > 0 && !floor.rooms.some((room) => isWetRoom(room.type)) && points.some((point) => point.kind === "socket") && !circuits.some((circuit) => circuit.baseCode === "C5")) {
+    warnings.push({
+      code: "no-wet-rooms",
+      message: "No se ha reconocido ninguna cocina ni ningún baño por su rótulo: todos los enchufes van al circuito de uso general (C2). Si hay alguno en el plano, elige su tipo en «Corregir estancias» y sus enchufes pasarán al C5.",
+    });
+  }
+
   // Puntos que no se cablean aquí.
   const telecom = points.filter((point) => point.kind === "telecom").length;
   if (telecom > 0) {
@@ -1343,6 +1495,7 @@ export function wireFloor(reading: FloorReading, options: PlanOptions): { circui
       message: `${formatNumber(outside, 1)} m de recorrido caen fuera de la planta detectada (puntos dibujados fuera de los muros, o muros sin cerrar). Revisa esos circuitos.`,
     });
   }
+  warnings.push(...missingCircuitWarnings(dwellingSummary(usefulAreaOf(reading), circuits, false), circuits));
   return { circuits, warnings };
 }
 
@@ -1362,27 +1515,73 @@ export function totalsOf(circuits: PlanCircuit[]): PlanTotals {
   };
 }
 
+/** Lo que pide la ITC-BT-25 para una vivienda medida en el plano. */
+export type DwellingSummary = Pick<DwellingCircuitsResult, "circuits" | "grade" | "gradeName" | "minPowerW" | "mainBreakerA" | "rcdCount" | "rcdSensitivityMa">;
+
 /**
  * Circuitos mínimos, grado de electrificación y diferenciales de una vivienda
  * según la ITC-BT-25, a partir de su superficie y de sus circuitos medidos.
  * `null` si no hay datos suficientes.
  */
-export function dwellingSummary(usefulAreaM2: number, circuits: PlanCircuit[], evCharging: boolean): DwellingCircuitsResult | null {
+export function dwellingSummary(usefulAreaM2: number, circuits: PlanCircuit[], evCharging: boolean): DwellingSummary | null {
   const inCircuit = (base: DwellingCircuitCode) =>
     circuits.filter((circuit) => circuit.baseCode === base).reduce((sum, circuit) => sum + circuit.countedPoints, 0);
-  return usefulAreaM2 > 0 && circuits.length > 0
-    ? calculateDwellingCircuits({
-        surfaceM2: usefulAreaM2,
-        lightPoints: inCircuit("C1"),
-        generalSockets: inCircuit("C2"),
-        wetSockets: inCircuit("C5"),
-        electricHeating: inCircuit("C8") > 0,
-        airConditioning: inCircuit("C9") > 0,
-        dryer: inCircuit("C10") > 0,
-        automation: inCircuit("C11") > 0,
-        evCharging,
-      })
-    : null;
+  if (usefulAreaM2 <= 0 || circuits.length === 0) return null;
+  const minimum = calculateDwellingCircuits({
+    surfaceM2: usefulAreaM2,
+    lightPoints: inCircuit("C1"),
+    generalSockets: inCircuit("C2"),
+    wetSockets: inCircuit("C5"),
+    electricHeating: inCircuit("C8") > 0,
+    airConditioning: inCircuit("C9") > 0,
+    dryer: inCircuit("C10") > 0,
+    automation: inCircuit("C11") > 0,
+    evCharging,
+  });
+  // La calculadora no pregunta por las tomas de C3, C4 y C10: si no caben en un
+  // circuito hacen falta más. Con más de un C3 o C4 la electrificación es elevada
+  // (apdo. 2.3.2). La excepción de la nota 8 de la tabla 1 (un circuito de 16 A
+  // para cada aparato del C4) no se da aquí: el C4 se mide con uno de 20 A.
+  const rows = minimum.circuits.map((row) =>
+    row.code === "C3" || row.code === "C4" || row.code === "C10" ? { ...row, count: Math.max(1, Math.ceil(inCircuit(row.code) / (row.maxPoints ?? Infinity))) } : row,
+  );
+  const high = minimum.grade === "high" || rows.some((row) => (row.code === "C3" || row.code === "C4") && row.count > 1);
+  const minPowerW = high ? ELECTRIFICATION_MIN_POWER_W.high : minimum.minPowerW;
+  // Un diferencial por cada cinco circuitos instalados: también los que el plano reparte en más de los necesarios
+  const installed = Math.max(circuits.length, rows.reduce((sum, row) => sum + row.count, 0));
+  return {
+    circuits: rows,
+    grade: high ? "high" : "basic",
+    gradeName: GRADE_NAMES[high ? "high" : "basic"],
+    minPowerW,
+    mainBreakerA: minPowerW / NOMINAL_VOLTAGE.singlePhase,
+    rcdCount: Math.ceil(installed / DWELLING_RCD.circuitsPerRcd),
+    rcdSensitivityMa: minimum.rcdSensitivityMa,
+  };
+}
+
+/** Aviso con los circuitos que pide la ITC-BT-25 y no están en el plano (lista vacía si no falta ninguno). */
+export function missingCircuitWarnings(dwelling: DwellingSummary | null, circuits: PlanCircuit[]): CalcWarning[] {
+  const left = new Map<string, number>();
+  for (const circuit of circuits) left.set(circuit.baseCode, (left.get(circuit.baseCode) ?? 0) + 1);
+  const missing: string[] = [];
+  for (const row of dwelling?.circuits ?? []) {
+    const base = baseCodeOf(row.code)!;
+    const drawn = left.get(base) ?? 0;
+    left.set(base, drawn - row.count);
+    if (drawn >= row.count) continue;
+    const name = row.name.replace(/ \(tipo C\d+\)$/, "").toLowerCase();
+    const bySurface = row.code === "C7" ? `, por pasar de ${formatCompact(HIGH_ELECTRIFICATION_SURFACE_M2)} m²` : "";
+    missing.push(`${row.code} (${name}${bySurface})`);
+  }
+  if (missing.length === 0) return [];
+  const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(", ")} y ${missing[missing.length - 1]}`;
+  return [
+    {
+      code: "circuits-missing",
+      message: `En el plano no ${missing.length === 1 ? "está un circuito que pide" : "están todos los circuitos que pide"} la ITC-BT-25 para esta vivienda: ${missing.length === 1 ? "falta" : "faltan"} ${list}. No ${missing.length === 1 ? "se ha medido ni cuenta" : "se han medido ni cuentan"} en el material: dibuja sus puntos o añádelo${missing.length === 1 ? "" : "s"} aparte.`,
+    },
+  ];
 }
 
 /** Junta lo leído y lo medido de una planta en el resultado completo. */
@@ -1419,6 +1618,11 @@ export function routeTreeCost(graph: RouteGraph, root: Point2, target: Point2): 
   const tree = routeTree(graph, root, [target]);
   // Lo que cae fuera de la planta pesa mucho más.
   return tree.pathM[0] + tree.outsideM * 1000;
+}
+
+/** Diámetro del tubo de un circuito, en mm: el de su tabla o, si la sección ha subido, el que pide la ITC-BT-21 (empotrado, tabla 5). */
+export function conduitFor(tableMm: number, sectionMm2: number): number {
+  return Math.max(tableMm, minimumConduitDiameter("embedded", sectionMm2, SINGLE_PHASE_CONDUCTORS) ?? 0);
 }
 
 /** Traza un circuito, lo mide y comprueba su sección. */
@@ -1481,7 +1685,7 @@ function measureCircuit(
     sectionRaised = true;
     warnings.push({
       code: "section-raised",
-      message: `Con ${formatCompact(spec.sectionMm2)} mm² la caída de tensión supera el ${formatCompact(drop.limit?.value ?? 3)} % a ${formatNumber(farthestM, 1)} m. Se sube a ${formatCompact(sectionMm2)} mm²; revisa también el diámetro del tubo (ITC-BT-21).`,
+      message: `Con ${formatCompact(spec.sectionMm2)} mm² la caída de tensión supera el ${formatCompact(drop.limit?.value ?? 3)} % a ${formatNumber(farthestM, 1)} m. Se sube a ${formatCompact(sectionMm2)} mm², con tubo de ${conduitFor(spec.conduitMm, sectionMm2)} mm (ITC-BT-21).`,
     });
   } else if (!drop.compliant) {
     warnings.push({
@@ -1518,7 +1722,7 @@ function measureCircuit(
     tableSectionMm2: spec.sectionMm2,
     sectionMm2,
     sectionRaised,
-    conduitMm: spec.conduitMm,
+    conduitMm: conduitFor(spec.conduitMm, sectionMm2),
     horizontalM: tree.lengthM,
     verticalM,
     conduitM,

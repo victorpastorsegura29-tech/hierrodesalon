@@ -27,6 +27,7 @@ import {
   countOf,
   dwellingSummary,
   finishFloorAnalysis,
+  missingCircuitWarnings,
   preparePlan,
   readFloor,
   resolvePlanOptions,
@@ -48,7 +49,7 @@ import type { DxfDocument, Point2 } from "./dxf";
 import { roomAt, roomNameOf } from "./estancias";
 import { calculateLinks, DEFAULT_LINK_OPTIONS, type BuildingLinks, type LinkOptions } from "./enlace";
 import { DEFAULT_FLOOR_HEIGHT_M, DEFAULT_TELECOM_HEIGHTS_M, PREMISES_CIRCUITS, type PlanOptions, type PlanUnit } from "./parametros";
-import { alignWalls, findFloorCandidates, floorNameOf, floorTitleFromFileName, TOP_RANKS, type FloorCandidate, type FloorTitle } from "./plantas";
+import { alignWalls, findFloorCandidates, floorNameOf, floorTitleFromFileName, singleFloorRegion, TOP_RANKS, type FloorCandidate, type FloorTitle } from "./plantas";
 import { classifyBuildingSymbol, isEmergencySymbol, isMetersPanel, type BuildingSymbolKind } from "./simbolos-edificio";
 import { calculateTelecom, type TelecomModel } from "./teleco";
 import { classifyUnitText, detectFloorUnits, guessUnitType, UNIT_TYPE_NAMES, type FloorUnitDraft, type FloorUnits, type RoomLink, type UnitType } from "./unidades";
@@ -298,7 +299,9 @@ function floorShortName(floor: FloorState): string {
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 /** Rótulo de un local que es de pública concurrencia sea cual sea su ocupación (bar, hotel...). ITC-BT-28, apdo. 1. */
-const ANY_OCCUPANCY_USE = new RegExp(`\\b(${PUBLIC_CONCURRENCE_ANY_OCCUPANCY_WORDS.join("|")})(es|s)?\\b`);
+export const ANY_OCCUPANCY_USE = new RegExp(
+  `\\b(${PUBLIC_CONCURRENCE_ANY_OCCUPANCY_WORDS.map((words) => words.split(" ").map((word) => `${word}(es|s)?`).join(" ")).join("|")})\\b`,
+);
 
 /**
  * ¿Hay señales claras de que una planta suelta tiene varias unidades? Rótulos
@@ -478,7 +481,15 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
       });
     };
     if (candidates.length <= 1) {
-      add(candidates[0] ?? null, 0, readFloor(prepared, null));
+      const region = candidates[0] ? singleFloorRegion(prepared, candidates[0]) : null;
+      const reading = readFloor(prepared, region);
+      if (region) {
+        reading.warnings.push({
+          code: "far-pieces",
+          message: "Hay líneas sueltas muy lejos de la planta y no se han tenido en cuenta. Si alguna es parte de ella, acércala en tu programa de CAD y sube el archivo otra vez.",
+        });
+      }
+      add(candidates[0] ?? null, 0, reading);
       // Con un solo dibujo, la región es todo el archivo (como en una vivienda suelta).
       floors[floors.length - 1].candidate = null;
       if (candidates[0]?.title && !floors[floors.length - 1].title.text) {
@@ -776,7 +787,8 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
       type = guessUnitType(main.draft);
       typeSource = "guessed";
     }
-    const area = unit.parts.reduce((sum, part) => sum + part.draft.areaM2, 0);
+    // Como en una vivienda suelta: la terraza no cuenta en la superficie útil
+    const area = unit.parts.reduce((sum, part) => sum + (type === "dwelling" ? usefulAreaOf(part.floor.reading, part.draft.rooms) : part.draft.areaM2), 0);
     // Nombre: el del plano, el elegido a mano o uno por planta y posición.
     let name = settings.name ?? unit.parts.map((part) => part.draft.labeledName).find((value) => value !== null) ?? null;
     if (!name) {
@@ -1044,7 +1056,7 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
       dwelling: unitDwelling,
       copies: unit.common ? 1 : copies,
       counts,
-      warnings: unitWarnings.get(unit) ?? [],
+      warnings: [...(unitWarnings.get(unit) ?? []), ...missingCircuitWarnings(unitDwelling, circuits)],
     };
   });
   if (single && legacy) {
@@ -1066,6 +1078,13 @@ export function analyzeBuilding(files: BuildingFile[], input: BuildingOptionsInp
   }
   // (Una unidad sin cuadro ya lo dice en sus propios avisos y en los de su planta.)
   if (!single) {
+    const unsaid = floors.filter((floor) => floor.title.typical && floor.title.repeat === 1 && options.floors[floor.key]?.repeat === undefined);
+    if (unsaid.length > 0) {
+      warnings.push({
+        code: "typical-floor-repeat",
+        message: `«${unsaid[0].title.text?.trim()}» no dice cuántas veces se repite y se ha contado una sola vez. Elige las que son en «Planta tipo: se repite», al desplegar esa planta.`,
+      });
+    }
     // La recarga de vehículo eléctrico (C13) va por la ITC-BT-52: se cuenta, pero no se cablea.
     const ev = floors.reduce((sum, floor) => sum + floor.reading.points.filter((point) => point.kind === "ev").length * floor.repeat, 0);
     if (ev > 0) {

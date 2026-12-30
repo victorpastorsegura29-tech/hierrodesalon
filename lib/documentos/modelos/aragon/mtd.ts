@@ -14,7 +14,7 @@ import { fieldCross, fieldText, text, INK, type DocFile, type DocPage, type Fiel
 import { sanitizeText, wrapText } from "../../texto";
 import type { Circuit, Dossier, InstallationKind, Line } from "../../tipos";
 import { compactUnifilarFits, drawBlockDiagram, drawUnifilar } from "../../unifilar";
-import { kw, material, num, splitAddress } from "../comunes";
+import { industryWithRisk, kw, lgaWithFuse, material, num, rcdSensitivities, splitAddress } from "../comunes";
 import { descriptionSheet, descriptiveText } from "../descripcion";
 import { KIND_NAMES } from "../hojas";
 import { P1, P2 } from "./casillas";
@@ -54,7 +54,8 @@ export interface MtdAragonResult {
 
 /** Uso de la instalación: código y nombre de la tabla 1 y, si lo hay, el uso concreto. */
 export function aragonUse(dossier: Dossier): { code: string | null; text: string } {
-  const entry = ARAGON_USES[dossier.kind];
+  // Con un riesgo especial le toca otra fila de la tabla 1, que el expediente no sabe cuál es
+  const entry = industryWithRisk(dossier) ? undefined : ARAGON_USES[dossier.kind];
   const use = dossier.site.use.trim();
   // Un garaje con 5 plazas o menos no está en la tabla 1
   const garageOutOfTable = dossier.kind === "garageNatural" && dossier.site.parkingSpaces !== null && dossier.site.parkingSpaces <= 5;
@@ -112,10 +113,12 @@ export function buildMtdAragon(dossier: Dossier, result: DossierResult): MtdArag
   put(P1.postalCode, "Código postal", site.postalCode, centre);
   put(P1.denomination, "Denominación", site.use.trim() || KIND_NAMES[dossier.kind]);
 
-  // Objeto de la memoria. «Modificación de importancia» no se distingue en el expediente: se marca a mano
+  // Objeto de la memoria
+  const majorModification = dossier.work === "modification" && dossier.existing.majorModification === true;
   cross(P1.workNew, dossier.work === "new");
   cross(P1.workExtension, dossier.work === "extension");
-  cross(P1.workModification, dossier.work === "modification");
+  cross(P1.workModification, dossier.work === "modification" && !majorModification);
+  cross(P1.workMajorModification, majorModification);
 
   // Características generales
   const use = aragonUse(dossier);
@@ -138,7 +141,7 @@ export function buildMtdAragon(dossier: Dossier, result: DossierResult): MtdArag
   const rcds = board.mainRcd.present ? [{ ratedA: board.mainRcd.ratedA, sensitivityMa: board.mainRcd.sensitivityMa }] : board.rcds;
   const distinct = (values: Array<number | null>) => [...new Set(values.filter((value): value is number => value !== null))].sort((a, b) => a - b);
   put(P1.rcdA, "Interruptor diferencial", distinct(rcds.map((rcd) => rcd.ratedA)).map((value) => formatCompact(value)).join(" / "), right);
-  put(P1.sensitivityMa, "Sensibilidad", distinct(rcds.map((rcd) => rcd.sensitivityMa)).map((value) => formatCompact(value)).join(" / "), right);
+  put(P1.sensitivityMa, "Sensibilidad", rcdSensitivities(board), right);
 
   // Puesta a tierra: resistencia prevista y sección del conductor que se ha descrito. En una vivienda de
   // un edificio suele ser la línea principal de tierra del edificio; si lo dice, va en su casilla
@@ -195,7 +198,7 @@ export function buildMtdAragon(dossier: Dossier, result: DossierResult): MtdArag
   // ===== Hoja 2 =====
   // Justificación: LGA, derivación individual y circuitos, una fila cada uno
   const rows: Array<{ name: string; line: Pick<Line, "lengthM" | "sectionMm2" | "material" | "protectionA">; powerW: number | null; calc: LineResult | null }> = [];
-  if (link.lga.present) rows.push({ name: "Línea general de alimentación", line: link.lga, powerW: link.lga.powerW, calc: result.lga });
+  if (link.lga.present) rows.push({ name: "Línea general de alimentación", line: lgaWithFuse(dossier), powerW: link.lga.powerW, calc: result.lga });
   rows.push({ name: "Derivación individual", line: link.di, powerW: result.diPowerW, calc: result.di });
   for (const entry of result.circuits) rows.push({ name: circuitName(entry.circuit), line: entry.circuit, powerW: entry.circuit.powerW, calc: entry.line });
   const fieldsRows = P2.rows;

@@ -21,6 +21,8 @@ export interface PanelCircuit {
   /** Lo que pide la tabla 1 (para comparar si se cambia a mano). `null` fuera de viviendas. */
   tableBreakerA: number | null;
   tableSectionMm2: number | null;
+  /** Sección que calculó el plano, si el circuito viene de uno: para avisar si se baja a mano. */
+  planSectionMm2?: number;
   /**
    * Circuito «de cuenta» para el reparto en diferenciales: los del C4
    * desdoblado comparten el del C4, porque la nota (8) de la tabla 1 dice que

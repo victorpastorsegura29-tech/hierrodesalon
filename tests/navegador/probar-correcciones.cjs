@@ -113,6 +113,8 @@ async function shot(page, name) {
   check("la ficha se cierra al quitarlo", !(await sheet.isVisible()));
 
   // 4. Añadir una base de enchufe tocando la planta.
+  // En el móvil las herramientas van plegadas
+  if (MOBILE) await page.getByRole("button", { name: /herramientas/i }).first().click();
   await page.getByRole("button", { name: "Añadir punto" }).click();
   await page.getByLabel("Tipo de punto que se añade").selectOption("socket");
   check("modo de colocar", (await plan.getAttribute("data-placing")) === "true");

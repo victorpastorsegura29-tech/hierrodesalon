@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 };
 
 export default function DocRequirementPage() {
-  const related = calculators.filter((calculator) => ["E4", "E11", "E10"].includes(calculator.code));
+  const related = calculators.filter((calculator) => ["E4", "E6", "E10"].includes(calculator.code));
   return (
     <CalculatorPage
       title={entry.title}

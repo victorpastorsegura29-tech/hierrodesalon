@@ -25,6 +25,8 @@ describe("declaración", () => {
   it.each([
     ["name", { name: "  " }],
     ["name", { name: "Compra en https://malo.example" }],
+    ["name", { name: "Gana dinero en malo.com" }],
+    ["name", { name: "Oferta bit.ly/abc" }],
     ["name", { name: "a".repeat(121) }],
     ["contract", { contract: "free" }],
     ["purchasedOn", { purchasedOn: "2026-02-30" }],
@@ -33,6 +35,9 @@ describe("declaración", () => {
     ["receiptEmail", { receiptEmail: "ana@" }],
   ])("dice qué campo está mal: %s", (field, change) => {
     expect(parseDeclaration({ ...GOOD, ...change }, NOW)).toMatchObject({ ok: false, field });
+  });
+  it.each(["M.Carmen Ruiz", "Fco. José Pérez-Coméndez", "Reformas Ruiz S.L.", "J.M. Esteve", "Ma.Inés Vidal"])("admite un nombre con puntos: %s", (name) => {
+    expect(parseDeclaration({ ...GOOD, name }, NOW)).toMatchObject({ ok: true, value: { name } });
   });
   it("fecha y hora de Madrid, en invierno, en verano y al cambiar de día", () => {
     expect(submittedText("2026-12-22T09:32:05Z")).toBe("22 de diciembre de 2026, a las 10:32:05 (hora peninsular española)");

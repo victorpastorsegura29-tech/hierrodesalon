@@ -12,7 +12,7 @@
 import { formatCompact } from "@/lib/formato";
 import type { DossierResult } from "../../calculo";
 import { fieldCross, fieldText, type DocFile, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
-import type { DocumentationResult, GroupFinding } from "../../requisitos";
+import { generatorKw, type DocumentationResult, type GroupFinding } from "../../requisitos";
 import type { Dossier } from "../../tipos";
 import { num } from "../comunes";
 import { KIND_NAMES } from "../hojas";
@@ -160,7 +160,8 @@ export function buildCertificateLaRioja(dossier: Dossier, result: DossierResult,
   put(C.generationW, "Potencia instalada en generación", generationKw !== null ? formatCompact(Math.round(generationKw * 1000)) : "", right);
 
   // Proyecto o memoria: quién la redactó
-  put(C.author, "Redactado por", designer.signs ? designer.name : installer.installerName);
+  // El instalador puede redactar una memoria, no un proyecto (ITC-BT-04, apdo. 2.1): si falta el técnico, en blanco
+  if (designer.signs || !project) put(C.author, "Redactado por", designer.signs ? designer.name : installer.installerName);
   if (designer.signs) put(C.authorCollege, "Colegio oficial", [designer.college.trim(), designer.collegiateNumber.trim() ? `n.º ${designer.collegiateNumber.trim()}` : ""].filter(Boolean).join(", "));
 
   // Empresa instaladora (el n.º de registro del instalador, en blanco) y organismo de control
@@ -195,11 +196,14 @@ export function buildCertificateLaRioja(dossier: Dossier, result: DossierResult,
   }
   const c = finding("c");
   if (c) {
-    if (dossier.specialPremises.some((item) => item.type === "wet")) mark(R.wet, band(c.powerKw, [10, 25]));
-    const generators = dossier.otherInstallations.some((other) => other.type === "generating");
-    const heating = dossier.otherInstallations.some((other) => other.type === "heatingCables");
+    if (dossier.specialPremises.some((item) => item.type === "wet")) mark(R.wet, band(result.installedPowerW > 0 ? result.installedPowerW / 1000 : null, [10, 25]));
+    const generators = dossier.otherInstallations.some((other) => other.type === "generating") || (supply.inverterKw ?? 0) > 0;
+    const heatingCables = dossier.otherInstallations.filter((other) => other.type === "heatingCables");
+    const heating = heatingCables.length > 0;
     if (generators || heating) {
-      mark(R.generators, band(c.powerKw, [10]));
+      // Cada parte con su potencia: la del grupo c puede ser la del local mojado
+      const powers = [generators ? generatorKw(dossier) : null, ...heatingCables.map((other) => other.powerKw)].filter((power): power is number => power !== null);
+      mark(R.generators, band(powers.length > 0 ? Math.max(...powers) : null, [10]));
       cross(C.generators, generators);
       cross(C.heating, heating);
     }

@@ -31,6 +31,8 @@ interface CalculatorPageProps {
   related?: CalculatorEntry[];
   /** Dirección de la página ("/electricidad/caida-de-tension"), para los datos estructurados. */
   path?: string;
+  /** `false` si algo de lo que cuenta la descripción es de pago (para los datos estructurados). */
+  free?: boolean;
   /** Herramientas a las que suele ir el instalador después de esta («Siguiente paso»). */
   nextSteps?: NextStep[];
   /** En el móvil, deja solo el título encima y baja la descripción y la norma debajo de la herramienta. */
@@ -52,6 +54,7 @@ export function CalculatorPage({
   faqs = [],
   related = [],
   path,
+  free,
   nextSteps = [],
   compactOnMobile = true,
 }: CalculatorPageProps) {
@@ -73,7 +76,7 @@ export function CalculatorPage({
     // El margen inferior extra en el móvil deja sitio a la barra de resultado.
     <div className="mx-auto max-w-6xl px-4 pt-6 pb-32 sm:px-6 lg:pt-10 lg:pb-20">
       {/* Datos estructurados: la calculadora como aplicación web gratuita y la ruta de navegación */}
-      {path ? <ToolStructuredData name={title} description={description} path={path} breadcrumbs={breadcrumbs} /> : null}
+      {path ? <ToolStructuredData name={title} description={description} path={path} breadcrumbs={breadcrumbs} free={free} /> : null}
 
       <nav aria-label="Ruta de navegación" className="-mx-1 overflow-x-auto">
         <ol className="flex items-center whitespace-nowrap text-sm text-muted-foreground">
