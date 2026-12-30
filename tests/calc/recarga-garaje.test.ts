@@ -82,3 +82,23 @@ describe("potencia de las estaciones que se instalan", () => {
     expect(without?.message).toContain("Se toma la mínima");
   });
 });
+
+describe("más estaciones que plazas", () => {
+  const notice = (stationsToInstall: number) => run({ stationsToInstall }).warnings.find((warning) => warning.code === "stations-above-spaces")?.message;
+
+  it("100 estaciones en 10 plazas: avisa el primero, y calcula con lo escrito", () => {
+    expect(notice(100)).toContain("100 estaciones");
+    expect(notice(100)).toContain("10 plazas");
+    expect(codes({ stationsToInstall: 100 })[0]).toBe("stations-above-spaces");
+    expect(run({ stationsToInstall: 100 }).evPowerW).toBeCloseTo(368000, 6);
+  });
+
+  it("una por plaza o menos es normal", () => {
+    expect(notice(10)).toBeUndefined();
+    expect(notice(3)).toBeUndefined();
+  });
+
+  it("con una sola plaza lo dice en singular", () => {
+    expect(run({ spaces: 1, stationsToInstall: 2 }).warnings[0].message).toContain("1 plaza:");
+  });
+});
