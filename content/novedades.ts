@@ -24,6 +24,16 @@ export const releaseNotes: ReadonlyArray<ReleaseNote> = [
     ],
   },
   {
+    date: "2026-12-30",
+    title: "Menos vueltas en el móvil",
+    href: "/presupuesto",
+    items: [
+      "Presupuestos lleva abajo el total y el botón del PDF, sin bajar hasta el final.",
+      "En Memorias, «Intro» pasa al campo siguiente y, al acabar un apartado, al siguiente dato que falta.",
+      "Sin cobertura, si el impreso de tu comunidad no está guardado, la vista previa lo dice en vez de salir en blanco.",
+    ],
+  },
+  {
     date: "2026-12-28",
     title: "Revisión a fondo de toda la web",
     href: "/documentos",
