@@ -25,15 +25,15 @@ interface HelpBarProps {
   className?: string;
 }
 
-/** Repite lo que dice la pantalla de arriba, que en el móvil no se ve mientras se cablea; el lector de pantalla ya lo ha leído allí. */
+/** En los móviles estrechos el botón baja a otra línea para que la instrucción se lea entera. Repite lo que dice la pantalla de arriba, que en el móvil no se ve mientras se cablea; el lector de pantalla ya lo ha leído allí. */
 export function HelpBar({ help, onNext, onRemoveWire, className }: HelpBarProps) {
   return (
-    <div role="group" aria-label="Ayuda para cablear" className={cn("flex min-h-[3.875rem] items-center gap-3 px-3 py-2", className)}>
-      <p aria-hidden className={cn("line-clamp-4 min-w-0 flex-1 text-sm leading-snug", TONES[help.tone])}>
+    <div role="group" aria-label="Ayuda para cablear" className={cn("flex min-h-[3.875rem] flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2", className)}>
+      <p aria-hidden className={cn("line-clamp-4 min-w-0 flex-[1_1_8rem] text-sm leading-snug", TONES[help.tone])}>
         {help.text}
       </p>
       {help.action ? (
-        <button type="button" className={cn(toolButton, help.action === "place" && toolButtonPrimary)} onClick={help.action === "remove" ? onRemoveWire : onNext}>
+        <button type="button" className={cn(toolButton, "max-sm:grow", help.action === "place" && toolButtonPrimary)} onClick={help.action === "remove" ? onRemoveWire : onNext}>
           {ACTIONS[help.action].icon}
           {ACTIONS[help.action].label}
         </button>

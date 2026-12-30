@@ -10,12 +10,13 @@ import { cn } from "@/lib/utils";
 
 export type BoardView = "esquema" | "3d";
 
-const STORAGE_KEY = "instalacalc.cuadro.vista";
+/** Clave del dispositivo con la vista elegida. */
+export const BOARD_VIEW_KEY = "instalacalc.cuadro.vista";
 
 /** Lo que se eligió la última vez en este dispositivo. */
 export function readBoardView(): BoardView {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) === "3d" ? "3d" : "esquema";
+    return window.localStorage.getItem(BOARD_VIEW_KEY) === "3d" ? "3d" : "esquema";
   } catch {
     return "esquema";
   }
@@ -23,7 +24,7 @@ export function readBoardView(): BoardView {
 
 export function rememberBoardView(view: BoardView) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, view);
+    window.localStorage.setItem(BOARD_VIEW_KEY, view);
   } catch {
     // Sin sitio: la próxima vez se abre el esquema
   }
@@ -43,7 +44,7 @@ export function ViewSwitch({ value, onChange }: { value: BoardView; onChange: (v
           type="button"
           role="radio"
           aria-checked={value === choice.value}
-          className={cn("inline-flex min-h-[2.375rem] items-center rounded-[6px] px-3.5 text-sm font-semibold whitespace-nowrap", value === choice.value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}
+          className={cn("inline-flex min-h-[2.375rem] items-center rounded-[6px] px-3.5 text-sm max-sm:min-h-11 max-sm:px-3 max-[24.25rem]:px-2 font-semibold whitespace-nowrap", value === choice.value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}
           onClick={() => onChange(choice.value)}
         >
           {choice.label}

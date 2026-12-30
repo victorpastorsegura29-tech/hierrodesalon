@@ -94,7 +94,7 @@ function Figure({ name, value, unit }: { name: string; value: string; unit?: str
   return (
     <div className="flex flex-col-reverse px-1">
       <dt className="text-xs text-muted-foreground">{name}</dt>
-      <dd className="font-mono text-lg font-medium text-foreground">
+      <dd className="font-display text-2xl leading-tight font-extrabold text-foreground">
         {value}
         {unit ? <span className="ml-1 text-xs text-muted-foreground">{unit}</span> : null}
       </dd>

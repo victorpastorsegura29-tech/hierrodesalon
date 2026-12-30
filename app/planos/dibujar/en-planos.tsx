@@ -16,7 +16,7 @@ export function DrawnPlansList({ disabled, onOpen }: { disabled: boolean; onOpen
   if (drawings.length === 0) return null;
   return (
     <section aria-labelledby="planos-dibujados" className="mt-5 border-t border-border pt-4">
-      <h3 id="planos-dibujados" className="text-sm font-semibold text-foreground">
+      <h3 id="planos-dibujados" className="font-display text-lg font-bold text-foreground">
         Dibujados aquí
       </h3>
       <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
