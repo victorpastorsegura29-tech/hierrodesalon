@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { calculateEvCharging } from "@/lib/calc/recarga-ve";
+import type { VoltageDropInput } from "@/lib/calc/caida-tension";
 import { calculateCableSection, type CableSectionInput } from "@/lib/calc/seccion-cable";
 import { defaultDesign } from "@/lib/cuadro/diseno";
 import { buildPanel } from "@/lib/cuadro/modelo";
@@ -21,6 +22,7 @@ import {
   serializeHandoff,
   targetForStretch,
   voltageDropHandoff,
+  type LineHandoff,
 } from "@/lib/documentos/traer";
 import { NORMATIVE_AMPACITY_DATA } from "@/lib/normativa/intensidades";
 
@@ -206,6 +208,63 @@ describe("de la calculadora a la memoria", () => {
     const outcome = calculateCableSection(input, NORMATIVE_AMPACITY_DATA);
     if (!outcome.ok) throw new Error(outcome.message);
     expect(cableSectionHandoff(input, outcome.result).line).toMatchObject({ powerW: 1800, powerFactor: 1 });
+  });
+
+  describe("con el circuito de la vivienda indicado", () => {
+    const drop: VoltageDropInput = { lineType: "singlePhase", load: { kind: "power", powerW: 3000 }, lengthM: 10, sectionMm2: 2.5, material: "copper", insulation: "PVC", stretch: "dwelling", breakerA: 20, circuit: "C4" };
+    const stored = (handoff: LineHandoff) => parseHandoff(serializeHandoff(handoff)) as LineHandoff;
+    const carry = (handoff: LineHandoff, dossier = emptyDossier("2026-12-22")) => {
+      const applied = applyLineHandoff(dossier, stored(handoff), makeId);
+      return { applied, added: applied.dossier.circuits.at(-1)!, issues: calculateDossier(applied.dossier).circuits.at(-1)!.line.checks.map((check) => check.code) };
+    };
+
+    it("E1: un C4 llega como C4, y la memoria comprueba su mínimo", () => {
+      const { applied, added, issues } = carry(voltageDropHandoff(drop));
+      expect(added).toMatchObject({ code: "C4", name: "Lavadora, lavavajillas y termo eléctrico", dwellingCode: "C4", sectionMm2: 2.5, protectionA: 20, powerW: 3000 });
+      expect(issues).toContain("dwelling-section");
+      // Ya no hay código ni nombre que revisar
+      expect(applied.review.some((line) => line.includes("El código y el nombre"))).toBe(false);
+      expect(carry(voltageDropHandoff({ ...drop, sectionMm2: 4 })).issues).not.toContain("dwelling-section");
+    });
+
+    it("E2: también, y no se inventa los puntos", () => {
+      const input: CableSectionInput = { lineType: "singlePhase", load: { kind: "power", powerW: 3000 }, powerFactor: 1, lengthM: 10, material: "copper", insulation: "PVC", stretch: "dwelling", method: "B1", ambientC: null, groupedCircuits: 1, breakerA: 20, circuit: "C4" };
+      const outcome = calculateCableSection(input, NORMATIVE_AMPACITY_DATA);
+      if (!outcome.ok) throw new Error(outcome.message);
+      const { applied, added } = carry(cableSectionHandoff(input, outcome.result));
+      expect(added).toMatchObject({ code: "C4", dwellingCode: "C4", sectionMm2: 4, points: null });
+      expect(applied.review.some((line) => line.includes("puntos"))).toBe(true);
+    });
+
+    it("los adicionales (C6, C7 y C12) llevan su código y los mínimos de su tipo", () => {
+      expect(carry(voltageDropHandoff({ ...drop, circuit: "C6", breakerA: 10, sectionMm2: 1.5 })).added).toMatchObject({ code: "C6", dwellingCode: "C1", use: "lighting" });
+      expect(carry(voltageDropHandoff({ ...drop, circuit: "C7", breakerA: 16 })).added).toMatchObject({ code: "C7", dwellingCode: "C2", use: "power" });
+      expect(carry(voltageDropHandoff({ ...drop, circuit: "C12", breakerA: 16 })).added).toMatchObject({ code: "C12", dwellingCode: "C5" });
+    });
+
+    it("si ya hay un C4, el nuevo se distingue sin parecer de otro tipo", () => {
+      const first = carry(voltageDropHandoff(drop)).applied.dossier;
+      const { applied, added } = carry(voltageDropHandoff(drop), first);
+      expect(added).toMatchObject({ code: "C4.2", dwellingCode: "C4" });
+      expect(applied.review.some((line) => line.includes("Ya había un circuito C4"))).toBe(true);
+    });
+
+    it("en la memoria de un local no hay circuitos de vivienda", () => {
+      const premises = { ...emptyDossier("2026-12-22"), kind: "premises" as const };
+      const { added } = carry(voltageDropHandoff(drop), premises);
+      expect(added.dwellingCode).toBeNull();
+      expect(added.code).toMatch(/^L\d+$/);
+    });
+
+    it("sin indicar el circuito, la memoria avisa de que falta el tipo", () => {
+      const { applied, added } = carry(voltageDropHandoff({ ...drop, circuit: undefined }));
+      expect(added.dwellingCode).toBeNull();
+      expect(applied.review.some((line) => line.includes("Tipo (ITC-BT-25)"))).toBe(true);
+    });
+
+    it("en un tramo que no es de vivienda, el circuito elegido antes no cuenta", () => {
+      expect(carry(voltageDropHandoff({ ...drop, stretch: "otherPower" })).added.dwellingCode).toBeNull();
+    });
   });
 
   it("E10: el C13 con su potencia, y la recarga marcada en la memoria", () => {
