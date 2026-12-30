@@ -67,4 +67,18 @@ describe("potencia de las estaciones que se instalan", () => {
     expect(codes({ plannedEvPowerW: 9000 })).toContain("planned-below-stations");
     expect(codes({ plannedEvPowerW: 15000 })).not.toContain("planned-below-stations");
   });
+
+  it("el sistema de control solo se nombra donde la norma lo prevé: circuitos colectivos (4.1 y 4b)", () => {
+    for (const scheme of ["collective", "collective-spl", "additional-4b"] as const) expect(codes({ scheme })).toContain("station-control");
+    for (const scheme of ["individual", "additional-4a"] as const) expect(codes({ scheme })).not.toContain("station-control");
+  });
+
+  it("si lo del proyectista tampoco llega a la mínima, un solo aviso, y dice qué se toma", () => {
+    // Mínima 3.680 W; las estaciones, 11.040 W
+    const planned = run({ plannedEvPowerW: 1000 }).warnings.filter((warning) => warning.code.startsWith("planned-"));
+    expect(planned.map((warning) => warning.code)).toEqual(["planned-below-minimum"]);
+    expect(planned[0].message).toContain("Se toma la de las estaciones");
+    const without = run({ plannedEvPowerW: 1000, stationsToInstall: 0 }).warnings.find((warning) => warning.code === "planned-below-minimum");
+    expect(without?.message).toContain("Se toma la mínima");
+  });
 });
