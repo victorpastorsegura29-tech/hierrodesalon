@@ -320,10 +320,10 @@ function addDevice(mesher: Mesher, scene: Scene3D, item: Device3D) {
   wireMouths(mesher, scene, item);
 }
 
-/** Hueco oscuro del frontal por el que asoma la palanca. */
-function leverSlot(mesher: Mesher, x: number, y: number, width: number, height: number) {
+/** Hueco oscuro del frontal por el que asoma la palanca. `lift`: lo que sobresale, para que quede por encima de los rótulos. */
+function leverSlot(mesher: Mesher, x: number, y: number, width: number, height: number, lift = 0.08) {
   mesher.paint(FINISH.recess);
-  mesher.extrude("z", roundedRect(x - width / 2, y - height / 2, x + width / 2, y + height / 2, 1.4, 3), MM.nose - 0.4, MM.nose + 0.08, { open0: true });
+  mesher.extrude("z", roundedRect(x - width / 2, y - height / 2, x + width / 2, y + height / 2, 1.4, 3), MM.nose - 0.4, MM.nose + lift, { open0: true });
 }
 
 export interface LeverSpot {
@@ -720,14 +720,20 @@ export function buildBody(scene: Scene3D, steps: number): THREE.BufferGeometry {
   return mesher.geometry();
 }
 
-/**
- * El cuadro cerrado, sin lo que tapa la tapa: la caja y, de cada aparato, el
- * frontal que asoma por su ventana. Con la tapa y la puerta puestas se ve igual
- * que entero y es mucho más ligero (es el que se ve con la cámara).
- */
-export function buildShut(scene: Scene3D): THREE.BufferGeometry {
+/** La caja, sin nada dentro. */
+export function buildCase(scene: Scene3D): THREE.BufferGeometry {
   const mesher = new Mesher();
   addBox(mesher, scene);
+  return mesher.geometry();
+}
+
+/**
+ * Lo que asoma por las ventanas de la tapa: el frontal de cada aparato, con el
+ * hueco de su palanca. Con la tapa puesta se ve igual que el cuadro entero y es
+ * mucho más ligero (es el que se ve con la cámara).
+ */
+export function buildFronts(scene: Scene3D): THREE.BufferGeometry {
+  const mesher = new Mesher();
   const half = MM.window / 2;
   const from = MM.shoulder;
   // Por la rendija de cada ventana se ve oscuro, no la pared
@@ -750,7 +756,7 @@ export function buildShut(scene: Scene3D): THREE.BufferGeometry {
       mesher.extrude("x", nose.map(([y, z]) => [item.y + y, z] as const), x0 + 0.22, x0 + width - 0.22, { bevel0: 0.45, bevel1: 0.45 });
     }
   }
-  for (const { x, y, shape } of controlsOf(scene).levers) leverSlot(mesher, x, y, shape === "double" ? 29 : shape === "single" ? 10.6 : 7.4, shape === "small" ? 14 : 19);
+  for (const { x, y, shape } of controlsOf(scene).levers) leverSlot(mesher, x, y, shape === "double" ? 29 : shape === "single" ? 10.6 : 7.4, shape === "small" ? 14 : 19, 0.3);
   return mesher.geometry();
 }
 

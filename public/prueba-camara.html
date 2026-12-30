@@ -10,8 +10,12 @@
       body { margin: 0; padding: 24px 20px 48px; font: 17px/1.5 -apple-system, system-ui, sans-serif; color: #0e1110; background: #f4f5f0; }
       main { max-width: 34rem; margin: 0 auto; }
       h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 8px; }
-      section { background: #fff; border: 1px solid #d9dcd5; border-radius: 14px; padding: 16px; margin-top: 16px; }
-      h2 { font-size: 1.1rem; margin: 0 0 4px; }
+      ol { margin: 0; padding-left: 1.2rem; }
+      li + li { margin-top: 6px; }
+      section { background: #fff; border: 1px solid #d9dcd5; border-radius: 14px; overflow: hidden; margin-top: 16px; }
+      section div { padding: 14px 16px 16px; }
+      section img { display: block; width: 100%; height: auto; }
+      h2 { font-size: 1.1rem; margin: 0 0 10px; }
       p { margin: 0 0 12px; }
       button { width: 100%; min-height: 52px; border: 0; border-radius: 12px; background: #d7f53b; color: #0e1110; font: 700 1.05rem -apple-system, system-ui, sans-serif; }
       button:disabled { opacity: 0.55; }
@@ -21,23 +25,28 @@
   <body>
     <main>
       <h1>Prueba en tu pared</h1>
-      <p>Es el mismo cuadro, a tamaño real. Solo cambia cómo se coloca. Abre los tres y mira cuál sale en «RA».</p>
+      <ol>
+        <li>Ponte a un metro o dos de la pared, justo donde lo quieres. Si es un pilar, más cerca y apuntando a su centro.</li>
+        <li>Mueve el iPhone despacio hacia los lados hasta que salga. Con algo cerca que no sea pared lisa, como un marco, sale antes.</li>
+        <li>Para moverlo, arrástralo con un dedo. Para girarlo, con dos.</li>
+      </ol>
       <section>
-        <h2>A. Donde apuntes</h2>
-        <p>Apunta a la pared y mueve el iPhone despacio. Si sale en el suelo, arrástralo con un dedo hasta la pared.</p>
-        <button data-file="cuadro-suelto" disabled>Abrir la prueba A</button>
+        <img src="/prueba-camara/cuadro.webp" width="720" height="480" alt="Cuadro empotrado de dos filas" />
+        <div><h2>Cuadro empotrado, 31 × 35 cm</h2><button data-file="cuadro" disabled>Ver el cuadro</button></div>
       </section>
       <section>
-        <h2>B. Directo a la pared</h2>
-        <p>Apunta a la pared desde un par de metros y muévete un poco hacia los lados hasta que aparezca.</p>
-        <button data-file="cuadro-pared" disabled>Abrir la prueba B</button>
+        <img src="/prueba-camara/enchufe.webp" width="720" height="480" alt="Enchufe blanco" />
+        <div><h2>Enchufe</h2><button data-file="enchufe" disabled>Ver el enchufe</button></div>
       </section>
       <section>
-        <h2>C. A su altura</h2>
-        <p>Apunta al suelo, al pie de la pared. Sale una regla amarilla y el cuadro encima, a 1,60 m.</p>
-        <button data-file="cuadro-altura" disabled>Abrir la prueba C</button>
+        <img src="/prueba-camara/tele.webp" width="720" height="480" alt="Marco con dos enchufes, toma de televisión y dos de red" />
+        <div><h2>Punto de tele: dos enchufes, antena y red</h2><button data-file="tele" disabled>Ver el punto de tele</button></div>
       </section>
-      <p id="aviso" role="status" style="margin-top: 16px"><small>Preparando los tres…</small></p>
+      <section>
+        <img src="/prueba-camara/aire.webp" width="720" height="480" alt="Aire acondicionado de pared" />
+        <div><h2>Aire acondicionado, 85 cm de ancho</h2><button data-file="aire" disabled>Ver el aire</button></div>
+      </section>
+      <p id="aviso" role="status" style="margin-top: 16px"><small>Preparando las piezas…</small></p>
     </main>
     <script>
       const note = document.getElementById("aviso");

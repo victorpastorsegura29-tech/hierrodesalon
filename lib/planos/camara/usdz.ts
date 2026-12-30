@@ -19,11 +19,13 @@
 
 import { createZip } from "@/lib/zip";
 
-/** Dibujo impreso en una pieza (un rótulo, una pantalla). */
+/** Dibujo impreso en una pieza (un rótulo, una pantalla) o la sombra que deja en la pared. */
 export interface CameraPicture {
   /** Nombre del archivo, sin extensión: letras y números. */
   name: string;
   png: Uint8Array;
+  /** Es una sombra: todo negro, y lo oscura que es en cada punto lo dice la opacidad del dibujo. */
+  shadow?: boolean;
 }
 
 /** Una pieza del modelo, de un solo material. */
@@ -131,19 +133,23 @@ function pictureShaders(picture: CameraPicture, path: string): string {
 				token inputs:sourceColorSpace = "sRGB"
 				token inputs:wrapS = "clamp"
 				token inputs:wrapT = "clamp"
-				float3 outputs:rgb
+				${picture.shadow ? "float outputs:a" : "float3 outputs:rgb"}
 			}`;
 }
 
 function material(mesh: CameraMesh, index: number): string {
   const path = `/Root/Materials/M${index}`;
   const { picture, color, glow, roughness, metallic = 0, opacity = 1 } = mesh;
-  // Lo que da luz propia y lleva dibujo es una pantalla: luce el dibujo entero.
-  const look = picture
-    ? `color3f inputs:diffuseColor.connect = <${path}/Dibujo.outputs:rgb>
-				${glow > 0 ? `color3f inputs:emissiveColor.connect = <${path}/Dibujo.outputs:rgb>` : "color3f inputs:emissiveColor = (0,0,0)"}`
-    : `color3f inputs:diffuseColor = ${colorOf(color)}
+  const flat = `color3f inputs:diffuseColor = ${colorOf(color)}
 				color3f inputs:emissiveColor = ${colorOf(color, glow)}`;
+  // Lo que da luz propia y lleva dibujo es una pantalla: luce el dibujo entero.
+  const printed = `color3f inputs:diffuseColor.connect = <${path}/Dibujo.outputs:rgb>
+				${glow > 0 ? `color3f inputs:emissiveColor.connect = <${path}/Dibujo.outputs:rgb>` : "color3f inputs:emissiveColor = (0,0,0)"}`;
+  // Una sombra no refleja nada: con el índice de refracción del aire no le queda brillo.
+  const see = picture?.shadow
+    ? `float inputs:opacity.connect = <${path}/Dibujo.outputs:a>
+				float inputs:ior = 1`
+    : `float inputs:opacity = ${short(opacity, 100)}`;
   return `
 		def Material "M${index}"
 		{
@@ -152,10 +158,10 @@ function material(mesh: CameraMesh, index: number): string {
 			def Shader "Surface"
 			{
 				uniform token info:id = "UsdPreviewSurface"
-				${look}
+				${picture && !picture.shadow ? printed : flat}
 				float inputs:roughness = ${short(roughness, 100)}
 				float inputs:metallic = ${short(metallic, 100)}
-				float inputs:opacity = ${short(opacity, 100)}
+				${see}
 				int inputs:useSpecularWorkflow = 0
 				token outputs:surface
 			}${picture ? pictureShaders(picture, path) : ""}
