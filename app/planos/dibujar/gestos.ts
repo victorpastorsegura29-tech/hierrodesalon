@@ -150,9 +150,10 @@ export function watchGestures<T>(root: HTMLElement, handlers: () => GestureHandl
   };
   const stop = (event: Event) => event.preventDefault();
   // En el iPhone, deslizar el dedo hacia un lado cambia de página, y dentro de otra aplicación desde
-  // cualquier sitio: en el lienzo es arrastrar. Los botones que hay encima siguen siendo botones.
+  // cualquier sitio: en el lienzo es arrastrar. Los botones que hay encima siguen siendo botones, menos
+  // los que se arrastran (`data-grab`), que lo son para el teclado y para quien no ve la pantalla.
   const stay = (event: TouchEvent) => {
-    if (event.cancelable && !(event.target instanceof Element && event.target.closest("button"))) event.preventDefault();
+    if (event.cancelable && !(event.target instanceof Element && event.target.closest("button:not([data-grab])"))) event.preventDefault();
   };
 
   root.addEventListener("pointerdown", down);

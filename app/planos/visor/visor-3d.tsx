@@ -7,7 +7,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { BuildingAnalysis } from "@/lib/planos/edificio";
 import type { BuildingModelKind, ModelSelection, ViewerApi, ViewMode } from "../visor-tipos";
-import type { ChannelFilterBy } from "./canales";
 import { MeasurePanel, StageTools } from "./herramientas";
 import { getEngine, type VisorDom, type VisorEvents, type VisorProps } from "./motor";
 import { SituationMap } from "./plano-situacion-vista";
@@ -21,7 +20,7 @@ export interface Visor3DProps {
   separated: boolean;
   /** Filtros apagados: circuitos (vivienda), tipos de circuito (edificio) o redes (telecomunicaciones). */
   hidden: ReadonlySet<string>;
-  filterBy: ChannelFilterBy;
+  filterBy: "circuit" | "code" | "network";
   /** Filtro resaltado desde la leyenda. */
   highlight: string | null;
   /** Tipos de mecanismo ocultos desde la leyenda de mecanismos. */
@@ -147,7 +146,7 @@ export default function Visor3D(props: Visor3DProps) {
           </p>
         )}
       </div>
-      {preview ? null : <StageTools view={{ building, floorKeys, model, hidden, filterBy, hiddenSymbols, selection }} />}
+      {preview ? null : <StageTools files={building.files} />}
       {preview ? null : <SituationMap building={building} floorKeys={floorKeys} />}
       {/* Ficha breve de lo que hay bajo el cursor. */}
       <div ref={tipRef} className="pointer-events-none absolute top-0 left-0 z-[3] max-w-64 rounded-control bg-foreground px-2.5 py-1.5 text-background shadow-raised" style={{ display: "none" }}>

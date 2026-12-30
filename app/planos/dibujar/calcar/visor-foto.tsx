@@ -5,7 +5,7 @@
 // un punto sale una lupa, que el dedo tapa justo lo que hay que ver.
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
-import { distance, type Vec } from "@/lib/planos/dibujo/geometria";
+import { distance, type Box, type Vec } from "@/lib/planos/dibujo/geometria";
 import { cn } from "@/lib/utils";
 import { watchGestures } from "../gestos";
 import { fitView, keepInSight, panBy, resizeView, toScreen, zoomAt, type Size, type View } from "../vista";
@@ -30,17 +30,29 @@ interface PhotoStageProps {
   onMove: (id: string, at: Vec) => void;
   /** Lo que se puede sacar un punto fuera de la imagen, en tantos por uno de su lado. */
   beyond?: number;
+  /** En una pantalla pequeña se empieza con la foto llenando el hueco, aunque no se vea entera: para señalar algo pequeño. */
+  fill?: boolean;
   /** Lo que une los puntos, en píxeles de pantalla. */
   children: (screen: (at: Vec) => Vec, size: Size) => ReactNode;
   className?: string;
 }
 
+const isSmall = (size: Size): boolean => size.width < 700;
 const insetsOf = (size: Size) => {
-  const margin = size.width < 700 ? 26 : 44;
+  const margin = isSmall(size) ? 26 : 44;
   return { top: margin, right: margin, bottom: margin, left: margin };
 };
+/** Lo más que se acerca para llenar el hueco: con una foto muy alargada se perdería de vista casi toda. */
+const MAX_FILL = 2.6;
 
-export function PhotoStage({ image, points, onMove, beyond = 0, children, className }: PhotoStageProps) {
+/** Encuadre con la foto llenando el hueco, centrada. */
+function fillView(box: Box, size: Size): View {
+  const whole = fitView(box, size, { top: 0, right: 0, bottom: 0, left: 0 });
+  const factor = Math.max(size.width / ((box.maxX - box.minX) * whole.k), size.height / ((box.maxY - box.minY) * whole.k));
+  return zoomAt(whole, { x: size.width / 2, y: size.height / 2 }, Math.min(MAX_FILL, Math.max(1, factor)));
+}
+
+export function PhotoStage({ image, points, onMove, beyond = 0, fill = false, children, className }: PhotoStageProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size | null>(null);
   const [view, setView] = useState<View>({ k: 30, x: 0, y: 0 });
@@ -55,7 +67,7 @@ export function PhotoStage({ image, points, onMove, beyond = 0, children, classN
 
   const onResize = useEffectEvent((next: Size) => {
     if (next.width < 1 || next.height < 1) return;
-    setView((current) => (size && !fitted.current ? resizeView(current, size, next) : fitView(box, next, insetsOf(next))));
+    setView((current) => (size && !fitted.current ? resizeView(current, size, next) : fill && isSmall(next) ? fillView(box, next) : fitView(box, next, insetsOf(next))));
     setSize(next);
   });
   useEffect(() => {
@@ -124,6 +136,7 @@ export function PhotoStage({ image, points, onMove, beyond = 0, children, classN
               <button
                 key={point.id}
                 type="button"
+                data-grab
                 aria-label={`${point.label}. Se mueve con las flechas.`}
                 onKeyDown={(event) => {
                   const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];

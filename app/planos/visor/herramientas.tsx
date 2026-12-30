@@ -1,18 +1,16 @@
 "use client";
 
-// Herramientas que van encima del modelo 3D: medir, guardar la imagen y ver la
-// instalación con la cámara. Hablan con el visor a través de `viewStore`, como
-// la barra de vistas.
+// Herramientas que van encima del modelo 3D: medir y guardar la imagen. Hablan
+// con el visor a través de `viewStore`, como la barra de vistas.
 
-import { useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
-import { Camera, ImageDown, LoaderCircle, Ruler, Undo2, X } from "lucide-react";
+import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ImageDown, LoaderCircle, Ruler, Undo2, X } from "lucide-react";
 import { usePdfBranding } from "@/components/marca/use-pdf-branding";
 import { siteConfig } from "@/config/sitio";
 import { formatNumber } from "@/lib/formato";
 import { issuerName } from "@/lib/marca/marca";
 import { fileSlug } from "@/lib/obras/entrega";
 import { cn } from "@/lib/utils";
-import type { CameraView } from "../camara/ventana";
 import { StageButton } from "../fichas";
 import { viewStore } from "./estado";
 import { saveImage } from "./guardar-imagen";
@@ -23,17 +21,13 @@ const useViewState = () => useSyncExternalStore(viewStore.subscribe, viewStore.g
 /** Lado largo de la imagen que se guarda, en píxeles. */
 const IMAGE_LONG_SIDE = 2400;
 
-type CameraWindow = ComponentType<{ view: CameraView; onClose: () => void }>;
-
-/** Botones de medir, guardar imagen y ver con la cámara, debajo de los de pantalla completa y recolocar. */
-export function StageTools({ view }: { view: CameraView }) {
+/** Botones de medir y guardar imagen, debajo de los de pantalla completa y recolocar. */
+export function StageTools({ files }: { files: ReadonlyArray<{ name: string }> }) {
   const { measuring } = useViewState();
   const { brand, own } = usePdfBranding();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const timer = useRef(0);
-  const [cameraWindow, setCameraWindow] = useState<{ Window: CameraWindow } | null>(null);
-  const [openingCamera, setOpeningCamera] = useState(false);
 
   const tell = (text: string) => {
     window.clearTimeout(timer.current);
@@ -49,7 +43,7 @@ export function StageTools({ view }: { view: CameraView }) {
       if (!shot) throw new Error("Sin modelo");
       // La lámina solo se descarga cuando alguien guarda una imagen.
       const { composeImage, planTitle } = await import("./imagen");
-      const title = planTitle(view.building.files);
+      const title = planTitle(files);
       const blob = await composeImage(shot, {
         title,
         date: new Date().toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }),
@@ -64,19 +58,6 @@ export function StageTools({ view }: { view: CameraView }) {
     }
   };
 
-  // La ventana de la cámara solo se descarga cuando alguien la abre.
-  const openCamera = async () => {
-    if (openingCamera) return;
-    setOpeningCamera(true);
-    try {
-      setCameraWindow({ Window: (await import("../camara/ventana")).default });
-    } catch {
-      tell("No se ha podido abrir. Mira si tienes conexión");
-    } finally {
-      setOpeningCamera(false);
-    }
-  };
-
   return (
     <>
       <div data-visor-ui data-label-block className="absolute top-[7rem] right-3 z-10 flex flex-col overflow-hidden rounded-control border border-border bg-card shadow-card">
@@ -87,10 +68,6 @@ export function StageTools({ view }: { view: CameraView }) {
         <StageButton label="Guardar imagen" onClick={save}>
           {busy ? <LoaderCircle aria-hidden className="animate-spin" /> : <ImageDown aria-hidden />}
         </StageButton>
-        <span aria-hidden className="h-px bg-border" />
-        <StageButton label="Ver con la cámara" onClick={openCamera}>
-          {openingCamera ? <LoaderCircle aria-hidden className="animate-spin" /> : <Camera aria-hidden />}
-        </StageButton>
       </div>
       <p
         role="status"
@@ -99,7 +76,6 @@ export function StageTools({ view }: { view: CameraView }) {
       >
         {notice}
       </p>
-      {cameraWindow ? <cameraWindow.Window view={view} onClose={() => setCameraWindow(null)} /> : null}
     </>
   );
 }

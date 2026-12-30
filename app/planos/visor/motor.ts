@@ -19,7 +19,6 @@ import { isMouseWheelNotch, watchWheelGestures, wheelPixels, wheelZoomFactor } f
 import type { ModelSelection, ViewMode } from "../visor-tipos";
 import type { FloorFurniture } from "./amueblar";
 import { onStreet, STREET_FRAME_M, type FloorFacade } from "./fachada";
-import { channelFilter, type ChannelFilterBy } from "./canales";
 import { CameraRig, isFlatView, ORTHO_MAX_SHARE, VIEW_ANGLES, type Pose } from "./camara";
 import { InstanceBatch, MergedLayer } from "./capas";
 import { buildingFrame, POINT_OUT_M, SEGMENT_STRIDE, type BuildingFrame, type ChannelInfo, type FloorBase, type FloorData, type FloorInstall, type InstanceKind, type ModelKind, type PointPick } from "./datos";
@@ -185,7 +184,7 @@ export interface VisorProps {
   separated: boolean;
   /** Filtros ocultos: circuitos (vivienda), códigos de circuito (edificio) o redes (telecomunicaciones). */
   hidden: ReadonlySet<string>;
-  filterBy: ChannelFilterBy;
+  filterBy: "circuit" | "code" | "network";
   /** Filtro resaltado desde la leyenda. */
   highlight: string | null;
   /** Tipos de mecanismo (claves de `SYMBOLS`) que se han ocultado en la leyenda. */
@@ -1052,7 +1051,18 @@ export class Engine {
   // ----- Canales: color, oculto y resaltado -----
 
   private channelFilter(key: string): string | null {
-    return channelFilter(key, this.props!.filterBy, (id) => this.content?.circuitCode.get(id));
+    const props = this.props!;
+    if (key.startsWith("c:")) {
+      const id = key.slice(2);
+      return props.filterBy === "circuit" ? id : (this.content?.circuitCode.get(id) ?? id);
+    }
+    if (key === "link:individual" || key === "link:shaft") return "di";
+    if (key === "link:general") return "lga";
+    if (key === "tel:secondary" || key === "tel:principal" || key === "tel:entry") return "canalizaciones";
+    // Las bajantes y los cables de las antenas son coaxiales: se apagan con el coaxial de las redes interiores.
+    if (key === "tel:rtv") return "coax";
+    if (key.startsWith("tel:")) return key.slice(4);
+    return null;
   }
 
   private channelModel(key: string): ModelKind {

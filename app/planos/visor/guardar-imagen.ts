@@ -1,4 +1,5 @@
-// Guardar en el dispositivo la imagen de un modelo en 3D (planos o cuadro).
+// Guardar en el dispositivo la imagen de un modelo en 3D (planos o cuadro) o de
+// una foto con piezas puestas.
 
 import { saveFile } from "@/app/documentos/descargar";
 
@@ -10,7 +11,7 @@ function sharesToSave(): boolean {
 /** Guarda la imagen. Devuelve `false` si quien la pide se ha echado atrás. */
 export async function saveImage(fileName: string, blob: Blob): Promise<boolean> {
   if (sharesToSave() && typeof navigator.canShare === "function") {
-    const file = new File([blob], fileName, { type: "image/png" });
+    const file = new File([blob], fileName, { type: blob.type || "image/png" });
     if (navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ files: [file] });
