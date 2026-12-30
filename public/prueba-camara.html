@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Prueba en tu pared</title>
+    <style>
+      :root { color-scheme: light; }
+      body { margin: 0; padding: 24px 20px 48px; font: 17px/1.5 -apple-system, system-ui, sans-serif; color: #0e1110; background: #f4f5f0; }
+      main { max-width: 34rem; margin: 0 auto; }
+      h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 8px; }
+      section { background: #fff; border: 1px solid #d9dcd5; border-radius: 14px; padding: 16px; margin-top: 16px; }
+      h2 { font-size: 1.1rem; margin: 0 0 4px; }
+      p { margin: 0 0 12px; }
+      button { width: 100%; min-height: 52px; border: 0; border-radius: 12px; background: #d7f53b; color: #0e1110; font: 700 1.05rem -apple-system, system-ui, sans-serif; }
+      button:disabled { opacity: 0.55; }
+      small { color: #55605a; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Prueba en tu pared</h1>
+      <p>Es el mismo cuadro, a tamaño real. Solo cambia cómo se coloca. Abre los tres y mira cuál sale en «RA».</p>
+      <section>
+        <h2>A. Donde apuntes</h2>
+        <p>Apunta a la pared y mueve el iPhone despacio. Si sale en el suelo, arrástralo con un dedo hasta la pared.</p>
+        <button data-file="cuadro-suelto" disabled>Abrir la prueba A</button>
+      </section>
+      <section>
+        <h2>B. Directo a la pared</h2>
+        <p>Apunta a la pared desde un par de metros y muévete un poco hacia los lados hasta que aparezca.</p>
+        <button data-file="cuadro-pared" disabled>Abrir la prueba B</button>
+      </section>
+      <section>
+        <h2>C. A su altura</h2>
+        <p>Apunta al suelo, al pie de la pared. Sale una regla amarilla y el cuadro encima, a 1,60 m.</p>
+        <button data-file="cuadro-altura" disabled>Abrir la prueba C</button>
+      </section>
+      <p id="aviso" role="status" style="margin-top: 16px"><small>Preparando los tres…</small></p>
+    </main>
+    <script>
+      const note = document.getElementById("aviso");
+      const buttons = [...document.querySelectorAll("button")];
+      Promise.all(
+        buttons.map(async (button) => {
+          const response = await fetch(`/prueba-camara/${button.dataset.file}.usdz`);
+          if (!response.ok) throw new Error(String(response.status));
+          const url = URL.createObjectURL(new Blob([await response.arrayBuffer()], { type: "model/vnd.usdz+zip" }));
+          button.disabled = false;
+          button.addEventListener("click", () => {
+            const link = document.createElement("a");
+            link.rel = "ar";
+            link.href = `${url}#allowsContentScaling=0`;
+            link.download = `${button.dataset.file}.usdz`;
+            link.append(document.createElement("img"));
+            link.style.display = "none";
+            document.body.append(link);
+            link.click();
+            setTimeout(() => link.remove(), 120000);
+          });
+        }),
+      ).then(
+        () => (note.textContent = document.createElement("a").relList.supports("ar") ? "" : "Esta página solo abre la cámara en un iPhone o un iPad."),
+        () => (note.textContent = "No se han podido cargar. Vuelve a abrir la página."),
+      );
+    </script>
+  </body>
+</html>

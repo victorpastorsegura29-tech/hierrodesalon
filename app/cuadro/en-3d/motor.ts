@@ -28,6 +28,8 @@ import {
   controlsOf,
   dialGeometry,
   FINISH,
+  LEVER,
+  LEVER_AXIS_Z,
   leverGeometry,
   loadGeometry,
   loadShape,
@@ -119,10 +121,6 @@ const ORBIT_SPEED = 0.62;
 const KEY_ZOOM = 1.35;
 const FLY_MS = 620;
 
-/** Giro de la palanca: subida, bajada y a medias cuando ha saltado. */
-const LEVER = { up: -0.55, down: 0.6, tripped: 0.2 } as const;
-/** Eje de la palanca, algo por detrás del frontal. */
-const LEVER_AXIS_Z = MM.nose - 4;
 /** Lo que tardan en abrirse la puerta y la tapa. */
 const STAGE_S = 0.52;
 /** Cable nuevo: lo que tarda en dibujarse y lo que espera cada uno al anterior. */

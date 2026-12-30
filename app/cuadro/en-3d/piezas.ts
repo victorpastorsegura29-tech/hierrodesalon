@@ -356,6 +356,10 @@ export interface Controls {
 
 /** Altura de la palanca respecto al centro del aparato. */
 export const LEVER_Y = -4.6;
+/** Giro de la palanca: subida, bajada y a medias cuando ha saltado. */
+export const LEVER = { up: -0.55, down: 0.6, tripped: 0.2 } as const;
+/** Eje de la palanca, algo por detrás del frontal. */
+export const LEVER_AXIS_Z = MM.nose - 4;
 
 /** Qué se mueve o se enciende en el frontal de cada aparato. */
 export function controlsOf(scene: Scene3D): Controls {
@@ -712,6 +716,40 @@ export function buildBody(scene: Scene3D, steps: number): THREE.BufferGeometry {
   addTubes(mesher, scene, steps);
   addPlates(mesher, scene);
   for (const item of scene.devices) addDevice(mesher, scene, item);
+  for (const { x, y, shape } of controlsOf(scene).levers) leverSlot(mesher, x, y, shape === "double" ? 29 : shape === "single" ? 10.6 : 7.4, shape === "small" ? 14 : 19);
+  return mesher.geometry();
+}
+
+/**
+ * El cuadro cerrado, sin lo que tapa la tapa: la caja y, de cada aparato, el
+ * frontal que asoma por su ventana. Con la tapa y la puerta puestas se ve igual
+ * que entero y es mucho más ligero (es el que se ve con la cámara).
+ */
+export function buildShut(scene: Scene3D): THREE.BufferGeometry {
+  const mesher = new Mesher();
+  addBox(mesher, scene);
+  const half = MM.window / 2;
+  const from = MM.shoulder;
+  // Por la rendija de cada ventana se ve oscuro, no la pared
+  mesher.paint(FINISH.recess);
+  for (const row of scene.rows) mesher.extrude("z", roundedRect(row.x0 - 2, row.y - half - 2, row.x1 + 2, row.y + half + 2, 1, 2), from, from + 1, { open0: true });
+  for (const item of scene.devices) {
+    const nose: Pair[] = [
+      [-half - 0.2, from + 0.5],
+      [half + 0.2, from + 0.5],
+      [half - 0.7, MM.nose - 1.4],
+      [half - 2.1, MM.nose],
+      [-half + 2.1, MM.nose],
+      [-half + 0.7, MM.nose - 1.4],
+    ];
+    const parts = isPair(item) ? 2 : 1;
+    const width = (item.x1 - item.x0) / parts;
+    mesher.paint(FINISH.device);
+    for (let part = 0; part < parts; part++) {
+      const x0 = item.x0 + part * width;
+      mesher.extrude("x", nose.map(([y, z]) => [item.y + y, z] as const), x0 + 0.22, x0 + width - 0.22, { bevel0: 0.45, bevel1: 0.45 });
+    }
+  }
   for (const { x, y, shape } of controlsOf(scene).levers) leverSlot(mesher, x, y, shape === "double" ? 29 : shape === "single" ? 10.6 : 7.4, shape === "small" ? 14 : 19);
   return mesher.geometry();
 }

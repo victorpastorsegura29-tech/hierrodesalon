@@ -1,31 +1,54 @@
 // Archivo USDZ: el formato con el que el iPhone y el iPad enseñan un modelo con
 // la cámara (AR Quick Look), sin instalar nada. Es un zip sin comprimir con la
-// escena en texto (USDA) y, si se coloca con la hoja impresa, la imagen que
-// tiene que buscar la cámara.
+// escena en texto (USDA), los dibujos que lleve impresos el modelo y, si se
+// coloca con la hoja, la imagen que tiene que buscar la cámara.
 //
-// El modelo va en metros, con la Y hacia arriba, y se cuelga de su sitio de una
-// de estas dos formas (esquema de Apple para realidad aumentada):
+// El modelo va en metros, con la Y hacia arriba y mirando hacia +Z, y se cuelga
+// de su sitio de una de estas formas (esquema de Apple para realidad aumentada):
 //  - En el suelo: el origen del modelo cae en el punto del suelo que se toca.
+//  - Suelto: el visor lo deja en la primera superficie que encuentre y luego se
+//    arrastra del suelo a la pared, siempre derecho. Es lo que hace sin datos de
+//    anclaje; con «vertical» gira el modelo y lo tumba contra la pared.
 //  - En una imagen: el origen es el centro de la imagen, con la X hacia su
 //    derecha, la Y hacia fuera del papel y la Z hacia abajo de la hoja.
+//
+// OJO con el tamaño: el visor no coloca nada hasta que encuentra una superficie
+// en la que quepa el modelo entero. Uno de diez metros no sale nunca en una casa.
 //
 // Aquí no hay página ni three.js: entran listas de números y sale el archivo.
 
 import { createZip } from "@/lib/zip";
 
-/** Una pieza del modelo, de un solo color. */
+/** Dibujo impreso en una pieza (un rótulo, una pantalla). */
+export interface CameraPicture {
+  /** Nombre del archivo, sin extensión: letras y números. */
+  name: string;
+  png: Uint8Array;
+}
+
+/** Una pieza del modelo, de un solo material. */
 export interface CameraMesh {
-  /** Color en espacio lineal (0 a 1). */
+  /** Color en espacio lineal (0 a 1). Con dibujo, manda el dibujo. */
   color: readonly [number, number, number];
   /** Parte del color que da luz propia: así se ve también en una obra a oscuras. */
   glow: number;
   /** 0 = espejo, 1 = mate. */
   roughness: number;
+  /** 0 = plástico o pintura, 1 = metal. */
+  metallic?: number;
+  /** Menos de 1, se ve a través: el cristal de una puerta. */
+  opacity?: number;
+  picture?: CameraPicture;
   positions: Float32Array;
   normals: Float32Array;
+  /** Sitio de cada vértice en el dibujo, de 0 a 1 y con la V hacia arriba. */
+  uvs?: Float32Array;
   /** Triángulos, con la cara buena en sentido antihorario. */
   index: Uint32Array;
 }
+
+/** De qué se cuelga el modelo. */
+export type Anchoring = { kind: "floor" } | { kind: "free" } | { kind: "wall" } | { kind: "image"; image: AnchorImage };
 
 /** Imagen que busca la cámara. */
 export interface AnchorImage {
@@ -62,10 +85,14 @@ function short(value: number, scale: number): string {
   return String(Math.round(value * scale) / scale || 0);
 }
 
-/** Lista de vectores: décimas de milímetro en las posiciones, milésimas en las normales. */
-function triples(values: Float32Array, scale: number): string {
+/** Vectores de `size` números: centésimas de milímetro en las posiciones, milésimas en las normales. */
+function vectors(values: Float32Array, size: 2 | 3, scale: number): string {
   const result: string[] = [];
-  for (let i = 0; i < values.length; i += 3) result.push(`(${short(values[i], scale)},${short(values[i + 1], scale)},${short(values[i + 2], scale)})`);
+  for (let i = 0; i < values.length; i += size) {
+    const parts: string[] = [];
+    for (let axis = 0; axis < size; axis++) parts.push(short(values[i + axis], scale));
+    result.push(`(${parts.join(",")})`);
+  }
   return `[${result.join(",")}]`;
 }
 
@@ -82,21 +109,56 @@ function extentOf(positions: Float32Array): string {
 
 const colorOf = (color: readonly number[], share = 1): string => `(${color.map((channel) => short(channel * share, 1e4)).join(",")})`;
 
+/** Por dónde va cada dibujo dentro del archivo. */
+const pictureFile = (picture: CameraPicture) => `dibujos/${picture.name}.png`;
+
+/** Sitio de cada vértice en el dibujo y el propio dibujo, para el material `path`. */
+function pictureShaders(picture: CameraPicture, path: string): string {
+  return `
+
+			def Shader "Sitio"
+			{
+				uniform token info:id = "UsdPrimvarReader_float2"
+				string inputs:varname = "st"
+				float2 outputs:result
+			}
+
+			def Shader "Dibujo"
+			{
+				uniform token info:id = "UsdUVTexture"
+				asset inputs:file = @${pictureFile(picture)}@
+				float2 inputs:st.connect = <${path}/Sitio.outputs:result>
+				token inputs:sourceColorSpace = "sRGB"
+				token inputs:wrapS = "clamp"
+				token inputs:wrapT = "clamp"
+				float3 outputs:rgb
+			}`;
+}
+
 function material(mesh: CameraMesh, index: number): string {
+  const path = `/Root/Materials/M${index}`;
+  const { picture, color, glow, roughness, metallic = 0, opacity = 1 } = mesh;
+  // Lo que da luz propia y lleva dibujo es una pantalla: luce el dibujo entero.
+  const look = picture
+    ? `color3f inputs:diffuseColor.connect = <${path}/Dibujo.outputs:rgb>
+				${glow > 0 ? `color3f inputs:emissiveColor.connect = <${path}/Dibujo.outputs:rgb>` : "color3f inputs:emissiveColor = (0,0,0)"}`
+    : `color3f inputs:diffuseColor = ${colorOf(color)}
+				color3f inputs:emissiveColor = ${colorOf(color, glow)}`;
   return `
 		def Material "M${index}"
 		{
-			token outputs:surface.connect = </Root/Materials/M${index}/Surface.outputs:surface>
+			token outputs:surface.connect = <${path}/Surface.outputs:surface>
 
 			def Shader "Surface"
 			{
 				uniform token info:id = "UsdPreviewSurface"
-				color3f inputs:diffuseColor = ${colorOf(mesh.color)}
-				color3f inputs:emissiveColor = ${colorOf(mesh.color, mesh.glow)}
-				float inputs:roughness = ${short(mesh.roughness, 100)}
-				float inputs:metallic = 0
+				${look}
+				float inputs:roughness = ${short(roughness, 100)}
+				float inputs:metallic = ${short(metallic, 100)}
+				float inputs:opacity = ${short(opacity, 100)}
+				int inputs:useSpecularWorkflow = 0
 				token outputs:surface
-			}
+			}${picture ? pictureShaders(picture, path) : ""}
 		}`;
 }
 
@@ -109,10 +171,17 @@ function meshPrim(mesh: CameraMesh, index: number): string {
 					float3[] extent = ${extentOf(mesh.positions)}
 					int[] faceVertexCounts = [${new Array<number>(mesh.index.length / 3).fill(3).join(",")}]
 					int[] faceVertexIndices = [${mesh.index.join(",")}]
-					normal3f[] normals = ${triples(mesh.normals, 1e3)} (
+					normal3f[] normals = ${vectors(mesh.normals, 3, 1e3)} (
 						interpolation = "vertex"
 					)
-					point3f[] points = ${triples(mesh.positions, 1e4)}
+					point3f[] points = ${vectors(mesh.positions, 3, 1e5)}${
+            mesh.uvs
+              ? `
+					texCoord2f[] primvars:st = ${vectors(mesh.uvs, 2, 1e5)} (
+						interpolation = "vertex"
+					)`
+              : ""
+          }
 					rel material:binding = </Root/Materials/M${index}>
 					uniform token subdivisionScheme = "none"
 				}`;
@@ -120,19 +189,45 @@ function meshPrim(mesh: CameraMesh, index: number): string {
 
 const IMAGE_NAME = "hoja/hoja.png";
 
-/** La escena en texto. */
-export function usdScene(meshes: readonly CameraMesh[], image: AnchorImage | null): string {
-  const anchoring = image
-    ? `token preliminary:anchoring:type = "image"
+/** De qué se cuelga, en el esquema de Apple. */
+function anchoringLines(anchoring: Anchoring): string {
+  switch (anchoring.kind) {
+    case "image": {
+      const { widthM, unit } = anchoring.image;
+      return `token preliminary:anchoring:type = "image"
 			rel preliminary:imageAnchoring:referenceImage = </Root/Scenes/Scene/Hoja>
 
 			def Preliminary_ReferenceImage "Hoja"
 			{
 				uniform asset image = @${IMAGE_NAME}@
-				uniform double physicalWidth = ${short(image.widthM * (image.unit === "cm" ? 100 : 1), 1e6)}
-			}`
-    : `token preliminary:anchoring:type = "plane"
-			token preliminary:planeAnchoring:alignment = "horizontal"`;
+				uniform double physicalWidth = ${short(widthM * (unit === "cm" ? 100 : 1), 1e6)}
+			}
+
+			`;
+    }
+    case "floor":
+      return `token preliminary:anchoring:type = "plane"
+			token preliminary:planeAnchoring:alignment = "horizontal"
+
+			`;
+    case "wall":
+      return `token preliminary:anchoring:type = "plane"
+			token preliminary:planeAnchoring:alignment = "vertical"
+
+			`;
+    case "free":
+      return "";
+  }
+}
+
+/** Con «vertical», la Y del visor sale de la pared y la Z baja por ella: el modelo se vuelve para que siga derecho. */
+const WALL_TURN = `
+				matrix4d xformOp:transform = ((1,0,0,0),(0,0,-1,0),(0,1,0,0),(0,0,0,1))
+				uniform token[] xformOpOrder = ["xformOp:transform"]
+`;
+
+/** La escena en texto. */
+export function usdScene(meshes: readonly CameraMesh[], anchoring: Anchoring): string {
   return `#usda 1.0
 (
 	customLayerData = {
@@ -158,10 +253,8 @@ def Xform "Root"
 			sceneName = "Scene"
 		)
 		{
-			${anchoring}
-
-			def Xform "Instalacion"
-			{${meshes.map(meshPrim).join("\n")}
+			${anchoringLines(anchoring)}def Xform "Instalacion"
+			{${anchoring.kind === "wall" ? WALL_TURN : ""}${meshes.map(meshPrim).join("\n")}
 			}
 		}
 	}
@@ -174,8 +267,10 @@ def Xform "Root"
 }
 
 /** El archivo entero. La escena tiene que ir la primera. */
-export function buildUsdz(meshes: readonly CameraMesh[], image: AnchorImage | null = null, date?: Date): Blob {
-  const files = [{ name: "modelo.usda", bytes: new TextEncoder().encode(usdScene(meshes, image)) }];
-  if (image) files.push({ name: IMAGE_NAME, bytes: new Uint8Array(image.png) });
+export function buildUsdz(meshes: readonly CameraMesh[], anchoring: Anchoring = { kind: "floor" }, date?: Date): Blob {
+  const files = [{ name: "modelo.usda", bytes: new TextEncoder().encode(usdScene(meshes, anchoring)) }];
+  const pictures = new Map(meshes.flatMap(({ picture }) => (picture ? [[pictureFile(picture), picture.png] as const] : [])));
+  for (const [name, png] of pictures) files.push({ name, bytes: new Uint8Array(png) });
+  if (anchoring.kind === "image") files.push({ name: IMAGE_NAME, bytes: new Uint8Array(anchoring.image.png) });
   return new Blob([createZip(files, date, ALIGN_BYTES)], { type: USDZ_TYPE });
 }

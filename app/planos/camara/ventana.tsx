@@ -164,7 +164,7 @@ export default function CameraWindow({ view, onClose }: { view: CameraView; onCl
     if (byFloor) return buildUsdz(makeModel(chosen, true));
     // Un archivo que se hace en el ordenador se abrirá en otro sitio: se cuenta con un iPhone al día.
     const unit = isAppleTouch() ? sheetWidthUnit(navigator.userAgent) : "m";
-    return buildUsdz(makeModel(chosen, false), { png: await loadPicture(), widthM: SHEET.widthM, unit });
+    return buildUsdz(makeModel(chosen, false), { kind: "image", image: { png: await loadPicture(), widthM: SHEET.widthM, unit } });
   };
 
   const run = async (task: (chosen: CameraSpot) => Promise<void>, failure: string) => {

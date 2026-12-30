@@ -270,7 +270,7 @@ describe("archivo para el iPhone", () => {
   }
 
   it("va sin comprimir, con la escena la primera y cada archivo en un múltiplo de 64", async () => {
-    const blob = buildUsdz(meshes, { png, widthM: 0.18, unit: "m" });
+    const blob = buildUsdz(meshes, { kind: "image", image: { png, widthM: 0.18, unit: "m" } });
     expect(blob.type).toBe("model/vnd.usdz+zip");
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const files = entries(bytes);
@@ -281,13 +281,13 @@ describe("archivo para el iPhone", () => {
   });
 
   it("dice de qué se cuelga y en qué unidad", () => {
-    const floor = usdScene(meshes, null);
+    const floor = usdScene(meshes, { kind: "floor" });
     expect(floor).toContain("metersPerUnit = 1\n");
     expect(floor).toContain('upAxis = "Y"');
     expect(floor).toContain('preliminary:anchoring:type = "plane"');
     expect(floor).not.toContain("ReferenceImage");
-    expect(usdScene(meshes, { png, widthM: 0.18, unit: "m" })).toContain("physicalWidth = 0.18\n");
-    expect(usdScene(meshes, { png, widthM: 0.18, unit: "cm" })).toContain("physicalWidth = 18\n");
+    expect(usdScene(meshes, { kind: "image", image: { png, widthM: 0.18, unit: "m" } })).toContain("physicalWidth = 0.18\n");
+    expect(usdScene(meshes, { kind: "image", image: { png, widthM: 0.18, unit: "cm" } })).toContain("physicalWidth = 18\n");
     // Ni un número roto, y cada pieza con su material.
     expect(floor).not.toMatch(/NaN|Infinity|undefined|e-\d/);
     expect(floor.match(/def Mesh /g)?.length).toBe(meshes.length);
