@@ -81,7 +81,7 @@ export const buildingEvSchema = z
     plannedEvPowerW: positiveNumber.nullable(),
     /** Resto del edificio, P1 + P2 + P3 + P4 (viviendas, servicios generales, locales y garaje), en W. */
     restOfBuildingW: nonNegativeNumber,
-    /** Estaciones que se van a instalar ahora en circuitos colectivos (0 = solo preinstalación). */
+    /** Estaciones que se van a instalar ahora (0 = solo preinstalación). Su potencia cuenta en la previsión. */
     stationsToInstall: countNumber.max(10000),
     /** Potencia de cada una de esas estaciones, en W. */
     stationPowerW: positiveNumber,
@@ -144,7 +144,7 @@ export interface BuildingEvResult extends CalcResult {
   mode: "building";
   /** P5 mínima: 3.680 W por el 10 % de las plazas, en W. */
   minimumEvPowerW: number;
-  /** P5 usada (la mínima o la del proyectista si es mayor), en W. */
+  /** P5 usada: la mayor entre la mínima, la del proyectista y la que suman las estaciones a instalar, en W. */
   evPowerW: number;
   simultaneity: number;
   /** Recarga que se suma en la LGA (P5 · factor), en W. */
@@ -581,18 +581,49 @@ function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
     result: watts(minimumEvPowerW),
   });
   const planned = input.plannedEvPowerW;
-  const evPowerW = planned !== null && planned > minimumEvPowerW ? planned : minimumEvPowerW;
-  if (planned !== null) {
+  // La previsión es un mínimo: si las estaciones suman más, cuenta su suma, con simultaneidad 1 entre ellas (ITC-BT-52, apdo. 4.1)
+  const stationsPowerW = input.stationsToInstall * input.stationPowerW;
+  const evPowerW = Math.max(minimumEvPowerW, planned ?? 0, stationsPowerW);
+  if (stationsPowerW > 0) {
+    steps.push({
+      title: "Potencia de las estaciones que se instalan (ITC-BT-52, apdo. 4.1)",
+      formula: "P estaciones = n · P estación",
+      substitution: `P estaciones = ${input.stationsToInstall} · ${formatCompact(input.stationPowerW, 1)}`,
+      result: watts(stationsPowerW),
+    });
+  }
+  if (planned !== null || stationsPowerW > 0) {
+    const candidates = [
+      { name: "la mínima", powerW: minimumEvPowerW },
+      ...(planned !== null ? [{ name: "la del proyectista", powerW: planned }] : []),
+      ...(stationsPowerW > 0 ? [{ name: "la de las estaciones", powerW: stationsPowerW }] : []),
+    ];
+    const names = candidates.map((item) => item.name);
     steps.push({
       title: "Previsión que se usa",
-      formula: "La mayor entre la mínima y la del proyectista",
-      substitution: `máx(${formatCompact(minimumEvPowerW, 1)}; ${formatCompact(planned, 1)})`,
+      formula: `La mayor entre ${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`,
+      substitution: `máx(${candidates.map((item) => formatCompact(item.powerW, 1)).join("; ")})`,
       result: watts(evPowerW),
     });
+  }
+  if (stationsPowerW > Math.max(minimumEvPowerW, planned ?? 0)) {
+    warnings.push({
+      code: "station-control",
+      message:
+        "Se suma la potencia de todas las estaciones a la vez. Si un sistema de control reparte la intensidad entre ellas, puede ser menos (ITC-BT-52, apdo. 4.1): esta calculadora no lo cuenta y lo justifica el proyectista.",
+    });
+  }
+  if (planned !== null) {
+    if (planned >= minimumEvPowerW && planned < stationsPowerW) {
+      warnings.push({
+        code: "planned-below-stations",
+        message: `La potencia indicada es menor que la que suman las estaciones (${watts(stationsPowerW)}). Se toma la de las estaciones.`,
+      });
+    }
     if (planned < minimumEvPowerW) {
       warnings.push({
         code: "planned-below-minimum",
-        message: `La potencia indicada es menor que la mínima (${watts(minimumEvPowerW)}). Se toma la mínima.`,
+        message: `La potencia indicada es menor que la mínima (${watts(minimumEvPowerW)}). ${stationsPowerW > minimumEvPowerW ? "Se toma la de las estaciones, que es mayor" : "Se toma la mínima"}.`,
       });
     }
   }
