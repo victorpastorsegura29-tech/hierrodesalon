@@ -13,6 +13,17 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
+    date: "2026-12-30",
+    title: "Cuadro y Dibuja tu plano, con el diseño nuevo",
+    href: "/cuadro",
+    items: [
+      "En el móvil, el cuadro queda más arriba y ocupa todo el ancho de la pantalla, así que las bornas se tocan mejor.",
+      "La primera vez que entras en Cuadro, el dibujo sale antes, también con mala cobertura.",
+      "En los móviles estrechos, la instrucción del siguiente cable se lee entera.",
+      "Dibuja tu plano empieza por lo que quieres hacer, en blanco o calcando, y enseña las plantas hechas en una sola lámina.",
+    ],
+  },
+  {
     date: "2026-12-28",
     title: "Revisión a fondo de toda la web",
     href: "/documentos",
