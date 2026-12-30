@@ -55,7 +55,7 @@ describe("calculateCableSection · ejemplos resueltos a mano (con tablas inventa
     // Por intensidad: 1,5 mm² admite 10 A (< 16) · 2,5 mm² admite 20 A (≥ 16)  →  2,5 mm²
     // Por caída de tensión (límite 3 %): con 1,5 mm², e = 2 · 10 · 3.680 / (48 · 1,5 · 230) = 4,444 V = 1,93 %  →  1,5 mm²
     // Sección: máx(2,5; 1,5) = 2,5 mm² · Protección: 16 A ≤ In ≤ 20 A → 16 A · Protección (PE): 2,5 mm²
-    const result = solve(base);
+    const result = solve({ ...base, circuit: "C2" });
     expect(result.designCurrentA).toBeCloseTo(16, 9);
     expect(result.loadedConductors).toBe(2);
     expect(result.correctionFactor).toBe(1);

@@ -196,7 +196,7 @@ describe("calculateCableSection · ejemplos con la tabla 1 de la ITC-BT-19", () 
     // Por caída: con 2,5 mm², e = 2 · 25 · 3.680 / (48 · 2,5 · 230) = 6,667 V = 2,90 % (≤ 3 %)
     //            con 1,5 mm², 11,11 V = 4,83 % (> 3 %)  →  2,5 mm²
     // Protección: 16 A ≤ In ≤ 21 A → 16 A · Conductor de protección: 2,5 mm²
-    const result = solve(dwelling);
+    const result = solve({ ...dwelling, circuit: "C2" });
     expect(result.designCurrentA).toBeCloseTo(16, 9);
     expect(result.sectionMm2).toBe(2.5);
     expect(result.governing).toBe("both");
