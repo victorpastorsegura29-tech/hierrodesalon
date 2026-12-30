@@ -743,6 +743,14 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
     steps: base.steps,
     warnings: [
       ...minimumWarnings(input),
+      ...(maxBreakerA !== null && circuitBreakerA !== null && maxBreakerA < circuitBreakerA
+        ? [
+            {
+              code: "circuit-breaker-drop",
+              message: `Con los ${circuitBreakerA} A del ${input.circuit} (ITC-BT-25, tabla 1) esta línea no cumple la caída: como mucho, ${maxBreakerA} A. Hace falta más sección o menos longitud.`,
+            },
+          ]
+        : []),
       ...(byBreaker && maxBreakerA === null
         ? [
             {
