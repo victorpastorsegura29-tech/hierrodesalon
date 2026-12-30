@@ -65,7 +65,7 @@ export function CuadroBar({ store, extract, onSelect, onAdd, onDuplicate, onRena
   };
 
   return (
-    <section aria-label="Tus cuadros" className="mt-3 rounded-card border border-border bg-card p-3 sm:mt-8 sm:p-4">
+    <section aria-label="Tus cuadros" className="mt-3 sm:mt-8">
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-0 flex-1 sm:basis-60">
           <label htmlFor={`${id}-open`} className="label-instrument mb-1.5 block text-muted-foreground">

@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { ListChecks, Maximize2, Minus, Plug, Plus, Redo2, Route, Trash2, Undo2, Unplug, Wrench } from "lucide-react";
 import { Notice } from "@/components/calculadora/notice";
 import { DeviceSaveStatus } from "@/components/nube/device-save-status";
 import { LocalSaveNotice } from "@/components/nube/local-save-notice";
+import { StepTerminal } from "@/components/esquemas/step-terminal";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -50,24 +51,60 @@ import { CuadroBar } from "./barra-cuadros";
 import { Configuration } from "./configuracion";
 import { Delivery } from "./entrega";
 import { ChecksCard, StatusDisplay } from "./estado";
-import { toolButton, toolButtonPrimary } from "./estilos";
+import { flatOnMobile, toolButton, toolButtonPrimary } from "./estilos";
 import { Board } from "./tablero";
 import { SingleLine } from "./unifilar";
 import { TerminalChooser } from "./selector-borna";
 import { useElementWidth } from "./use-ancho";
-import { LazyPanel3D, readBoardView, rememberBoardView, ViewSwitch, type BoardView } from "./vista";
+import { BOARD_VIEW_KEY, LazyPanel3D, readBoardView, rememberBoardView, ViewSwitch, type BoardView } from "./vista";
 
 const subscribeNothing = () => () => {};
 
-/** El cuadro vive en el dispositivo: solo se pinta en el navegador. */
+/** Ancho del dibujo que sale en la página, el de un móvil de 390 px. En los más estrechos se encoge hasta que se mide. */
+const PAGE_WIDTH = 358;
+
+/** Dice, antes de pintar, si en este dispositivo hay algo que abrir en lugar del ejemplo. */
+const OWN_CUADRO_SCRIPT = `try{var s=localStorage;if([${[CUADROS_STORAGE_KEY, CUADRO_STORAGE_KEY, PLAN_EXTRACT_STORAGE_KEY, BOARD_VIEW_KEY].map((key) => JSON.stringify(key)).join()}].some(function(k){return s.getItem(k)!==null})||sessionStorage.getItem(${JSON.stringify(PLAN_IMPORT_PENDING_KEY)})!==null)document.documentElement.setAttribute("data-cuadro-propio","")}catch(e){}`;
+
+/** Nada guardado ni traído del plano: se empieza con el piso de ejemplo, el que ya sale en la página. */
+function isFirstVisit(): boolean {
+  if (arrivedFromPlan() || readBoardView() !== "esquema") return false;
+  const storage = browserStorage();
+  return [CUADROS_STORAGE_KEY, CUADRO_STORAGE_KEY, PLAN_EXTRACT_STORAGE_KEY].every((key) => (storage?.getItem(key) ?? null) === null);
+}
+
+function exampleStart(): Start {
+  const { store } = readStore(null, null, new Date());
+  return { store, saved: store, problem: null, backup: null, extract: null, message: null };
+}
+
+/**
+ * El piso de ejemplo ya viene dibujado en la página: con mala cobertura se ve
+ * antes de que llegue el programa, y quien entra por primera vez sigue con ese
+ * mismo cuadro en cuanto se puede tocar. Si hay algo guardado en el
+ * dispositivo, el ejemplo no se enseña y se espera a abrir lo suyo.
+ */
 export function CuadroApp() {
   const isClient = useSyncExternalStore(
     subscribeNothing,
     () => true,
     () => false,
   );
-  if (!isClient) return <Skeleton className="mt-8 h-[40rem] rounded-card" />;
-  return <CuadroEditor />;
+  const first = useMemo(() => !isClient || isFirstVisit(), [isClient]);
+  return (
+    <>
+      {isClient ? null : (
+        <>
+          <script dangerouslySetInnerHTML={{ __html: OWN_CUADRO_SCRIPT }} />
+          <Skeleton className="mt-8 hidden h-[40rem] rounded-card in-data-cuadro-propio:block" />
+        </>
+      )}
+      {/* Los botones salen atenuados hasta que responden */}
+      <div inert={!isClient} className={isClient ? undefined : "in-data-cuadro-propio:hidden [&_button:not(nav_button)]:opacity-60"}>
+        <CuadroEditor key={first ? "ejemplo" : "propio"} load={first ? exampleStart : loadStart} ready={isClient} />
+      </div>
+    </>
+  );
 }
 
 /**
@@ -173,8 +210,20 @@ const ZOOM_STEPS = [0.5, 0.65, 0.8, 1, 1.25, 1.5, 2] as const;
 const decimal = (value: number) => String(value).replace(".", ",");
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
-function CuadroEditor() {
-  const [start] = useState(loadStart);
+interface CuadroEditorProps {
+  /** Lo que se abre. Solo se lee una vez. */
+  load: () => Start;
+  /** Falso mientras es solo el dibujo de la página: no guarda ni escucha nada, y faltan los apartados que no se ven al entrar. */
+  ready: boolean;
+}
+
+function CuadroEditor({ load, ready }: CuadroEditorProps) {
+  const [start] = useState(load);
+  // Los apartados que no se ven al entrar se montan después: así el cuadro se puede tocar antes
+  const [whole, setWhole] = useState(ready);
+  useEffect(() => {
+    if (ready) startTransition(() => setWhole(true));
+  }, [ready]);
   const [store, setStore] = useState(start.store);
   const [state, dispatch] = useReducer(editorReducer, start, (loaded) => ({ ...initialEditor(currentCuadro(loaded.store).design, Date.now()), message: loaded.message }));
   const [step, setStep] = useState<Step>("cuadro");
@@ -185,7 +234,7 @@ function CuadroEditor() {
   const [zoomChoice, setZoomChoice] = useState<number | null | "auto">("auto");
   const [saveError, setSaveError] = useState<LocalSaveProblem | null>(null);
   /** Esquema o 3D: se recuerda en el dispositivo. */
-  const [boardView, setBoardView] = useState(readBoardView);
+  const [boardView, setBoardView] = useState(() => (ready ? readBoardView() : "esquema"));
   const [no3D, setNo3D] = useState(false);
   const [unsavable, setUnsavable] = useState(false);
   /** Qué ha pasado con el cuadro abierto en otra pestaña de la web. */
@@ -195,9 +244,9 @@ function CuadroEditor() {
   const synced = useRef(start.saved);
   const boardRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
-  const [firstWidth] = useState(() => Math.min(window.innerWidth - 56, 900));
+  const [firstWidth] = useState(() => (ready ? Math.min(window.innerWidth - 32, 900) : PAGE_WIDTH));
   const boardWidth = useElementWidth(boardRef, firstWidth);
-  const sheetWidth = useElementWidth(sheetRef, firstWidth);
+  const sheetWidth = useElementWidth(sheetRef, firstWidth, whole);
   const { design, now } = state;
 
   // Al cablear no cambian los circuitos: el dibujo solo se vuelve a colocar si cambian
@@ -279,10 +328,11 @@ function CuadroEditor() {
     setSaveError(problem);
     return problem === null;
   }, [live, bringOthers]);
-  usePendingSave(save);
+  usePendingSave(ready ? save : null);
 
   // Lo que se guarda en otra pestaña se ve aquí al momento
   useEffect(() => {
+    if (!ready) return;
     const onStorage = (event: StorageEvent) => {
       if (event.key !== CUADROS_STORAGE_KEY) return;
       const disk = storeOnDevice(event.newValue);
@@ -293,10 +343,11 @@ function CuadroEditor() {
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, [bringOthers]);
+  }, [ready, bringOthers]);
 
   // Quita el aviso y «?desde=plano»: recargar no vuelve a traer el plano
   useEffect(() => {
+    if (!ready) return;
     try {
       window.sessionStorage.removeItem(PLAN_IMPORT_PENDING_KEY);
     } catch {
@@ -310,7 +361,7 @@ function CuadroEditor() {
       window.history.replaceState(window.history.state, "", url);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [ready]);
 
   // Cuenta atrás de los automáticos de escalera
   useEffect(() => {
@@ -413,7 +464,7 @@ function CuadroEditor() {
       <button type="button" aria-label="Más pequeño" title="Más pequeño" className={zoomButton} disabled={zoomOut === undefined} onClick={() => zoomOut !== undefined && setZoomChoice(zoomOut)}>
         <Minus aria-hidden className="size-4" />
       </button>
-      <span className="min-w-[3.25rem] text-center font-mono text-[0.8125rem] text-foreground">{Math.round(scale * 100)} %</span>
+      <span className={cn("min-w-[3.25rem] text-center font-mono text-[0.8125rem] text-foreground", compact && "max-[24.25rem]:hidden max-sm:in-data-obra:hidden")}>{Math.round(scale * 100)} %</span>
       <button type="button" aria-label="Más grande" title="Más grande" className={zoomButton} disabled={zoomIn === undefined} onClick={() => zoomIn !== undefined && setZoomChoice(zoomIn)}>
         <Plus aria-hidden className="size-4" />
       </button>
@@ -457,7 +508,8 @@ function CuadroEditor() {
 
       {/* En el móvil, la tableta y las pantallas estrechas cada paso ocupa la pantalla: el cuadro queda arriba, a todo el ancho, y nada lo tapa */}
       <nav aria-label="Pasos del cuadro" className="sticky top-14 z-30 -mx-4 mt-4 border-b border-border bg-background/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:top-16 xl:hidden">
-        <ol className="grid grid-cols-4 gap-1.5">
+        <ol className="relative grid grid-cols-4">
+          <li aria-hidden className="feeder-across absolute inset-x-[12.5%] top-[0.6875rem]" />
           {STEPS.map((item, index) => {
             const current = step === item.id;
             return (
@@ -466,16 +518,16 @@ function CuadroEditor() {
                   type="button"
                   aria-current={current ? "step" : undefined}
                   className={cn(
-                    "flex min-h-12 w-full flex-col items-center justify-center rounded-control border-[1.5px] px-1 text-[0.8125rem] leading-tight font-semibold transition-colors duration-[120ms]",
-                    current ? "border-foreground bg-primary text-primary-foreground" : "border-transparent text-foreground hover:bg-muted",
+                    "flex min-h-12 w-full flex-col items-center gap-1 rounded-control px-1 pt-0.5 text-[0.8125rem] leading-tight transition-colors duration-150",
+                    current ? "font-bold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
                   )}
                   onClick={() => goTo(item.id, "cuadro-pasos")}
                 >
-                  <span className={cn("flex items-center gap-1 font-mono text-[0.625rem] tracking-[0.1em]", current ? "text-primary-foreground/75" : "text-muted-foreground")}>
-                    {index + 1}
+                  <StepTerminal number={index + 1} current={current} />
+                  <span className="flex items-center gap-1">
+                    {item.label}
                     {item.id === "cuadro" ? <span aria-hidden className={cn("size-2 rounded-full", VERDICT_DOT[tally.verdict])} /> : null}
                   </span>
-                  {item.label}
                 </button>
               </li>
             );
@@ -486,7 +538,7 @@ function CuadroEditor() {
       <div id="cuadro-pasos" className="mt-4 scroll-mt-32 xl:mt-5">
         <div className="grid gap-3 empty:hidden">
           <LocalSaveNotice problem={saveError} />
-          {!saveError && !unsavable && <DeviceSaveStatus state={savedStore === live ? "saved" : "saving"} />}
+          {!saveError && !unsavable && <DeviceSaveStatus state={!ready ? "opening" : savedStore === live ? "saved" : "saving"} />}
           {start.problem === "ilegible" ? (
             <Notice tone="warn" title="No se ha podido leer lo que había guardado">
               Se ha apartado una copia en este dispositivo, sin borrar nada, y se empieza con el piso de ejemplo.
@@ -506,14 +558,14 @@ function CuadroEditor() {
         </div>
 
         <div className="mt-3 grid items-start gap-5 xl:grid-cols-[24rem_minmax(0,1fr)]">
-          <Card id="cuadro-instalacion" className={cn("w-full p-4 sm:p-5 max-xl:max-w-2xl max-xl:justify-self-center xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto", hidden("instalacion"))}>
-            <Configuration design={design} setup={setup} panel={panel} extract={start.extract} dispatch={act} />
+          <Card id="cuadro-instalacion" className={cn(flatOnMobile, "w-full p-4 sm:p-5 max-xl:max-w-2xl max-xl:justify-self-center xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto", hidden("instalacion"))}>
+            {whole ? <Configuration design={design} setup={setup} panel={panel} extract={start.extract} dispatch={act} /> : <Skeleton className="h-[40rem]" />}
           </Card>
 
           <div className="grid min-w-0 gap-5">
             <section aria-label="Cuadro" className={cn("grid min-w-0 gap-3", hidden("cuadro"))}>
               <StatusDisplay name={name} title={setup.title} wireCount={design.wires.length} powered={powered} circuits={setup.circuits.length} missing={missing} tally={tally} hint={hintText(panel, state, sim, tally.verdict === "por-empezar")} message={state.message} />
-              <Card className="min-w-0 p-3 sm:p-4">
+              <Card className={cn(flatOnMobile, "min-w-0 p-3 sm:p-4")}>
                 <div role="toolbar" aria-label="Cablear" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:flex-wrap lg:overflow-visible">
                   <button type="button" className={cn(toolButton, toolButtonPrimary)} onClick={() => act({ type: "autoWire", now: Date.now() })}>
                     <Plug aria-hidden />
@@ -541,8 +593,7 @@ function CuadroEditor() {
                   </button>
                 </div>
                 <div className="-mx-1 mt-2 flex items-center gap-2 overflow-x-auto px-1 pb-1 lg:flex-wrap lg:overflow-visible">
-                  {/* En el móvil van primero el tamaño y «Añadir aparato»: lo demás se alcanza deslizando. En pantallas anchas van sobre la esquina del dibujo */}
-                  {in3D ? null : <div className="order-1 shrink-0 lg:hidden">{zoomControl(true)}</div>}
+                  {/* En el móvil va primero «Añadir aparato»: lo demás se alcanza deslizando. En pantallas anchas va sobre la esquina del dibujo */}
                   <div className="order-2 shrink-0 lg:hidden">{addButton}</div>
                   <button type="button" className={cn(toolButton, "max-lg:order-4")} disabled={state.selectedWire < 0} onClick={() => act({ type: "removeWire", now: Date.now() })}>
                     <Trash2 aria-hidden />
@@ -586,6 +637,7 @@ function CuadroEditor() {
                 ) : null}
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
                   <ViewSwitch value={boardView} onChange={chooseBoardView} />
+                  {in3D ? null : <div className="ml-auto shrink-0 lg:hidden">{zoomControl(true)}</div>}
                   <div className="ml-auto flex items-center gap-2 max-lg:hidden">
                     {addButton}
                     {in3D ? null : zoomControl(false)}
@@ -631,7 +683,9 @@ function CuadroEditor() {
                       onUnavailable={leave3D}
                     />
                   ) : null}
-                  <div id="cuadro-tablero" ref={boardRef} className={cn("scroll-mt-32 overflow-auto", in3D && "hidden")}>
+                  {/* En pantallas anchas el dibujo cambia de reparto: se espera a medirlas */}
+                  {ready ? null : <Skeleton className="h-[26rem] max-sm:hidden" />}
+                  <div id="cuadro-tablero" ref={boardRef} className={cn("scroll-mt-32 overflow-auto", in3D && "hidden", !ready && "sm:h-0 [&_svg]:h-auto! [&_svg]:max-w-full!")}>
                   {in3D ? null : (
                   <Board
                     panel={panel}
@@ -669,75 +723,79 @@ function CuadroEditor() {
                   )}
                 </div>
               </Card>
-              <ChecksCard checks={checks} tally={tally} />
+              {whole ? <ChecksCard checks={checks} tally={tally} /> : null}
             </section>
 
-            <Card id="cuadro-esquema" className={cn("min-w-0 scroll-mt-32 p-4 sm:p-5", hidden("esquema"))}>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <h2 className="text-xl font-bold text-foreground">Esquema unifilar</h2>
-                <p className="text-sm text-muted-foreground">Se dibuja con tus cables. En tinta, lo que tiene tensión. Toca un circuito para verlo en el cuadro.</p>
-              </div>
-              {/* La hoja: marco de tinta, papel cuadriculado y cajetín */}
-              <div className="mt-3 overflow-hidden rounded-[6px] border-[1.5px] border-foreground bg-card">
-                <div ref={sheetRef} className="bg-grid overflow-x-auto px-2 py-3">
-                  <SingleLine panel={panel} tree={tree} sim={sim} states={result.states} maxWidth={sheetWidth - 16} onFocus={showOnBoard} onLever={(id) => act({ type: "lever", id, now: Date.now() })} />
-                </div>
-                <dl className="grid grid-cols-2 border-t-[1.5px] border-foreground text-sm sm:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]">
-                  {(
-                    [
-                      ["Cuadro", name],
-                      ["General", `IGA 2P ${setup.mainBreakerA} A`],
-                      ["Diferenciales", `${rcds.length} × ${setup.rcdRatingA} A, 30 mA`],
-                      ["Circuitos", String(setup.circuits.length)],
-                    ] as const
-                  ).map(([label, value], index) => (
-                    <div key={label} className={cn("min-w-0 border-foreground px-3 py-2", index % 2 === 1 && "border-l-[1.5px]", index >= 2 && "max-sm:border-t-[1.5px]", index > 0 && "sm:border-l-[1.5px]")}>
-                      <dt className="label-instrument text-muted-foreground">{label}</dt>
-                      <dd className="mt-0.5 truncate font-semibold text-foreground">{value}</dd>
+            {whole ? (
+              <>
+                <Card id="cuadro-esquema" className={cn(flatOnMobile, "min-w-0 scroll-mt-32 p-4 sm:p-5", hidden("esquema"))}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <h2 className="panel-title">Esquema unifilar</h2>
+                    <p className="text-sm text-muted-foreground">Se dibuja con tus cables. En tinta, lo que tiene tensión. Toca un circuito para verlo en el cuadro.</p>
+                  </div>
+                  {/* La hoja: marco de tinta, papel cuadriculado y cajetín */}
+                  <div className="mt-3 overflow-hidden rounded-[6px] border-[1.5px] border-foreground bg-card">
+                    <div ref={sheetRef} className="bg-grid overflow-x-auto px-2 py-3">
+                      <SingleLine panel={panel} tree={tree} sim={sim} states={result.states} maxWidth={sheetWidth - 16} onFocus={showOnBoard} onLever={(id) => act({ type: "lever", id, now: Date.now() })} />
                     </div>
-                  ))}
-                </dl>
-              </div>
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="text-muted-foreground">
-                      <th className="py-1.5 pr-2 font-medium">Circuito</th>
-                      <th className="py-1.5 pr-2 font-medium">Uso</th>
-                      <th className="py-1.5 pr-2 font-medium">PIA</th>
-                      <th className="py-1.5 pr-2 font-medium">Cable (mm²)</th>
-                      <th className="py-1.5 pr-2 font-medium">Tubo</th>
-                      <th className="py-1.5 font-medium">Dif.</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {setup.circuits.map((circuit) => (
-                      <tr key={circuit.id} className="border-t border-border">
-                        <td className="py-1.5 pr-2 font-semibold">{circuit.name}</td>
-                        <td className="py-1.5 pr-2">{circuit.use}</td>
-                        <td className="py-1.5 pr-2 whitespace-nowrap">{circuit.breakerA} A</td>
-                        <td className="py-1.5 pr-2 whitespace-nowrap">2×{decimal(circuit.sectionMm2)}+TT</td>
-                        <td className="py-1.5 pr-2 whitespace-nowrap">{circuit.conduitMm ? `${circuit.conduitMm} mm` : "–"}</td>
-                        <td className="py-1.5 whitespace-nowrap">{circuit.rcd === "VE" ? "ID VE" : `ID${circuit.rcd}`}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
+                    <dl className="grid grid-cols-2 border-t-[1.5px] border-foreground text-sm sm:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]">
+                      {(
+                        [
+                          ["Cuadro", name],
+                          ["General", `IGA 2P ${setup.mainBreakerA} A`],
+                          ["Diferenciales", `${rcds.length} × ${setup.rcdRatingA} A, 30 mA`],
+                          ["Circuitos", String(setup.circuits.length)],
+                        ] as const
+                      ).map(([label, value], index) => (
+                        <div key={label} className={cn("min-w-0 border-foreground px-3 py-2", index % 2 === 1 && "border-l-[1.5px]", index >= 2 && "max-sm:border-t-[1.5px]", index > 0 && "sm:border-l-[1.5px]")}>
+                          <dt className="label-instrument text-muted-foreground">{label}</dt>
+                          <dd className="mt-0.5 truncate font-semibold text-foreground">{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead>
+                        <tr className="text-muted-foreground">
+                          <th className="py-1.5 pr-2 font-medium">Circuito</th>
+                          <th className="py-1.5 pr-2 font-medium">Uso</th>
+                          <th className="py-1.5 pr-2 font-medium">PIA</th>
+                          <th className="py-1.5 pr-2 font-medium">Cable (mm²)</th>
+                          <th className="py-1.5 pr-2 font-medium">Tubo</th>
+                          <th className="py-1.5 font-medium">Dif.</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {setup.circuits.map((circuit) => (
+                          <tr key={circuit.id} className="border-t border-border">
+                            <td className="py-1.5 pr-2 font-semibold">{circuit.name}</td>
+                            <td className="py-1.5 pr-2">{circuit.use}</td>
+                            <td className="py-1.5 pr-2 whitespace-nowrap">{circuit.breakerA} A</td>
+                            <td className="py-1.5 pr-2 whitespace-nowrap">2×{decimal(circuit.sectionMm2)}+TT</td>
+                            <td className="py-1.5 pr-2 whitespace-nowrap">{circuit.conduitMm ? `${circuit.conduitMm} mm` : "–"}</td>
+                            <td className="py-1.5 whitespace-nowrap">{circuit.rcd === "VE" ? "ID VE" : `ID${circuit.rcd}`}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
 
-            <div id="cuadro-entrega" className={cn("min-w-0 scroll-mt-32", hidden("entrega"))}>
-              <Delivery
-                name={name}
-                ownName={open.name}
-                panel={panel}
-                wires={design.wires}
-                checks={checks}
-                tally={tally}
-                breakerModules={design.breakerModules}
-                onBreakerModules={(modules) => act({ type: "design", change: (current) => (current.breakerModules === modules ? current : { ...current, breakerModules: modules }), now: Date.now() })}
-              />
-            </div>
+                <div id="cuadro-entrega" className={cn("min-w-0 scroll-mt-32", hidden("entrega"))}>
+                  <Delivery
+                    name={name}
+                    ownName={open.name}
+                    panel={panel}
+                    wires={design.wires}
+                    checks={checks}
+                    tally={tally}
+                    breakerModules={design.breakerModules}
+                    onBreakerModules={(modules) => act({ type: "design", change: (current) => (current.breakerModules === modules ? current : { ...current, breakerModules: modules }), now: Date.now() })}
+                  />
+                </div>
+              </>
+            ) : null}
           </div>
         </div>
       </div>

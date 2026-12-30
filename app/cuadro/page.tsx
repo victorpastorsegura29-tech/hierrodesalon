@@ -39,10 +39,11 @@ export default function CuadroPage() {
   );
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-4 pb-20 sm:px-6 sm:pt-8 lg:pt-12">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-20 sm:px-6 sm:pt-8 lg:pt-12">
       <ToolStructuredData name={title} description={description} path={path} breadcrumbs={[{ href: "/", label: "Inicio" }, { label: "Cuadro eléctrico" }]} />
       <header className="max-w-3xl">
-        <h1 className="text-[1.5rem] leading-tight font-extrabold tracking-tight text-balance text-foreground sm:text-4xl">{title}</h1>
+        {/* En el móvil cabe en una línea, desde 320 px: el cuadro tiene que quedar arriba */}
+        <h1 className="page-title max-sm:text-[min(2rem,7.35vw)]">{title}</h1>
         <div className="max-sm:hidden">{about}</div>
       </header>
       <CuadroApp />
