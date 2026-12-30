@@ -41,8 +41,11 @@ const hueco = (p, barra) => p.evaluate((selector) => {
       await p.goto(base + ruta, { waitUntil: 'networkidle' });
       if (antes) await antes(p);
       await p.waitForSelector(barra, { timeout: 8000 }).catch(() => {});
-      await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await p.waitForTimeout(400);
+      // Dos veces: al añadir la partida, la página aún crece mientras baja
+      for (let i = 0; i < 2; i += 1) {
+        await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await p.waitForTimeout(400);
+      }
       const libre = await hueco(p, barra);
       comprueba(libre !== null && libre >= 8, `${ruta} a ${width} px`, libre === null ? 'no sale la barra' : `${libre} px libres`);
       await p.close();
