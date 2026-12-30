@@ -18,18 +18,18 @@ import { useDwellingCircuit } from "@/components/calculadora/use-dwelling-circui
 import { POWER_UNITS, usePowerField } from "@/components/calculadora/use-power-field";
 import {
   breakerForCurrent,
+  calculateLineDrop,
   calculateMaxLength,
   calculateMaxPower,
-  calculateVoltageDrop,
   loadCurrent,
   maxLengthInputSchema,
   maxPowerInputSchema,
   needsPowerFactorForDrop,
   voltageDropInputSchema,
+  type LineDropResult,
   type MaxLengthResult,
   type MaxPowerResult,
   type VoltageDropInput,
-  type VoltageDropResult,
 } from "@/lib/calc/caida-tension";
 import { stretchMinimum } from "@/lib/calc/tramos";
 import type { SecondaryValue } from "@/components/calculadora/result-panel";
@@ -198,15 +198,15 @@ export function VoltageDropCalculator({
   // Con la carga en potencia, el cos φ solo se pide en cables gruesos, donde cuenta la reactancia
   let askPowerFactor = false;
   // Cada pregunta valida solo los datos que usa.
-  let result: VoltageDropResult | MaxLengthResult | MaxPowerResult | null = null;
-  let dropResult: VoltageDropResult | null = null;
+  let result: LineDropResult | MaxLengthResult | MaxPowerResult | null = null;
+  let dropResult: LineDropResult | null = null;
   let dropInput: VoltageDropInput | null = null;
   let secondary: SecondaryValue[] = [];
   // Con lámparas de descarga y «Potencia máx.»: lo que pueden sumar las lámparas (ITC-BT-44)
   let maxLampPowerW: number | null = null;
   if (question === "drop") {
     const parsed = voltageDropInputSchema.safeParse(raw);
-    dropResult = parsed.success ? calculateVoltageDrop(parsed.data) : null;
+    dropResult = parsed.success ? calculateLineDrop(parsed.data) : null;
     dropInput = parsed.success ? parsed.data : null;
     askPowerFactor =
       loadKind === "power" &&
@@ -215,13 +215,14 @@ export function VoltageDropCalculator({
     if (askPowerFactor) {
       const withFactor = voltageDropInputSchema.safeParse({ ...raw, load: { ...raw.load, powerFactor: cos } });
       if (withFactor.success) {
-        dropResult = calculateVoltageDrop(withFactor.data);
+        dropResult = calculateLineDrop(withFactor.data);
         dropInput = withFactor.data;
       }
     }
     result = dropResult;
     if (dropResult) {
       secondary = [
+        ...(dropResult.pending ? [{ label: "Mínimo del circuito", value: "Sin comprobar" }] : []),
         ...(dropResult.dropBreakerA !== null && dropResult.loadDropPercent !== null
           ? [
               { label: "Calculada con el automático de", value: `${formatCompact(dropResult.dropBreakerA)} A` },
@@ -285,11 +286,11 @@ export function VoltageDropCalculator({
     }
   }
 
-  // La línea dibujada. Al buscar los metros o la potencia, el cable llega justo al límite.
+  // La línea dibujada: el color de la tensión que llega es el de la caída, aunque la sección no llegue al mínimo. Al buscar los metros o la potencia, el cable llega justo al límite.
   let line: VoltageLineData | null = null;
   if (result && sectionMm2 !== null) {
     if ("dropPercent" in result) {
-      line = lengthM === null ? null : { voltageV: result.voltageV, dropPercent: result.dropPercent, limitPercent: VOLTAGE_DROP_LIMITS[stretch].percent, lengthM, sectionMm2, status: result.status };
+      line = lengthM === null ? null : { voltageV: result.voltageV, dropPercent: result.dropPercent, limitPercent: VOLTAGE_DROP_LIMITS[stretch].percent, lengthM, sectionMm2, status: result.dropStatus };
     } else {
       const reach = "maxLengthM" in result ? result.maxLengthM : lengthM;
       line = reach === null ? null : { voltageV: result.voltageV, dropPercent: result.limitPercent, limitPercent: result.limitPercent, lengthM: Math.round(reach * 10) / 10, sectionMm2, status: result.status };
@@ -335,7 +336,7 @@ export function VoltageDropCalculator({
       actionLabel: `Usar ${suggested} mm²`,
       onAction: () => setSection(suggested),
     };
-  } else if (dropResult?.status === "limite") {
+  } else if (dropResult?.dropStatus === "limite") {
     recommendation = {
       text: "Cumple, pero casi sin margen: está por encima del 95 % del límite.",
     };

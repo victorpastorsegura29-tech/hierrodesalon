@@ -97,7 +97,8 @@ export function conclusionText(report: Pick<CalcReport, "result">): string {
   const { result } = report;
   const value = `${result.valueText} ${result.unit}`.trim();
   if (result.pending) {
-    return `${result.label}: ${value}. Cumple las comprobaciones hechas en el desarrollo del cálculo. Falta comprobar ${result.pending}.`;
+    const within = result.limit ? `, dentro del límite de ${`${result.limit.valueText} ${result.limit.unit}`.trim()} (${result.limit.reference})` : "";
+    return `${result.label}: ${value}${within}. Cumple las comprobaciones hechas en el desarrollo del cálculo. Falta comprobar ${result.pending}.`;
   }
   if (!result.limit) {
     switch (result.status) {

@@ -191,7 +191,7 @@ export function ResultPanel({
         `${meta.label} (límite ${formatCompact(result.limit.value)} ${result.limit.unit}, ${result.limit.reference})`,
       );
     }
-    if (result.pending && meta) parts.push(`${meta.label}: ${result.pending}`);
+    if (result.pending && meta) parts.push(result.limit ? `Falta comprobar ${result.pending}` : `${meta.label}: ${result.pending}`);
     const text = `${parts.join(" · ")} · Calculado con ${siteConfig.name}`;
     try {
       await navigator.clipboard.writeText(text);
@@ -363,7 +363,7 @@ export function ResultPanel({
                         limit={result.limit.value}
                         unit={result.limit.unit}
                         decimals={result.decimals}
-                        status={result.status}
+                        status={result.pending ? "limite" : result.status}
                       />
                       <p className="mt-4 text-sm leading-snug text-on-display-muted">
                         {result.limit.label}:{" "}
