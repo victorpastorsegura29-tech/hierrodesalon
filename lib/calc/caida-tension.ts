@@ -11,14 +11,20 @@
 //   e (%) = 100 · e / U
 // Por encima de 120 mm² cuenta también la reactancia del cable y la caída se
 // multiplica por 1 + (X / R) · tan φ (Guía Técnica del REBT, Anexo 2, tabla 1).
+//
+// En los circuitos de una vivienda, la ITC-BT-25 (apdo. 3) pide calcular la caída
+// con la intensidad nominal del automático y no con la de la carga: es lo que se
+// hace cuando llega `breakerA`, con cos φ 1, igual que en los planos y la memoria.
 
 import { z } from "zod";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import {
   CONDUCTIVITY,
   CONDUCTOR_REACTANCE,
+  DWELLING_CIRCUIT_CODES,
   INSULATION_MAX_TEMPERATURE,
   NOMINAL_VOLTAGE,
+  STANDARD_BREAKER_RATINGS_A,
   STANDARD_SECTIONS_MM2,
   VOLTAGE_DROP_LIMITS,
   type InstallationStretch,
@@ -58,6 +64,13 @@ export const voltageDropInputSchema = z.object({
   material: z.enum(["copper", "aluminium"]),
   insulation: z.enum(["PVC", "XLPE"]),
   stretch: z.enum(stretchKeys),
+  /**
+   * Calibre del automático del circuito, en A. Solo cuenta en una vivienda, donde
+   * la caída se calcula con él. Sin este dato, se calcula con la carga.
+   */
+  breakerA: positiveNumber.optional(),
+  /** Qué circuito de la vivienda es: fija su sección mínima (ITC-BT-25, tabla 1). Solo cuenta en una vivienda. */
+  circuit: z.enum(DWELLING_CIRCUIT_CODES).optional(),
 });
 
 export type VoltageDropInput = z.infer<typeof voltageDropInputSchema>;
@@ -92,10 +105,14 @@ export interface VoltageDropResult extends CalcResult {
    * `null` si cumple o si no cumple ninguna sección normalizada.
    */
   minimumSection: MinimumSection | null;
-  /** Mínimo fijo del tramo (ITC-BT-14 y 15) cuando la sección escrita no llega; si no, `null`. */
+  /** Mínimo fijo del tramo (ITC-BT-14 y 15) o del circuito de vivienda (ITC-BT-25) cuando la sección escrita no llega; si no, `null`. */
   belowStretchMinimum: StretchMinimum | null;
   /** Lo que multiplica la caída por la reactancia del cable: 1 hasta 120 mm². */
   reactanceFactor: number;
+  /** Automático con el que se ha calculado la caída (vivienda), en A; `null` si se ha calculado con la carga. */
+  dropBreakerA: number | null;
+  /** Caída con la carga escrita, en %, cuando la caída se ha calculado con el automático; si no, `null`. */
+  loadDropPercent: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -121,6 +138,46 @@ const UNUSUAL = {
 // ---------------------------------------------------------------------------
 // Cálculo
 // ---------------------------------------------------------------------------
+
+/** Menor calibre normalizado de automático que deja pasar esa intensidad, o `null` si pasa del mayor. */
+export function breakerForCurrent(currentA: number): number | null {
+  return STANDARD_BREAKER_RATINGS_A.find((rating) => rating >= currentA * (1 - LIMIT_TOLERANCE)) ?? null;
+}
+
+/** Intensidad de la carga, en A. Con la potencia y sin cos φ, se toma 1. */
+export function loadCurrent(lineType: VoltageDropInput["lineType"], load: VoltageDropInput["load"]): number {
+  if (load.kind === "current") return load.currentA;
+  return load.powerW / ((lineType === "singlePhase" ? 1 : Math.sqrt(3)) * NOMINAL_VOLTAGE[lineType] * (load.powerFactor ?? 1));
+}
+
+/** Automático que manda en la caída: solo en los circuitos de una vivienda (ITC-BT-25, apdo. 3). */
+function dropBreaker(input: Pick<VoltageDropInput, "stretch" | "breakerA">): number | null {
+  return input.stretch === "dwelling" ? (input.breakerA ?? null) : null;
+}
+
+/** Los datos con los que se calcula la caída: con automático, la carga pasa a ser su intensidad nominal con cos φ 1. */
+function dropLoad(input: Pick<VoltageDropInput, "stretch" | "breakerA" | "load">): VoltageDropInput["load"] {
+  const breakerA = dropBreaker(input);
+  return breakerA === null ? input.load : { kind: "current", currentA: breakerA, powerFactor: 1 };
+}
+
+/** Paso que explica por qué la caída no se calcula con la carga. */
+function breakerStep(breakerA: number): CalcStep {
+  return {
+    title: "Intensidad para la caída: la del automático (ITC-BT-25, apdo. 3)",
+    formula: "I = In, con cos φ = 1",
+    substitution: "En una vivienda no se calcula con la carga",
+    result: `${formatCompact(breakerA)} A`,
+  };
+}
+
+/** Aviso de que la carga pasa del calibre del automático. */
+export function breakerBelowLoadWarning(breakerA: number, currentA: number): CalcWarning {
+  return {
+    code: "breaker-below-load",
+    message: `El automático de ${formatCompact(breakerA)} A es menor que los ${formatNumber(currentA, 1)} A de la carga: si funciona todo a la vez, salta.`,
+  };
+}
 
 /** Lo que aumenta la caída la reactancia del cable. Sin cos φ no se puede contar: vale 1. */
 function inductiveFactor(load: { powerFactor?: number }, sectionMm2: number): number {
@@ -163,11 +220,18 @@ function belowMinimumWarning(sectionMm2: number, minimum: StretchMinimum): CalcW
   };
 }
 
+function belowLoadWarnings(breakerA: number, lineType: VoltageDropInput["lineType"], load: VoltageDropInput["load"]): CalcWarning[] {
+  const currentA = loadCurrent(lineType, load);
+  return currentA > breakerA * (1 + LIMIT_TOLERANCE) ? [breakerBelowLoadWarning(breakerA, currentA)] : [];
+}
+
 /**
  * Calcula la caída de tensión de una línea.
  * Los datos deben haber pasado antes por `voltageDropInputSchema`.
  */
-export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult {
+export function calculateVoltageDrop(data: VoltageDropInput): VoltageDropResult {
+  const dropBreakerA = dropBreaker(data);
+  const input: VoltageDropInput = { ...data, load: dropLoad(data) };
   const { lineType, load, lengthM, sectionMm2, material, insulation, stretch } = input;
 
   const voltageV = NOMINAL_VOLTAGE[lineType];
@@ -177,12 +241,13 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
 
   const dropV = dropVolts(input, sectionMm2, conductivity, voltageV);
   const dropPercent = (100 * dropV) / voltageV;
+  const loadDropPercent = dropBreakerA === null ? null : (100 * dropVolts(data, sectionMm2, conductivity, voltageV)) / voltageV;
 
   const compliant = withinLimit(dropPercent, limit.percent);
   let status: ComplianceStatus = "no-cumple";
   if (compliant) status = dropPercent >= limit.percent * NEAR_LIMIT_RATIO ? "limite" : "cumple";
 
-  const required = stretchMinimum(stretch, material);
+  const required = stretchMinimum(stretch, material, false, data.circuit);
   const belowStretchMinimum = required && sectionMm2 < required.sectionMm2 ? required : null;
   const inductive = inductiveFactor(load, sectionMm2);
 
@@ -218,6 +283,8 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
       result: `${gamma} m/(Ω·mm²)`,
     },
   ];
+
+  if (dropBreakerA !== null) steps.push(breakerStep(dropBreakerA));
 
   // Con reactancia, la fórmula lleva un factor más (kx)
   if (inductive !== 1 && load.powerFactor !== undefined) steps.push(reactanceStep(sectionMm2, load.powerFactor));
@@ -274,6 +341,7 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
   const warnings: CalcWarning[] = [];
   if (belowStretchMinimum) warnings.push(belowMinimumWarning(sectionMm2, belowStretchMinimum));
   warnings.push(...aluminiumWarnings(stretch, material, sectionMm2));
+  if (dropBreakerA !== null) warnings.push(...belowLoadWarnings(dropBreakerA, lineType, data.load));
   if (load.powerFactor === undefined && needsPowerFactorForDrop(Math.max(sectionMm2, minimumSection?.sectionMm2 ?? 0))) {
     warnings.push(REACTANCE_WITHOUT_POWER_FACTOR);
   }
@@ -299,20 +367,20 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
       message: `${S} mm² no es una sección normalizada. El cálculo se hace con el valor que has escrito.`,
     });
   }
-  if (load.kind === "power" && load.powerW > UNUSUAL.powerW) {
+  if (data.load.kind === "power" && data.load.powerW > UNUSUAL.powerW) {
     warnings.push({
       code: "power-very-high",
       message: "Más de 1.000 kW es poco habitual en baja tensión. Comprueba la potencia y su unidad (W o kW).",
     });
   }
-  if (load.kind === "current") {
-    if (load.currentA > UNUSUAL.currentA) {
+  if (data.load.kind === "current") {
+    if (data.load.currentA > UNUSUAL.currentA) {
       warnings.push({
         code: "current-very-high",
         message: "Más de 1.000 A es poco habitual en baja tensión. Revisa la intensidad.",
       });
     }
-    if (load.powerFactor < UNUSUAL.powerFactor) {
+    if (data.load.powerFactor < UNUSUAL.powerFactor) {
       warnings.push({
         code: "power-factor-very-low",
         message: "Un cos φ por debajo de 0,5 es muy bajo. Comprueba el dato de la placa.",
@@ -357,6 +425,8 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
     minimumSection,
     belowStretchMinimum,
     reactanceFactor: inductive,
+    dropBreakerA,
+    loadDropPercent,
   };
 }
 
@@ -370,15 +440,19 @@ export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult
 //   L máx = e máx · γ · S / (k' · I · cos φ)     (k' = 2 monofásica, √3 trifásica)
 //   P máx = e máx · γ · S · U / (k · L)
 // Por encima de 120 mm², el divisor lleva además el factor de la reactancia (kx).
+// En una vivienda, I es la del automático (ITC-BT-25, apdo. 3), y la potencia
+// máxima es la del mayor automático normalizado con el que la caída cumple.
 // Solo tienen en cuenta la caída de tensión: la intensidad admisible del cable
 // y la protección se comprueban aparte (E2).
 
 export const maxLengthInputSchema = voltageDropInputSchema.omit({ lengthM: true });
 export type MaxLengthInput = z.infer<typeof maxLengthInputSchema>;
 
-export const maxPowerInputSchema = voltageDropInputSchema.omit({ load: true }).extend({
+export const maxPowerInputSchema = voltageDropInputSchema.omit({ load: true, breakerA: true }).extend({
   /** Factor de potencia para dar también la intensidad máxima. */
   powerFactor: powerFactorNumber,
+  /** En una vivienda: limitar la potencia a la del mayor automático con el que la caída cumple. */
+  byBreaker: z.boolean().optional(),
 });
 export type MaxPowerInput = z.infer<typeof maxPowerInputSchema>;
 
@@ -399,6 +473,8 @@ export interface MaxPowerResult extends ReverseDropResult {
   maxPowerW: number;
   /** Intensidad que corresponde a esa potencia con el cos φ dado, en A. */
   maxCurrentA: number;
+  /** Mayor automático con el que la caída cumple, en A, si se ha pedido (vivienda) y hay alguno. */
+  maxBreakerA: number | null;
 }
 
 /** Pasos comunes: conductividad y caída máxima en voltios. */
@@ -445,15 +521,18 @@ const ONLY_VOLTAGE_DROP: CalcWarning = {
 };
 
 /** Avisos del tramo en los cálculos al revés: mínimo fijo y material. */
-function minimumWarnings(stretch: InstallationStretch, material: VoltageDropInput["material"], sectionMm2: number): CalcWarning[] {
-  const minimum = stretchMinimum(stretch, material);
+function minimumWarnings({ stretch, material, sectionMm2, circuit }: Pick<VoltageDropInput, "stretch" | "material" | "sectionMm2" | "circuit">): CalcWarning[] {
+  const minimum = stretchMinimum(stretch, material, false, circuit);
   return [...(minimum && sectionMm2 < minimum.sectionMm2 ? [belowMinimumWarning(sectionMm2, minimum)] : []), ...aluminiumWarnings(stretch, material, sectionMm2)];
 }
 
 /** Longitud máxima de la línea para no pasar del límite de caída de su tramo. */
 export function calculateMaxLength(input: MaxLengthInput): MaxLengthResult {
-  const { lineType, load, sectionMm2 } = input;
+  const { lineType, sectionMm2 } = input;
+  const breakerA = dropBreaker(input);
+  const load = dropLoad(input);
   const base = reverseBase(input);
+  if (breakerA !== null) base.steps.push(breakerStep(breakerA));
   const { voltageV, conductivity, maxDropV } = base;
   const isSinglePhase = lineType === "singlePhase";
   const gamma = formatCompact(conductivity);
@@ -502,7 +581,8 @@ export function calculateMaxLength(input: MaxLengthInput): MaxLengthResult {
     status: "informativo",
     steps: base.steps,
     warnings: [
-      ...minimumWarnings(input.stretch, input.material, sectionMm2),
+      ...minimumWarnings(input),
+      ...(breakerA !== null ? belowLoadWarnings(breakerA, lineType, input.load) : []),
       ...(load.powerFactor === undefined && needsPowerFactorForDrop(sectionMm2) ? [REACTANCE_WITHOUT_POWER_FACTOR] : []),
       ONLY_VOLTAGE_DROP,
     ],
@@ -523,17 +603,24 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
   const { voltageV, conductivity, maxDropV } = base;
   const isSinglePhase = lineType === "singlePhase";
   const k = isSinglePhase ? 2 : 1;
-  const inductive = reactanceFactor(sectionMm2, powerFactor);
+  // Con el automático, la caída se calcula con cos φ 1: la reactancia no cuenta
+  const byBreaker = input.byBreaker === true && input.stretch === "dwelling";
+  const inductive = byBreaker ? 1 : reactanceFactor(sectionMm2, powerFactor);
   if (inductive !== 1) base.steps.push(reactanceStep(sectionMm2, powerFactor));
   const kxFormula = inductive !== 1 ? "kx · " : "";
   const kxValue = inductive !== 1 ? `${formatNumber(inductive, 4)} · ` : "";
-  const maxPowerW = (maxDropV * conductivity * sectionMm2 * voltageV) / (inductive * k * lengthM);
+  const dropPowerW = (maxDropV * conductivity * sectionMm2 * voltageV) / (inductive * k * lengthM);
+  // En una vivienda manda el automático: el mayor cuya intensidad nominal, con cos φ 1, no pasa del límite
+  const phases = isSinglePhase ? 1 : Math.sqrt(3);
+  const dropCurrentA = dropPowerW / (phases * voltageV);
+  const maxBreakerA = byBreaker ? (STANDARD_BREAKER_RATINGS_A.findLast((rating) => rating <= dropCurrentA * (1 + LIMIT_TOLERANCE)) ?? null) : null;
+  const maxPowerW = maxBreakerA === null ? dropPowerW : maxBreakerA * phases * voltageV * powerFactor;
   // Intensidad de esa potencia: I = P / (U · cos φ) en monofásica y P / (√3 · U · cos φ) en trifásica
-  const maxCurrentA = maxPowerW / ((isSinglePhase ? 1 : Math.sqrt(3)) * voltageV * powerFactor);
+  const maxCurrentA = maxPowerW / (phases * voltageV * powerFactor);
 
   base.steps.push(
     {
-      title: `Potencia máxima (${isSinglePhase ? "monofásica" : "trifásica"})`,
+      title: `Potencia máxima${byBreaker ? " por caída de tensión" : ""} (${isSinglePhase ? "monofásica" : "trifásica"})`,
       formula: isSinglePhase
         ? `P máx = e máx · γ · S · U / (${kxFormula}2 · L)`
         : inductive !== 1
@@ -544,8 +631,24 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
         : inductive !== 1
           ? `P máx = ${formatNumber(maxDropV, 2)} · ${formatCompact(conductivity)} · ${formatCompact(sectionMm2)} · ${voltageV} / (${kxValue}${formatCompact(lengthM)})`
           : `P máx = ${formatNumber(maxDropV, 2)} · ${formatCompact(conductivity)} · ${formatCompact(sectionMm2)} · ${voltageV} / ${formatCompact(lengthM)}`,
-      result: `${formatNumber(maxPowerW, 0)} W`,
+      result: `${formatNumber(dropPowerW, 0)} W`,
     },
+    ...(maxBreakerA !== null
+      ? [
+          {
+            title: "Mayor automático con el que cumple (ITC-BT-25, apdo. 3)",
+            formula: "In ≤ I máx, con cos φ = 1",
+            substitution: `${maxBreakerA} A ≤ ${formatNumber(dropCurrentA, 1)} A`,
+            result: `${maxBreakerA} A`,
+          },
+          {
+            title: "Potencia que deja pasar ese automático",
+            formula: isSinglePhase ? "P = U · In · cos φ" : "P = √3 · U · In · cos φ",
+            substitution: `P = ${isSinglePhase ? "" : "1,732 · "}${voltageV} · ${maxBreakerA} · ${formatCompact(powerFactor)}`,
+            result: `${formatNumber(maxPowerW, 0)} W`,
+          },
+        ]
+      : []),
     {
       title: "Intensidad que corresponde a esa potencia",
       formula: isSinglePhase ? "I = P / (U · cos φ)" : "I = P / (√3 · U · cos φ)",
@@ -563,7 +666,18 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
     decimals: 0,
     status: "informativo",
     steps: base.steps,
-    warnings: [...minimumWarnings(input.stretch, input.material, sectionMm2), ONLY_VOLTAGE_DROP],
+    warnings: [
+      ...minimumWarnings(input),
+      ...(byBreaker && maxBreakerA === null
+        ? [
+            {
+              code: "no-breaker-complies",
+              message: `En una vivienda la caída se calcula con la intensidad del automático (ITC-BT-25, apdo. 3), y con esta línea no cumple ni con uno de ${STANDARD_BREAKER_RATINGS_A[0]} A. Hace falta más sección.`,
+            },
+          ]
+        : []),
+      ONLY_VOLTAGE_DROP,
+    ],
     normativeVersion: NORMATIVE_VERSION,
     maxDropV,
     voltageV,
@@ -572,5 +686,6 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
     limitPercent: base.limit.percent,
     maxPowerW,
     maxCurrentA,
+    maxBreakerA,
   };
 }

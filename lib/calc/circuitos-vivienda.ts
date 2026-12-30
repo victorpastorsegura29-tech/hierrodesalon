@@ -15,7 +15,7 @@ import {
   DWELLING_RCD,
   HIGH_ELECTRIFICATION_EQUIPMENT,
   HIGH_ELECTRIFICATION_SURFACE_M2,
-  type DwellingCircuitCode,
+  type AnyDwellingCircuitCode,
   type DwellingCircuitSpec,
   type ElectrificationGrade,
   type HighElectrificationEquipment,
@@ -52,7 +52,7 @@ export type DwellingCircuitsInput = z.infer<typeof dwellingCircuitsInputSchema>;
 // Resultado
 // ---------------------------------------------------------------------------
 
-export type CircuitCode = DwellingCircuitCode | keyof typeof ADDITIONAL_DWELLING_CIRCUITS;
+export type CircuitCode = AnyDwellingCircuitCode;
 
 export interface CircuitRow extends DwellingCircuitSpec {
   code: CircuitCode;

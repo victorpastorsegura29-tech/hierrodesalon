@@ -107,3 +107,20 @@ export const STORAGE_REFERENCE = "RD 244/2019, art. 5.7";
  * de inversores), no la de los paneles. RD 244/2019, art. 3.h.
  */
 export const INSTALLED_POWER_REFERENCE = "RD 244/2019, art. 3.h";
+
+/**
+ * Conexión a la instalación interior. ITC-BT-40, apdo. 4.3 (redacción del
+ * RD 244/2019): los generadores con excedentes, sea cual sea su potencia, y
+ * los de sin excedentes de más de 800 VA van por un circuito independiente y
+ * dedicado, desde un cuadro de mando y protección con diferencial tipo A, que
+ * será de 30 mA en viviendas, en zonas residenciales o análogas y en las
+ * accesibles al público general. En viviendas, los que no van por circuito dedicado
+ * ni con transformador de aislamiento no pueden pasar de 10 mA de fuga a tierra.
+ */
+export const DEDICATED_CIRCUIT = {
+  noSurplusAboveVA: 800,
+  rcdType: "A",
+  dwellingSensitivityMa: 30,
+  maxLeakageWithoutCircuitMa: 10,
+  reference: "ITC-BT-40, apdo. 4.3",
+} as const;

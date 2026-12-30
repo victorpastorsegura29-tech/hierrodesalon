@@ -195,9 +195,19 @@ function powerFromCurrent(lineType: Line["lineType"], currentA: number, powerFac
   return (lineType === "threePhase" ? Math.sqrt(3) : 1) * voltage * currentA * powerFactor;
 }
 
+/**
+ * Potencia de un circuito de vivienda con el automático ya decidido: si la carga
+ * pasa de su calibre, por la línea no va más que lo que deja pasar.
+ */
+function cappedByBreaker(lineType: Line["lineType"], powerW: number, powerFactor: number, breakerA: number | null): number {
+  return breakerA === null ? powerW : Math.min(powerW, Math.floor(powerFromCurrent(lineType, breakerA, powerFactor) + 1e-6));
+}
+
 /** Circuito o línea de la calculadora de caída de tensión (E1). */
 export function voltageDropHandoff(input: VoltageDropInput): LineHandoff {
   const { load } = input;
+  // En una vivienda la caída sale del automático: va con el circuito para que la memoria dé lo mismo
+  const breakerA = input.stretch === "dwelling" ? (input.breakerA ?? null) : null;
   return {
     kind: "linea",
     source: "la calculadora de caída de tensión",
@@ -207,14 +217,19 @@ export function voltageDropHandoff(input: VoltageDropInput): LineHandoff {
     use: isLightingStretch(input.stretch) ? "lighting" : "power",
     line: {
       lineType: input.lineType,
-      powerW: load.kind === "power" ? load.powerW : powerFromCurrent(input.lineType, load.currentA, load.powerFactor),
+      powerW: cappedByBreaker(
+        input.lineType,
+        load.kind === "power" ? load.powerW : powerFromCurrent(input.lineType, load.currentA, load.powerFactor),
+        load.powerFactor ?? 1,
+        breakerA,
+      ),
       powerFactor: load.kind === "current" ? load.powerFactor : null,
       lengthM: input.lengthM,
       sectionMm2: input.sectionMm2,
       material: input.material,
       insulation: input.insulation,
       method: null,
-      protectionA: null,
+      protectionA: breakerA,
       correctionFactor: null,
       ampacityA: null,
     },
@@ -229,6 +244,12 @@ export function cableSectionHandoff(input: CableSectionInput, result: CableSecti
   const singleCoreBuried = input.method === "D2" && (input.buriedCable ?? "singleCore") === "singleCore";
   // Con lámparas de descarga, la potencia de cálculo es 1,8 veces la suya, en VA (ITC-BT-44)
   const discharge = input.loadRule === "discharge" && load.kind === "power";
+  const powerW =
+    load.kind === "power"
+      ? discharge
+        ? DISCHARGE_LAMP_VA_PER_W * load.powerW
+        : load.powerW
+      : powerFromCurrent(input.lineType, load.currentA, input.powerFactor);
   return {
     kind: "linea",
     source: "la calculadora de sección de cable",
@@ -238,12 +259,7 @@ export function cableSectionHandoff(input: CableSectionInput, result: CableSecti
     use: isLightingStretch(input.stretch) ? "lighting" : "power",
     line: {
       lineType: input.lineType,
-      powerW:
-        load.kind === "power"
-          ? discharge
-            ? DISCHARGE_LAMP_VA_PER_W * load.powerW
-            : load.powerW
-          : powerFromCurrent(input.lineType, load.currentA, input.powerFactor),
+      powerW: cappedByBreaker(input.lineType, powerW, discharge ? 1 : input.powerFactor, result.dropBreakerA),
       powerFactor: discharge ? 1 : input.powerFactor,
       lengthM: input.lengthM,
       sectionMm2: result.sectionMm2,

@@ -124,8 +124,9 @@ export function EvChargingContent() {
       </div>
       <p>
         El número de estaciones de los circuitos trifásicos está calculado con estaciones monofásicas de{" "}
-        {w(REFERENCE_STATION_POWER_W)}. Si los cargadores son de otra potencia, la calculadora cuenta las que caben
-        enteras en la potencia del escalón. El proyectista puede justificar una potencia mayor que la de la tabla; en
+        {w(REFERENCE_STATION_POWER_W)}. Con cargadores trifásicos de otra potencia, la calculadora cuenta los que caben
+        enteros en la potencia del escalón. Con cargadores monofásicos de más potencia los reparte entre las tres fases y
+        comprueba que ninguna pase del automático: uno de 7.360 W ya pide 32 A, aunque el circuito sea trifásico. El proyectista puede justificar una potencia mayor que la de la tabla; en
         ese caso dimensiona el circuito para esa potencia.
       </p>
       <p>Además, el C13 tiene que cumplir:</p>

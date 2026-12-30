@@ -14,7 +14,7 @@ import {
 } from "@/lib/normativa/rebt";
 import { assignDwellingRcds, CONFLICTIVE_DWELLING_CODES, usualRcdRating } from "@/lib/calc/reparto-diferenciales";
 import { MAX_UNIT_SKETCHES, planSketchSchema } from "@/lib/planos/lamina/boceto";
-import { dwellingCircuitPower } from "./calculo";
+import { dwellingCircuitPower, isDwelling } from "./calculo";
 import { LINE_METHOD_IDS } from "./metodos";
 import type { Bathroom, Circuit, Dossier, Line, LinkLine, Rcd, RegionCode, Verification } from "./tipos";
 
@@ -84,6 +84,7 @@ export function emptyDossier(date: string = todayIso()): Dossier {
     region: "valencia",
     kind: "dwelling",
     work: "new",
+    existing: { hadProject: null, projectKw: null, majorModification: null },
     fireRisk: false,
     holder: { ...party },
     representative: { name: "", idNumber: "" },
@@ -124,7 +125,7 @@ export function emptyDossier(date: string = todayIso()): Dossier {
     specialPremises: [],
     otherInstallations: [],
     pool: { present: false, kind: "pool", volumes: EMPTY_POOL_VOLUMES.map((volume) => ({ ...volume })), equipotential: "", accessibleParts: "", powerKw: null },
-    ev: { present: false, powerKw: null, schemes: [], outdoor: false, mode4: false },
+    ev: { present: false, powerKw: null, schemes: [], outdoor: false, mode4: false, existingResidentialGarage: false },
     layoutNote: "",
     locationNote: "",
     verification: { insulationMohm: null, earthResistanceOhm: null, rcdTripOk: false, continuityOk: false, inspectionReference: "", notes: "", reportLimits: null },
@@ -474,6 +475,7 @@ export const dossierSchema = z.object({
     "other",
   ]),
   work: z.enum(["new", "extension", "modification"]),
+  existing: z.object({ hadProject: z.boolean().nullable(), projectKw: nullableNumber, majorModification: z.boolean().nullable() }),
   fireRisk: z.boolean(),
   holder: partySchema,
   representative: z.object({ name: z.string(), idNumber: z.string() }),
@@ -602,6 +604,7 @@ export const dossierSchema = z.object({
     schemes: z.array(z.enum(["1a", "1b", "1c", "2", "3a", "3b", "4a", "4b"])),
     outdoor: z.boolean(),
     mode4: z.boolean(),
+    existingResidentialGarage: z.boolean(),
   }),
   layoutNote: z.string(),
   locationNote: z.string(),
@@ -656,5 +659,8 @@ export function parseDossier(json: string): Dossier | null {
     return null;
   }
   const parsed = dossierSchema.safeParse(fillMissing(emptyDossier(), raw));
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  // En una vivienda no se enseña la casilla: un borrador de antes podía traerla marcada
+  if (isDwelling(parsed.data.kind)) parsed.data.fireRisk = false;
+  return parsed.data;
 }

@@ -4,7 +4,7 @@
 
 import type { Faq } from "@/content/preguntas";
 import { formatCompact } from "@/lib/formato";
-import { INITIAL_INSPECTION, PROJECT_GROUPS } from "@/lib/normativa/itc-bt-04";
+import { EV_PROJECT_LIMITS, INITIAL_INSPECTION, PROJECT_GROUPS } from "@/lib/normativa/itc-bt-04";
 
 const limitOf = (group: string) => PROJECT_GROUPS.find((rule) => rule.group === group)?.limitText ?? "";
 
@@ -16,6 +16,14 @@ export const docRequirementFaqs: Faq[] = [
   {
     question: "¿Qué pasa si la instalación entra en varios grupos?",
     answer: "Se aplica el criterio más exigente (ITC-BT-04, apdo. 3.3): si uno de los grupos pide proyecto, hace falta proyecto.",
+  },
+  {
+    question: "¿Poner un cargador de coche en un garaje comunitario pide proyecto?",
+    answer: `En un garaje que ya existe de un edificio de viviendas, no, si solo se instala la recarga y no pasa de ${EV_PROJECT_LIMITS.generalAboveKw} kW (${EV_PROJECT_LIMITS.outdoorAboveKw} kW en el exterior) ni lleva estaciones de modo 4: basta la memoria técnica de diseño (ITC-BT-04, apdo. 3.1).`,
+  },
+  {
+    question: "¿Un generador o unas placas solares piden proyecto?",
+    answer: `Si pasan de ${limitOf("c").replace("P > ", "")}. Cuenta la potencia del generador o del inversor, no la de la vivienda o el local. Añadir unas placas a una vivienda se mira con ese límite; ampliar una instalación generadora que ya existe pide proyecto siempre (ITC-BT-04, apdo. 3.2).`,
   },
   {
     question: "¿Cuándo hace falta inspección inicial de un organismo de control?",
@@ -35,7 +43,9 @@ export function DocRequirementContent() {
       </p>
       <p>
         Las ampliaciones de ciertos tipos de instalación (locales húmedos, mojados, aparcamientos con ventilación
-        forzada, pública concurrencia, riesgo de incendio…) piden proyecto siempre. Esta herramienta usa los mismos
+        forzada, pública concurrencia, bombas de agua, riesgo de incendio…) piden proyecto siempre. En las demás, si la instalación ya
+        tenía proyecto, hace falta otro cuando lo ampliado supera el 50 % de la potencia de aquel. Una modificación
+        solo lo pide si es de importancia y la instalación es de las que precisan proyecto (apdo. 3.2). Esta herramienta usa los mismos
         criterios que el generador de documentos de la web.
       </p>
     </>

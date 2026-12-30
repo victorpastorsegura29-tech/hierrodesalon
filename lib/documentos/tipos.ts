@@ -30,6 +30,16 @@ export type InstallationKind =
 /** Si es instalación nueva o se actúa sobre una existente. */
 export type WorkKind = "new" | "extension" | "modification";
 
+/** Lo que hay que saber de la instalación que se amplía o se modifica (ITC-BT-04, apdo. 3.2). `null` = no se sabe. */
+export interface ExistingInstallation {
+  /** Ampliación: ¿la instalación se hizo con proyecto? */
+  hadProject: boolean | null;
+  /** Ampliación: potencia prevista en ese proyecto, en kW. */
+  projectKw: number | null;
+  /** Modificación: ¿es de importancia? (REBT, art. 2.2). */
+  majorModification: boolean | null;
+}
+
 /** Persona o empresa con sus datos de contacto. */
 export interface Party {
   name: string;
@@ -296,6 +306,8 @@ export interface EvCharging {
   schemes: EvScheme[];
   outdoor: boolean;
   mode4: boolean;
+  /** Solo se instala la recarga en un aparcamiento que ya existe, de un edificio de viviendas (ITC-BT-04, apdo. 3.1). */
+  existingResidentialGarage: boolean;
 }
 
 /** Con qué se compararon las medidas en el acta de pruebas de la que vienen. */
@@ -345,6 +357,8 @@ export interface Dossier {
   region: RegionCode;
   kind: InstallationKind;
   work: WorkKind;
+  /** Solo ampliaciones y modificaciones: cómo era la instalación */
+  existing: ExistingInstallation;
   /** Local con riesgo de incendio o explosión (ITC-BT-29). */
   fireRisk: boolean;
   holder: Party;
