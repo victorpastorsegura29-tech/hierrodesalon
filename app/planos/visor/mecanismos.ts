@@ -101,11 +101,10 @@ export function addMechanism(instances: InstanceSet, point: PointScene, spot: Me
       addWallbox(group);
       break;
     case "cooker":
-      // Base de 25 A: más grande y con tres clavijas planas.
+      // Base de 25 A: más grande y con tres clavijas planas en fila.
       backBox(0.014);
       group.put("socketFace", 0, 0, BOX_DEPTH_M + 0.0026 + 0.009, PLATE_M + 0.016, PLATE_M + 0.016, 0.018, PIECE_COLORS.white, { bevel: 0.0028 });
-      box(0, 0.017, BOX_DEPTH_M + 0.0066, 0.015, 0.0045, 0.001, PIECE_COLORS.dark);
-      for (const side of [-1, 1]) box(side * 0.013, -0.008, BOX_DEPTH_M + 0.0066, 0.0045, 0.015, 0.001, PIECE_COLORS.dark);
+      for (const x of [-0.014, 0, 0.014]) box(x, -0.003, BOX_DEPTH_M + 0.0066, 0.0042, 0.0105, 0.001, PIECE_COLORS.dark);
       break;
     default: {
       // Base schuko: hueco redondo, dos alvéolos y las dos pletinas de tierra.
