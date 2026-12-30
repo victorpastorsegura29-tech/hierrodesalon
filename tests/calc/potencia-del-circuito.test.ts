@@ -45,6 +45,15 @@ describe("potencia máxima de un circuito de vivienda", () => {
     expect(result.steps.some((step) => /C2/.test(step.title) && /ITC-BT-25, tabla 1/.test(step.title) && step.result === "16 A")).toBe(true);
   });
 
+  it("si la línea no cumple con el automático del circuito, lo dice", () => {
+    const notice = (lengthM: number) => calculateMaxPower({ ...line, circuit: "C2", lengthM }).warnings.find((warning) => warning.code === "circuit-breaker-drop")?.message;
+    expect(notice(40)).toContain("16 A");
+    expect(notice(40)).toContain("más sección");
+    // A 10 m sí cumple; a 200 m no cumple con ninguno y ya lo dice el otro aviso
+    expect(notice(10)).toBeUndefined();
+    expect(notice(200)).toBeUndefined();
+  });
+
   it("sin circuito, o fuera de una vivienda, sigue igual", () => {
     expect(calculateMaxPower(line).maxPowerW).toBeCloseTo(9200, 6);
     const other = { ...line, stretch: "otherPower" } as const;
