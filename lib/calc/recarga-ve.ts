@@ -606,6 +606,13 @@ function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
       result: watts(evPowerW),
     });
   }
+  if (input.stationsToInstall > input.spaces) {
+    const spaces = `${formatCompact(input.spaces)} ${input.spaces === 1 ? "plaza" : "plazas"}`;
+    warnings.unshift({
+      code: "stations-above-spaces",
+      message: `Has puesto ${formatCompact(input.stationsToInstall)} estaciones para ${spaces}: son más de una por plaza. Revisa los dos números; el cálculo sigue con lo que has escrito.`,
+    });
+  }
   // Solo en circuitos colectivos: el control mide el circuito que comparten las estaciones
   if (usesCollectiveCircuits(input.scheme) && stationsPowerW > Math.max(minimumEvPowerW, planned ?? 0)) {
     warnings.push({
