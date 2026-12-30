@@ -554,6 +554,15 @@ export function calculateLineDrop(input: VoltageDropInput): LineDropResult {
   const drop = calculateVoltageDrop(input);
   const minimum = stretchMinimum(stretch, material, false, circuit);
   const steps = [...drop.steps];
+  const materialAllowed = stretchAllowsMaterial(stretch, material);
+  if (!materialAllowed) {
+    steps.push({
+      title: "Material del conductor (ITC-BT-25, apdo. 3)",
+      formula: "En una vivienda, cobre",
+      substitution: materialNames[material],
+      result: "NO CUMPLE",
+    });
+  }
   if (minimum) {
     steps.push({
       title: `Sección mínima de ${minimum.subject} (${minimum.reference})`,
@@ -564,7 +573,7 @@ export function calculateLineDrop(input: VoltageDropInput): LineDropResult {
   }
   const line = { ...drop, dropStatus: drop.status, steps, warnings: [...circuitMinimumWarnings(stretch, sectionMm2, circuit), ...drop.warnings] };
   if (!drop.compliant) return line;
-  if (drop.belowStretchMinimum || !stretchAllowsMaterial(stretch, material)) return { ...line, status: "no-cumple" };
+  if (drop.belowStretchMinimum || !materialAllowed) return { ...line, status: "no-cumple" };
   if (circuitMinimumUnchecked(stretch, sectionMm2, circuit)) return { ...line, status: "informativo", pending: CIRCUIT_MINIMUM_PENDING };
   return line;
 }

@@ -147,7 +147,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
     opensWithExample: !prefill && !saved,
     prefill,
     stretch,
-    data: [lineType, loadKind, power.watts, current, powerFactor.text, powerFactor.choice, length, material, insulationChoice, stretch, method, ambient, grouped, arrangement, buriedCable, soil, depth],
+    data: [lineType, loadKind, power.text, power.unit, current, powerFactor.text, powerFactor.choice, length, material, insulationChoice, stretch, method, ambient, grouped, arrangement, buriedCable, soil, depth],
   });
 
   // Solo se ofrecen los materiales y los métodos que tienen tabla cargada.

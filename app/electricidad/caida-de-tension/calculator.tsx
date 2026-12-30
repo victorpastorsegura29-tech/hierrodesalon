@@ -169,7 +169,7 @@ export function VoltageDropCalculator({
     opensWithExample: !prefill && !saved,
     prefill,
     stretch,
-    data: [lineType, loadKind, power.watts, current, powerFactor.text, powerFactor.choice, length, section, material, insulation, stretch],
+    data: [question, lineType, loadKind, power.text, power.unit, current, powerFactor.text, powerFactor.choice, length, section, material, insulation, stretch],
   });
 
   const currentA = parseDecimal(current);
@@ -223,6 +223,9 @@ export function VoltageDropCalculator({
     if (dropResult) {
       secondary = [
         ...(dropResult.pending ? [{ label: "Mínimo del circuito", value: "Sin comprobar" }] : []),
+        ...(dropResult.belowStretchMinimum
+          ? [{ label: `Sección mínima (${dropResult.belowStretchMinimum.reference})`, value: `${formatCompact(dropResult.belowStretchMinimum.sectionMm2)} mm²` }]
+          : []),
         ...(dropResult.dropBreakerA !== null && dropResult.loadDropPercent !== null
           ? [
               { label: "Calculada con el automático de", value: `${formatCompact(dropResult.dropBreakerA)} A` },

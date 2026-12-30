@@ -11,7 +11,11 @@ interface DwellingCircuitOptions {
   opensWithExample: boolean;
   prefill: LinePrefill | null;
   stretch: InstallationStretch;
-  /** Los demás datos de la pantalla, para saber si siguen siendo los del ejemplo. */
+  /**
+   * Lo demás que se ve en la pantalla, para saber si sigue siendo el ejemplo.
+   * También la unidad y lo que se pregunta: al cambiarlos, el cálculo ya se
+   * apunta en el historial, y el C2 supuesto no puede ir ahí.
+   */
   data: ReadonlyArray<unknown>;
 }
 
