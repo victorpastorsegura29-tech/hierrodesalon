@@ -341,7 +341,7 @@ export function EvChargingCalculator() {
                 value={plannedEv.text}
                 onChange={plannedEv.setText}
                 placeholder="Mínima"
-                help="Si se prevé más potencia de recarga que la mínima, escríbela. Se usa la mayor de las dos."
+                help="Si se prevé más potencia de recarga que la mínima, escríbela. Se usa la mayor de las tres: esta, la mínima y la que suman las estaciones."
                 warning={notPositive(plannedEv.value)}
               />
               <div className="grid gap-5 sm:grid-cols-2">
@@ -350,7 +350,7 @@ export function EvChargingCalculator() {
                   unit="uds"
                   value={toInstall}
                   onChange={setToInstall}
-                  help="Déjalo en 0 si solo se hace la preinstalación. Con esquema colectivo se calculan los circuitos."
+                  help="Déjalo en 0 si solo se hace la preinstalación. Su potencia cuenta entera en la previsión. Con esquema colectivo se calculan los circuitos."
                   warning={notCount(toInstallCount) ?? fieldIssue(checked, "stationsToInstall")}
                 />
                 <NumberField

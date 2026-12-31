@@ -195,7 +195,8 @@ describe("vivienda unifamiliar (C13)", () => {
 describe("garaje de un edificio de viviendas", () => {
   it("50 plazas con SPL: P5 = 18.400 W, 5.520 W en la LGA", () => {
     // P5 = 3.680 · 0,1 · 50 = 18.400 W · 0,3 = 5.520 W; edificio = 100.000 + 5.520
-    const result = calculateEvCharging(building);
+    // Solo la preinstalación: con estaciones cuenta su suma (recarga-garaje.test.ts)
+    const result = calculateEvCharging({ ...building, stationsToInstall: 0 });
     expect(result.minimumEvPowerW).toBeCloseTo(18400, 6);
     expect(result.evLoadW).toBeCloseTo(5520, 6);
     expect(result.buildingW).toBeCloseTo(105520, 6);
@@ -203,7 +204,7 @@ describe("garaje de un edificio de viviendas", () => {
   });
 
   it("sin SPL la recarga cuenta entera", () => {
-    const result = calculateEvCharging({ ...building, scheme: "collective" });
+    const result = calculateEvCharging({ ...building, scheme: "collective", stationsToInstall: 0 });
     expect(result.evLoadW).toBeCloseTo(18400, 6);
   });
 
@@ -213,8 +214,8 @@ describe("garaje de un edificio de viviendas", () => {
   });
 
   it("la potencia del proyectista solo cuenta si es mayor", () => {
-    expect(calculateEvCharging({ ...building, plannedEvPowerW: 30000 }).evPowerW).toBe(30000);
-    expect(calculateEvCharging({ ...building, plannedEvPowerW: 1000 }).evPowerW).toBeCloseTo(18400, 6);
+    expect(calculateEvCharging({ ...building, stationsToInstall: 0, plannedEvPowerW: 30000 }).evPowerW).toBe(30000);
+    expect(calculateEvCharging({ ...building, stationsToInstall: 0, plannedEvPowerW: 1000 }).evPowerW).toBeCloseTo(18400, 6);
   });
 
   it("módulos de reserva: 20 % de las plazas sin vivienda hacia arriba, mínimo 1", () => {

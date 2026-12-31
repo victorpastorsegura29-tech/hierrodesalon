@@ -165,7 +165,8 @@ export function EvChargingContent() {
       <h2>Garaje de un edificio de viviendas</h2>
       <p>
         En un edificio nuevo en propiedad horizontal, la previsión para la recarga (P5) es de{" "}
-        {w(BUILDING_EV_FORECAST.powerPerSpaceW)} por el {share} % de las plazas construidas. Esa potencia se suma al
+        {w(BUILDING_EV_FORECAST.powerPerSpaceW)} por el {share} % de las plazas construidas, como mínimo. Si las
+        estaciones que se instalan suman más, cuenta lo que suman (ITC-BT-52, apdo. 4.1). Esa potencia se suma al
         resto del edificio con un factor de simultaneidad que depende del esquema:
       </p>
       <pre tabIndex={0}>{`P edificio = (P1 + P2 + P3 + P4) + ${formatCompact(EV_SIMULTANEITY.collectiveWithSpl)} · P5   (esquema colectivo con SPL)
