@@ -16,7 +16,7 @@
 //    descarga se corta, la anterior sigue sirviendo y la próxima vez se sigue
 //    desde lo ya bajado. Si lo que falla es siempre el mismo archivo aunque la
 //    web responda, a la tercera se instala sin él (y se dice en /instalar).
-//  - Impresos oficiales: no se descargan al instalarse (pesan unos 9 MB entre
+//  - Impresos oficiales: no se descargan al instalarse (pesan unos 13 MB entre
 //    todas las comunidades). Se guardan los que se usan (Memorias pide los de
 //    la comunidad elegida) o todos si se pide en /instalar. Van en una caché
 //    aparte que no se borra al publicar, cada uno con la huella de su archivo:

@@ -74,9 +74,10 @@ describe("provincia por el código postal", () => {
     expect(provinceFromPostalCode("01001")?.region).toBe("euskadi");
     expect(provinceFromPostalCode("38001")?.region).toBe("canarias");
     expect(provinceFromPostalCode("26001")?.region).toBe("la-rioja");
+    expect(provinceFromPostalCode("06001")?.region).toBe("extremadura");
     // Sin impreso propio: modelo general
     expect(provinceFromPostalCode("47001")).toMatchObject({ name: "Valladolid", community: "Castilla y León", region: "general" });
-    expect(provinceFromPostalCode("06001")?.region).toBe("general");
+    expect(provinceFromPostalCode("52001")?.region).toBe("general");
     expect(provinceFromPostalCode("52001")?.name).toBe("Melilla");
   });
 

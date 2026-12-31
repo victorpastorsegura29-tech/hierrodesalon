@@ -30,3 +30,27 @@ export const MTD_BALEARES_FILES = {
   pdf: "/impresos/baleares/mtd-base.pdf",
   image: (page: number) => `/impresos/baleares/mtd-${page}.png`,
 } as const;
+
+/** Certificado de instalación del mismo procedimiento (UDIT 001). */
+export const CERT_BALEARES_SOURCE = {
+  procedure: MTD_BALEARES_SOURCE.procedure,
+  procedureUrl: "https://www.caib.es/seucaib/es/tramites/tramite/8518",
+  form: "Certificado de instalación de baja tensión (02.030)",
+  code: "02.030-04/25",
+  downloadUrl: "https://www.caib.es/seucaib/ca/arxiuServlet?id=6595006",
+  /** «Grupos de tramitación BT» (DO-11-10/20): los códigos de actividad (A) y de instalación específica (G). */
+  codesUrl: "https://www.caib.es/seucaib/ca/arxiuServlet?id=4071914",
+  downloadedAt: "2026-12-31",
+  sha256: "ea81767276977a346f98ed426deb14da9dd9c16200049e8937b270260defe23a",
+  pages: 1,
+  pageSize: { width: 595.247, height: 841.861 },
+} as const;
+
+// Se rehace como la memoria (es un formulario PDF), sin --con-textos-fijos, a
+// certificado-base.pdf, certificado-1.png y cert-campos.ts (CERT_BALEARES_FIELDS).
+
+/** Archivos del certificado dentro de /public. */
+export const CERT_BALEARES_FILES = {
+  pdf: "/impresos/baleares/certificado-base.pdf",
+  image: (page: number) => `/impresos/baleares/certificado-${page}.png`,
+} as const;

@@ -94,7 +94,7 @@ export default function HomePage() {
             <h2 id="memoria-titulo" className="text-[1.75rem] leading-[1.05] font-extrabold text-balance sm:text-5xl sm:leading-[0.95]">La memoria sale rellena</h2>
             <p className="mt-4 max-w-[30rem] text-[1.0625rem] leading-relaxed text-pretty text-muted-foreground">
               Los circuitos medidos en el plano pasan a la memoria técnica de diseño, con el esquema unifilar y los cálculos
-              justificativos. En quince comunidades va sobre su impreso oficial y, en las demás, sobre el modelo general de la <span className="whitespace-nowrap">ITC-BT-04</span>.
+              justificativos. En dieciséis comunidades va sobre su impreso oficial y, en las demás, sobre el modelo general de la <span className="whitespace-nowrap">ITC-BT-04</span>.
             </p>
             {features.payments ? (
               <p className="mt-3 max-w-[30rem] text-sm leading-relaxed text-muted-foreground">

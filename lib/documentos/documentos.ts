@@ -14,6 +14,16 @@ import { buildMtdCantabria } from "./modelos/cantabria/mtd";
 import { buildMtdCastillaLaMancha } from "./modelos/castilla-la-mancha/mtd";
 import { buildMtdGalicia } from "./modelos/galicia/mtd";
 import { buildMtdLaRioja } from "./modelos/la-rioja/mtd";
+import { buildCertificateAndalucia } from "./modelos/andalucia/certificado";
+import { buildCertificateAragon } from "./modelos/aragon/certificado";
+import { buildCertificateBaleares } from "./modelos/baleares/certificado";
+import { buildCertificateCanarias } from "./modelos/canarias/certificado";
+import { buildCertificateCataluna } from "./modelos/cataluna/certificado";
+import { buildCertificateExtremadura } from "./modelos/extremadura/certificado";
+import { buildMtdExtremadura } from "./modelos/extremadura/mtd";
+import { buildCertificateGalicia } from "./modelos/galicia/certificado";
+import { buildCertificateMadrid } from "./modelos/madrid/certificado";
+import type { CertificateResult } from "./modelos/impreso";
 import { buildCertificateLaRioja } from "./modelos/la-rioja/certificado";
 import { buildCertificateCantabria } from "./modelos/cantabria/certificado";
 import { buildCertificateClm } from "./modelos/castilla-la-mancha/certificado";
@@ -45,13 +55,13 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     code: "andalucia",
     name: "Andalucía",
     mtd: "Modelo oficial de la Junta (Resolución de 17 de junio de 2015, BOJA n.º 121), relleno casilla a casilla.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo de la Junta de 2015 y se presenta por la tramitación telemática.",
+    certificate: "Modelo oficial de la Junta (Resolución de 17 de junio de 2015, BOJA n.º 121), relleno casilla a casilla: se presenta, con la memoria, por la tramitación telemática.",
   },
   {
     code: "aragon",
     name: "Aragón",
     mtd: "Modelo oficial del Gobierno de Aragón C0001 (memoria técnica de diseño, versión 2), relleno casilla a casilla.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo C0004 y se presenta, con la memoria, en la comunicación de puesta en servicio.",
+    certificate: "Modelo oficial C0004 del Gobierno de Aragón (versión 3), relleno casilla a casilla: se presenta, con la memoria, en la comunicación de puesta en servicio.",
   },
   {
     code: "asturias",
@@ -63,7 +73,7 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     code: "canarias",
     name: "Canarias",
     mtd: "Impreso oficial del Gobierno de Canarias (memoria técnica de diseño MTD BT de 2023, 11 hojas), relleno casilla a casilla.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo CI BT del Gobierno de Canarias y se presenta, con la memoria, por la tramitación telemática.",
+    certificate: "Modelo oficial CI BT del Gobierno de Canarias, relleno casilla a casilla: se presenta, con la memoria, por la tramitación telemática.",
   },
   {
     code: "cantabria",
@@ -81,25 +91,31 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     code: "cataluna",
     name: "Cataluña",
     mtd: "Modelos oficiales de la Generalitat ELEC-3 (memoria técnica) y ELEC-2 (esquema unifilar), rellenos casilla a casilla.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo ELEC-1 y se adjunta, con la memoria, a la declaración responsable en Canal Empresa.",
+    certificate: "Modelo oficial ELEC-1 de la Generalitat (2 hojas), relleno casilla a casilla: se adjunta, con la memoria, a la declaración responsable en Canal Empresa.",
   },
   {
     code: "madrid",
     name: "Comunidad de Madrid",
     mtd: "Impreso oficial de la Comunidad de Madrid (modelo de memoria técnica de diseño de 6 páginas), relleno casilla a casilla.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo de la Comunidad de Madrid de 2022 y se presenta ante una EICI.",
+    certificate: "Modelo oficial de la Comunidad de Madrid de 2022, relleno casilla a casilla. Para presentarlo ante una EICI, los datos se copian en su hoja de Excel, que le pone el identificador.",
+  },
+  {
+    code: "extremadura",
+    name: "Extremadura",
+    mtd: "Modelo oficial de la Junta (memoria técnica de diseño de baja tensión, 7 hojas), relleno casilla a casilla, con el esquema unifilar y los cálculos en sus hojas.",
+    certificate: "Modelo oficial de la Junta (certificado de instalación 21-5625, revisión 4), relleno casilla a casilla: se presenta, con la memoria, en el procedimiento 5625 de puesta en servicio.",
   },
   {
     code: "galicia",
     name: "Galicia",
     mtd: "Impreso oficial de la Xunta (memoria técnica de deseño del procedimiento IN614C, 5 hojas), relleno casilla a casilla.",
-    certificate: "Borrador con los datos del certificado: el oficial es el anexo «Certificado de instalación» del IN614C y se presenta, con la memoria, en la sede electrónica de la Xunta.",
+    certificate: "Impreso oficial de la Xunta (anexo «Certificado de instalación» del IN614C), relleno casilla a casilla: se presenta, con la memoria, en la sede electrónica.",
   },
   {
     code: "baleares",
     name: "Illes Balears",
     mtd: "Impreso oficial de la Dirección General de Industria (memoria técnica de diseño 02.035, en castellano), relleno casilla a casilla, con el esquema unifilar y los cálculos adjuntos.",
-    certificate: "Borrador con los datos del certificado: el oficial es el modelo normalizado 02.030 y se presenta, con la memoria, en la tramitación telemática de la UDIT.",
+    certificate: "Modelo oficial normalizado 02.030, relleno casilla a casilla: se presenta, con la memoria, en la tramitación telemática de la UDIT.",
   },
   {
     code: "la-rioja",
@@ -167,6 +183,18 @@ export interface DocumentSet {
   /** Avisos de las instrucciones (lo que falta para entregarlas). */
   instructionNotes: DocumentNote[];
 }
+
+/** Certificados oficiales que dicen ellos mismos lo que dejan en blanco. */
+const CERTIFICATE_BUILDERS: Partial<Record<RegionCode, (dossier: Dossier, result: DossierResult, documentation: DocumentationResult) => CertificateResult>> = {
+  andalucia: buildCertificateAndalucia,
+  aragon: buildCertificateAragon,
+  baleares: buildCertificateBaleares,
+  canarias: buildCertificateCanarias,
+  cataluna: buildCertificateCataluna,
+  extremadura: buildCertificateExtremadura,
+  galicia: buildCertificateGalicia,
+  madrid: buildCertificateMadrid,
+};
 
 /** El trámite cántabro del que salen la memoria y el certificado es el de las instalaciones no industriales. */
 const CANTABRIA_INDUSTRY: DocumentNote = {
@@ -552,6 +580,30 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
     }
+  } else if (dossier.region === "extremadura") {
+    const built = buildMtdExtremadura(dossier, result, documentation);
+    mtd = built.file;
+    officialForm = true;
+    sketchInForm = built.sketchWhole;
+    if (built.blockDiagram) {
+      notes.push({ code: "block-diagram", message: "El esquema unifilar no cabe en el recuadro de la hoja 6: se pone un diagrama de bloques y el unifilar completo va en la hoja adjunta." });
+    }
+    if (built.annexCodes.length > 0) {
+      notes.push({
+        code: "circuits-in-annex",
+        message: `La tabla de cálculos de la hoja 5 tiene 22 filas: van las líneas de enlace y los circuitos de mayor caída y más potencia, y ${built.annexCodes.join(", ")} ${built.annexCodes.length === 1 ? "va" : "van"} solo en la hoja de cálculos adjunta (se dice en «Observaciones»).`,
+      });
+    }
+    if (built.receiversGrouped > 0) {
+      notes.push({ code: "receivers-grouped", message: "La tabla de receptores de la hoja 1 tiene 17 filas: los circuitos que no caben van juntos en la última, «Resto», con su potencia sumada." });
+    }
+    notes.push({
+      code: "extremadura-blanks",
+      message: `Quedan en blanco, para que los completes: el n.º de expediente, la provincia y el código postal del redactor, la tarifa nocturna, la intensidad de cortocircuito de la red (la da la distribuidora), el poder de corte de los fusibles, la categoría de sobretensiones${dossier.kind === "publicPremises" && !dossier.site.capacity.trim() ? ", la ocupación (una persona por cada 0,8 m² útiles)" : ""} y, si es un edificio de viviendas entero, sus viviendas y locales (apartados 4.3 y 4.4).${dossier.kind === "dwelling" ? " El modelo no tiene un apartado para un piso suelto: su electrificación va en el 4.2, el de vivienda unifamiliar." : ""} Los receptores son los circuitos del cuadro con su potencia. El modelo dice que se acompaña un plano de emplazamiento: ponlo tú${drawn ? "" : ", y también el croquis del trazado (hoja 7), donde solo van tus notas"}. La hoja 7 lleva tachado lo que no procede («instalador» o «técnico titulado»).`,
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
   } else {
     mtd = buildGeneralMtd(dossier, result, documentation, options);
   }
@@ -634,7 +686,18 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
       certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
     }
   } else {
-    certificate = buildCertificateDraft(dossier, result, documentation, options);
+    const builder = CERTIFICATE_BUILDERS[dossier.region];
+    if (builder) {
+      const built = builder(dossier, result, documentation);
+      certificate = built.file;
+      officialCertificate = true;
+      certificateNotes.push({ code: `${dossier.region}-certificate-blanks`, message: built.blanks });
+      for (const item of built.overflow) {
+        certificateNotes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+      }
+    } else {
+      certificate = buildCertificateDraft(dossier, result, documentation, options);
+    }
   }
 
   if (drawn && officialForm && !sketchInForm) {

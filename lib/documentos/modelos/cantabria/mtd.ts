@@ -13,22 +13,12 @@ import { formatCompact, formatNumber } from "@/lib/formato";
 import { isDwelling, type CircuitResult, type DossierResult, type LineResult } from "../../calculo";
 import { fieldCross, fieldText, type DocFile, type DocPage, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
 import type { Dossier } from "../../tipos";
-import { cableRatedKv, electrodeKind, linkLineKind, mostSignificant, num, splitAddress, surgeProtector } from "../comunes";
+import { cableRatedKv, streetAddress, electrodeKind, linkLineKind, mostSignificant, num, surgeProtector } from "../comunes";
 import { KIND_NAMES, METER_NAMES } from "../hojas";
 import { P1, P2, P3, type CalcRow } from "./casillas";
 import { MTD_CANTABRIA_FILES, MTD_CANTABRIA_SOURCE } from "./origen";
 
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
-
-/** Tipos de vía que se separan del nombre de la calle para la casilla «Tipo de vía». */
-const STREET_TYPES = /^(calle|c\/|avenida|avda\.?|av\.|plaza|pza\.?|paseo|camino|carretera|ctra\.?|ronda|travesía|urbanización|urb\.?|polígono|barrio|bajada|cuesta|glorieta|pasaje|callejón|lugar)\s+/i;
-
-/** Dirección partida para las filas del impreso: tipo de vía, nombre, número, piso y puerta. */
-export function cantabriaAddress(address: string): { streetType: string; street: string; number: string; floor: string; door: string } {
-  const parts = splitAddress(address);
-  const type = STREET_TYPES.exec(parts.street);
-  return { streetType: type ? type[1] : "", street: type ? parts.street.slice(type[0].length) : parts.street, number: parts.number, floor: parts.floor, door: parts.door };
-}
 
 export interface MtdCantabriaResult {
   file: DocFile;
@@ -57,7 +47,7 @@ export function buildMtdCantabria(dossier: Dossier, result: DossierResult): MtdC
   const powerW = supply.plannedPowerW ?? (result.installedPowerW > 0 ? result.installedPowerW : null);
   const sum = (entries: CircuitResult[]) => Math.round(entries.reduce((total, entry) => total + (entry.circuit.powerW ?? 0), 0));
   const addressCells = (row: typeof P1.holderAddress, address: string, postalCode: string, town: string, label: string) => {
-    const parts = cantabriaAddress(address);
+    const parts = streetAddress(address);
     put(row.streetType, `${label}: tipo de vía`, parts.streetType, { size: 7 });
     put(row.street, `${label}: vía`, parts.street);
     put(row.number, `${label}: número`, parts.number, centre);

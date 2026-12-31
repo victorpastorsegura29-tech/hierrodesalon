@@ -9,7 +9,7 @@ import { buildDocuments } from "@/lib/documentos/documentos";
 import { exampleDossier } from "@/lib/documentos/expediente";
 import { buildMtdBaleares } from "@/lib/documentos/modelos/baleares/mtd";
 import { MTD_BALEARES_FIELDS } from "@/lib/documentos/modelos/baleares/mtd-campos";
-import { MTD_BALEARES_FILES, MTD_BALEARES_SOURCE } from "@/lib/documentos/modelos/baleares/origen";
+import { CERT_BALEARES_FILES, MTD_BALEARES_FILES, MTD_BALEARES_SOURCE } from "@/lib/documentos/modelos/baleares/origen";
 import type { DocFile } from "@/lib/documentos/pagina";
 import type { Dossier } from "@/lib/documentos/tipos";
 
@@ -82,10 +82,11 @@ describe("impreso de las Illes Balears", () => {
     expect(inField(built.file, "num pols")).toEqual(["4"]);
   });
 
-  it("se elige en el expediente y avisa de los planos y del certificado 02.030", () => {
+  it("se elige en el expediente y avisa de los planos y el certificado sale sobre el 02.030", () => {
     const set = buildDocuments(baleares("dwelling"));
     expect(set.officialForm).toBe(true);
     expect(set.notes.map((note) => note.code)).toContain("baleares-attachments");
-    expect(texts(set.certificate).join(" ")).toContain("02.030");
+    expect(set.officialCertificate).toBe(true);
+    expect(set.certificate.pages[0].template?.pdf).toBe(CERT_BALEARES_FILES.pdf);
   });
 });

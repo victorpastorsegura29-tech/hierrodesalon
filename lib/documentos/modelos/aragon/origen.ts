@@ -35,3 +35,23 @@ export const MTD_ARAGON_FILES = {
   pdf: "/impresos/aragon/c0001-base.pdf",
   image: (page: number) => `/impresos/aragon/c0001-${page}.png`,
 } as const;
+
+/** Certificado de instalación: modelo C0004, versión 3 (Word). */
+export const CERT_ARAGON_SOURCE = {
+  form: "C0004 · Certificado de instalación eléctrica (versión 3)",
+  downloadUrl: "https://www.aragon.es/documents/20127/13486529/C0004_v3.doc/e59ab2ad-8d63-7b57-b2f6-46a633b39d3f?t=1628586981692",
+  downloadedAt: "2026-12-31",
+  sha256: "02647a620bdc825aad309aba9b4a3ae3032dc1d3ed35e17f7742559c893a94c7",
+  pages: 1,
+  pageSize: { width: 595.304, height: 841.89 },
+} as const;
+
+// Cómo se rehace: soffice --headless --convert-to pdf C0004_v3.doc (LibreOffice
+// 24.2, una hoja), y luego preparar-impreso.py a certificado-base.pdf y
+// certificado-1.png. Las casillas están medidas en las rayas, en certificado.ts.
+
+/** Archivos del certificado dentro de /public. */
+export const CERT_ARAGON_FILES = {
+  pdf: "/impresos/aragon/certificado-base.pdf",
+  image: (page: number) => `/impresos/aragon/certificado-${page}.png`,
+} as const;

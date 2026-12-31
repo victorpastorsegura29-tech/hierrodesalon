@@ -8,7 +8,7 @@ import { buildDocuments } from "@/lib/documentos/documentos";
 import { exampleDossier } from "@/lib/documentos/expediente";
 import { P1, P2 } from "@/lib/documentos/modelos/aragon/casillas";
 import { aragonUse, buildMtdAragon } from "@/lib/documentos/modelos/aragon/mtd";
-import { MTD_ARAGON_FILES, MTD_ARAGON_SOURCE } from "@/lib/documentos/modelos/aragon/origen";
+import { CERT_ARAGON_FILES, MTD_ARAGON_FILES, MTD_ARAGON_SOURCE } from "@/lib/documentos/modelos/aragon/origen";
 import type { DocFile, FormField } from "@/lib/documentos/pagina";
 import type { Dossier } from "@/lib/documentos/tipos";
 
@@ -155,10 +155,11 @@ describe("modelo de Aragón (C0001)", () => {
     expect(aragonUse({ ...dossier, kind: "industry" }).code).toBe("14A");
   });
 
-  it("se elige en el expediente y el certificado explica el modelo aragonés", () => {
+  it("se elige en el expediente y el certificado sale sobre el modelo C0004", () => {
     const set = buildDocuments(aragon("dwelling"));
     expect(set.officialForm).toBe(true);
     expect(set.notes.map((note) => note.code)).toEqual(expect.arrayContaining(["aragon-blanks", "description-sheet"]));
-    expect(set.certificate.pages.flatMap((page) => page.items.flatMap((item) => (item.kind === "text" ? [item.text] : []))).join(" ")).toContain("C0004");
+    expect(set.officialCertificate).toBe(true);
+    expect(set.certificate.pages[0].template?.pdf).toBe(CERT_ARAGON_FILES.pdf);
   });
 });

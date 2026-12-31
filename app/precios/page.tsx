@@ -97,7 +97,7 @@ export default function PreciosPage() {
               Mira cómo sale la memoria en tu comunidad
             </h2>
             <p className="mt-2 max-w-xl text-lg leading-relaxed text-pretty text-muted-foreground">
-              Elige la tuya y pasa las páginas: es lo mismo que descargarías, con una vivienda inventada. En quince comunidades la memoria va sobre su impreso oficial; en las demás, sobre un modelo general.
+              Elige la tuya y pasa las páginas: es lo mismo que descargarías, con una vivienda inventada. En dieciséis comunidades la memoria va sobre su impreso oficial; en las demás, sobre un modelo general.
             </p>
             <Link href="/documentos" className={buttonVariants({ variant: "outline", className: "mt-5" })}>
               Hacer una memoria

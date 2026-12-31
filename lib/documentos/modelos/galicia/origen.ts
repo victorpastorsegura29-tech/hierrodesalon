@@ -31,3 +31,22 @@ export const MTD_GALICIA_FILES = {
   pdf: "/impresos/galicia/mtd-base.pdf",
   image: (page: number) => `/impresos/galicia/mtd-${page}.png`,
 } as const;
+
+/** Certificado de instalación del mismo procedimiento (IN614C). */
+export const CERT_GALICIA_SOURCE = {
+  form: "IN614C · Certificado de instalación eléctrica",
+  downloadUrl: "https://sede.xunta.gal/doc-invia/rest/anexos/23216267/Certificado%20de%20instalaci%C3%B3n.pdf",
+  downloadedAt: "2026-12-31",
+  sha256: "41ebc81a73f867f7a28a2e2a56656280c9885b0043ff554d7895934cba3aa4b0",
+  pages: 1,
+  pageSize: { width: 594.935, height: 841.969 },
+} as const;
+
+// Se rehace como la memoria (formulario PDF), a certificado-base.pdf,
+// certificado-1.png y cert-campos.ts (CERT_GALICIA_FIELDS).
+
+/** Archivos del certificado dentro de /public. */
+export const CERT_GALICIA_FILES = {
+  pdf: "/impresos/galicia/certificado-base.pdf",
+  image: (page: number) => `/impresos/galicia/certificado-${page}.png`,
+} as const;

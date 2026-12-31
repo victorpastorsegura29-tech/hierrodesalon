@@ -38,3 +38,24 @@ export const MTD_CANARIAS_FILES = {
   pdf: "/impresos/canarias/mtd-base.pdf",
   image: (page: number) => `/impresos/canarias/mtd-${page}.png`,
 } as const;
+
+/** Certificado de instalación del mismo trámite. */
+export const CERT_CANARIAS_SOURCE = {
+  procedureUrl: "https://sede.gobiernodecanarias.org/sede/tramites/3158",
+  form: "Certificado de instalación de baja tensión CI BT (2023), enlace «Certificado de instalación» del trámite 3158",
+  downloadedAt: "2026-12-31",
+  sha256: "4e8deeef8d5409bf6aa857b6cd935d78e2a209e388ef416a5384ecd9c1fbc9a7",
+  pages: 1,
+  pageSize: { width: 595.32, height: 841.92 },
+} as const;
+
+// Cómo se rehace: es un formulario PDF. preparar-impreso.py a certificado-base.pdf,
+// pdftoppm y preparar-impreso.py --png a certificado-1.png, y campos-impreso.py a
+// cert-campos.ts (CERT_CANARIAS_FIELDS). El trámite tiene además la hoja de
+// instrucciones del certificado, de la que salen las reglas de la tensión y las potencias.
+
+/** Archivos del certificado dentro de /public. */
+export const CERT_CANARIAS_FILES = {
+  pdf: "/impresos/canarias/certificado-base.pdf",
+  image: (page: number) => `/impresos/canarias/certificado-${page}.png`,
+} as const;

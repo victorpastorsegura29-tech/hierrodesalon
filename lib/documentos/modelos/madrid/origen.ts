@@ -44,3 +44,27 @@ export const MTD_MADRID_FILES = {
   pdf: "/impresos/madrid/mtd-base.pdf",
   image: (page: number) => `/impresos/madrid/mtd-${page}.png`,
 } as const;
+
+/** Certificado de instalación: el modelo oficial está publicado en el boletín. */
+export const CERT_MADRID_SOURCE = {
+  resolution: "Resolución de 28 de junio de 2022, de la Dirección General de Descarbonización y Transición Energética, que aprueba el modelo de certificado de instalación eléctrica en baja tensión (BOCM n.º 163, de 11 de julio de 2022, pág. 125)",
+  downloadUrl: "https://www.bocm.es/boletin/CM_Orden_BOCM/2022/07/11/BOCM-20220711-37.PDF",
+  /** La misma hoja, en Excel con macros: la que se rellena para presentarlo, porque le pone el «identificador del CIE». */
+  excelUrl: "https://gestiona7.madrid.org/i012_impresos/run/j/VerImpreso.icm?CDIMPRESO=1134FO1",
+  downloadedAt: "2026-12-31",
+  sha256: "7adf84a0945130ae160f0f7f2af7c192e645fadba70f9682ff68d2a948d079e3",
+  pages: 1,
+  pageSize: { width: 595, height: 842 },
+} as const;
+
+// Cómo se rehace: python3 -I scripts/documentos/bocm-madrid.py bocm.pdf
+// public/impresos/madrid/certificado-base.pdf (se queda con la hoja del modelo
+// y tapa lo que es del boletín), y la imagen como la memoria. Las casillas
+// están medidas en las rayas, en certificado.ts; las listas de valores son las
+// de los desplegables del Excel.
+
+/** Archivos del certificado dentro de /public. */
+export const CERT_MADRID_FILES = {
+  pdf: "/impresos/madrid/certificado-base.pdf",
+  image: (page: number) => `/impresos/madrid/certificado-${page}.png`,
+} as const;

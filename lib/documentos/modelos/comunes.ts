@@ -153,6 +153,16 @@ export function splitAddress(address: string): { street: string; number: string;
   return { street: address.trim(), number: "", floor: "", door: "" };
 }
 
+/** Tipos de vía que se separan del nombre de la calle para la casilla «Tipo de vía». */
+const STREET_TYPES = /^(calle|c\/|avenida|avda\.?|av\.|plaza|pza\.?|paseo|camino|carretera|ctra\.?|ronda|travesía|urbanización|urb\.?|polígono|barrio|bajada|cuesta|glorieta|pasaje|callejón|lugar)\s+/i;
+
+/** Dirección partida para los impresos que llevan una casilla para cada cosa: tipo de vía, nombre, número, piso y puerta. */
+export function streetAddress(address: string): { streetType: string; street: string; number: string; floor: string; door: string } {
+  const parts = splitAddress(address);
+  const type = STREET_TYPES.exec(parts.street);
+  return { streetType: type ? type[1] : "", street: type ? parts.street.slice(type[0].length) : parts.street, number: parts.number, floor: parts.floor, door: parts.door };
+}
+
 /** Nombre del circuito en las tablas de receptores: «C1 Alumbrado (8 puntos)». */
 export function circuitWithPoints(circuit: Pick<Circuit, "code" | "name" | "points" | "use">): string {
   const points =

@@ -53,3 +53,23 @@ export const ELEC2_FILES = {
   pdf: "/impresos/cataluna/elec2-base.pdf",
   image: (page: number) => `/impresos/cataluna/elec2-${page}.png`,
 } as const;
+
+/** Certificado de instalación: modelo ELEC-1, del mismo trámite que la memoria. */
+export const ELEC1_SOURCE = {
+  form: "Model ELEC-1. Certificat d'instal·lació elèctrica de baixa tensió (G346NSIN-156-00, 14-2-2025)",
+  downloadUrl: "https://empresa.extranet.gencat.cat/impresos/AppJava/downloadFile.html?idDoc=G346NSIN-156-00",
+  downloadedAt: "2026-12-31",
+  sha256: "f846613f63196b0c2a2b343a64650e6e95a808d06a8ab7c5c1681f9b7d4ca19a",
+  pages: 2,
+  pageSize: { width: 595.92, height: 841.92 },
+} as const;
+
+// Cómo se rehace el ELEC-1 (es un formulario XFA: el PDF no trae hojas dibujadas):
+//   1. NODE_PATH=$(npm root -g) node scripts/documentos/elec1-cataluna.cjs elec1.pdf dibujado.pdf --casillas
+//      (dibuja el formulario vacío y escribe dónde está cada casilla: las medidas de certificado.ts)
+//   2. preparar-impreso.py dibujado.pdf public/impresos/cataluna/elec1-base.pdf, y las imágenes como el ELEC-3.
+
+export const ELEC1_FILES = {
+  pdf: "/impresos/cataluna/elec1-base.pdf",
+  image: (page: number) => `/impresos/cataluna/elec1-${page}.png`,
+} as const;

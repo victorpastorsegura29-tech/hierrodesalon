@@ -224,13 +224,14 @@ const EXAMPLE_PLACES: Record<RegionCode, { town: string; province: string; posta
   "castilla-la-mancha": { town: "Toledo", province: "Toledo", postalCode: "45000" },
   cataluna: { town: "Barcelona", province: "Barcelona", postalCode: "08000" },
   euskadi: { town: "Bilbao", province: "Bizkaia", postalCode: "48000" },
+  extremadura: { town: "Badajoz", province: "Badajoz", postalCode: "06000" },
   galicia: { town: "A Coruña", province: "A Coruña", postalCode: "15000" },
   "la-rioja": { town: "Logroño", province: "La Rioja", postalCode: "26000" },
   madrid: { town: "Madrid", province: "Madrid", postalCode: "28000" },
   murcia: { town: "Murcia", province: "Murcia", postalCode: "30000" },
   navarra: { town: "Pamplona", province: "Navarra", postalCode: "31000" },
-  // Sin impreso propio: Castilla y León, Extremadura, Ceuta y Melilla
-  general: { town: "Badajoz", province: "Badajoz", postalCode: "06000" },
+  // Sin impreso propio: Castilla y León, Ceuta y Melilla
+  general: { town: "Valladolid", province: "Valladolid", postalCode: "47000" },
 };
 
 /** La vivienda de ejemplo como si estuviera en esa comunidad: solo para enseñar cómo sale su impreso. */
@@ -460,7 +461,7 @@ const volumeSchema = z.object({ mechanisms: z.string(), devices: z.string() });
 /** Forma de un expediente guardado. Tiene que coincidir con el tipo `Dossier`. */
 export const dossierSchema = z.object({
   version: z.literal(1),
-  region: z.enum(["valencia", "andalucia", "madrid", "cataluna", "baleares", "aragon", "asturias", "galicia", "canarias", "castilla-la-mancha", "euskadi", "navarra", "cantabria", "murcia", "la-rioja", "general"]),
+  region: z.enum(["valencia", "andalucia", "madrid", "cataluna", "baleares", "aragon", "asturias", "galicia", "canarias", "castilla-la-mancha", "euskadi", "navarra", "cantabria", "murcia", "la-rioja", "extremadura", "general"]),
   kind: z.enum([
     "dwelling",
     "detachedDwelling",

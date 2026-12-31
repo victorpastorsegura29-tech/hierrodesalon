@@ -13,8 +13,7 @@ import type { DossierResult } from "../../calculo";
 import { fieldCross, fieldText, WHITE, type DocFile, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
 import type { DocumentationResult } from "../../requisitos";
 import type { Dossier, InstallationKind } from "../../tipos";
-import { cantabriaAddress } from "../cantabria/mtd";
-import { industryWithRisk } from "../comunes";
+import { industryWithRisk, streetAddress } from "../comunes";
 import { KIND_NAMES } from "../hojas";
 import { PARTICLES, splitPersonName } from "../navarra/mtd";
 import { CERT_CLM_FILES, CERT_CLM_SOURCE } from "./origen";
@@ -157,7 +156,7 @@ export function buildCertificateClm(dossier: Dossier, result: DossierResult, doc
   put(C.holderId, "NIF del titular", holder.idNumber, centre);
 
   // 02 Emplazamiento
-  const address = cantabriaAddress(site.address);
+  const address = streetAddress(site.address);
   put(C.streetType, "Tipo de vía", address.streetType, centre);
   put(C.street, "Nombre de la vía", address.street);
   put(C.number, "Número", address.number, centre);

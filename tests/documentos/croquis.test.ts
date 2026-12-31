@@ -12,6 +12,7 @@ import { P7 as ASTURIAS } from "@/lib/documentos/modelos/asturias/casillas";
 import { P7 as CANARIAS } from "@/lib/documentos/modelos/canarias/casillas";
 import { P2 as LA_MANCHA } from "@/lib/documentos/modelos/castilla-la-mancha/casillas";
 import { buildSketchSheets, dossierSketches, sketchDifferences, sketchInField } from "@/lib/documentos/modelos/croquis";
+import { P7 as EXTREMADURA } from "@/lib/documentos/modelos/extremadura/casillas";
 import { P5 as GALICIA } from "@/lib/documentos/modelos/galicia/casillas";
 import { SKETCH_BOX as LA_RIOJA } from "@/lib/documentos/modelos/la-rioja/casillas";
 import { P6 as MURCIA } from "@/lib/documentos/modelos/murcia/casillas";
@@ -46,6 +47,7 @@ const IN_FORM: Partial<Record<RegionCode, FormField>> = {
   asturias: ASTURIAS.sketch,
   "la-rioja": LA_RIOJA,
   murcia: MURCIA.plan,
+  extremadura: EXTREMADURA.layout,
 };
 const FORMS = Object.entries(IN_FORM) as Array<[RegionCode, FormField]>;
 

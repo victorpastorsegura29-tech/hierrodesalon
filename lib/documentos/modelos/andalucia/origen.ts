@@ -30,3 +30,24 @@ export const MTD_ANDALUCIA_FILES = {
   pdf: "/impresos/andalucia/mtd-base.pdf",
   image: (page: number) => `/impresos/andalucia/mtd-${page}.png`,
 } as const;
+
+/** Certificado de instalación: anexo I de otra resolución de la misma fecha, con la cláusula de datos personales de 2023. */
+export const CERT_ANDALUCIA_SOURCE = {
+  resolution: "Resolución de 17 de junio de 2015, de la Dirección General de Industria, Energía y Minas, por la que se aprueba el modelo de Certificado de Instalación Eléctrica de Baja Tensión (BOJA n.º 121, de 24 de junio de 2015)",
+  form: "Certificado de instalación eléctrica de baja tensión, rellenable (14/02/2023)",
+  downloadUrl: "https://www.juntadeandalucia.es/sites/default/files/inline-files/2023/02/140223_Certificado_BT_rellenable_mod.pdf",
+  downloadedAt: "2026-12-31",
+  sha256: "1545131059db577680ddec0ba36600ff47507e8ea0bd15497e454058f9876b50",
+  pages: 1,
+  pageSize: { width: 595.276, height: 841.861 },
+} as const;
+
+// Cómo se rehace: es un formulario PDF. preparar-impreso.py a certificado-base.pdf,
+// pdftoppm y preparar-impreso.py --png a certificado-1.png, y campos-impreso.py a
+// cert-campos.ts (CERT_ANDALUCIA_FIELDS).
+
+/** Archivos del certificado dentro de /public. */
+export const CERT_ANDALUCIA_FILES = {
+  pdf: "/impresos/andalucia/certificado-base.pdf",
+  image: (page: number) => `/impresos/andalucia/certificado-${page}.png`,
+} as const;

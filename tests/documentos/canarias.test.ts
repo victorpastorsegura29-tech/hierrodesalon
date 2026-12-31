@@ -10,7 +10,7 @@ import { exampleDossier } from "@/lib/documentos/expediente";
 import { CALC, CALC_ROWS, FOOTERS, P1, P11, P2, P3, P4, P5, P7, P8, P9 } from "@/lib/documentos/modelos/canarias/casillas";
 import { MTD_CANARIAS_FIELDS } from "@/lib/documentos/modelos/canarias/mtd-campos";
 import { breakersText, buildMtdCanarias } from "@/lib/documentos/modelos/canarias/mtd";
-import { MTD_CANARIAS_FILES, MTD_CANARIAS_SOURCE } from "@/lib/documentos/modelos/canarias/origen";
+import { CERT_CANARIAS_FILES, MTD_CANARIAS_FILES, MTD_CANARIAS_SOURCE } from "@/lib/documentos/modelos/canarias/origen";
 import type { DocFile, FormField } from "@/lib/documentos/pagina";
 import type { Dossier } from "@/lib/documentos/tipos";
 
@@ -138,10 +138,11 @@ describe("impreso de Canarias (MTD BT)", () => {
     expect(breakersText([])).toBe("");
   });
 
-  it("se elige en el expediente y el certificado explica el modelo canario", () => {
+  it("se elige en el expediente y el certificado sale sobre el modelo CI BT", () => {
     const set = buildDocuments(canarias("dwelling"));
     expect(set.officialForm).toBe(true);
     expect(set.notes.map((note) => note.code)).toContain("canarias-blanks");
-    expect(set.certificate.pages.flatMap((page) => page.items.flatMap((item) => (item.kind === "text" ? [item.text] : []))).join(" ")).toContain("CI BT");
+    expect(set.officialCertificate).toBe(true);
+    expect(set.certificate.pages[0].template?.pdf).toBe(CERT_CANARIAS_FILES.pdf);
   });
 });

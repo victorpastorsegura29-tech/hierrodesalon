@@ -15,9 +15,8 @@ import { isDwelling, type DossierResult } from "../../calculo";
 import { fieldCross, fieldText, type DocFile, type FieldTextOptions, type FormField, type OverflowNote, type PageItem } from "../../pagina";
 import type { DocumentationResult } from "../../requisitos";
 import type { Dossier } from "../../tipos";
-import { cableRatedKv, electrodeKind } from "../comunes";
+import { cableRatedKv, electrodeKind, streetAddress } from "../comunes";
 import { KIND_NAMES, METER_NAMES } from "../hojas";
-import { cantabriaAddress } from "./mtd";
 import { CERT_CANTABRIA_FILES, CERT_CANTABRIA_SOURCE } from "./origen";
 
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -124,7 +123,7 @@ export function buildCertificateCantabria(dossier: Dossier, result: DossierResul
   // 2.- Identificación, emplazamiento y uso
   cross(C.cupsCheck, supply.cups.trim() !== "");
   put(C.cups, "CUPS", supply.cups);
-  const address = cantabriaAddress(site.address);
+  const address = streetAddress(site.address);
   put(C.address.streetType, "Tipo de vía", address.streetType, { size: 7 });
   put(C.address.street, "Vía", address.street);
   put(C.address.number, "Número", address.number, centre);

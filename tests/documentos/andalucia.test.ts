@@ -8,7 +8,7 @@ import { buildDocuments } from "@/lib/documentos/documentos";
 import { exampleDossier } from "@/lib/documentos/expediente";
 import { P1, P2, P3, P4 } from "@/lib/documentos/modelos/andalucia/casillas";
 import { buildMtdAndalucia } from "@/lib/documentos/modelos/andalucia/mtd";
-import { MTD_ANDALUCIA_FILES, MTD_ANDALUCIA_SOURCE } from "@/lib/documentos/modelos/andalucia/origen";
+import { CERT_ANDALUCIA_FILES, MTD_ANDALUCIA_FILES, MTD_ANDALUCIA_SOURCE } from "@/lib/documentos/modelos/andalucia/origen";
 import type { DocFile, FormField } from "@/lib/documentos/pagina";
 import { documentationFor } from "@/lib/documentos/requisitos";
 import type { Dossier } from "@/lib/documentos/tipos";
@@ -102,10 +102,11 @@ describe("modelo de Andalucía", () => {
     expect(inField(built.file, P3.receivers[9].code)).toEqual(["Resto"]);
   });
 
-  it("se elige en el expediente y el certificado explica el modelo andaluz", () => {
+  it("se elige en el expediente y el certificado sale sobre el modelo andaluz", () => {
     const set = buildDocuments(andalucia("dwelling"));
     expect(set.officialForm).toBe(true);
     expect(set.notes.map((note) => note.code)).toContain("andalucia-blanks");
-    expect(set.certificate.pages.flatMap((page) => page.items.flatMap((item) => (item.kind === "text" ? [item.text] : []))).join(" ")).toContain("BOJA");
+    expect(set.officialCertificate).toBe(true);
+    expect(set.certificate.pages[0].template?.pdf).toBe(CERT_ANDALUCIA_FILES.pdf);
   });
 });

@@ -441,34 +441,13 @@ export function buildUnifilarSheets(dossier: Dossier, result: DossierResult, opt
 // Borrador del certificado de instalación
 // ---------------------------------------------------------------------------
 
-/** Aviso de cabecera del borrador del certificado, según la comunidad. */
+/** Aviso de cabecera del borrador del certificado, en las comunidades sin modelo que rellenar. */
 export function certificateNotice(region: RegionCode): string {
   if (region === "valencia") {
     return "Borrador para preparar el certificado. No es el documento oficial: en la Comunitat Valenciana el certificado de instalación lo genera el trámite telemático de la Generalitat (formularios CERTINS) y lo firma el instalador habilitado. Los datos están en el mismo orden para copiarlos allí.";
   }
-  if (region === "andalucia") {
-    return "Borrador para preparar el certificado. No es el documento oficial: en Andalucía el certificado de instalación es el modelo aprobado por la Resolución de 17 de junio de 2015 (BOJA n.º 121), lo emite la empresa instaladora y se presenta, con la memoria, por la tramitación telemática de la Junta.";
-  }
-  if (region === "madrid") {
-    return "Borrador para preparar el certificado. No es el documento oficial: en la Comunidad de Madrid el certificado de instalación es el modelo oficial de 2022 (Resolución de 28 de junio de 2022), lo firma el instalador habilitado y se presenta, con la memoria, ante una entidad de inspección y control industrial (EICI).";
-  }
-  if (region === "cataluna") {
-    return "Borrador para preparar el certificado. No es el documento oficial: en Cataluña el certificado de instalación es el modelo ELEC-1 (o el ELEC-11 o ELEC-12, según la instalación), lo emite la empresa instaladora habilitada y se adjunta, con la memoria técnica (ELEC-3 y ELEC-2), a la declaración responsable en Canal Empresa.";
-  }
-  if (region === "baleares") {
-    return "Borrador para preparar el certificado. No es el documento oficial: en las Illes Balears el certificado de instalación es el modelo normalizado 02.030, lo firma la empresa instaladora y se presenta, con la memoria técnica de diseño (02.035), en la tramitación telemática de la UDIT.";
-  }
-  if (region === "aragon") {
-    return "Borrador para preparar el certificado. No es el documento oficial: en Aragón el certificado de instalación es el modelo C0004 del Gobierno de Aragón, lo firma la empresa instaladora y se presenta, con la memoria técnica de diseño (C0001), en la comunicación de puesta en servicio.";
-  }
-  if (region === "galicia") {
-    return "Borrador para preparar el certificado. No es el documento oficial: en Galicia el certificado de instalación es el anexo «Certificado de instalación» del procedimiento IN614C de la Xunta, lo firma la persona instaladora con el sello de la empresa y se presenta, con la memoria técnica de diseño, en la sede electrónica.";
-  }
   if (region === "asturias") {
     return "Borrador para preparar el certificado. No es el documento oficial: en Asturias el certificado de instalación lo hace la empresa instaladora en la Plataforma CIE del Principado (tramitación telemática), donde se adjunta la memoria técnica de diseño.";
-  }
-  if (region === "canarias") {
-    return "Borrador para preparar el certificado. No es el documento oficial: en Canarias el certificado de instalación es el modelo CI BT del Gobierno de Canarias, lo firma la empresa instaladora y se presenta, con la memoria técnica de diseño, por la tramitación telemática del trámite 3158.";
   }
   return "Borrador con el contenido mínimo que exige la ITC-BT-04, apdo. 5.4. No es el impreso oficial: cada comunidad autónoma tiene su modelo de certificado y su forma de presentarlo.";
 }

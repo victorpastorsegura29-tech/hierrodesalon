@@ -13,6 +13,16 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
+    date: "2026-12-31",
+    title: "Ocho boletines oficiales más",
+    href: "/documentos",
+    items: [
+      "El certificado de instalación sale sobre su modelo oficial también en Andalucía, Aragón, Baleares, Canarias, Cataluña, Extremadura, Galicia y Madrid, relleno casilla a casilla. Ya son catorce comunidades.",
+      "Extremadura estrena también su memoria técnica oficial, con los cálculos, el unifilar y el croquis en sus hojas.",
+      "En la Comunitat Valenciana y Asturias el boletín lo genera el trámite telemático: ahí sigue el borrador, con los datos en orden para copiarlos.",
+    ],
+  },
+  {
     date: "2026-12-30",
     title: "Cuadro y Dibuja tu plano, con el diseño nuevo",
     href: "/cuadro",

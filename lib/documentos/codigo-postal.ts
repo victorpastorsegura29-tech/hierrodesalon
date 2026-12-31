@@ -3,8 +3,8 @@
 // … 52 Melilla), así que con el código postal ya se sabe la provincia y qué
 // impreso de comunidad corresponde, sin escribirlos.
 //
-// Las comunidades sin impreso propio todavía (Castilla y León, Extremadura,
-// Ceuta y Melilla) van al modelo general.
+// Las comunidades sin impreso propio todavía (Castilla y León, Ceuta y
+// Melilla) van al modelo general.
 
 import type { RegionCode } from "./tipos";
 
@@ -26,11 +26,11 @@ const PROVINCES: ReadonlyArray<readonly [code: string, name: string, community: 
   ["03", "Alicante", "Comunitat Valenciana", "valencia"],
   ["04", "Almería", "Andalucía", "andalucia"],
   ["05", "Ávila", "Castilla y León", "general"],
-  ["06", "Badajoz", "Extremadura", "general"],
+  ["06", "Badajoz", "Extremadura", "extremadura"],
   ["07", "Illes Balears", "Illes Balears", "baleares"],
   ["08", "Barcelona", "Cataluña", "cataluna"],
   ["09", "Burgos", "Castilla y León", "general"],
-  ["10", "Cáceres", "Extremadura", "general"],
+  ["10", "Cáceres", "Extremadura", "extremadura"],
   ["11", "Cádiz", "Andalucía", "andalucia"],
   ["12", "Castellón", "Comunitat Valenciana", "valencia"],
   ["13", "Ciudad Real", "Castilla-La Mancha", "castilla-la-mancha"],

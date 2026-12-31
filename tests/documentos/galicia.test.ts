@@ -9,7 +9,7 @@ import { buildDocuments } from "@/lib/documentos/documentos";
 import { exampleDossier } from "@/lib/documentos/expediente";
 import { P1, P2, P3, P4, P5 } from "@/lib/documentos/modelos/galicia/casillas";
 import { buildMtdGalicia } from "@/lib/documentos/modelos/galicia/mtd";
-import { MTD_GALICIA_FILES, MTD_GALICIA_SOURCE } from "@/lib/documentos/modelos/galicia/origen";
+import { CERT_GALICIA_FILES, MTD_GALICIA_FILES, MTD_GALICIA_SOURCE } from "@/lib/documentos/modelos/galicia/origen";
 import type { DocFile, FormField } from "@/lib/documentos/pagina";
 import type { Dossier } from "@/lib/documentos/tipos";
 
@@ -101,10 +101,11 @@ describe("impreso de Galicia (IN614C)", () => {
     expect(built.annexCodes).toEqual(["A11", "A12", "A13"]);
   });
 
-  it("se elige en el expediente y el certificado explica el modelo gallego", () => {
+  it("se elige en el expediente y el certificado sale sobre el modelo gallego", () => {
     const set = buildDocuments(galicia("dwelling"));
     expect(set.officialForm).toBe(true);
     expect(set.notes.map((note) => note.code)).toContain("galicia-blanks");
-    expect(set.certificate.pages.flatMap((page) => page.items.flatMap((item) => (item.kind === "text" ? [item.text] : []))).join(" ")).toContain("IN614C");
+    expect(set.officialCertificate).toBe(true);
+    expect(set.certificate.pages[0].template?.pdf).toBe(CERT_GALICIA_FILES.pdf);
   });
 });

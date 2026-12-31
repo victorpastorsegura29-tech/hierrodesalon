@@ -56,8 +56,8 @@ export function descriptiveText(dossier: Dossier, result: DossierResult): string
   const sentences: string[] = [];
   const work = dossier.work === "new" ? "nueva" : dossier.work === "extension" ? "ampliación de una instalación existente" : "modificación de una instalación existente";
   const where = [site.address.trim(), site.town.trim()].filter(Boolean).join(", ");
-  const useText = site.use.trim();
-  const use = useText && useText.toLowerCase() !== KIND_NAMES[dossier.kind].toLowerCase() ? `, destinada a ${lowerFirst(useText)}` : "";
+  const siteUse = site.use.trim();
+  const use = siteUse && siteUse.toLowerCase() !== KIND_NAMES[dossier.kind].toLowerCase() ? `, destinada a ${lowerFirst(siteUse)}` : "";
   sentences.push(`Instalación eléctrica de baja tensión (${work}) de ${KIND_NAMES[dossier.kind].toLowerCase()}${use}${where ? `, situada en ${where}` : ""}.`);
   const supplyText = supply.lineType === "singlePhase" ? "monofásico a 230 V" : "trifásico a 3×230/400 V";
   const power = result.installedPowerW > 0 ? ` Potencia prevista: ${kw(result.installedPowerW)} kW.` : "";

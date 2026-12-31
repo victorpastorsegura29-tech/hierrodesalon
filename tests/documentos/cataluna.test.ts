@@ -8,7 +8,7 @@ import { buildDocuments } from "@/lib/documentos/documentos";
 import { exampleDossier } from "@/lib/documentos/expediente";
 import { ELEC3_TABLE } from "@/lib/documentos/modelos/cataluna/casillas";
 import { buildMtdCataluna, CATALUNA_MAX_CIRCUITS, conduitColumn, splitAddress } from "@/lib/documentos/modelos/cataluna/mtd";
-import { ELEC2_FILES, ELEC3_FILES, MTD_CATALUNA_SOURCE } from "@/lib/documentos/modelos/cataluna/origen";
+import { ELEC1_FILES, ELEC2_FILES, ELEC3_FILES, MTD_CATALUNA_SOURCE } from "@/lib/documentos/modelos/cataluna/origen";
 import type { DocFile, DocPage } from "@/lib/documentos/pagina";
 import type { Dossier } from "@/lib/documentos/tipos";
 
@@ -114,9 +114,10 @@ describe("modelos de Cataluña (ELEC-3 y ELEC-2)", () => {
     expect(conduitColumn({ method: "B", system: "Enterrada bajo tubo" }, false)).toBe("buried");
   });
 
-  it("el borrador del certificado explica cómo es en Cataluña", () => {
+  it("el certificado sale sobre el modelo ELEC-1", () => {
     const set = buildDocuments(cataluna("dwelling"));
     expect(set.officialForm).toBe(true);
-    expect(texts(set.certificate).join(" ")).toContain("ELEC-1");
+    expect(set.officialCertificate).toBe(true);
+    expect(set.certificate.pages[0].template?.pdf).toBe(ELEC1_FILES.pdf);
   });
 });

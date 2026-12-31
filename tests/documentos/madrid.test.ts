@@ -9,7 +9,7 @@ import { exampleDossier } from "@/lib/documentos/expediente";
 import { descriptiveText } from "@/lib/documentos/modelos/descripcion";
 import { bt20Code, buildMtdMadrid, cableRatedKv, P4_LAYOUT, P5_LAYOUT, tableRows } from "@/lib/documentos/modelos/madrid/mtd";
 import { MTD_MADRID_FIELDS } from "@/lib/documentos/modelos/madrid/mtd-campos";
-import { MTD_MADRID_FILES, MTD_MADRID_SOURCE } from "@/lib/documentos/modelos/madrid/origen";
+import { CERT_MADRID_FILES, MTD_MADRID_FILES, MTD_MADRID_SOURCE } from "@/lib/documentos/modelos/madrid/origen";
 import type { DocFile, DocPage } from "@/lib/documentos/pagina";
 import type { Dossier } from "@/lib/documentos/tipos";
 
@@ -129,8 +129,9 @@ describe("impreso de la Comunidad de Madrid", () => {
     expect(bt20Code({ system: "", method: "E" })).toBe("");
   });
 
-  it("el borrador del certificado explica cómo es en Madrid", () => {
+  it("el certificado sale sobre el modelo oficial de 2022", () => {
     const set = buildDocuments(madrid("dwelling"));
-    expect(texts(set.certificate).join(" ")).toContain("EICI");
+    expect(set.officialCertificate).toBe(true);
+    expect(set.certificate.pages[0].template?.pdf).toBe(CERT_MADRID_FILES.pdf);
   });
 });

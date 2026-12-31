@@ -8,7 +8,8 @@ import { calculateDossier } from "@/lib/documentos/calculo";
 import { buildDocuments } from "@/lib/documentos/documentos";
 import { exampleDossier } from "@/lib/documentos/expediente";
 import { P1, P2, P3 } from "@/lib/documentos/modelos/cantabria/casillas";
-import { buildMtdCantabria, cantabriaAddress } from "@/lib/documentos/modelos/cantabria/mtd";
+import { streetAddress } from "@/lib/documentos/modelos/comunes";
+import { buildMtdCantabria } from "@/lib/documentos/modelos/cantabria/mtd";
 import { MTD_CANTABRIA_FILES, MTD_CANTABRIA_SOURCE } from "@/lib/documentos/modelos/cantabria/origen";
 import type { DocFile, FormField } from "@/lib/documentos/pagina";
 import type { Dossier } from "@/lib/documentos/tipos";
@@ -98,9 +99,9 @@ describe("impreso de Cantabria (memoria técnica de diseño)", () => {
   });
 
   it("separa el tipo de vía del nombre de la calle", () => {
-    expect(cantabriaAddress("Calle de la Prueba, 1, 2.º A")).toEqual({ streetType: "Calle", street: "de la Prueba", number: "1", floor: "2.º", door: "A" });
-    expect(cantabriaAddress("Camino Real s/n").streetType).toBe("Camino");
-    expect(cantabriaAddress("Mayor, 3").streetType).toBe("");
+    expect(streetAddress("Calle de la Prueba, 1, 2.º A")).toEqual({ streetType: "Calle", street: "de la Prueba", number: "1", floor: "2.º", door: "A" });
+    expect(streetAddress("Camino Real s/n").streetType).toBe("Camino");
+    expect(streetAddress("Mayor, 3").streetType).toBe("");
   });
 
   it("se elige en el expediente y el certificado también va sobre el modelo cántabro", () => {
