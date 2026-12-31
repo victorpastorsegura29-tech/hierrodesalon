@@ -92,10 +92,22 @@ export function balearesCodes(dossier: Dossier, installedPowerW: number): Balear
   const pumps = other("waterPumps");
   if (pumps.length > 0) bracket("01", "las bombas de agua", otherKw(pumps), [[10, 2]]);
   const { inverterKw } = dossier.supply;
-  if ((inverterKw ?? 0) > 0) bracket("02.02", "la instalación fotovoltaica", inverterKw, [[10, 2]]);
-  else if (other("generating").length > 0) {
-    pending.push("el tipo de instalación generadora (G.02)");
-    groups.push(null);
+  const solar = (inverterKw ?? 0) > 0;
+  if (solar) bracket("02.02", "la instalación fotovoltaica", inverterKw, [[10, 2]]);
+  const generating = other("generating");
+  if (generating.length > 0) {
+    // Todos los tipos tienen el mismo límite. Con inversor puede ser la misma instalación u otra: no se sabe la suma
+    pending.push(solar ? "si la otra instalación generadora es distinta de la fotovoltaica (entonces lleva también su código y el genérico G.02)" : "el tipo de instalación generadora (G.02.01 a G.02.04)");
+    const generatingKw = otherKw(generating);
+    groups.push(solar || generatingKw === null ? null : generatingKw > 10 ? 2 : 3);
+  }
+  // Ferias y uso agrícola son una actividad (A), no una instalación específica (G): se avisa y cuenta su grupo
+  for (const [type, name] of [["fairs", "una instalación temporal para ferias (A.07.02)"], ["agricultural", "un uso agrícola (A.09)"]] as const) {
+    const items = other(type);
+    if (items.length === 0) continue;
+    pending.push(`si la actividad es ${name}`);
+    const itemsKw = otherKw(items);
+    groups.push(itemsKw === null ? null : itemsKw > 50 ? 2 : 3);
   }
   const heating = other("heatingCables");
   if (heating.length > 0) {
@@ -119,8 +131,14 @@ export function balearesCodes(dossier: Dossier, installedPowerW: number): Balear
   if (hasEvCharging(dossier)) {
     const evCircuits = dossier.circuits.filter((circuit) => circuitLoad(circuit, isDwelling(dossier.kind)) === "ev");
     const circuitKw = evCircuits.length > 0 && evCircuits.every((circuit) => circuit.powerW !== null) ? evCircuits.reduce((sum, circuit) => sum + (circuit.powerW ?? 0), 0) / 1000 : null;
-    const evKw = dossier.ev.powerKw ?? circuitKw;
-    if (dossier.ev.mode4) {
+    const entries = other("evCharging");
+    // Los datos del apartado de recarga solo valen si está marcado: al desmarcarlo se quedan guardados
+    const evKw = (dossier.ev.present ? dossier.ev.powerKw : null) ?? (entries.length > 0 ? otherKw(entries) : null) ?? circuitKw;
+    if (!dossier.ev.present) {
+      // Hasta 10 kW el grupo es el mismo dentro que fuera
+      pending.push("si la recarga de vehículo eléctrico es interior (G.14.01) o exterior (G.14.02)");
+      groups.push(evKw === null ? null : evKw > 50 ? 1 : evKw <= 10 ? 3 : null);
+    } else if (dossier.ev.mode4) {
       specific.push("14.03.1");
       groups.push(1);
     } else if (dossier.ev.outdoor) bracket("14.02", "la recarga de vehículo eléctrico", evKw, [[10, 1]]);
@@ -165,7 +183,7 @@ export function buildCertificateBaleares(dossier: Dossier, result: DossierResult
 
   put(F.POTINST, "Potencia instalada o prevista", result.installedPowerW > 0 ? kw(result.installedPowerW) : "", { align: "right" });
   choose(supply.lineType === "singlePhase" ? F["TENSION#230"] : F["TENSION#230/400"]);
-  put(F.OBS, "Observaciones", verificationRemarks(dossier, { insulation: true, earth: true }).join("\n"), { valign: "top" });
+  put(F.OBS, "Observaciones", verificationRemarks(dossier, { insulation: true, earth: true, inspection: true }).join("\n"), { valign: "top" });
 
   const signature = signatureParts(dossier);
   put(F.DATAPOB, "Lugar", signature.place, centre);

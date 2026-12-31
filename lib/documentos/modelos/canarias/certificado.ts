@@ -11,17 +11,19 @@ import type { FieldTextOptions } from "../../pagina";
 import type { DocumentationResult } from "../../requisitos";
 import { wrapText } from "../../texto";
 import type { Dossier } from "../../tipos";
-import { rcdSensitivities, splitAddress, surgeProtector } from "../comunes";
-import { allRcds, certificateFile, distinct, formWriter, insulationKohm, signatureParts, siteUse, verificationRemarks, type CertificateResult } from "../impreso";
+import { splitAddress, surgeProtector } from "../comunes";
+import { allRcds, certificateFile, formWriter, insulationKohm, rcdColumns, signatureParts, siteUse, surgeType, verificationRemarks, type CertificateResult } from "../impreso";
 import { CERT_CANARIAS_FIELDS as F } from "./cert-campos";
 import { breakersText } from "./mtd";
 import { CERT_CANARIAS_FILES, CERT_CANARIAS_SOURCE } from "./origen";
 
-/** Protector contra sobretensiones: su tensión (Up, en kV) y su tipo, si el texto del expediente los dice. */
+/** Protector contra sobretensiones: su nivel de protección (Up, en kV) y su tipo, si el texto del expediente los dice. */
 export function surgeParts(surge: string): { kv: string; type: string } {
-  const kv = /(\d+(?:[.,]\d+)?)\s*kV/i.exec(surge);
-  const type = /\b(?:tipo|clase)\s*(\d(?:\s*(?:\+|y)\s*\d)?)/i.exec(surge);
-  return { kv: kv ? kv[1].replace(".", ",") : "", type: type ? `Tipo ${type[1]}` : "" };
+  // Otras tensiones (Uc...) también van en kV: sin «Up» delante solo vale si hay una
+  const up = /\bUp\b[^\d]{0,6}(\d+(?:[.,]\d+)?)\s*kV/i.exec(surge);
+  const all = [...surge.matchAll(/(\d+(?:[.,]\d+)?)\s*kV/gi)];
+  const kv = up ? up[1] : all.length === 1 ? all[0][1] : "";
+  return { kv: kv.replace(".", ","), type: surgeType(surge) };
 }
 
 /** Rellena el certificado de instalación CI BT de Canarias. */
@@ -64,9 +66,10 @@ export function buildCertificateCanarias(dossier: Dossier, result: DossierResult
   put(F.Text71, "Sobretensiones", surgeData.kv, centre);
   put(F.Text75, "Sobretensiones: categoría", surgeData.type, centre);
   const rcds = allRcds(board);
+  const columns = rcdColumns(board);
   cross(F.Button44, rcds.length > 0);
-  put(F.Text73, "Diferencial", distinct(rcds.map((rcd) => rcd.ratedA)), centre);
-  put(F.Text19, "Diferencial: sensibilidad", rcdSensitivities(board), centre);
+  put(F.Text73, "Diferencial", columns.rated, centre);
+  put(F.Text19, "Diferencial: sensibilidad", columns.sensitivity, centre);
   put(F.Text76, "Diferencial: número", rcds.length > 0 ? rcds.length : null, centre);
 
   // Derivación individual y línea general de alimentación

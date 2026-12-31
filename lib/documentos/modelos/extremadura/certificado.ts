@@ -11,7 +11,7 @@ import type { FieldTextOptions, FormField } from "../../pagina";
 import type { Dossier } from "../../tipos";
 import { admissiblePowerW, insulationText, kw, kw2, lgaWithFuse, material, surgeProtector } from "../comunes";
 import { KIND_NAMES } from "../hojas";
-import { allRcds, cableLevel, certificateFile, distinct, formWriter, insulationKohm, signatureParts, siteUse, type CertificateResult } from "../impreso";
+import { allRcds, cableLevel, certificateFile, distinct, formWriter, insulationKohm, signatureParts, siteUse, surgeType, type CertificateResult } from "../impreso";
 import { CERT_EXTREMADURA_FIELDS as F } from "./cert-campos";
 import { CERT_EXTREMADURA_FILES, CERT_EXTREMADURA_SOURCE } from "./origen";
 
@@ -61,7 +61,7 @@ export function buildCertificateExtremadura(dossier: Dossier, result: DossierRes
   cross(F["Botón de radio13#1"], province === "caceres");
   put(F.Texto17, "Uso", siteUse(dossier));
   put(F.Texto18, "Superficie", site.surfaceM2);
-  put(F.Texto19, "Ocupación", site.capacity || (site.parkingSpaces !== null ? `${site.parkingSpaces} plazas` : ""));
+  put(F.Texto19, "Ocupación", site.capacity || ((dossier.kind === "garageForced" || dossier.kind === "garageNatural") && site.parkingSpaces !== null ? `${site.parkingSpaces} plazas` : ""));
   put(F.Texto20, "Tipo de instalación", KIND_NAMES[dossier.kind]);
 
   // 3. Características técnicas
@@ -74,8 +74,10 @@ export function buildCertificateExtremadura(dossier: Dossier, result: DossierRes
   // Caja general de protección y línea general de alimentación
   if (link.cgp.present) {
     put(F.Texto11, "Caja general: bases", link.cgp.ratedA, centre);
-    put(F.Texto13, "Caja general: fusibles", link.cgp.fuseA, centre);
   }
+  // Los fusibles de la caja protegen la línea general: también van si la caja ya estaba
+  const fuseA = link.cgp.present || link.lga.present ? link.cgp.fuseA : null;
+  put(F.Texto13, "Caja general: fusibles", fuseA, centre);
   const conductor = (line: { sectionMm2: number | null; material: "copper" | "aluminium"; cable: string }) => (line.sectionMm2 === null ? "" : line.cable.trim() || material(line));
   const insulation = (line: typeof link.di) => (line.sectionMm2 === null ? "" : [insulationText(line), cableLevel(line.cable)].filter(Boolean).join(" "));
   const small: FieldTextOptions = { ...centre, size: 7 };
@@ -91,15 +93,14 @@ export function buildCertificateExtremadura(dossier: Dossier, result: DossierRes
   put(F.Texto33, "Derivación individual: conductor", conductor(link.di), small);
   put(F.Texto34, "Derivación individual: sección", link.di.sectionMm2, centre);
   put(F.Texto35, "Derivación individual: aislamiento", insulation(link.di), small);
-  put(F.Texto36, "Derivación individual: potencia máxima admisible", kw2(admissiblePowerW(link.di, result.di)), centre);
+  put(F.Texto36, "Derivación individual: potencia máxima admisible", kw2(admissiblePowerW({ ...link.di, lineType: supply.lineType }, result.di)), centre);
   put(F.Texto37, "Derivación individual: fusibles", link.di.protectionA, centre);
   put(F.Texto38, "Interruptor general", board.mainBreakerA, centre);
   put(F.Texto39, "Interruptor general: poder de corte", board.mainBreakingKa, centre);
 
   // Protecciones
   const surge = surgeProtector(dossier);
-  const surgeType = /\b(?:tipo|clase)\s*\d(?:\s*(?:\+|y)\s*\d)?/i.exec(surge);
-  put(F.Texto40, "Protección contra sobretensiones", surgeType ? surgeType[0] : surge, small);
+  put(F.Texto40, "Protección contra sobretensiones", surgeType(surge) || surge, small);
   const sensitivities = allRcds(board).map((rcd) => rcd.sensitivityMa);
   cross(F["Casilla de verificación42"], sensitivities.includes(10));
   cross(F["Casilla de verificación43"], sensitivities.includes(30));
@@ -108,7 +109,7 @@ export function buildCertificateExtremadura(dossier: Dossier, result: DossierRes
   cross(F["Casilla de verificación45"], others !== "");
   put(F["1@1.2"], "Otras sensibilidades", others ? `${others} mA` : "");
   cross(F["Casilla de verificación46"], board.mainBreakerA !== null || dossier.circuits.some((circuit) => circuit.protectionA !== null));
-  cross(F["Casilla de verificación47"], link.cgp.present && link.cgp.fuseA !== null);
+  cross(F["Casilla de verificación47"], fuseA !== null);
   put(F.Texto48, "Protección contra contactos indirectos", sensitivities.length > 0 ? "Puesta a tierra e interruptores diferenciales" : "");
   put(F.Texto49, "Conductores de tierra", link.earth.bondConductor);
   put(F.Texto50, "Resistencia de tierra", verification.earthResistanceOhm);

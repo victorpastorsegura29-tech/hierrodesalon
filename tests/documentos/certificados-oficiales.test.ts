@@ -28,6 +28,8 @@ import { CERT_GALICIA_FIELDS } from "@/lib/documentos/modelos/galicia/cert-campo
 import { CERT_GALICIA_FILES, CERT_GALICIA_SOURCE } from "@/lib/documentos/modelos/galicia/origen";
 import { CERT_MADRID_CELLS, isCompanyId, splitSurnames } from "@/lib/documentos/modelos/madrid/certificado";
 import { CERT_MADRID_FILES, CERT_MADRID_SOURCE } from "@/lib/documentos/modelos/madrid/origen";
+import { streetAddress } from "@/lib/documentos/modelos/comunes";
+import { publicUse, rcdColumns } from "@/lib/documentos/modelos/impreso";
 import type { DocFile, FormField } from "@/lib/documentos/pagina";
 import type { Dossier, RegionCode } from "@/lib/documentos/tipos";
 
@@ -209,6 +211,9 @@ describe("cada dato en su casilla", () => {
 
   it("Canarias: Up y tipo del protector, si el texto los dice", () => {
     expect(surgeParts("Tipo 1+2, Up 1.5 kV")).toEqual({ kv: "1,5", type: "Tipo 1+2" });
+    expect(surgeParts("Tipo 1 y 2, Uc 0,275 kV Up 1.5kV")).toEqual({ kv: "1,5", type: "Tipo 1+2" });
+    expect(surgeParts("Tipo 1 + Tipo 2, Uc 0,275 kV, 1,5 kV")).toEqual({ kv: "", type: "Tipo 1+2" });
+    expect(surgeParts("Tipo 2 y 40 kA")).toEqual({ kv: "", type: "Tipo 2" });
     expect(surgeParts("Protector combinado")).toEqual({ kv: "", type: "" });
   });
 
@@ -278,6 +283,50 @@ describe("cada dato en su casilla", () => {
   });
 });
 
+describe("lo que comparten los certificados", () => {
+  it("el uso de pública concurrencia solo se clasifica sin dudas", () => {
+    expect(["Bar La Plaza", "Restaurante", "Hotel Ejemplo", "Guardería"].map(publicUse)).toEqual(["bar", "bar", "hotel", "nursery"]);
+    expect(["Hotel Restaurante", "Gimnasio con bar", "Barbería", ""].map(publicUse)).toEqual([null, null, null, null]);
+  });
+
+  it("intensidades y sensibilidades de los diferenciales, en el mismo orden", () => {
+    const { board } = premises("andalucia");
+    const [rcd] = board.rcds;
+    const mixed = { ...board, mainRcd: { ...board.mainRcd, present: true, ratedA: 63, sensitivityMa: 300 }, rcds: [{ ...rcd, ratedA: 40, sensitivityMa: 30 }] };
+    expect(rcdColumns(mixed)).toEqual({ rated: "63 / 40", sensitivity: "300 / 30" });
+    expect(rcdColumns(board)).toEqual({ rated: "40", sensitivity: "30" });
+  });
+
+  it("tipo de vía en catalán, en gallego y abreviado sin espacio", () => {
+    expect(streetAddress("Carrer de Mallorca, 100")).toMatchObject({ streetType: "Carrer", street: "de Mallorca", number: "100" });
+    expect(streetAddress("Rúa do Exemplo, 3")).toMatchObject({ streetType: "Rúa", street: "do Exemplo" });
+    expect(streetAddress("C/Mayor, 5")).toMatchObject({ streetType: "C/", street: "Mayor" });
+    const dossier = dwelling("cataluna");
+    dossier.site.address = "Gran Via, 1";
+    expect(notes(dossier)).toContain("el tipo de vía de la instalación");
+  });
+
+  it.each(["aragon", "baleares", "cataluna", "madrid"] as const)("%s: la referencia de la inspección inicial va en las observaciones", (region) => {
+    const dossier = premises(region);
+    dossier.verification.inspectionReference = "OC-1234/2026";
+    const text = certificate(dossier).pages.flatMap((page) => page.items.flatMap((item) => (item.kind === "text" ? [item.text] : []))).join(" ");
+    expect(text).toContain("OC-1234/2026");
+  });
+
+  it("Extremadura: fase de la derivación, plazas solo en garajes y fusibles con la línea general", () => {
+    const F = CERT_EXTREMADURA_FIELDS;
+    const dossier = dwelling("extremadura");
+    dossier.link.di.lineType = "threePhase";
+    dossier.site.parkingSpaces = 12;
+    dossier.link.lga.present = true;
+    dossier.link.cgp = { ...dossier.link.cgp, present: false, fuseA: 100 };
+    const file = certificate(dossier);
+    expect(inField(file, F.Texto36)).toBe("14,49");
+    expect(inField(file, F.Texto19)).toBe("");
+    expect(inField(file, F.Texto13)).toBe("100");
+  });
+});
+
 describe("Illes Balears: códigos y grupo de tramitación (DO-11-10/20)", () => {
   const codes = (change: (dossier: Dossier) => void, base = premises("baleares")) => {
     change(base);
@@ -297,5 +346,18 @@ describe("Illes Balears: códigos y grupo de tramitación (DO-11-10/20)", () => 
     expect(pool).toMatchObject({ activity: "A.03", specific: ["06.2"], group: 2 });
     const noPower = codes((dossier) => Object.assign(dossier, { pool: { ...dossier.pool, present: true, kind: "pool", powerKw: null } }));
     expect(noPower.group).toBeNull();
+  });
+
+  it("generadores, ferias y recarga: cuentan su grupo o se avisa", () => {
+    const both = codes((dossier) => Object.assign(dossier, { supply: { ...dossier.supply, inverterKw: 5 }, otherInstallations: [{ type: "generating", description: "", powerKw: 20 }] }));
+    expect(both).toMatchObject({ specific: ["02.02.3"], group: null });
+    const fair = codes((dossier) => Object.assign(dossier, { otherInstallations: [{ type: "fairs", description: "", powerKw: 60 }] }));
+    expect(fair.group).toBe(2);
+    expect(fair.pending.join(" ")).toContain("A.07.02");
+    // El apartado de recarga desmarcado no cuenta, aunque guarde sus datos
+    const hidden = codes((dossier) => Object.assign(dossier, { ev: { ...dossier.ev, present: false, mode4: true, powerKw: 60 }, otherInstallations: [{ type: "evCharging", description: "", powerKw: 7.4 }] }));
+    expect(hidden).toMatchObject({ specific: [], group: 3 });
+    const mode4 = codes((dossier) => Object.assign(dossier, { ev: { ...dossier.ev, present: true, mode4: true } }));
+    expect(mode4).toMatchObject({ specific: ["14.03.1"], group: 1 });
   });
 });

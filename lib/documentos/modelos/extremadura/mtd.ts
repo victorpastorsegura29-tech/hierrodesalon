@@ -23,16 +23,22 @@ import { allRcds, cableLevel, distinct, formWriter, sectionTriple, signaturePart
 import { CALC, P1, P2, P3, P4, P5, P6, P7, PAGE_NUMBERS } from "./casillas";
 import { MTD_EXTREMADURA_FILES, MTD_EXTREMADURA_SOURCE } from "./origen";
 
-/** Servicios generales de un edificio: cómo se reconoce cada fila en el nombre del circuito. */
+/** Equipos de los servicios generales de un edificio: cómo se reconocen en el nombre del circuito. */
 const SERVICE_PATTERNS: ReadonlyArray<readonly [keyof typeof P2.services, RegExp]> = [
   ["hoists", /montacarga|elevador|plataforma/i],
   ["lifts", /ascensor/i],
   ["pumps", /presi[oó]n|bombeo|grupo de agua/i],
-  ["garage", /garaje|aparcamiento/i],
   ["heat", /calor|calefac|caldera|aerotermia/i],
   ["cold", /fr[ií]o|clima|refriger/i],
-  ["lighting", /alumbrado|portal|escalera|com[uú]n/i],
 ];
+
+/** Fila de un circuito de servicios generales: el alumbrado y las tomas del cuarto de un equipo no son ese equipo. */
+function serviceRow(circuit: Circuit): keyof typeof P2.services {
+  if (/garaje|aparcamiento/i.test(circuit.name)) return "garage";
+  if (circuit.use === "lighting" || /alumbrado|iluminaci|emergencia/i.test(circuit.name)) return "lighting";
+  if (/\btomas?\b|enchufe/i.test(circuit.name)) return "others";
+  return SERVICE_PATTERNS.find(([, pattern]) => pattern.test(circuit.name))?.[0] ?? "others";
+}
 
 /** Lo que se tacha en la declaración de la hoja 7 («táchese lo que no proceda»): dónde está cada parte del renglón. */
 const DECLARATION = { y: 597.8, installer: [84.5, 239], designer: [249.5, 365.5] } as const;
@@ -168,17 +174,18 @@ export function buildMtdExtremadura(dossier: Dossier, result: DossierResult, doc
     put(P2.powerKw, "Previsión de potencia", kw(powerW));
     // Climatización: el circuito C9 de la ITC-BT-25 es el del aire acondicionado
     if (dossier.circuits.length > 0) {
-      const climate = dossier.circuits.some((circuit) => circuit.dwellingCode === "C9" || /aire acondicionado|climatizaci/i.test(circuit.name));
+      const climate = dossier.circuits.some((circuit) => circuit.dwellingCode === "C9" || /aire acondicionado|climatiz|\bclima\b|bomba de calor|aerotermia|\bsplits?\b|fan ?-?coil/i.test(circuit.name));
       cross(climate ? P2.climateYes : P2.climateNo, true);
     }
   }
   // 4.3. Edificio de viviendas: solo los servicios generales, que es lo que describe el expediente
   if (services) {
-    const totals = new Map<keyof typeof P2.services, { count: number; powerW: number }>();
+    const totals = new Map<keyof typeof P2.services, { count: number | null; powerW: number }>();
     for (const { circuit } of result.circuits) {
-      const key = SERVICE_PATTERNS.find(([, pattern]) => pattern.test(circuit.name))?.[0] ?? "others";
+      const key = serviceRow(circuit);
       const total = totals.get(key) ?? { count: 0, powerW: 0 };
-      totals.set(key, { count: total.count + 1, powerW: total.powerW + (circuit.powerW ?? 0) });
+      // Unidades: los puntos de cada circuito; si alguno no los dice, en blanco
+      totals.set(key, { count: total.count === null || circuit.points === null ? null : total.count + circuit.points, powerW: total.powerW + (circuit.powerW ?? 0) });
     }
     for (const [key, total] of totals) {
       const row = P2.services[key];
@@ -198,8 +205,10 @@ export function buildMtdExtremadura(dossier: Dossier, result: DossierResult, doc
   put(P3.powerKw, "Potencia instalada o prevista", kw(powerW), centre);
   if (link.cgp.present) {
     put(P3.cgpBaseA, "Caja general: bases", link.cgp.ratedA, centre);
-    put(P3.cgpFuseA, "Caja general: fusible", link.cgp.fuseA, centre);
   }
+  // Los fusibles de la caja protegen la línea general: también van si la caja ya estaba
+  const fuseA = link.cgp.present || link.lga.present ? link.cgp.fuseA : null;
+  put(P3.cgpFuseA, "Caja general: fusible", fuseA, centre);
   const { lga, di } = link;
   if (lga.present) {
     put(P3.lgaSystem, "Línea general: instalación", lga.system);
@@ -238,7 +247,7 @@ export function buildMtdExtremadura(dossier: Dossier, result: DossierResult, doc
   cross(P3.rcdOther, others !== "");
   put(P3.rcdOtherText, "Otras sensibilidades", others);
   cross(P3.breakers, board.mainBreakerA !== null || dossier.circuits.some((circuit) => circuit.protectionA !== null));
-  cross(P3.fuses, link.cgp.present && link.cgp.fuseA !== null);
+  cross(P3.fuses, fuseA !== null);
   if (sensitivities.length > 0) put(P3.indirectContacts, "Contactos indirectos", "Corte automático: puesta a tierra e interruptores diferenciales");
   put(P3.electrode, "Tomas de tierra", link.earth.electrode);
   put(P3.earthConductor, "Conductores de tierra", link.earth.bondConductor);
@@ -276,7 +285,7 @@ export function buildMtdExtremadura(dossier: Dossier, result: DossierResult, doc
     write(CALC.rcdMa, rcdMa);
   };
   if (lga.present) calcRow("L.G.A.", lgaWithFuse(dossier), result.lga, lga.powerW, null);
-  calcRow("D.I.", di, result.di, result.diPowerW, null);
+  calcRow("D.I.", { ...di, lineType: supply.lineType }, result.di, result.diPowerW, null);
   for (const { circuit, line } of shown) {
     const rcd = board.rcds.find((item) => item.id === circuit.rcdId);
     calcRow(circuitCode({ circuit }), circuit, line, circuit.powerW, rcd?.sensitivityMa ?? null, dwellingLoad(circuit));

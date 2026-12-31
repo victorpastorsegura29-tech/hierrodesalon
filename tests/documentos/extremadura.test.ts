@@ -147,14 +147,41 @@ describe("impreso de Extremadura (memoria técnica de diseño)", () => {
     const dossier = premises();
     dossier.kind = "commonServices";
     const [first] = dossier.circuits;
-    dossier.circuits = ["Ascensor", "Alumbrado de la escalera", "Grupo de presión", "Portero"].map((name, index) => ({ ...first, id: `s${index}`, code: `S${index}`, name, powerW: 1000 * (index + 1) }));
+    const names = ["Ascensor", "Alumbrado de la escalera", "Grupo de presión", "Portero", "Alumbrado del hueco del ascensor", "Tomas del cuarto de ascensores"];
+    dossier.circuits = names.map((name, index) => ({ ...first, use: "power" as const, id: `s${index}`, code: `S${index}`, name, points: name === "Grupo de presión" ? null : 1, powerW: 1000 * (index + 1) }));
     const { file } = mtd(dossier);
     expect(inField(file, P2.services.lifts.total)).toBe("1");
-    expect(inField(file, P2.services.lighting.total)).toBe("2");
+    expect(inField(file, P2.services.lighting.total)).toBe("7");
     expect(inField(file, P2.services.pumps.total)).toBe("3");
-    expect(inField(file, P2.services.others.total)).toBe("4");
-    expect(inField(file, P2.servicesTotal)).toBe("10");
+    expect(inField(file, P2.services.others.total)).toBe("10");
+    expect(inField(file, P2.servicesTotal)).toBe("21");
+    expect(inField(file, P2.services.lifts.count)).toBe("1");
+    expect(inField(file, P2.services.pumps.count)).toBe("");
     expect(inField(file, P1.receivers[0][1])).toBe("");
+  });
+
+  it("un expediente que era trifásico y pasa a monofásico no arrastra la fase de la derivación", () => {
+    const dossier = dwelling();
+    dossier.link.di.lineType = "threePhase";
+    const { file } = mtd(dossier);
+    expect([CALC.phases, CALC.factor, CALC.designW].map((column) => inField(file, P5.rows[0][column]))).toEqual(["II", "1", "9.200"]);
+  });
+
+  it("la bomba de calor también es climatización; sin ella, «NO»", () => {
+    const dossier = dwelling();
+    dossier.circuits = dossier.circuits.filter((circuit) => circuit.dwellingCode !== "C9");
+    expect(crossed(mtd(dossier).file, P2.climateNo)).toBe(true);
+    dossier.circuits[0].name = "Bomba de calor";
+    expect(crossed(mtd(dossier).file, P2.climateYes)).toBe(true);
+  });
+
+  it("los fusibles de la caja van también si solo se hace la línea general", () => {
+    const dossier = dwelling();
+    dossier.link.lga.present = true;
+    dossier.link.cgp = { ...dossier.link.cgp, present: false, fuseA: 100 };
+    const { file } = mtd(dossier);
+    expect(inField(file, P3.cgpFuseA)).toBe("100");
+    expect(crossed(file, P3.fuses)).toBe(true);
   });
 
   it("si firma un técnico, va como redactor y se tacha «instalador»", () => {

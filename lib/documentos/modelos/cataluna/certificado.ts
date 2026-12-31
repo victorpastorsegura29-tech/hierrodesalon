@@ -140,7 +140,7 @@ export function buildCertificateCataluna(dossier: Dossier, result: DossierResult
   put(C.mainBreakerA, "Interruptor general", board.mainBreakerA, right);
   choose(C.supplementaryNo);
   // Instalación de enlace: solo lo que ejecuta esta memoria
-  if (link.cgp.present) put(C.cgpFuseA, "Fusibles de la CGP", link.cgp.fuseA, right);
+  if (link.cgp.present || link.lga.present) put(C.cgpFuseA, "Fusibles de la CGP", link.cgp.fuseA, right);
   if (link.lga.present && link.lga.sectionMm2 !== null) {
     put(C.lgaSection, "LGA: sección", formatCompact(link.lga.sectionMm2), centre);
     put(C.lgaMaterial, "LGA: material", link.lga.material === "copper" ? "Coure" : "Alumini");
@@ -151,13 +151,16 @@ export function buildCertificateCataluna(dossier: Dossier, result: DossierResult
     put(C.meterPlace, "Ubicación de los contadores", meters.placement === "concentratedRoom" ? "Sala" : meters.placement === "concentratedCabinet" ? "Armari" : "Altra");
   }
   put(C.signer, "Instalador", installer.installerName);
-  put(C.remarks, "Observaciones", verificationRemarks(dossier).join("\n"), { valign: "top" });
+  put(C.remarks, "Observaciones", verificationRemarks(dossier, { inspection: true }).join("\n"), { valign: "top" });
 
   // «Pàgina 1 de 2»
   for (const [field, value] of [[C.page1, "1"], [C.pages1, "2"], [C.page2, "2"], [C.pages2, "2"]] as const) put(field, "Página", value, { ...centre, size: 8 });
 
   const generating = (supply.inverterKw ?? 0) > 0 || dossier.otherInstallations.some((item) => item.type === "generating");
   const missing = [
+    ...([["del titular", holder.address], ["de la empresa", installer.address], ["de la instalación", site.address]] as const).flatMap(([whose, text]) =>
+      text.trim() && !streetAddress(text).streetType ? [`el tipo de vía ${whose}`] : [],
+    ),
     "el bloque y la escalera",
     "el código postal de la empresa",
     ...(project ? ["la clase P1 o P2 (la instalación pide proyecto)"] : []),

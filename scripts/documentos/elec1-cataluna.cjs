@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 // Prepara el fondo del certificado de Cataluña (ELEC-1), que se publica como
 // un formulario XFA dinámico: el PDF no trae hojas dibujadas, solo la
 // descripción del formulario, y los lectores normales enseñan «Please wait».

@@ -107,12 +107,13 @@ export function distinct(values: ReadonlyArray<number | null>): string {
   return known.map((value) => formatCompact(value)).join(" / ");
 }
 
-/** Medidas y notas de la verificación, en frases, para la casilla de observaciones. */
-export function verificationRemarks(dossier: Dossier, measures: { insulation?: boolean; earth?: boolean } = {}): string[] {
+/** Notas de la verificación, y las medidas y la inspección inicial que no tengan casilla propia, en frases, para las observaciones. */
+export function verificationRemarks(dossier: Dossier, extra: { insulation?: boolean; earth?: boolean; inspection?: boolean } = {}): string[] {
   const { verification } = dossier;
   const remarks: string[] = [];
-  if (measures.insulation && verification.insulationMohm !== null) remarks.push(`Resistencia de aislamiento medida: ${num(verification.insulationMohm)} MΩ.`);
-  if (measures.earth && verification.earthResistanceOhm !== null) remarks.push(`Resistencia de puesta a tierra medida: ${num(verification.earthResistanceOhm)} Ω.`);
+  if (extra.insulation && verification.insulationMohm !== null) remarks.push(`Resistencia de aislamiento medida: ${num(verification.insulationMohm)} MΩ.`);
+  if (extra.earth && verification.earthResistanceOhm !== null) remarks.push(`Resistencia de puesta a tierra medida: ${num(verification.earthResistanceOhm)} Ω.`);
+  if (extra.inspection && verification.inspectionReference.trim()) remarks.push(`Inspección inicial: ${verification.inspectionReference.trim()}.`);
   if (verification.notes.trim()) remarks.push(verification.notes.trim());
   return remarks;
 }
@@ -141,11 +142,42 @@ export function siteUse(dossier: Dossier): string {
   return dossier.site.use.trim() || KIND_NAMES[dossier.kind];
 }
 
-/** Uso de un local de pública concurrencia cuando sus palabras lo dicen sin dudas. */
-export function publicUse(use: string): "bar" | "hotel" | "hostel" | "nursery" | null {
-  if (/\b(bar|restaurante|cafeter[ií]a|mes[oó]n|taberna|pizzer[ií]a)\b/i.test(use)) return "bar";
-  if (/\bhotel\b/i.test(use)) return "hotel";
-  if (/\bhostal\b/i.test(use)) return "hostel";
-  if (/\bguarder[ií]a\b/i.test(use)) return "nursery";
-  return null;
+const PUBLIC_USES = [
+  ["bar", "bar|restaurante|cafeter[ií]a|mes[oó]n|taberna|pizzer[ií]a"],
+  ["hotel", "hotel"],
+  ["hostel", "hostal"],
+  ["nursery", "guarder[ií]a"],
+] as const;
+
+/**
+ * Uso de un local de pública concurrencia cuando sus palabras lo dicen sin
+ * dudas: el uso empieza por esa palabra («Bar La Plaza», no «Gimnasio con
+ * bar») y no nombra otro («Hotel restaurante»).
+ */
+export function publicUse(use: string): (typeof PUBLIC_USES)[number][0] | null {
+  const named = PUBLIC_USES.filter(([, words]) => new RegExp(`\\b(${words})\\b`, "i").test(use));
+  if (named.length !== 1) return null;
+  return new RegExp(`^\\s*(${named[0][1]})\\b`, "i").test(use) ? named[0][0] : null;
+}
+
+/** «Tipo 2» o «Tipo 1+2»: tipo del protector contra sobretensiones, si el texto del expediente lo dice. */
+export function surgeType(surge: string): string {
+  const types = [...surge.matchAll(/\b(?:tipo|clase)\s*(\d(?!\d)(?:\s*(?:\+|\/|y)\s*\d(?!\d))*)/gi)].flatMap((match) => match[1].match(/\d/g) ?? []);
+  return types.length > 0 ? `Tipo ${[...new Set(types)].sort().join("+")}` : "";
+}
+
+/**
+ * Intensidades y sensibilidades de los diferenciales para dos casillas
+ * separadas, en el mismo orden (el general, primero): la primera intensidad va
+ * con la primera sensibilidad. Si una de las dos es igual en todos, va una vez.
+ */
+export function rcdColumns(board: Dossier["board"]): { rated: string; sensitivity: string } {
+  const pairs = new Map(allRcds(board).map((rcd) => [`${rcd.ratedA}/${rcd.sensitivityMa}`, rcd]));
+  const column = (values: Array<number | null>) => {
+    if (values.every((value) => value === null)) return "";
+    const texts = values.map((value) => (value === null ? "?" : formatCompact(value)));
+    return new Set(texts).size === 1 ? texts[0] : texts.join(" / ");
+  };
+  const rcds = [...pairs.values()];
+  return { rated: column(rcds.map((rcd) => rcd.ratedA)), sensitivity: column(rcds.map((rcd) => rcd.sensitivityMa)) };
 }

@@ -10,9 +10,9 @@ import type { DossierResult } from "../../calculo";
 import type { FieldTextOptions } from "../../pagina";
 import type { DocumentationResult } from "../../requisitos";
 import type { Dossier, LinkLine } from "../../tipos";
-import { insulationText, kw, rcdSensitivities, splitAddress } from "../comunes";
+import { insulationText, kw, splitAddress } from "../comunes";
 import { KIND_NAMES } from "../hojas";
-import { allRcds, cableLevel, certificateFile, distinct, formWriter, insulationKohm, materialName, sectionTriple, signatureParts, siteUse, verificationRemarks, type CertificateResult } from "../impreso";
+import { cableLevel, certificateFile, formWriter, insulationKohm, materialName, rcdColumns, sectionTriple, signatureParts, siteUse, verificationRemarks, type CertificateResult } from "../impreso";
 import { CERT_ANDALUCIA_FIELDS as F } from "./cert-campos";
 import { CERT_ANDALUCIA_FILES, CERT_ANDALUCIA_SOURCE } from "./origen";
 
@@ -73,8 +73,9 @@ export function buildCertificateAndalucia(dossier: Dossier, result: DossierResul
   cross(F["Casilla de verificación2#No"], !singlePhase);
   put(F["tensión"], "Tensión", singlePhase ? "230" : "400/230");
   put(F.Empresa_Distribuidora, "Empresa distribuidora", supply.distributor);
-  put(F.intensidad, "Diferenciales: intensidad", distinct(allRcds(board).map((rcd) => rcd.ratedA)), { size: 7 });
-  put(F.sensibilidad, "Diferenciales: sensibilidad", rcdSensitivities(board), { size: 7 });
+  const rcds = rcdColumns(board);
+  put(F.intensidad, "Diferenciales: intensidad", rcds.rated, { size: 7 });
+  put(F.sensibilidad, "Diferenciales: sensibilidad", rcds.sensitivity, { size: 7 });
   cross(F["Casilla de verificación3#Yes"], board.mainBreakerA !== null);
   put(F.Resistencia_puesta_a_tierra_0, "Resistencia de tierra", verification.earthResistanceOhm);
   put(F.resistencia, "Resistencia de aislamiento", insulationKohm(dossier));

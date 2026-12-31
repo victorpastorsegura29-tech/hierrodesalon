@@ -110,7 +110,7 @@ export function buildCertificateAragon(dossier: Dossier, result: DossierResult):
   cross(C.selfConsumption, (supply.inverterKw ?? 0) > 0);
 
   put(C.distributor, "Empresa distribuidora", supply.distributor);
-  put(C.remarks, "Observaciones", verificationRemarks(dossier).join(" "));
+  put(C.remarks, "Observaciones", verificationRemarks(dossier, { inspection: true }).join(" "));
 
   // Empresa instaladora: quien firma por ella es el instalador del expediente
   put(C.company, "Empresa instaladora", installer.company);

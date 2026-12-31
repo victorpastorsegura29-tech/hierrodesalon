@@ -217,7 +217,7 @@ export function buildCertificateMadrid(dossier: Dossier, result: DossierResult, 
   put(C.distributor, "Empresa distribuidora", supply.distributor);
   // Información adicional: el uso, los diferenciales y las notas
   const sensitivities = distinct(rcds.map((rcd) => rcd.sensitivityMa));
-  const remarks = [`Uso: ${siteUse(dossier)}.`, ...(sensitivities ? [`Diferenciales: ${rcds.length} (${distinct(rcds.map((rcd) => rcd.ratedA))} A, ${sensitivities} mA).`] : []), ...verificationRemarks(dossier)];
+  const remarks = [`Uso: ${siteUse(dossier)}.`, ...(sensitivities ? [`Diferenciales: ${rcds.length} (${distinct(rcds.map((rcd) => rcd.ratedA))} A, ${sensitivities} mA).`] : []), ...verificationRemarks(dossier, { inspection: true })];
   put(C.remarks, "Información adicional", remarks.join(" "), { valign: "top" });
 
   // Empresa instaladora
@@ -247,6 +247,8 @@ export function buildCertificateMadrid(dossier: Dossier, result: DossierResult, 
   put(C.insulationMohm, "Resistencia de aislamiento", num(verification.insulationMohm), centre);
 
   const missing = [
+    ...(home.streetType || !holder.address.trim() ? [] : ["el tipo de vía del titular"]),
+    ...(address.streetType || !site.address.trim() ? [] : ["el tipo de vía del emplazamiento"]),
     "el bloque y la escalera",
     ...(link.meters.inScope ? [] : ["dónde está el contador"]),
     ...(type ? [] : ["el tipo de instalación (elígelo en la lista)"]),
