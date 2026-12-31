@@ -69,17 +69,22 @@ function maxZoom(extent: Extent, size: Size): number {
   return Math.max(4, MAX_SCALE_PX_M / fitScale(extent, size));
 }
 
-/** Deja el encuadre dentro de lo permitido: ni más lejos que la planta entera ni fuera de ella. */
+/** Lo que se puede apartar el plano más allá de sus bordes: el ancho de los botones y su margen. */
+const SLACK_PX = 64;
+
+/**
+ * Deja el encuadre dentro de lo permitido: ni más lejos que la planta entera ni
+ * fuera de ella, salvo lo justo para sacar un mecanismo de debajo de un botón.
+ */
 function clampFrame(frame: PlanFrame, extent: Extent, size: Size): PlanFrame {
   const zoom = clamp(frame.zoom, 1, maxZoom(extent, size));
   const scale = fitScale(extent, size) * zoom;
   const halfWidth = size.width / scale / 2;
   const halfHeight = size.height / scale / 2;
-  return {
-    cx: halfWidth * 2 >= extent.width ? extent.width / 2 : clamp(frame.cx, halfWidth, extent.width - halfWidth),
-    cy: halfHeight * 2 >= extent.height ? extent.height / 2 : clamp(frame.cy, halfHeight, extent.height - halfHeight),
-    zoom,
-  };
+  const slack = SLACK_PX / scale;
+  const within = (value: number, half: number, total: number): number =>
+    half * 2 >= total ? clamp(value, total / 2 - slack, total / 2 + slack) : clamp(value, half - slack, total - half + slack);
+  return { cx: within(frame.cx, halfWidth, extent.width), cy: within(frame.cy, halfHeight, extent.height), zoom };
 }
 
 /** Circuito o punto que hay debajo de un elemento del dibujo. */
@@ -340,6 +345,7 @@ export function PlanView2D({ analysis, floorKey, hidden, hiddenSymbols, selectio
   return (
     <div
       ref={rootRef}
+      data-plan-2d
       className="group/plano relative h-full w-full cursor-grab data-[placing=true]:cursor-crosshair touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[dragging=true]:cursor-grabbing"
       tabIndex={0}
       role="group"
