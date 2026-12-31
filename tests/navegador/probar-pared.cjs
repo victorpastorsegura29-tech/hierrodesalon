@@ -337,6 +337,7 @@ async function fromPlan(browser, base, errors) {
   await piece.waitFor({ timeout: 30000 });
   await page.waitForTimeout(500);
   await shot("foto");
+  check("la distancia a la pared, a mano nada más abrirla", await slider(page, "Distancia a la pared").isVisible());
   await tab(page, "Pared");
   const turn = await reading(page, "Giro de la pared");
   check("adivina lo girada que está la pared", near(turn, ROOM.turn, 1.5), `${turn}°, y son ${ROOM.turn}°`);

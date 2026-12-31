@@ -85,10 +85,11 @@ export function PlaceWindow({ photo, first, onPhoto, onClose }: PlaceWindowProps
   /** Lo que se ha medido en la foto, si se ha medido algo. */
   const [measured, setMeasured] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>({ name: "place" });
-  const [tab, setTab] = useState<Tab>("piece");
+  // De entrada, lo que más se toca: la web no sabe a cuánto se hizo la foto.
+  const [tab, setTab] = useState<Tab>("size");
   const [grid, setGrid] = useState(false);
-  /** Ya la ha movido, y ya ha mirado lo del tamaño: no hace falta decírselo más. */
-  const [known, setKnown] = useState({ move: false, size: false });
+  /** Ya ha movido alguna: no hace falta decirle más cómo se hace. */
+  const [moved, setMoved] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -202,8 +203,9 @@ export function PlaceWindow({ photo, first, onPhoto, onClose }: PlaceWindowProps
     piece: (
       <>
         {selected ? (
-          <p className="truncate text-sm text-muted-foreground">
-            <span className="font-semibold text-foreground">{selected.name}</span>, {sizeText(selected.box)}
+          <p className="flex items-baseline justify-between gap-3 text-sm leading-snug">
+            <span className="font-semibold text-foreground">{selected.name}</span>
+            <span className="shrink-0 font-mono text-muted-foreground tabular-nums">{sizeText(selected.box)}</span>
           </p>
         ) : null}
         <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0">
@@ -259,7 +261,7 @@ export function PlaceWindow({ photo, first, onPhoto, onClose }: PlaceWindowProps
             <Ruler aria-hidden />
             {measured ? "Volver a medir" : "Medir algo"}
           </SmallButton>
-          <p className="min-w-0 flex-1 basis-44 text-sm leading-snug text-muted-foreground">{measured ? `A su tamaño, con tu medida de ${measured}.` : "A ojo, desde donde hiciste la foto. Para clavarlo, mide algo."}</p>
+          <p className="min-w-0 flex-1 basis-44 text-sm leading-snug text-muted-foreground">{measured ? `A su tamaño, con tu medida de ${measured}.` : "Pon a cuánto estabas de la pared. Para clavarlo, mide algo."}</p>
         </div>
       </>
     ),
@@ -305,7 +307,7 @@ export function PlaceWindow({ photo, first, onPhoto, onClose }: PlaceWindowProps
             grid={grid}
             onChoose={setChosen}
             onMove={(id, spot) => {
-              if (!known.move) setKnown({ ...known, move: true });
+              setMoved(true);
               setPieces((list) => list.map((piece) => (piece.id === id ? { ...piece, spot } : piece)));
             }}
             onLayer={(next) => (layer.current = next)}
@@ -325,34 +327,29 @@ export function PlaceWindow({ photo, first, onPhoto, onClose }: PlaceWindowProps
                 <LoaderCircle aria-hidden className="size-4.5 animate-spin" />
                 {busy}
               </Bubble>
-            ) : pieces.length > 0 && !known.move ? (
+            ) : pieces.length > 0 && !moved ? (
               <Bubble>
                 <span className="pointer-fine:hidden">Arrástrala con un dedo. Con dos, acercas la foto.</span>
                 <span className="hidden pointer-fine:inline">Arrástrala con el ratón. Con la rueda, acercas la foto.</span>
               </Bubble>
-            ) : pieces.length > 0 && !known.size ? (
-              <Bubble className="lg:hidden">¿Se ve grande o pequeña? Cámbialo en «Tamaño».</Bubble>
             ) : null}
           </div>
         </div>
         <div className="flex shrink-0 flex-col border-t border-border bg-background lg:w-88 lg:overflow-y-auto lg:border-t-0 lg:border-l sideways:w-76 sideways:border-t-0 sideways:border-l">
           {TABS.map(({ id, label }) => (
-            <section key={id} aria-label={label} className={cn("flex min-h-28 flex-col justify-center gap-1.5 px-4 py-2 lg:min-h-0 lg:border-b lg:border-border lg:px-5 lg:py-4 sideways:flex-1 sideways:justify-start sideways:overflow-y-auto sideways:py-4", tab !== id && "max-lg:hidden")}>
+            <section key={id} aria-label={label} className={cn("flex min-h-28 flex-col justify-center gap-1.5 px-4 py-2 lg:min-h-0 lg:shrink-0 lg:border-b lg:border-border lg:px-5 lg:py-4 lg:last-of-type:border-b-0 sideways:flex-1 sideways:justify-start sideways:overflow-y-auto sideways:py-4", tab !== id && "max-lg:hidden")}>
               <h3 className="hidden text-sm font-bold text-foreground lg:block">{label}</h3>
               {sections[id]}
             </section>
           ))}
-          <div className="flex items-center gap-1 border-t border-border px-2 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] lg:mt-auto lg:border-t-0 lg:p-5 sideways:flex-wrap sideways:gap-2">
+          <div className="flex items-center gap-1 border-t border-border bg-background px-2 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] lg:sticky lg:bottom-0 lg:mt-auto lg:px-5 lg:py-4 sideways:flex-wrap sideways:gap-2">
             <div role="group" aria-label="Qué quieres cambiar" className="flex min-w-0 flex-1 lg:hidden sideways:basis-full">
               {TABS.map(({ id, label, Icon }) => (
                 <button
                   key={id}
                   type="button"
                   aria-pressed={tab === id}
-                  onClick={() => {
-                    setTab(id);
-                    if (id === "size") setKnown({ ...known, size: true });
-                  }}
+                  onClick={() => setTab(id)}
                   className={cn("flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-control text-xs font-medium [&_svg]:size-5", tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}
                 >
                   <Icon aria-hidden />
@@ -409,9 +406,9 @@ const cm = (metres: number): string => formatNumber(metres * 100, metres < 0.3 ?
 const sizeText = (box: StagePiece["box"]): string => `${cm(box.right - box.left)} × ${cm(box.top - box.bottom)} cm`;
 
 /** Aviso encima de la foto. */
-function Bubble({ className, children }: { className?: string; children: ReactNode }) {
+function Bubble({ children }: { children: ReactNode }) {
   return (
-    <p role="status" className={cn("flex items-center gap-2 rounded-control bg-[#0e1110]/80 px-3.5 py-2.5 text-center text-sm leading-snug font-medium text-[#f4f5f0]", className)}>
+    <p role="status" className="flex items-center gap-2 rounded-control bg-[#0e1110]/80 px-3.5 py-2.5 text-center text-sm leading-snug font-medium text-[#f4f5f0]">
       {children}
     </p>
   );

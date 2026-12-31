@@ -26,16 +26,16 @@ export const PIECES: Record<PieceKind, Named> = {
   charger: { name: "Cargador de coche", slug: "cargador" },
 };
 
-/** Lo que puede llevar un marco. */
-export const MECHANISMS: Record<MechanismKind, Named> = {
-  socket: { name: "Enchufe", slug: "enchufe" },
-  switch: { name: "Interruptor", slug: "interruptor" },
-  doubleSwitch: { name: "Interruptor doble", slug: "doble" },
-  tv: { name: "Antena", slug: "antena" },
-  data: { name: "Red", slug: "red" },
-  fibre: { name: "Fibra", slug: "fibra" },
-  coax: { name: "Coaxial", slug: "coaxial" },
-  cooker: { name: "Enchufe de cocina", slug: "cocina" },
+/** Lo que puede llevar un marco. `several`: cómo se dice cuando hay más de uno. */
+export const MECHANISMS: Record<MechanismKind, Named & { several: string }> = {
+  socket: { name: "Enchufe", several: "enchufes", slug: "enchufe" },
+  switch: { name: "Interruptor", several: "interruptores", slug: "interruptor" },
+  doubleSwitch: { name: "Interruptor doble", several: "interruptores dobles", slug: "doble" },
+  tv: { name: "Antena", several: "tomas de antena", slug: "antena" },
+  data: { name: "Red", several: "tomas de red", slug: "red" },
+  fibre: { name: "Fibra", several: "tomas de fibra", slug: "fibra" },
+  coax: { name: "Coaxial", several: "tomas de coaxial", slug: "coaxial" },
+  cooker: { name: "Enchufe de cocina", several: "enchufes de cocina", slug: "cocina" },
 };
 
 export const FINISHES: Record<FinishKey, Named> = {
@@ -80,12 +80,17 @@ export const MOUNTING_KEYS = keysOf(MOUNTINGS);
 
 const bySlug = <K extends string>(record: Record<K, Named>, slug: string | null): K | undefined => keysOf(record).find((key) => record[key].slug === slug);
 
-/** Nombre de lo que se va a ver: «Enchufe», «Marco de 4: enchufe, enchufe, antena y red»... */
+/** Nombre de lo que se va a ver: «Enchufe», «Marco de 2 enchufes», «Marco de 4: 2 enchufes, antena e interruptor»... */
 export function pieceTitle({ kind, items }: Pick<PieceChoice, "kind" | "items">): string {
   if (kind !== "mechanisms") return PIECES[kind].name;
   if (items.length === 1) return MECHANISMS[items[0]].name;
-  const names = items.map((item) => MECHANISMS[item].name);
-  return `Marco de ${items.length}: ${[names.slice(0, -1).join(", "), names[names.length - 1]].join(" y ").toLowerCase()}`;
+  const names = [...new Set(items)].map((item) => {
+    const count = items.filter((other) => other === item).length;
+    return count > 1 ? `${count} ${MECHANISMS[item].several}` : MECHANISMS[item].name.toLowerCase();
+  });
+  const last = names.pop() ?? "";
+  if (names.length === 0) return `Marco de ${last}`;
+  return `Marco de ${items.length}: ${names.join(", ")} ${last.startsWith("i") ? "e" : "y"} ${last}`;
 }
 
 /** Lo elegido, para la dirección: solo lo que cuenta en esa pieza. */

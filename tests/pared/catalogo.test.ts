@@ -36,6 +36,16 @@ describe("nombres", () => {
     expect(pieceTitle({ kind: "mechanisms", items: ["cooker", "socket"] })).toBe("Marco de 2: enchufe de cocina y enchufe");
     expect(pieceTitle({ kind: "air", items: ["socket"] })).toBe("Aire acondicionado");
   });
+  it("los que se repiten, contados", () => {
+    expect(pieceTitle({ kind: "mechanisms", items: ["socket", "socket"] })).toBe("Marco de 2 enchufes");
+    expect(pieceTitle({ kind: "mechanisms", items: ["socket", "tv", "socket", "data"] })).toBe("Marco de 4: 2 enchufes, antena y red");
+    expect(pieceTitle({ kind: "mechanisms", items: ["data", "data", "data"] })).toBe("Marco de 3 tomas de red");
+  });
+  it("delante de «interruptor» va «e», y no «y»", () => {
+    expect(pieceTitle({ kind: "mechanisms", items: ["socket", "switch"] })).toBe("Marco de 2: enchufe e interruptor");
+    expect(pieceTitle({ kind: "mechanisms", items: ["socket", "socket", "doubleSwitch"] })).toBe("Marco de 3: 2 enchufes e interruptor doble");
+    expect(pieceTitle({ kind: "mechanisms", items: ["socket", "switch", "switch"] })).toBe("Marco de 3: enchufe y 2 interruptores");
+  });
   it("todas las piezas y todos los mecanismos tienen el suyo", () => {
     expect(new Set(PIECE_KINDS.map((kind) => writeChoice({ ...DEFAULT_CHOICE, kind }))).size).toBe(PIECE_KINDS.length);
     expect(new Set(MECHANISM_KINDS.map((item) => writeChoice({ ...DEFAULT_CHOICE, items: [item] }))).size).toBe(MECHANISM_KINDS.length);
