@@ -54,6 +54,13 @@ export interface CalcResult {
   /** Nombre de la magnitud: "Caída de tensión". */
   label: string;
   status: ComplianceStatus;
+  /**
+   * Lo que falta por comprobar cuando todo lo demás cumple, dentro de una frase:
+   * "el mínimo del circuito". Va con `status: "informativo"`: quien no conozca
+   * este campo (una copia de la web guardada sin conexión, por ejemplo) no dice
+   * que cumple, y puede leer lo guardado.
+   */
+  pending?: string;
   limit?: NormativeLimit;
   steps: CalcStep[];
   warnings: CalcWarning[];

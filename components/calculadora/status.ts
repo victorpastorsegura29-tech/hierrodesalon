@@ -34,3 +34,9 @@ export const statusMeta: Record<
     barClass: "bg-primary",
   },
 };
+
+/** Todo lo comprobado cumple, pero falta algo por comprobar (`CalcResult.pending`). */
+const pendingMeta = { ...statusMeta.limite, label: "Cumple, falta un dato" };
+
+/** Textos y colores de un resultado, contando lo que le quede por comprobar. */
+export const resultMeta = (result: { status: ComplianceStatus; pending?: string }) => (result.pending ? pendingMeta : statusMeta[result.status]);

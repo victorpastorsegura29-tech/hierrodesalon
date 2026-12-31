@@ -8,7 +8,7 @@ import { sanitizeText, textRuns, textWidth, wrapText, type FontStyle } from "@/l
 import { hasLetterhead, type PdfBranding } from "@/lib/marca/membrete";
 import { drawLetterhead, FREE_MARK, setPdfCreator } from "@/lib/marca/pdf";
 import { issuerName } from "@/lib/marca/marca";
-import { conclusionText, STATUS_TEXT, type CalcReport, type ReportTable } from "./informe";
+import { conclusionText, verdictText, type CalcReport, type ReportTable } from "./informe";
 import { formatReportCode, verifyUrl } from "./verificacion";
 
 const A4 = { width: 595.28, height: 841.89 };
@@ -234,8 +234,8 @@ export async function calcReportPdf(report: CalcReport, branding: PdfBranding | 
 
   // ---- 5. Resultado y conclusión ----
   {
-    const colors = STATUS_COLORS[report.result.status];
-    const verdict = STATUS_TEXT[report.result.status];
+    const colors = STATUS_COLORS[report.result.pending ? "limite" : report.result.status];
+    const verdict = verdictText(report.result);
     const value = `${report.result.valueText} ${report.result.unit}`.trim();
     const conclusion = wrapText(conclusionText(report), WIDTH - 24, 9.5);
     const boxHeight = 58 + conclusion.length * 13;

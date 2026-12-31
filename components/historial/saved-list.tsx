@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ArrowRight, Pin, PinOff, Trash2 } from "lucide-react";
-import { statusMeta } from "@/components/calculadora/status";
+import { resultMeta } from "@/components/calculadora/status";
 import { cn } from "@/lib/utils";
 import {
   readHistory,
@@ -36,7 +36,7 @@ interface SavedCalcCardProps {
 }
 
 function SavedCalcCard({ entry, editable = false }: SavedCalcCardProps) {
-  const meta = statusMeta[entry.status];
+  const meta = resultMeta(entry);
   return (
     <li className="relative flex flex-col gap-2 rounded-card border border-border bg-card p-4">
       <div className="flex items-start justify-between gap-3">
@@ -51,7 +51,7 @@ function SavedCalcCard({ entry, editable = false }: SavedCalcCardProps) {
           <p className="text-sm text-muted-foreground">{entry.label}</p>
           {!entry.query && <p className="mt-1 text-xs text-muted-foreground">Solo se guardó el resultado. La calculadora se abrirá con el ejemplo.</p>}
         </div>
-        {entry.status !== "informativo" ? (
+        {entry.status !== "informativo" || entry.pending ? (
           <span className={cn("shrink-0 rounded-tag px-2.5 py-1 text-xs font-semibold", meta.softClass, meta.textClass)}>
             {meta.label}
           </span>

@@ -13,7 +13,16 @@ import type { CableSectionInput, CableSectionResult } from "@/lib/calc/seccion-c
 import type { Panel } from "@/lib/cuadro/modelo";
 import { formatCompact } from "@/lib/formato";
 import { DISCHARGE_LAMP_VA_PER_W } from "@/lib/normativa/receptores";
-import { ELECTRIFICATION_MIN_POWER_W, NOMINAL_VOLTAGE, type DwellingCircuitCode, type InstallationStretch } from "@/lib/normativa/rebt";
+import {
+  baseDwellingCircuit,
+  dwellingCircuitSpec,
+  DWELLING_CIRCUIT_CODES,
+  ELECTRIFICATION_MIN_POWER_W,
+  NOMINAL_VOLTAGE,
+  type AnyDwellingCircuitCode,
+  type DwellingCircuitCode,
+  type InstallationStretch,
+} from "@/lib/normativa/rebt";
 import { dwellingCircuit, newCircuit, newRcd } from "./expediente";
 import { LINE_METHOD_IDS } from "./metodos";
 import type { Circuit, Dossier, Line, LineMethod, Rcd } from "./tipos";
@@ -56,6 +65,8 @@ export interface LineHandoff {
   evPowerKw: number | null;
   /** Si alimenta un solo motor o la recarga de un coche: la norma pide otra cosa (ver `Circuit.load`). */
   load?: "motor" | "ev";
+  /** Qué circuito de la vivienda es, si se ha indicado: la memoria comprueba sus mínimos (ITC-BT-25, tabla 1). */
+  dwellingCircuit?: AnyDwellingCircuitCode;
 }
 
 /** Un circuito del cuadro de /cuadro. */
@@ -121,6 +132,7 @@ const handoffSchema = z.discriminatedUnion("kind", [
     line: lineSchema,
     evPowerKw: num.positive().nullable(),
     load: z.enum(["motor", "ev"]).optional(),
+    dwellingCircuit: z.enum(DWELLING_CIRCUIT_CODES).optional(),
   }),
   z.object({
     kind: z.literal("cuadro"),
@@ -203,6 +215,12 @@ function cappedByBreaker(lineType: Line["lineType"], powerW: number, powerFactor
   return breakerA === null ? powerW : Math.min(powerW, Math.floor(powerFromCurrent(lineType, breakerA, powerFactor) + 1e-6));
 }
 
+/** Código, nombre y uso del circuito: los de la tabla 1 si se ha dicho cuál es; si no, los pone la memoria. */
+function circuitIdentity(stretch: InstallationStretch, circuit: AnyDwellingCircuitCode | undefined): Pick<LineHandoff, "code" | "name" | "use" | "dwellingCircuit"> {
+  if (stretch !== "dwelling" || circuit === undefined) return { code: "", name: "", use: isLightingStretch(stretch) ? "lighting" : "power" };
+  return { code: circuit, name: dwellingCircuitSpec(circuit).name, use: baseDwellingCircuit(circuit) === "C1" ? "lighting" : "power", dwellingCircuit: circuit };
+}
+
 /** Circuito o línea de la calculadora de caída de tensión (E1). */
 export function voltageDropHandoff(input: VoltageDropInput): LineHandoff {
   const { load } = input;
@@ -212,9 +230,7 @@ export function voltageDropHandoff(input: VoltageDropInput): LineHandoff {
     kind: "linea",
     source: "la calculadora de caída de tensión",
     target: targetForStretch(input.stretch),
-    code: "",
-    name: "",
-    use: isLightingStretch(input.stretch) ? "lighting" : "power",
+    ...circuitIdentity(input.stretch, input.circuit),
     line: {
       lineType: input.lineType,
       powerW: cappedByBreaker(
@@ -254,9 +270,7 @@ export function cableSectionHandoff(input: CableSectionInput, result: CableSecti
     kind: "linea",
     source: "la calculadora de sección de cable",
     target: targetForStretch(input.stretch),
-    code: "",
-    name: "",
-    use: isLightingStretch(input.stretch) ? "lighting" : "power",
+    ...circuitIdentity(input.stretch, input.circuit),
     line: {
       lineType: input.lineType,
       powerW: cappedByBreaker(input.lineType, powerW, discharge ? 1 : input.powerFactor, result.dropBreakerA),
@@ -357,6 +371,15 @@ function nextCode(circuits: ReadonlyArray<Circuit>, prefix: string): string {
   const used = new Set(circuits.map((circuit) => circuit.code.trim().toUpperCase()));
   for (let index = circuits.length + 1; ; index++) {
     const code = `${prefix}${index}`;
+    if (!used.has(code)) return code;
+  }
+}
+
+/** Código para otro circuito del mismo tipo: C4.2, C4.3… Con el siguiente libre, un segundo C4 pasaría por un C6. */
+function nextSameType(circuits: ReadonlyArray<Circuit>, type: AnyDwellingCircuitCode): string {
+  const used = new Set(circuits.map((circuit) => circuit.code.trim().toUpperCase()));
+  for (let index = 2; ; index++) {
+    const code = `${type}.${index}`;
     if (!used.has(code)) return code;
   }
 }
@@ -464,11 +487,14 @@ export function applyLineHandoff(dossier: Dossier, handoff: LineHandoff, makeId:
     return { dossier: next, title: `${name} traída de ${handoff.source}`, filled, review, sections: ["enlace"] };
   }
 
-  const prefix = isDwelling(dossier) ? "C" : "L";
-  const wanted = handoff.code.trim().toUpperCase();
+  const dwelling = isDwelling(dossier);
+  // Los circuitos de la ITC-BT-25 solo existen en la memoria de una vivienda
+  const type = dwelling ? handoff.dwellingCircuit : undefined;
+  const wanted = handoff.dwellingCircuit && !type ? "" : handoff.code.trim().toUpperCase();
   const taken = wanted !== "" && next.circuits.some((circuit) => circuit.code.trim().toUpperCase() === wanted);
-  const code = wanted === "" || taken ? nextCode(next.circuits, prefix) : handoff.code;
-  const fresh: Circuit = { ...newCircuit(handoff.line.lineType, makeId("c")), code, name: handoff.name, use: handoff.use, rcdId: next.board.rcds[0]?.id ?? "", ...(handoff.load ? { load: handoff.load } : {}) };
+  const code = taken && type ? nextSameType(next.circuits, type) : wanted === "" || taken ? nextCode(next.circuits, dwelling ? "C" : "L") : handoff.code;
+  const dwellingCode = type ? baseDwellingCircuit(type) : null;
+  const fresh: Circuit = { ...newCircuit(handoff.line.lineType, makeId("c")), code, name: handoff.name, use: handoff.use, dwellingCode, rcdId: next.board.rcds[0]?.id ?? "", ...(handoff.load ? { load: handoff.load } : {}) };
   const circuit = applyLine(fresh, handoff.line);
   if (circuit.insulation === "XLPE") circuit.cable = "RZ1-K (AS) 0,6/1 kV";
   next.circuits.push(circuit);
@@ -482,6 +508,10 @@ export function applyLineHandoff(dossier: Dossier, handoff: LineHandoff, makeId:
     sections.push("especiales");
   }
   if (taken) review.push(`Ya había un circuito ${handoff.code}: el nuevo se llama ${code}.`);
+  if (dwellingCode && fresh.points === null) review.push(`Los puntos del circuito ${code} (la calculadora no los pide).`);
+  if (dwelling && !dwellingCode && handoff.evPowerKw === null) {
+    review.push(`El «Tipo (ITC-BT-25)» del circuito ${code}: sin él no se comprueba su sección mínima.`);
+  }
   if (!handoff.name) review.push(`El código y el nombre del circuito ${code} (se ha puesto el siguiente código libre).`);
   if (handoff.line.method === null) review.push(`La forma de instalación del circuito ${code} (se ha puesto la B, tubo empotrado).`);
   if (handoff.line.protectionA === null) review.push(`El automático del circuito ${code}.`);

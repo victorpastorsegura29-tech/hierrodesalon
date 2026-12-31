@@ -13,7 +13,7 @@ import type { CalcResult } from "@/lib/calc/tipos";
 import { formatCompact, formatNumber } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 import { LimitGauge } from "./limit-gauge";
-import { statusMeta } from "./status";
+import { resultMeta } from "./status";
 import { StatusStamp } from "./status-stamp";
 import { Steps } from "./steps";
 import { useToast } from "./toast";
@@ -142,7 +142,7 @@ export function ResultPanel({
   const closeReport = useCallback(() => setReportOpen(false), []);
   const pathname = usePathname();
   const animatedValue = useCountUp(result?.value ?? 0);
-  const gesture = useResultGesture(result ? `${result.value}|${result.status}` : "", result?.status ?? null);
+  const gesture = useResultGesture(result ? `${result.value}|${result.status}|${result.pending ?? ""}` : "", result?.status ?? null);
 
   const sheetOpen = expanded && !isDesktop;
   const detailsHidden = !isDesktop && !expanded;
@@ -170,7 +170,7 @@ export function ResultPanel({
     if (gesture.traceRun > 0 && gesture.status === "cumple") pulseLogoContact(900);
   }, [gesture.traceRun, gesture.status]);
 
-  const meta = result ? statusMeta[result.status] : null;
+  const meta = result ? resultMeta(result) : null;
   const formatValue = (value: number) =>
     result?.compactValue ? formatCompact(value, result.decimals) : formatNumber(value, result?.decimals ?? 0);
   const valueText = result ? formatValue(animatedValue) : "—";
@@ -191,6 +191,7 @@ export function ResultPanel({
         `${meta.label} (límite ${formatCompact(result.limit.value)} ${result.limit.unit}, ${result.limit.reference})`,
       );
     }
+    if (result.pending && meta) parts.push(result.limit ? `Falta comprobar ${result.pending}` : `${meta.label}: ${result.pending}`);
     const text = `${parts.join(" · ")} · Calculado con ${siteConfig.name}`;
     try {
       await navigator.clipboard.writeText(text);
@@ -211,6 +212,7 @@ export function ResultPanel({
         valueText: finalValueText,
         unit: result.unit,
         status: result.status,
+        pending: result.pending,
         limit: result.limit
           ? {
               valueText: formatCompact(result.limit.value),
@@ -319,6 +321,7 @@ export function ResultPanel({
                   <StatusStamp
                     key={gesture.stampRun}
                     status={result ? result.status : null}
+                    pending={result?.pending}
                     landing={gesture.stampRun > 0}
                   />
                 </div>
@@ -346,7 +349,7 @@ export function ResultPanel({
             <p className="sr-only" role="status">
               {origin && origin + ". "}
               {result && meta
-                ? `${result.label}: ${finalValueText} ${result.unit}. ${result.status === "informativo" ? "" : meta.label}`
+                ? `${result.label}: ${finalValueText} ${result.unit}. ${result.status === "informativo" && !result.pending ? "" : meta.label}`
                 : emptyMessage}
             </p>
 
@@ -360,7 +363,7 @@ export function ResultPanel({
                         limit={result.limit.value}
                         unit={result.limit.unit}
                         decimals={result.decimals}
-                        status={result.status}
+                        status={result.pending ? "limite" : result.status}
                       />
                       <p className="mt-4 text-sm leading-snug text-on-display-muted">
                         {result.limit.label}:{" "}

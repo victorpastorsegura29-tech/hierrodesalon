@@ -134,7 +134,7 @@ function CircuitCard({ dossier, circuit, index, result, open, onToggle, update }
                 className="col-span-2"
               />
             )}
-            {!dwelling || circuit.dwellingCode === null ? (
+            {!dwelling || circuit.dwellingCode === null || circuit.load === "motor" ? (
               <SelectInput<CircuitLoad | "">
                 label="Qué alimenta"
                 value={load}
