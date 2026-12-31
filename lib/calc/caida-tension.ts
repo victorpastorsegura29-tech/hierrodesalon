@@ -32,7 +32,15 @@ import {
 import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import { LIMIT_TOLERANCE, positiveNumber, powerFactorNumber, reactanceFactor, reactanceStep } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning, ComplianceStatus } from "./tipos";
-import { isIndividualLine, stretchAllowsMaterial, stretchMinimum, type StretchMinimum } from "./tramos";
+import {
+  CIRCUIT_MINIMUM_PENDING,
+  circuitMinimumUnchecked,
+  circuitMinimumWarnings,
+  isIndividualLine,
+  stretchAllowsMaterial,
+  stretchMinimum,
+  type StretchMinimum,
+} from "./tramos";
 
 // ---------------------------------------------------------------------------
 // Datos de entrada
@@ -523,7 +531,51 @@ const ONLY_VOLTAGE_DROP: CalcWarning = {
 /** Avisos del tramo en los cálculos al revés: mínimo fijo y material. */
 function minimumWarnings({ stretch, material, sectionMm2, circuit }: Pick<VoltageDropInput, "stretch" | "material" | "sectionMm2" | "circuit">): CalcWarning[] {
   const minimum = stretchMinimum(stretch, material, false, circuit);
-  return [...(minimum && sectionMm2 < minimum.sectionMm2 ? [belowMinimumWarning(sectionMm2, minimum)] : []), ...aluminiumWarnings(stretch, material, sectionMm2)];
+  return [
+    ...circuitMinimumWarnings(stretch, sectionMm2, circuit),
+    ...(minimum && sectionMm2 < minimum.sectionMm2 ? [belowMinimumWarning(sectionMm2, minimum)] : []),
+    ...aluminiumWarnings(stretch, material, sectionMm2),
+  ];
+}
+
+export interface LineDropResult extends VoltageDropResult {
+  /** Estado de la caída por sí sola; `status` cuenta además la sección mínima y el material. */
+  dropStatus: ComplianceStatus;
+}
+
+/**
+ * La caída tal como la da su calculadora: además del límite cuenta lo que el
+ * reglamento fija para el tramo o el circuito, la sección mínima y el material.
+ * Los planos, la memoria y la sección de cable usan `calculateVoltageDrop`: allí
+ * esas comprobaciones van aparte, y `status` es solo el de la caída.
+ */
+export function calculateLineDrop(input: VoltageDropInput): LineDropResult {
+  const { stretch, material, sectionMm2, circuit } = input;
+  const drop = calculateVoltageDrop(input);
+  const minimum = stretchMinimum(stretch, material, false, circuit);
+  const steps = [...drop.steps];
+  const materialAllowed = stretchAllowsMaterial(stretch, material);
+  if (!materialAllowed) {
+    steps.push({
+      title: "Material del conductor (ITC-BT-25, apdo. 3)",
+      formula: "En una vivienda, cobre",
+      substitution: materialNames[material],
+      result: "NO CUMPLE",
+    });
+  }
+  if (minimum) {
+    steps.push({
+      title: `Sección mínima de ${minimum.subject} (${minimum.reference})`,
+      formula: "S ≥ S mín",
+      substitution: `${formatCompact(sectionMm2)} mm² ${drop.belowStretchMinimum ? "<" : "≥"} ${formatCompact(minimum.sectionMm2)} mm²`,
+      result: drop.belowStretchMinimum ? "NO CUMPLE" : "CUMPLE",
+    });
+  }
+  const line = { ...drop, dropStatus: drop.status, steps, warnings: [...circuitMinimumWarnings(stretch, sectionMm2, circuit), ...drop.warnings] };
+  if (!drop.compliant) return line;
+  if (drop.belowStretchMinimum || !materialAllowed) return { ...line, status: "no-cumple" };
+  if (circuitMinimumUnchecked(stretch, sectionMm2, circuit)) return { ...line, status: "informativo", pending: CIRCUIT_MINIMUM_PENDING };
+  return line;
 }
 
 /** Longitud máxima de la línea para no pasar del límite de caída de su tramo. */

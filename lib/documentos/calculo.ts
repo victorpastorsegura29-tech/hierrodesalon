@@ -189,10 +189,11 @@ const MOTOR_NAME = /\bmotor(es)?\b|\bbombas?\b(?! de calor)|\bcompresor|\bascens
  * Qué alimenta el circuito, si cambia lo que pide la norma. Mientras nadie lo
  * diga, el nombre («Recarga del vehículo eléctrico») o el código C13 de una
  * vivienda (ITC-BT-52) bastan para saber que es de recarga. Los de la tabla 1
- * de la ITC-BT-25 tienen sus propias reglas.
+ * de la ITC-BT-25 tienen sus propias reglas, salvo que se diga que es un motor:
+ * el 125 % del cable (ITC-BT-47) también cuenta en una vivienda.
  */
 export function circuitLoad(circuit: Pick<Circuit, "load" | "code" | "name" | "dwellingCode">, dwelling: boolean): CircuitLoad {
-  if (dwelling && circuit.dwellingCode !== null) return "other";
+  if (dwelling && circuit.dwellingCode !== null) return circuit.load === "motor" ? "motor" : "other";
   return circuit.load ?? (EV_NAME.test(circuit.name) || (dwelling && /^C13\b/iu.test(circuit.code.trim())) ? "ev" : "other");
 }
 

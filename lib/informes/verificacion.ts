@@ -84,6 +84,8 @@ export const summarySchema = z.object({
     value: text(60),
     unit: text(24),
     status: statusSchema,
+    /** Lo que falta por comprobar, si todo lo demás cumple. Opcional: los informes antiguos no lo llevan. */
+    pending: text(120).optional(),
     limit: z
       .object({ value: text(60), unit: text(24), label: text(160), reference: text(160) })
       .nullable(),

@@ -49,7 +49,16 @@ import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import { breakerBelowLoadWarning, breakerForCurrent, calculateVoltageDrop, type VoltageDropInput } from "./caida-tension";
 import { LIMIT_TOLERANCE, positiveNumber, powerFactorNumber, SQRT3 } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning } from "./tipos";
-import { isGeneralLine, isIndividualLine, stretchAllowsMaterial, stretchAllowsMethod, stretchMinimum } from "./tramos";
+import {
+  CIRCUIT_MINIMUM_PENDING,
+  circuitMinimumUnchecked,
+  circuitMinimumWarnings,
+  isGeneralLine,
+  isIndividualLine,
+  stretchAllowsMaterial,
+  stretchAllowsMethod,
+  stretchMinimum,
+} from "./tramos";
 
 // ---------------------------------------------------------------------------
 // Datos de entrada
@@ -635,6 +644,9 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
       message: "Un cos φ por debajo de 0,5 es muy bajo. Comprueba el dato de la placa.",
     });
   }
+  // Sin saber qué circuito es, su mínimo no se puede comprobar: no se puede decir que cumple
+  const circuitUnchecked = circuitMinimumUnchecked(input.stretch, sectionMm2, input.circuit);
+  warnings.unshift(...circuitMinimumWarnings(input.stretch, sectionMm2, input.circuit));
   for (const note of table.notes ?? []) {
     warnings.push({ code: "table-note", message: note });
   }
@@ -647,7 +659,8 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
       unit: "mm²",
       decimals: 1,
       compactValue: true,
-      status: "cumple",
+      status: circuitUnchecked ? "informativo" : "cumple",
+      ...(circuitUnchecked ? { pending: CIRCUIT_MINIMUM_PENDING } : {}),
       steps,
       warnings,
       normativeVersion: NORMATIVE_VERSION,

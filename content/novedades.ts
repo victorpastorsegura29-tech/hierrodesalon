@@ -20,6 +20,17 @@ export const releaseNotes: ReadonlyArray<ReleaseNote> = [
       "El certificado de instalación sale sobre su modelo oficial también en Andalucía, Aragón, Baleares, Canarias, Cataluña, Extremadura, Galicia y Madrid, relleno casilla a casilla. Ya son catorce comunidades.",
       "Extremadura estrena también su memoria técnica oficial, con los cálculos, el unifilar y el croquis en sus hojas.",
       "En la Comunitat Valenciana y Asturias el boletín lo genera el trámite telemático: ahí sigue el borrador, con los datos en orden para copiarlos.",
+      ],
+    },
+    {
+      date: "2026-12-31",
+    title: "Las calculadoras comprueban también el mínimo del circuito",
+    href: "/electricidad/caida-de-tension",
+    items: [
+      "Caída de tensión ya no dice «Cumple» si el cable no llega a la sección mínima del circuito, de la derivación individual o de la línea general. Te dice cuántos mm² hacen falta.",
+      "En una vivienda, si no dices qué circuito es y su mínimo podría no cumplirse, Sección de cable y Caída de tensión ponen «Cumple, falta un dato».",
+      "Al llevar el cálculo a Memorias, el circuito llega con su código, su nombre y su tipo, y se comprueba su sección mínima.",
+      "En la recarga de un garaje, la previsión cuenta la potencia de las estaciones que instalas cuando pasa de la mínima, y avisa si hay más estaciones que plazas.",
     ],
   },
   {

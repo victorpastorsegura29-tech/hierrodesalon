@@ -2,10 +2,12 @@
 // No sale de ningún cálculo: es un mínimo fijo, aunque la intensidad y la caída
 // de tensión permitan menos.
 
+import { formatCompact } from "@/lib/formato";
 import { INDIVIDUAL_LINE, LGA_MIN_SECTION_MM2 } from "@/lib/normativa/edificios";
 import type { InstallationMethod } from "@/lib/normativa/intensidades";
 import { BT07_MIN_SECTION_MM2 } from "@/lib/normativa/itc-bt-07";
-import { dwellingCircuitSpec, type AnyDwellingCircuitCode, type ConductorMaterial, type InstallationStretch } from "@/lib/normativa/rebt";
+import { DWELLING_CIRCUIT_CODES, dwellingCircuitSpec, type AnyDwellingCircuitCode, type ConductorMaterial, type InstallationStretch } from "@/lib/normativa/rebt";
+import type { CalcWarning } from "./tipos";
 
 export interface StretchMinimum {
   sectionMm2: number;
@@ -68,4 +70,47 @@ export function stretchMinimum(
     return { sectionMm2: LGA_MIN_SECTION_MM2[material], reference: "ITC-BT-14", subject: "una línea general de alimentación" };
   }
   return null;
+}
+
+/** El mayor mínimo de la tabla 1 de la ITC-BT-25: con esta sección vale cualquier circuito de la vivienda. */
+const LARGEST_CIRCUIT_MINIMUM_MM2 = Math.max(...DWELLING_CIRCUIT_CODES.map((code) => dwellingCircuitSpec(code).sectionMm2));
+
+/** «2,5 mm² no vale para C3, C4, C8 y C9»: la lista más corta de las dos. */
+function circuitsForSection(sectionMm2: number): string {
+  const valid = DWELLING_CIRCUIT_CODES.filter((code) => dwellingCircuitSpec(code).sectionMm2 <= sectionMm2);
+  const invalid = DWELLING_CIRCUIT_CODES.filter((code) => !valid.includes(code));
+  const list = (codes: string[]) => `${codes.slice(0, -1).join(", ")} y ${codes[codes.length - 1]}`;
+  // El C12 cuenta como adicional de C5, pero también puede serlo de C3 o de C4 (ITC-BT-25, apdo. 2.3.2)
+  const c12Types = (["C3", "C4"] as const).filter((code) => invalid.includes(code));
+  const c12 = valid.includes("C12") && c12Types.length > 0 ? `, ni para un C12 adicional de ${c12Types.join(" o ")}` : "";
+  return `${formatCompact(sectionMm2)} mm² ${invalid.length <= valid.length ? `no vale para ${list(invalid)}${c12}` : `solo vale para ${list(valid)}`}`;
+}
+
+/** Lo que falta por comprobar cuando no se sabe qué circuito es (`CalcResult.pending`). */
+export const CIRCUIT_MINIMUM_PENDING = "el mínimo del circuito";
+
+/** `true` si esa sección no vale para todos los circuitos de una vivienda y no se ha dicho cuál es: no se puede decir que cumple. */
+export function circuitMinimumUnchecked(stretch: InstallationStretch, sectionMm2: number, circuit?: AnyDwellingCircuitCode): boolean {
+  return stretch === "dwelling" && circuit === undefined && sectionMm2 < LARGEST_CIRCUIT_MINIMUM_MM2;
+}
+
+/** Avisos de lo que no se sabe del circuito: cuál es o, en un C12, de qué tipo es adicional. */
+export function circuitMinimumWarnings(stretch: InstallationStretch, sectionMm2: number, circuit?: AnyDwellingCircuitCode): CalcWarning[] {
+  if (circuitMinimumUnchecked(stretch, sectionMm2, circuit)) {
+    return [
+      {
+        code: "circuit-minimum-unchecked",
+        message: `Falta comprobar la sección mínima del circuito (ITC-BT-25, tabla 1): ${circuitsForSection(sectionMm2)}. Elige qué circuito es.`,
+      },
+    ];
+  }
+  if (stretch === "dwelling" && circuit === "C12" && sectionMm2 < LARGEST_CIRCUIT_MINIMUM_MM2) {
+    return [
+      {
+        code: "circuit-c12-type",
+        message: "El C12 se ha contado como adicional de C5. Si lo es de un C3 o un C4, elige ese: su sección mínima es mayor (ITC-BT-25, tabla 1).",
+      },
+    ];
+  }
+  return [];
 }
