@@ -6,7 +6,7 @@
 // cargan al usarlas (lector de PDF, visor 3D) las encuentra solo el service
 // worker; los archivos de /public que no salen en el HTML van en offlineAssets.
 // Los impresos oficiales (offlineForms) no se guardan al entrar: pesan unos
-// 13 MB entre todas las comunidades. Se guardan los de la comunidad de cada uno
+// 14 MB entre todas las comunidades. Se guardan los de la comunidad de cada uno
 // al abrir Memorias, y todos si se pide en /instalar.
 
 import { calculatorPath, calculators, categories } from "@/lib/calculadoras";
@@ -17,6 +17,8 @@ import { CERT_MADRID_FILES, CERT_MADRID_SOURCE, MTD_MADRID_FILES, MTD_MADRID_SOU
 import { CERT_ANDALUCIA_FILES, CERT_ANDALUCIA_SOURCE, MTD_ANDALUCIA_FILES, MTD_ANDALUCIA_SOURCE } from "@/lib/documentos/modelos/andalucia/origen";
 import { CERT_ARAGON_FILES, CERT_ARAGON_SOURCE, MTD_ARAGON_FILES, MTD_ARAGON_SOURCE } from "@/lib/documentos/modelos/aragon/origen";
 import { CERT_EXTREMADURA_FILES, CERT_EXTREMADURA_SOURCE, MTD_EXTREMADURA_FILES, MTD_EXTREMADURA_SOURCE } from "@/lib/documentos/modelos/extremadura/origen";
+import { CERT_CEUTA_FILES, CERT_CEUTA_SOURCE } from "@/lib/documentos/modelos/ceuta/origen";
+import { CERT_MELILLA_FILES, CERT_MELILLA_SOURCE, MTD_MELILLA_FILES, MTD_MELILLA_SOURCE } from "@/lib/documentos/modelos/melilla/origen";
 import { CERT_GALICIA_FILES, CERT_GALICIA_SOURCE, MTD_GALICIA_FILES, MTD_GALICIA_SOURCE } from "@/lib/documentos/modelos/galicia/origen";
 import { CERT_CANARIAS_FILES, CERT_CANARIAS_SOURCE, MTD_CANARIAS_FILES, MTD_CANARIAS_SOURCE } from "@/lib/documentos/modelos/canarias/origen";
 import { MTD_ASTURIAS_FILES, MTD_ASTURIAS_SOURCE } from "@/lib/documentos/modelos/asturias/origen";
@@ -92,6 +94,7 @@ export function offlineForms(): string[] {
     [MTD_MURCIA_FILES, MTD_MURCIA_SOURCE.pages],
     [MTD_LA_RIOJA_FILES, MTD_LA_RIOJA_SOURCE.pages],
     [MTD_EXTREMADURA_FILES, MTD_EXTREMADURA_SOURCE.pages],
+    [MTD_MELILLA_FILES, MTD_MELILLA_SOURCE.pages],
     [ELEC3_FILES, MTD_CATALUNA_SOURCE.elec3.pages],
     [ELEC2_FILES, MTD_CATALUNA_SOURCE.elec2.pages],
     [ELEC1_FILES, ELEC1_SOURCE.pages],
@@ -108,6 +111,8 @@ export function offlineForms(): string[] {
     [CERT_EXTREMADURA_FILES, CERT_EXTREMADURA_SOURCE.pages],
     [CERT_GALICIA_FILES, CERT_GALICIA_SOURCE.pages],
     [CERT_MADRID_FILES, CERT_MADRID_SOURCE.pages],
+    [CERT_CEUTA_FILES, CERT_CEUTA_SOURCE.pages],
+    [CERT_MELILLA_FILES, CERT_MELILLA_SOURCE.pages],
   ];
   return forms.flatMap(([files, pages]) => [files.pdf, ...Array.from({ length: pages }, (_, index) => files.image(index + 1))]);
 }

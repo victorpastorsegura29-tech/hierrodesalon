@@ -13,6 +13,7 @@ import type { ComplianceStatus } from "@/lib/calc/tipos";
 import { circuitLoad, isDwelling, surgeProtector, type Check, type DossierResult, type LineResult } from "../calculo";
 import { isBuriedMethod, LINE_METHODS } from "../metodos";
 import { A4, BLACK, Flow, GREY, LIGHT, PALE, text, type DocFile, type DocPage, type PageItem, type Rgb } from "../pagina";
+import { provinceFromPostalCode } from "../codigo-postal";
 import { inspectionSummary, type DocumentationResult } from "../requisitos";
 import { fitText, sanitizeText, textWidth, truncateText } from "../texto";
 import type { Dossier, InstallationKind, Line, RegionCode } from "../tipos";
@@ -442,12 +443,15 @@ export function buildUnifilarSheets(dossier: Dossier, result: DossierResult, opt
 // ---------------------------------------------------------------------------
 
 /** Aviso de cabecera del borrador del certificado, en las comunidades sin modelo que rellenar. */
-export function certificateNotice(region: RegionCode): string {
+export function certificateNotice(region: RegionCode, postalCode = ""): string {
   if (region === "valencia") {
     return "Borrador para preparar el certificado. No es el documento oficial: en la Comunitat Valenciana el certificado de instalación lo genera el trámite telemático de la Generalitat (formularios CERTINS) y lo firma el instalador habilitado. Los datos están en el mismo orden para copiarlos allí.";
   }
   if (region === "asturias") {
     return "Borrador para preparar el certificado. No es el documento oficial: en Asturias el certificado de instalación lo hace la empresa instaladora en la Plataforma CIE del Principado (tramitación telemática), donde se adjunta la memoria técnica de diseño.";
+  }
+  if (region === "general" && provinceFromPostalCode(postalCode)?.community === "Castilla y León") {
+    return "Borrador para preparar el certificado. No es el documento oficial: en Castilla y León el certificado de instalación se hace en la aplicación RISE de la Junta, que sustituyó al impreso en papel.";
   }
   return "Borrador con el contenido mínimo que exige la ITC-BT-04, apdo. 5.4. No es el impreso oficial: cada comunidad autónoma tiene su modelo de certificado y su forma de presentarlo.";
 }
@@ -466,7 +470,7 @@ export function buildCertificateDraft(dossier: Dossier, result: DossierResult, d
   const dwelling = isDwelling(dossier.kind);
 
   // Aviso bien visible: este papel no es el certificado oficial
-  const notice = certificateNotice(dossier.region);
+  const notice = certificateNotice(dossier.region, dossier.site.postalCode);
   const noticeTop = flow.y;
   flow.space(7);
   flow.paragraph(notice, 8, { indent: 8, gap: 5 });

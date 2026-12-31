@@ -3,8 +3,8 @@
 // … 52 Melilla), así que con el código postal ya se sabe la provincia y qué
 // impreso de comunidad corresponde, sin escribirlos.
 //
-// Las comunidades sin impreso propio todavía (Castilla y León, Ceuta y
-// Melilla) van al modelo general.
+// Castilla y León no tiene impreso propio (el certificado se hace en su
+// aplicación, RISE) y va al modelo general.
 
 import type { RegionCode } from "./tipos";
 
@@ -71,8 +71,8 @@ const PROVINCES: ReadonlyArray<readonly [code: string, name: string, community: 
   ["48", "Bizkaia", "País Vasco", "euskadi"],
   ["49", "Zamora", "Castilla y León", "general"],
   ["50", "Zaragoza", "Aragón", "aragon"],
-  ["51", "Ceuta", "Ceuta", "general"],
-  ["52", "Melilla", "Melilla", "general"],
+  ["51", "Ceuta", "Ceuta", "ceuta"],
+  ["52", "Melilla", "Melilla", "melilla"],
 ];
 
 const BY_CODE = new Map(PROVINCES.map(([code, name, community, region]) => [code, { code, name, community, region } satisfies Province]));

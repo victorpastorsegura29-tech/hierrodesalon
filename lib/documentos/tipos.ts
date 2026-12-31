@@ -11,7 +11,7 @@ import type { ConductorMaterial, DwellingCircuitCode, ElectrificationGrade, Insu
 import type { PlanSketch } from "@/lib/planos/lamina/boceto";
 
 /** Comunidad autónoma del modelo de impreso. "general" = sin impreso oficial propio todavía. */
-export type RegionCode = "valencia" | "andalucia" | "madrid" | "cataluna" | "baleares" | "aragon" | "asturias" | "galicia" | "canarias" | "castilla-la-mancha" | "euskadi" | "navarra" | "cantabria" | "murcia" | "la-rioja" | "extremadura" | "general";
+export type RegionCode = "valencia" | "andalucia" | "madrid" | "cataluna" | "baleares" | "aragon" | "asturias" | "galicia" | "canarias" | "castilla-la-mancha" | "euskadi" | "navarra" | "cantabria" | "murcia" | "la-rioja" | "extremadura" | "ceuta" | "melilla" | "general";
 
 /** Clase de instalación. De ella dependen los límites de caída de tensión y si hace falta proyecto. */
 export type InstallationKind =

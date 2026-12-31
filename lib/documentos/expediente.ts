@@ -230,7 +230,9 @@ const EXAMPLE_PLACES: Record<RegionCode, { town: string; province: string; posta
   madrid: { town: "Madrid", province: "Madrid", postalCode: "28000" },
   murcia: { town: "Murcia", province: "Murcia", postalCode: "30000" },
   navarra: { town: "Pamplona", province: "Navarra", postalCode: "31000" },
-  // Sin impreso propio: Castilla y León, Ceuta y Melilla
+  ceuta: { town: "Ceuta", province: "Ceuta", postalCode: "51000" },
+  melilla: { town: "Melilla", province: "Melilla", postalCode: "52000" },
+  // Sin impreso propio: Castilla y León
   general: { town: "Valladolid", province: "Valladolid", postalCode: "47000" },
 };
 
@@ -461,7 +463,7 @@ const volumeSchema = z.object({ mechanisms: z.string(), devices: z.string() });
 /** Forma de un expediente guardado. Tiene que coincidir con el tipo `Dossier`. */
 export const dossierSchema = z.object({
   version: z.literal(1),
-  region: z.enum(["valencia", "andalucia", "madrid", "cataluna", "baleares", "aragon", "asturias", "galicia", "canarias", "castilla-la-mancha", "euskadi", "navarra", "cantabria", "murcia", "la-rioja", "extremadura", "general"]),
+  region: z.enum(["valencia", "andalucia", "madrid", "cataluna", "baleares", "aragon", "asturias", "galicia", "canarias", "castilla-la-mancha", "euskadi", "navarra", "cantabria", "murcia", "la-rioja", "extremadura", "ceuta", "melilla", "general"]),
   kind: z.enum([
     "dwelling",
     "detachedDwelling",

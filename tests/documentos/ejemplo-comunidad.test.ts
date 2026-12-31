@@ -12,7 +12,9 @@ describe("ejemplo por comunidad", () => {
     expect(province?.region).toBe(code);
     expect(dossier.site.province).toBe(province?.name);
     const set = buildDocuments(dossier);
-    expect(set.officialForm).toBe(code !== "general");
+    // Ceuta tiene certificado propio, pero no memoria
+    expect(set.officialForm).toBe(code !== "general" && code !== "ceuta");
+    expect(set.officialCertificate).toBe(!["general", "valencia", "asturias"].includes(code));
     expect(set.notes.filter((note) => note.code.startsWith("overflow"))).toEqual([]);
     expect(set.certificateNotes.filter((note) => note.code.startsWith("overflow"))).toEqual([]);
     expect(set.result.checks.filter((check) => check.status === "no-cumple")).toEqual([]);

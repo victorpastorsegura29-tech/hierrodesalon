@@ -6,7 +6,7 @@ import { FORM_FINGERPRINT_LENGTH, formFingerprints } from "@/lib/offline/huellas
 import { offlineAssets, offlineForms } from "@/lib/offline/paginas";
 import { buildServiceWorker } from "@/lib/offline/service-worker";
 
-const REGIONS: Dossier["region"][] = ["valencia", "andalucia", "madrid", "cataluna", "baleares", "aragon", "asturias", "galicia", "canarias", "castilla-la-mancha", "euskadi", "navarra", "cantabria", "murcia", "la-rioja", "extremadura", "general"];
+const REGIONS: Dossier["region"][] = ["valencia", "andalucia", "madrid", "cataluna", "baleares", "aragon", "asturias", "galicia", "canarias", "castilla-la-mancha", "euskadi", "navarra", "cantabria", "murcia", "la-rioja", "extremadura", "ceuta", "melilla", "general"];
 
 /** Lo que el service worker lleva dentro como CONFIG. */
 function configOf(code: string): { assets: string[]; forms: Record<string, string>; formBytes: number } {

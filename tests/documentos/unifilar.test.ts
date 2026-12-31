@@ -10,7 +10,7 @@ import type { Dossier, RegionCode } from "@/lib/documentos/tipos";
 import { drawUnifilar } from "@/lib/documentos/unifilar";
 
 const DATE = "2026-12-14";
-const REGIONS: RegionCode[] = ["valencia", "andalucia", "madrid", "cataluna", "baleares", "aragon", "asturias", "galicia", "canarias", "castilla-la-mancha", "euskadi", "navarra", "cantabria", "murcia", "la-rioja", "extremadura", "general"];
+const REGIONS: RegionCode[] = ["valencia", "andalucia", "madrid", "cataluna", "baleares", "aragon", "asturias", "galicia", "canarias", "castilla-la-mancha", "euskadi", "navarra", "cantabria", "murcia", "la-rioja", "extremadura", "ceuta", "melilla", "general"];
 
 function withLga(region: RegionCode = "general"): Dossier {
   const dossier = { ...exampleDossier("premises", DATE), region };

@@ -147,7 +147,7 @@ export function splitAddress(address: string): { street: string; number: string;
   // Solo se separa si el segundo trozo es claramente un número de portal: «12», «12 B», «s/n»
   if (parts.length >= 2 && /^(\d+\s?[a-zA-Z]?|s\/n)$/i.test(parts[1])) {
     const rest = parts.slice(2).join(", ");
-    const floorDoor = /^(\S+)\s+(\S{1,4})$/.exec(rest);
+    const floorDoor = /^(\S+)\s+(\S{1,4}|izquierda|derecha|centro)$/i.exec(rest);
     return { street: parts[0], number: parts[1], floor: floorDoor ? floorDoor[1] : rest, door: floorDoor ? floorDoor[2] : "" };
   }
   return { street: address.trim(), number: "", floor: "", door: "" };

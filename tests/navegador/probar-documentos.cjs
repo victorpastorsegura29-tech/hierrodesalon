@@ -241,6 +241,8 @@ function check(name, ok, detail = "") {
     { code: "murcia", name: "Región de Murcia", folder: "murcia", pages: 8 },
     { code: "la-rioja", name: "La Rioja", folder: "la-rioja", pages: 4 },
     { code: "extremadura", name: "Extremadura", folder: "extremadura", pages: 7 },
+    // En Melilla, de las hojas de circuitos (4 a 6) va solo la que toca
+    { code: "melilla", name: "Melilla", folder: "melilla", pages: 5 },
   ];
   for (const region of regions) {
     await page.locator("#tipo").getByLabel("Comunidad autónoma").selectOption(region.code);

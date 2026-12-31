@@ -1,5 +1,6 @@
 // Certificados de instalación (boletines) de Andalucía, Aragón, Illes Balears,
-// Canarias, Cataluña, Extremadura, Galicia y la Comunidad de Madrid: el fondo,
+// Canarias, Cataluña, Ceuta, Extremadura, Galicia, la Comunidad de Madrid y
+// Melilla: el fondo,
 // las casillas y los datos en su sitio.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -21,6 +22,10 @@ import { surgeParts } from "@/lib/documentos/modelos/canarias/certificado";
 import { CERT_CANARIAS_FILES, CERT_CANARIAS_SOURCE } from "@/lib/documentos/modelos/canarias/origen";
 import { ELEC1_CELLS } from "@/lib/documentos/modelos/cataluna/certificado";
 import { ELEC1_FILES, ELEC1_SOURCE } from "@/lib/documentos/modelos/cataluna/origen";
+import { CERT_CEUTA_CELLS } from "@/lib/documentos/modelos/ceuta/certificado";
+import { CERT_CEUTA_FILES, CERT_CEUTA_SOURCE } from "@/lib/documentos/modelos/ceuta/origen";
+import { CERT_MELILLA_CELLS } from "@/lib/documentos/modelos/melilla/certificado";
+import { CERT_MELILLA_FILES, CERT_MELILLA_SOURCE } from "@/lib/documentos/modelos/melilla/origen";
 import { CERT_EXTREMADURA_FIELDS } from "@/lib/documentos/modelos/extremadura/cert-campos";
 import { extremaduraProvince } from "@/lib/documentos/modelos/extremadura/certificado";
 import { CERT_EXTREMADURA_FILES, CERT_EXTREMADURA_SOURCE } from "@/lib/documentos/modelos/extremadura/origen";
@@ -47,9 +52,11 @@ const FORMS = {
   baleares: { files: CERT_BALEARES_FILES, source: CERT_BALEARES_SOURCE, cells: CERT_BALEARES_FIELDS },
   canarias: { files: CERT_CANARIAS_FILES, source: CERT_CANARIAS_SOURCE, cells: CERT_CANARIAS_FIELDS },
   cataluna: { files: ELEC1_FILES, source: ELEC1_SOURCE, cells: ELEC1_CELLS },
+  ceuta: { files: CERT_CEUTA_FILES, source: CERT_CEUTA_SOURCE, cells: CERT_CEUTA_CELLS },
   extremadura: { files: CERT_EXTREMADURA_FILES, source: CERT_EXTREMADURA_SOURCE, cells: CERT_EXTREMADURA_FIELDS },
   galicia: { files: CERT_GALICIA_FILES, source: CERT_GALICIA_SOURCE, cells: CERT_GALICIA_FIELDS },
   madrid: { files: CERT_MADRID_FILES, source: CERT_MADRID_SOURCE, cells: CERT_MADRID_CELLS },
+  melilla: { files: CERT_MELILLA_FILES, source: CERT_MELILLA_SOURCE, cells: CERT_MELILLA_CELLS },
 } satisfies Partial<Record<RegionCode, Form>>;
 type Region = keyof typeof FORMS;
 const REGIONS = Object.keys(FORMS) as Region[];
@@ -233,6 +240,38 @@ describe("cada dato en su casilla", () => {
     expect(inField(file, C.insulation)).toBe("150");
     dossier.work = "extension";
     expect(inField(certificate(dossier), C.cups)).toBe("ES0000000000000000AA");
+  });
+
+  it("Ceuta: secciones, diferenciales y fecha en su sitio", () => {
+    const C = CERT_CEUTA_CELLS;
+    const dossier = dwelling("ceuta");
+    const file = certificate(dossier);
+    expect(marked(file, C.installation)).toBe(true);
+    expect(inField(file, C.di.section)).toBe("16/16/16");
+    expect(inField(file, C.di.level)).toBe("450/750 V");
+    expect(inField(file, C.rcdRated)).toBe("40 A");
+    expect(inField(file, C.insulation)).toBe("150.000");
+    expect([C.day, C.month, C.year].map((field) => inField(file, field))).toEqual(["14", "diciembre", "26"]);
+    expect([C.basic, C.specialist, C.singlePhase, C.threePhase, C.lgaYes, C.lgaNo].map((field) => marked(file, field))).toEqual([true, false, true, false, dossier.link.lga.present, !dossier.link.lga.present]);
+    dossier.installer = { ...dossier.installer, category: "IBTE", specialities: [2, 9] };
+    expect(inField(certificate(dossier), C.modality)).toBe("II, IX");
+  });
+
+  it("Melilla: valores de sus listas y CUPS solo si empieza como el impreso", () => {
+    const C = CERT_MELILLA_CELLS;
+    const dossier = dwelling("melilla");
+    dossier.supply.cups = "ES0134 0000 0000 0000 AA";
+    const file = certificate(dossier);
+    expect(inField(file, C.installationType)).toBe("VIVIENDA EN BLOQUE");
+    expect(inField(file, C.reason)).toBe("NUEVA INSTALACIÓN");
+    expect([C.phase, C.neutral, C.protective, C.material].map((field) => inField(file, field))).toEqual(["16", "16", "16", "COBRE"]);
+    expect(inField(file, C.voltage)).toBe("230");
+    expect(inField(file, C.cups)).toBe("000000000000AA");
+    expect(notes(dossier)).not.toContain("ES0134");
+    expect(inField(file, C.remarks)).toContain("150 MΩ");
+    dossier.supply.cups = "ES0021000000000000AA";
+    expect(inField(certificate(dossier), C.cups)).toBe("");
+    expect(notes(dossier)).toContain("ES0134");
   });
 
   it("Extremadura: provincia, fuente de energía y diferenciales", () => {

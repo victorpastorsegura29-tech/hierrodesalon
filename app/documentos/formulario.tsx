@@ -343,7 +343,11 @@ export function SiteSection({ dossier, update }: SectionProps) {
         <Notice tone="warn" className="mt-3">
           <p>
             El código postal {site.postalCode.trim()} es de {province.name} ({province.community}):{" "}
-            {province.region === "general" ? `${province.community} aún no tiene impreso propio en InstalaCalc y se usa el modelo general.` : "la memoria y el certificado van en el impreso de esa comunidad."}
+            {province.region === "general"
+              ? `${province.community} no tiene impreso que rellenar y se usa el modelo general.`
+              : province.region === "ceuta"
+                ? "el certificado va en su impreso y la memoria, en el modelo general."
+                : "la memoria y el certificado van en el impreso de esa comunidad."}
           </p>
           <Button variant="outline" size="compact" className="mt-2" onClick={() => update((draft) => void (draft.region = province.region))}>
             {province.region === "general" ? "Usar el modelo general" : `Usar el impreso de ${regionForSite.name}`}

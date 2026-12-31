@@ -20,6 +20,9 @@ import { buildCertificateBaleares } from "./modelos/baleares/certificado";
 import { buildCertificateCanarias } from "./modelos/canarias/certificado";
 import { buildCertificateCataluna } from "./modelos/cataluna/certificado";
 import { buildCertificateExtremadura } from "./modelos/extremadura/certificado";
+import { buildCertificateCeuta } from "./modelos/ceuta/certificado";
+import { buildCertificateMelilla } from "./modelos/melilla/certificado";
+import { buildMtdMelilla } from "./modelos/melilla/mtd";
 import { buildMtdExtremadura } from "./modelos/extremadura/mtd";
 import { buildCertificateGalicia } from "./modelos/galicia/certificado";
 import { buildCertificateMadrid } from "./modelos/madrid/certificado";
@@ -94,6 +97,12 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     certificate: "Modelo oficial ELEC-1 de la Generalitat (2 hojas), relleno casilla a casilla: se adjunta, con la memoria, a la declaración responsable en Canal Empresa.",
   },
   {
+    code: "ceuta",
+    name: "Ceuta",
+    mtd: "Memoria con el contenido mínimo de la ITC-BT-04: la Ciudad Autónoma no publica un modelo propio.",
+    certificate: "Modelo del Servicio de Industria y Energía de la Ciudad (Imp. Mod. IEDBT, 1 hoja), relleno casilla a casilla.",
+  },
+  {
     code: "madrid",
     name: "Comunidad de Madrid",
     mtd: "Impreso oficial de la Comunidad de Madrid (modelo de memoria técnica de diseño de 6 páginas), relleno casilla a casilla.",
@@ -122,6 +131,12 @@ export const REGIONS: ReadonlyArray<{ code: RegionCode; name: string; mtd: strin
     name: "La Rioja",
     mtd: "Modelo oficial del Gobierno de La Rioja (memoria técnica de diseño Mod. BT-21, 4 hojas), relleno casilla a casilla, con el esquema unifilar en su hoja y los cálculos adjuntos.",
     certificate: "Modelo oficial BT-20 del Gobierno de La Rioja, relleno casilla a casilla: se presenta, con la memoria, en el trámite de instalaciones de baja tensión.",
+  },
+  {
+    code: "melilla",
+    name: "Melilla",
+    mtd: "Modelo oficial de la Ciudad Autónoma (memoria técnica de diseño BT, ID 0321-08), relleno casilla a casilla: las hojas de datos y la de los circuitos que toca, con el esquema unifilar y los cálculos adjuntos.",
+    certificate: "Modelo oficial de la Ciudad Autónoma (certificado de instalación en BT, ID 0319-08), relleno casilla a casilla: se presenta, con la memoria, junto a la comunicación de puesta en servicio.",
   },
   {
     code: "navarra",
@@ -191,9 +206,11 @@ const CERTIFICATE_BUILDERS: Partial<Record<RegionCode, (dossier: Dossier, result
   baleares: buildCertificateBaleares,
   canarias: buildCertificateCanarias,
   cataluna: buildCertificateCataluna,
+  ceuta: buildCertificateCeuta,
   extremadura: buildCertificateExtremadura,
   galicia: buildCertificateGalicia,
   madrid: buildCertificateMadrid,
+  melilla: buildCertificateMelilla,
 };
 
 /** El trámite cántabro del que salen la memoria y el certificado es el de las instalaciones no industriales. */
@@ -600,6 +617,32 @@ export function buildDocuments(dossier: Dossier, options: SheetOptions = {}): Do
     notes.push({
       code: "extremadura-blanks",
       message: `Quedan en blanco, para que los completes: el n.º de expediente, la provincia y el código postal del redactor, la tarifa nocturna, la intensidad de cortocircuito de la red (la da la distribuidora), el poder de corte de los fusibles, la categoría de sobretensiones${dossier.kind === "publicPremises" && !dossier.site.capacity.trim() ? ", la ocupación (una persona por cada 0,8 m² útiles)" : ""} y, si es un edificio de viviendas entero, sus viviendas y locales (apartados 4.3 y 4.4).${dossier.kind === "dwelling" ? " El modelo no tiene un apartado para un piso suelto: su electrificación va en el 4.2, el de vivienda unifamiliar." : ""}${isDwelling(dossier.kind) ? " La climatización va en «SI» o «NO» según los nombres de los circuitos: revísala." : ""} Los receptores son los circuitos del cuadro con su potencia. El modelo dice que se acompaña un plano de emplazamiento: ponlo tú${drawn ? "" : ", y también el croquis del trazado (hoja 7), donde solo van tus notas"}. La hoja 7 lleva tachado lo que no procede («instalador» o «técnico titulado»).`,
+    });
+    for (const item of built.overflow) {
+      notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });
+    }
+  } else if (dossier.region === "melilla") {
+    const built = buildMtdMelilla(dossier, result);
+    mtd = built.file;
+    officialForm = true;
+    if (built.annexCodes.length > 0) {
+      notes.push({
+        code: "circuits-in-annex",
+        message: `La tabla de circuitos del impreso no tiene fila para todos: ${built.annexCodes.join(", ")} ${built.annexCodes.length === 1 ? "va" : "van"} solo en la hoja de cálculos adjunta.`,
+      });
+    }
+    if (built.servicesOut.length > 0) {
+      notes.push({
+        code: "melilla-services",
+        message: `La previsión de servicios generales (hoja 2) tiene columnas fijas: ${built.servicesOut.join(", ")} no ${built.servicesOut.length === 1 ? "tiene la suya. Está" : "tienen la suya. Están"} en la tabla de circuitos.`,
+      });
+    }
+    if (built.descriptionSheet) {
+      notes.push({ code: "description-sheet", message: "La memoria descriptiva no cabe en su recuadro de la hoja 3: va entera en una hoja adicional, detrás del impreso." });
+    }
+    notes.push({
+      code: "melilla-blanks",
+      message: `Quedan en blanco, para que los completes: la escalera, el local y las coordenadas, la acometida menos su tipo (la da la distribuidora), el poder de corte del interruptor de maniobra, ${dossier.designer.signs ? "el domicilio, la localidad, el código postal, el teléfono y la titulación del técnico" : "tu n.º de instalador, el código postal de la empresa"}, la curva de los automáticos (detrás del guion)${built.solar === "over10" ? ", la generación fotovoltaica (la tuya pasa de 10 kW y el impreso solo recoge las menores)" : built.solar === "unknown" ? ", la generación fotovoltaica (has puesto una instalación generadora: di aquí si es fotovoltaica y su potencia)" : ""}${built.dwellingRowMissing ? ", el n.º de viviendas de la hoja 2 (tu interruptor general no coincide con ninguna fila de ese grado de electrificación)" : ""} y la carga total de la línea general, que es la del edificio entero. ${built.solar === "sheet" ? "Adjunta la ficha técnica descriptiva de la fotovoltaica: el impreso dice que va con él. " : ""}${dossier.supply.cups.trim() && dossier.supply.inverterKw !== null && !/^ES\s*0134/i.test(dossier.supply.cups.trim()) ? "El CUPS del impreso empieza por ES0134 y el tuyo no: escríbelo tú. " : ""}La previsión de cargas es la de este suministro. De las hojas 4 a 6 va solo la que toca, como pide el impreso. El tipo de instalación de los circuitos («Empotrada» o «Superficial») sale del sistema y del trazado: revísalo. Se presenta con la «Comunicación de puesta en servicio BT», que es otro impreso.`,
     });
     for (const item of built.overflow) {
       notes.push({ code: `overflow-${item.field}`, message: `No cabe entero en su casilla del impreso: «${item.text}». Acórtalo o detállalo en una hoja aparte.` });

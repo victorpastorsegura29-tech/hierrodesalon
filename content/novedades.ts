@@ -14,16 +14,16 @@ export interface ReleaseNote {
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
     date: "2026-12-31",
-    title: "Ocho boletines oficiales más",
+    title: "Diez boletines oficiales más",
     href: "/documentos",
     items: [
-      "El certificado de instalación sale sobre su modelo oficial también en Andalucía, Aragón, Baleares, Canarias, Cataluña, Extremadura, Galicia y Madrid, relleno casilla a casilla. Ya son catorce comunidades.",
-      "Extremadura estrena también su memoria técnica oficial, con los cálculos, el unifilar y el croquis en sus hojas.",
-      "En la Comunitat Valenciana y Asturias el boletín lo genera el trámite telemático: ahí sigue el borrador, con los datos en orden para copiarlos.",
-      ],
-    },
-    {
-      date: "2026-12-31",
+      "El certificado de instalación sale sobre su modelo oficial también en Andalucía, Aragón, Baleares, Canarias, Cataluña, Extremadura, Galicia, Madrid, Ceuta y Melilla, relleno casilla a casilla. Ya son catorce comunidades y las dos ciudades autónomas.",
+      "Extremadura y Melilla estrenan también su memoria técnica oficial.",
+      "En la Comunitat Valenciana, Asturias y Castilla y León el boletín se hace en la aplicación o en el trámite telemático de cada una: ahí sigue el borrador, con los datos en orden para copiarlos.",
+    ],
+  },
+  {
+    date: "2026-12-31",
     title: "Las calculadoras comprueban también el mínimo del circuito",
     href: "/electricidad/caida-de-tension",
     items: [
