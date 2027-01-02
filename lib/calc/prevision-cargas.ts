@@ -388,7 +388,7 @@ function calculateBuilding(input: BuildingForecastInput): BuildingForecastResult
     warnings.push({
       code: "ev-charging-not-included",
       message:
-        "No incluye la recarga de vehículos eléctricos. Si el edificio tiene aparcamiento, escribe sus plazas para sumarla (ITC-BT-10, apdo. 5.2).",
+        "No incluye la recarga de vehículos eléctricos. Si el edificio es nuevo y tiene aparcamiento, escribe sus plazas para sumarla (ITC-BT-10, apdo. 5.2). Si ya está construido, escribe la potencia de las estaciones (ITC-BT-52, apdo. 4.1).",
     });
   }
 

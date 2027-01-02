@@ -821,7 +821,7 @@ function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
   return {
     mode: "building",
     ...(capacityOnly
-      ? { label: "Estaciones que caben en la LGA", value: maxStationsByLga ?? 0, unit: "estaciones", decimals: 0 }
+      ? { label: "Estaciones que caben en la LGA", value: maxStationsByLga ?? 0, unit: maxStationsByLga === 1 ? "estación" : "estaciones", decimals: 0 }
       : {
           label: showTotal ? "Potencia total del edificio con la recarga" : "Previsión de la recarga en la LGA",
           value: (showTotal ? buildingW : evLoadW) / 1000,
@@ -829,7 +829,6 @@ function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
           decimals: 2,
         }),
     status,
-    ...(restMissing && !failed ? { pending: "la LGA con el resto del edificio" } : {}),
     steps,
     warnings,
     normativeVersion: NORMATIVE_VERSION,

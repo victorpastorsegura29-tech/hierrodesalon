@@ -229,8 +229,8 @@ Total = ${w(example.totalW)} = ${formatNumber(example.totalW / 1000, 2)} kW`}</p
           las condiciones de la lista la convierte en elevada.
         </li>
         <li>
-          <strong>Dejar fuera la recarga de vehículos.</strong> Si el edificio tiene aparcamiento, escribe sus plazas
-          para que se sume. Y si ya sabes qué estaciones se van a instalar, escribe también su potencia: el{" "}
+          <strong>Dejar fuera la recarga de vehículos.</strong> Si el edificio es nuevo y tiene aparcamiento, escribe sus plazas
+          para que se sume. Si ya está construido, o si sabes qué estaciones se van a instalar, escribe su potencia: el{" "}
           {formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas es solo el mínimo.
         </li>
       </ul>
