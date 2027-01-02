@@ -272,6 +272,7 @@ export function VoltageDropCalculator({
     if (powerResult) {
       maxLampPowerW = dischargeMaxLampPower(powerResult.maxPowerW);
       secondary = [
+        ...(powerResult.circuitBreakerA !== null ? [{ label: `Automático del ${circuit} (ITC-BT-25)`, value: `${powerResult.circuitBreakerA} A` }] : []),
         ...(powerResult.maxBreakerA !== null ? [{ label: "Automático máximo por caída", value: `${powerResult.maxBreakerA} A` }] : []),
         {
           label: "En kilovatios",

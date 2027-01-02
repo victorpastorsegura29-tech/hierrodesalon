@@ -22,6 +22,7 @@ import {
   CONDUCTIVITY,
   CONDUCTOR_REACTANCE,
   DWELLING_CIRCUIT_CODES,
+  dwellingCircuitSpec,
   INSULATION_MAX_TEMPERATURE,
   NOMINAL_VOLTAGE,
   STANDARD_BREAKER_RATINGS_A,
@@ -483,6 +484,8 @@ export interface MaxPowerResult extends ReverseDropResult {
   maxCurrentA: number;
   /** Mayor automático con el que la caída cumple, en A, si se ha pedido (vivienda) y hay alguno. */
   maxBreakerA: number | null;
+  /** Automático del circuito elegido (ITC-BT-25, tabla 1), en A: la potencia no pasa de él. `null` si no se ha indicado. */
+  circuitBreakerA: number | null;
 }
 
 /** Pasos comunes: conductividad y caída máxima en voltios. */
@@ -526,6 +529,12 @@ const ONLY_VOLTAGE_DROP: CalcWarning = {
   code: "only-voltage-drop",
   message:
     "Este resultado solo cuenta la caída de tensión. Comprueba también que el cable aguanta la intensidad y que la protección es la adecuada (calculadora de sección de cable).",
+};
+
+const DROP_AND_CIRCUIT_BREAKER: CalcWarning = {
+  code: "only-voltage-drop",
+  message:
+    "Este resultado cuenta la caída de tensión y el automático del circuito. Comprueba también que el cable aguanta la intensidad (calculadora de sección de cable).",
 };
 
 /** Avisos del tramo en los cálculos al revés: mínimo fijo y material. */
@@ -666,7 +675,11 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
   const phases = isSinglePhase ? 1 : Math.sqrt(3);
   const dropCurrentA = dropPowerW / (phases * voltageV);
   const maxBreakerA = byBreaker ? (STANDARD_BREAKER_RATINGS_A.findLast((rating) => rating <= dropCurrentA * (1 + LIMIT_TOLERANCE)) ?? null) : null;
-  const maxPowerW = maxBreakerA === null ? dropPowerW : maxBreakerA * phases * voltageV * powerFactor;
+  // Con el circuito elegido, por él no pasa más que lo que deja su automático (ITC-BT-25, tabla 1)
+  const circuitBreakerA = byBreaker && input.circuit ? dwellingCircuitSpec(input.circuit).breakerA : null;
+  const limitedByCircuit = maxBreakerA !== null && circuitBreakerA !== null && circuitBreakerA < maxBreakerA;
+  const appliedBreakerA = limitedByCircuit ? circuitBreakerA : maxBreakerA;
+  const maxPowerW = appliedBreakerA === null ? dropPowerW : appliedBreakerA * phases * voltageV * powerFactor;
   // Intensidad de esa potencia: I = P / (U · cos φ) en monofásica y P / (√3 · U · cos φ) en trifásica
   const maxCurrentA = maxPowerW / (phases * voltageV * powerFactor);
 
@@ -693,10 +706,20 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
             substitution: `${maxBreakerA} A ≤ ${formatNumber(dropCurrentA, 1)} A`,
             result: `${maxBreakerA} A`,
           },
+          ...(limitedByCircuit
+            ? [
+                {
+                  title: `Automático del ${input.circuit} (ITC-BT-25, tabla 1)`,
+                  formula: "El menor de los dos",
+                  substitution: `mín(${maxBreakerA} A; ${circuitBreakerA} A)`,
+                  result: `${circuitBreakerA} A`,
+                },
+              ]
+            : []),
           {
             title: "Potencia que deja pasar ese automático",
             formula: isSinglePhase ? "P = U · In · cos φ" : "P = √3 · U · In · cos φ",
-            substitution: `P = ${isSinglePhase ? "" : "1,732 · "}${voltageV} · ${maxBreakerA} · ${formatCompact(powerFactor)}`,
+            substitution: `P = ${isSinglePhase ? "" : "1,732 · "}${voltageV} · ${appliedBreakerA} · ${formatCompact(powerFactor)}`,
             result: `${formatNumber(maxPowerW, 0)} W`,
           },
         ]
@@ -720,6 +743,14 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
     steps: base.steps,
     warnings: [
       ...minimumWarnings(input),
+      ...(maxBreakerA !== null && circuitBreakerA !== null && maxBreakerA < circuitBreakerA
+        ? [
+            {
+              code: "circuit-breaker-drop",
+              message: `Con los ${circuitBreakerA} A del ${input.circuit} (ITC-BT-25, tabla 1) esta línea no cumple la caída: como mucho, ${maxBreakerA} A. Hace falta más sección o menos longitud.`,
+            },
+          ]
+        : []),
       ...(byBreaker && maxBreakerA === null
         ? [
             {
@@ -728,7 +759,7 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
             },
           ]
         : []),
-      ONLY_VOLTAGE_DROP,
+      limitedByCircuit ? DROP_AND_CIRCUIT_BREAKER : ONLY_VOLTAGE_DROP,
     ],
     normativeVersion: NORMATIVE_VERSION,
     maxDropV,
@@ -739,5 +770,6 @@ export function calculateMaxPower(input: MaxPowerInput): MaxPowerResult {
     maxPowerW,
     maxCurrentA,
     maxBreakerA,
+    circuitBreakerA,
   };
 }
