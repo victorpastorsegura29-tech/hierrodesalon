@@ -201,9 +201,10 @@ P edificio = (P1 + P2 + P3 + P4) + P5         (sin SPL y resto de esquemas)`}</p
         </table>
       </div>
       <p>
-        En edificios existentes, la norma pide calcular cuántas estaciones se pueden alimentar con la potencia que
-        queda libre en la línea general de alimentación. La calculadora lo hace si escribes la potencia máxima de la
-        LGA y la del resto del edificio.
+        En un edificio ya construido, el {share} % de las plazas no se aplica: esa previsión es para obra nueva
+        (ITC-BT-10, apdo. 5). Cuenta la suma de las estaciones que se instalan, y la norma pide calcular cuántas se
+        pueden alimentar con la potencia que queda libre en la línea general de alimentación. Elige «Existente» y
+        escribe la potencia máxima de la LGA y la del resto del edificio.
       </p>
 
       <h2>Ejemplos resueltos</h2>

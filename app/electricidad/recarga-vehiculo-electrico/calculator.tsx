@@ -36,6 +36,11 @@ const modeOptions = [
   { value: "building", label: "Garaje de edificio", detail: "Propiedad horizontal" },
 ] as const;
 
+const buildingOptions = [
+  { value: "new", label: "Nuevo", detail: "Con previsión mínima" },
+  { value: "existing", label: "Existente", detail: "Lo que se instala" },
+] as const;
+
 const supplyOptions = [
   { value: "singlePhase", label: "Monofásico", detail: "230 V" },
   { value: "threePhase", label: "Trifásico", detail: "400 V" },
@@ -111,6 +116,7 @@ export function EvChargingCalculator() {
   const [insulation, setInsulation] = useState<Insulation>("PVC");
 
   // ----- Garaje de edificio -----
+  const [building, setBuilding] = useState<"new" | "existing">("new");
   const [spaces, setSpaces] = useState("40");
   const [unassigned, setUnassigned] = useState("4");
   const [scheme, setScheme] = useState<BuildingEvScheme>("collective-spl");
@@ -149,6 +155,7 @@ export function EvChargingCalculator() {
         }
       : {
           mode,
+          existingBuilding: building === "existing",
           spaces: spacesCount,
           unassignedSpaces: unassigned.trim() === "" ? 0 : unassignedCount,
           scheme,
@@ -165,6 +172,9 @@ export function EvChargingCalculator() {
   const checked = (raw.mode === "dwelling" ? dwellingEvSchema : buildingEvSchema).safeParse(raw);
   const result = parsed.success ? calculateEvCharging(parsed.data) : null;
 
+  /** Lo único que falta es decir las estaciones, o la LGA y el resto del edificio para saber cuántas caben. */
+  const needsStations = checked.error?.issues.every((issue) => issue.code === "custom" && issue.path[0] === "stationsToInstall") ?? false;
+
   const secondary: SecondaryValue[] = [];
   if (result?.mode === "dwelling") {
     secondary.push(
@@ -179,10 +189,14 @@ export function EvChargingCalculator() {
       secondary.push({ label: "Caída de tensión (máx. 5 %)", value: `${formatNumber(result.dropPercent, 2)} %` });
     }
   } else if (result?.mode === "building") {
+    if (result.evPowerW > 0) {
+      secondary.push(
+        { label: "Previsión de recarga (P5)", value: watts(result.evPowerW) },
+        { label: "Recarga en la LGA", value: watts(result.evLoadW) },
+      );
+    }
     secondary.push(
-      { label: "Previsión de recarga (P5)", value: watts(result.evPowerW) },
       { label: "Factor de simultaneidad", value: formatCompact(result.simultaneity) },
-      { label: "Recarga en la LGA", value: watts(result.evLoadW) },
       { label: "Módulos de reserva", value: String(result.reserveModules) },
     );
     if (result.collective) {
@@ -191,7 +205,7 @@ export function EvChargingCalculator() {
         value: `${result.collective.circuits} de ${result.collective.step.breakerA} A (${result.collective.stationsPerCircuit} estaciones cada uno)`,
       });
     }
-    if (result.maxStationsByLga !== null) {
+    if (result.maxStationsByLga !== null && result.evPowerW > 0) {
       secondary.push({ label: "Estaciones que caben en la LGA", value: String(result.maxStationsByLga) });
     }
   }
@@ -199,6 +213,7 @@ export function EvChargingCalculator() {
   const notPositive = (value: number | null) => (value !== null && value <= 0 ? MUST_BE_POSITIVE : undefined);
   const notCount = (value: number | null) =>
     value !== null && (value < 0 || !Number.isInteger(value)) ? MUST_BE_COUNT : undefined;
+  const existing = building === "existing";
   const collectiveScheme = scheme === "collective" || scheme === "collective-spl" || scheme === "additional-4b";
 
   return (
@@ -292,13 +307,18 @@ export function EvChargingCalculator() {
             </>
           ) : (
             <>
+              <SegmentedField label="El edificio es" options={buildingOptions} value={building} onChange={setBuilding} />
               <div className="grid gap-5 sm:grid-cols-2">
                 <NumberField
                   label="Plazas de aparcamiento"
                   unit="uds"
                   value={spaces}
                   onChange={setSpaces}
-                  help="Todas las plazas construidas del garaje. La previsión mínima es 3.680 W por el 10 % de ellas."
+                  help={
+                    existing
+                      ? "Todas las plazas construidas del garaje. En un edificio existente no hay previsión mínima: cuentan las estaciones que se instalan."
+                      : "Todas las plazas construidas del garaje. La previsión mínima es 3.680 W por el 10 % de ellas."
+                  }
                   warning={notCount(spacesCount) ?? fieldIssue(checked, "spaces")}
                 />
                 <NumberField
@@ -340,8 +360,12 @@ export function EvChargingCalculator() {
                 onUnitChange={plannedEv.changeUnit}
                 value={plannedEv.text}
                 onChange={plannedEv.setText}
-                placeholder="Mínima"
-                help="Si se prevé más potencia de recarga que la mínima, escríbela. Se usa la mayor de las tres: esta, la mínima y la que suman las estaciones."
+                placeholder={existing ? "La de las estaciones" : "Mínima"}
+                help={
+                  existing
+                    ? "Si se prevé más potencia de recarga que la de las estaciones de ahora, escríbela. Se usa la mayor de las dos."
+                    : "Si se prevé más potencia de recarga que la mínima, escríbela. Se usa la mayor de las tres: esta, la mínima y la que suman las estaciones."
+                }
                 warning={notPositive(plannedEv.value)}
               />
               <div className="grid gap-5 sm:grid-cols-2">
@@ -350,7 +374,11 @@ export function EvChargingCalculator() {
                   unit="uds"
                   value={toInstall}
                   onChange={setToInstall}
-                  help="Déjalo en 0 si solo se hace la preinstalación. Su potencia cuenta entera en la previsión. Con esquema colectivo se calculan los circuitos."
+                  help={`${
+                    existing
+                      ? "Déjalo en 0 para saber cuántas caben en la línea general."
+                      : "Déjalo en 0 si solo se hace la preinstalación."
+                  } Su potencia cuenta entera en la previsión. Con esquema colectivo se calculan los circuitos.`}
                   warning={notCount(toInstallCount) ?? fieldIssue(checked, "stationsToInstall")}
                 />
                 <NumberField
@@ -376,7 +404,7 @@ export function EvChargingCalculator() {
                 />
               ) : null}
               <NumberField
-                label="Potencia que admite la LGA (edificio existente, opcional)"
+                label="Potencia que admite la LGA (opcional)"
                 unit={lgaLimit.unit}
                 unitOptions={POWER_UNITS}
                 onUnitChange={lgaLimit.changeUnit}
@@ -407,7 +435,11 @@ export function EvChargingCalculator() {
         <ResultPanel
           result={result}
           secondary={secondary}
-          emptyMessage="Revisa los datos: hay algún campo vacío o con un valor que no es válido."
+          emptyMessage={
+            needsStations
+              ? "Escribe las estaciones que se instalan. Si quieres saber cuántas caben, déjalas en 0 y rellena la potencia que admite la LGA y la del resto del edificio."
+              : "Revisa los datos: hay algún campo vacío o con un valor que no es válido."
+          }
           extraAction={
             parsed.success && parsed.data.mode === "dwelling" && result?.mode === "dwelling" ? (
               <ToMemoriaButton

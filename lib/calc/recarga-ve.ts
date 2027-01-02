@@ -72,12 +72,17 @@ export type BuildingEvScheme = "collective-spl" | "collective" | "individual" | 
 export const buildingEvSchema = z
   .object({
     mode: z.literal("building"),
+    /**
+     * Edificio ya construido: la previsión del 10 % de las plazas es solo de
+     * obra nueva (ITC-BT-10, apdo. 5). Sin este dato, edificio nuevo.
+     */
+    existingBuilding: z.boolean().optional(),
     /** Plazas de aparcamiento construidas. */
     spaces: countNumber.min(1).max(10000),
     /** Plazas que no están asociadas a ninguna vivienda (para los módulos de reserva). */
     unassignedSpaces: countNumber,
     scheme: z.enum(["collective-spl", "collective", "individual", "additional-4a", "additional-4b"]),
-    /** Potencia que prevé el proyectista para la recarga, si es mayor que la mínima. `null` = la mínima. */
+    /** Potencia que prevé el proyectista para la recarga. `null` = la mínima o, en un edificio existente, la de las estaciones. */
     plannedEvPowerW: positiveNumber.nullable(),
     /** Resto del edificio, P1 + P2 + P3 + P4 (viviendas, servicios generales, locales y garaje), en W. */
     restOfBuildingW: nonNegativeNumber,
@@ -89,7 +94,7 @@ export const buildingEvSchema = z
     stationSupply: z.enum(["singlePhase", "threePhase"]).optional(),
     /** Magnetotérmico de cada circuito colectivo (escalón de la tabla 2), en A. */
     collectiveBreakerA: z.number(),
-    /** Potencia máxima que admite la LGA, para edificios existentes, en W. `null` = no se calcula. */
+    /** Potencia máxima que admite la LGA, en W. `null` = no se calcula. */
     lgaLimitW: positiveNumber.nullable(),
   })
   .refine((input) => input.unassignedSpaces <= input.spaces, {
@@ -99,7 +104,16 @@ export const buildingEvSchema = z
   .refine((input) => COLLECTIVE_EV_STEPS.some((step) => step.breakerA === input.collectiveBreakerA), {
     message: "El magnetotérmico del circuito colectivo tiene que ser uno de los escalones de la tabla 2.",
     path: ["collectiveBreakerA"],
+  })
+  .refine((input) => !onlyCapacity(input) || (input.lgaLimitW !== null && input.restOfBuildingW > 0), {
+    message: "Indica las estaciones o, para saber cuántas caben, la potencia de la LGA y la del resto del edificio.",
+    path: ["stationsToInstall"],
   });
+
+/** Edificio existente sin recarga indicada: solo se puede decir cuántas estaciones caben en la LGA. */
+function onlyCapacity(input: { existingBuilding?: boolean; stationsToInstall: number; plannedEvPowerW: number | null }): boolean {
+  return input.existingBuilding === true && input.stationsToInstall === 0 && input.plannedEvPowerW === null;
+}
 
 export const evChargingInputSchema = z.union([dwellingEvSchema, buildingEvSchema]);
 
@@ -142,7 +156,7 @@ export interface DwellingEvResult extends CalcResult {
 
 export interface BuildingEvResult extends CalcResult {
   mode: "building";
-  /** P5 mínima: 3.680 W por el 10 % de las plazas, en W. */
+  /** P5 mínima: 3.680 W por el 10 % de las plazas, en W (0 en un edificio existente). */
   minimumEvPowerW: number;
   /** P5 usada: la mayor entre la mínima, la del proyectista y la que suman las estaciones a instalar, en W. */
   evPowerW: number;
@@ -154,7 +168,7 @@ export interface BuildingEvResult extends CalcResult {
   reserveModules: number;
   /** Circuitos colectivos (solo esquemas 1 y 4b, si hay estaciones a instalar). */
   collective: { step: EvPowerStep; stationsPerCircuit: number; circuits: number } | null;
-  /** Estaciones que caben en la LGA (solo si se dio su potencia máxima). */
+  /** Estaciones que caben en la LGA (solo si se dieron su potencia máxima y la del resto del edificio). */
   maxStationsByLga: number | null;
   checks: EvCheck[];
 }
@@ -572,16 +586,20 @@ function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
   const warnings: CalcWarning[] = [];
   const checks: EvCheck[] = [];
 
-  // ----- P5: previsión de la recarga (ITC-BT-10, apdo. 5.2) -----
-  const minimumEvPowerW = BUILDING_EV_FORECAST.powerPerSpaceW * BUILDING_EV_FORECAST.shareOfSpaces * input.spaces;
-  steps.push({
-    title: "Previsión mínima para la recarga (ITC-BT-10, apdo. 5.2)",
-    formula: `P5 = ${formatCompact(BUILDING_EV_FORECAST.powerPerSpaceW)} W · ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas`,
-    substitution: `P5 = ${formatCompact(BUILDING_EV_FORECAST.powerPerSpaceW)} · ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces)} · ${input.spaces}`,
-    result: watts(minimumEvPowerW),
-  });
+  // ----- P5: previsión de la recarga (ITC-BT-10, apdo. 5.2, solo en edificios nuevos) -----
+  const existing = input.existingBuilding === true;
+  const capacityOnly = onlyCapacity(input);
+  const minimumEvPowerW = existing ? 0 : BUILDING_EV_FORECAST.powerPerSpaceW * BUILDING_EV_FORECAST.shareOfSpaces * input.spaces;
+  if (!existing) {
+    steps.push({
+      title: "Previsión mínima para la recarga (ITC-BT-10, apdo. 5.2)",
+      formula: `P5 = ${formatCompact(BUILDING_EV_FORECAST.powerPerSpaceW)} W · ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas`,
+      substitution: `P5 = ${formatCompact(BUILDING_EV_FORECAST.powerPerSpaceW)} · ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces)} · ${input.spaces}`,
+      result: watts(minimumEvPowerW),
+    });
+  }
   const planned = input.plannedEvPowerW;
-  // La previsión es un mínimo: si las estaciones suman más, cuenta su suma, con simultaneidad 1 entre ellas (ITC-BT-52, apdo. 4.1)
+  // En obra nueva la previsión es un mínimo: si las estaciones suman más, cuenta su suma, con simultaneidad 1 entre ellas (ITC-BT-52, apdo. 4.1)
   const stationsPowerW = input.stationsToInstall * input.stationPowerW;
   const evPowerW = Math.max(minimumEvPowerW, planned ?? 0, stationsPowerW);
   if (stationsPowerW > 0) {
@@ -594,17 +612,19 @@ function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
   }
   if (planned !== null || stationsPowerW > 0) {
     const candidates = [
-      { name: "la mínima", powerW: minimumEvPowerW },
+      ...(existing ? [] : [{ name: "la mínima", powerW: minimumEvPowerW }]),
       ...(planned !== null ? [{ name: "la del proyectista", powerW: planned }] : []),
       ...(stationsPowerW > 0 ? [{ name: "la de las estaciones", powerW: stationsPowerW }] : []),
     ];
     const names = candidates.map((item) => item.name);
-    steps.push({
-      title: "Previsión que se usa",
-      formula: `La mayor entre ${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`,
-      substitution: `máx(${candidates.map((item) => formatCompact(item.powerW, 1)).join("; ")})`,
-      result: watts(evPowerW),
-    });
+    if (candidates.length > 1) {
+      steps.push({
+        title: "Previsión que se usa",
+        formula: `La mayor entre ${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`,
+        substitution: `máx(${candidates.map((item) => formatCompact(item.powerW, 1)).join("; ")})`,
+        result: watts(evPowerW),
+      });
+    }
   }
   if (input.stationsToInstall > input.spaces) {
     const spaces = `${formatCompact(input.spaces)} ${input.spaces === 1 ? "plaza" : "plazas"}`;
@@ -639,14 +659,16 @@ function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
   // ----- Simultaneidad con el resto del edificio -----
   const simultaneity = schemeSimultaneity[input.scheme];
   const evLoadW = evPowerW * simultaneity;
-  steps.push({
-    title: `Recarga en la LGA, esquema ${SCHEME_NAMES[input.scheme].toLowerCase()} (${schemeReference[input.scheme]})`,
-    formula: "P recarga = P5 · factor de simultaneidad",
-    substitution: `P recarga = ${formatCompact(evPowerW, 1)} · ${formatCompact(simultaneity)}`,
-    result: watts(evLoadW),
-  });
+  if (!capacityOnly) {
+    steps.push({
+      title: `Recarga en la LGA, esquema ${SCHEME_NAMES[input.scheme].toLowerCase()} (${schemeReference[input.scheme]})`,
+      formula: "P recarga = P5 · factor de simultaneidad",
+      substitution: `P recarga = ${formatCompact(evPowerW, 1)} · ${formatCompact(simultaneity)}`,
+      result: watts(evLoadW),
+    });
+  }
   const buildingW = input.restOfBuildingW + evLoadW;
-  if (input.restOfBuildingW > 0) {
+  if (input.restOfBuildingW > 0 && !capacityOnly) {
     steps.push({
       title: "Potencia total del edificio",
       formula: "P edificio = (P1 + P2 + P3 + P4) + P recarga",
@@ -721,31 +743,59 @@ function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
     });
   }
 
-  // ----- Edificios existentes: estaciones que caben en la LGA (apdo. 4.1) -----
+  // ----- Línea general: estaciones que caben (apdos. 4.1 y 5) -----
   let maxStationsByLga: number | null = null;
+  // Sin el resto del edificio, la LGA parece más libre de lo que está: no se puede decir que cabe
+  const restMissing = input.lgaLimitW !== null && input.restOfBuildingW === 0;
   if (input.lgaLimitW !== null) {
-    const available = input.lgaLimitW - input.restOfBuildingW;
-    maxStationsByLga = available <= 0 ? 0 : Math.floor((available * (1 + LIMIT_TOLERANCE)) / (input.stationPowerW * simultaneity));
-    steps.push({
-      title: "Estaciones que caben en la LGA (edificio existente, ITC-BT-52, apdos. 4.1 y 5)",
-      formula: "n = (P LGA − P resto) / (P estación · factor), hacia abajo",
-      substitution: `n = (${formatCompact(input.lgaLimitW, 1)} − ${formatCompact(input.restOfBuildingW, 1)}) / (${formatCompact(input.stationPowerW, 1)} · ${formatCompact(simultaneity)})`,
-      result: `${maxStationsByLga} ${maxStationsByLga === 1 ? "estación" : "estaciones"}`,
-    });
     const ok = withinLimit(buildingW, input.lgaLimitW);
-    checks.push({
-      code: "lga-limit",
-      label: `Edificio con la previsión de recarga (${kw(buildingW)}) dentro de lo que admite la LGA (${kw(input.lgaLimitW)})`,
-      ok,
-      reference: "ITC-BT-52, apdo. 5",
-    });
-    if (input.stationsToInstall > maxStationsByLga) {
-      checks.push({
-        code: "lga-stations",
-        label: `Las ${input.stationsToInstall} estaciones a instalar caben en la LGA (máximo ${maxStationsByLga})`,
-        ok: false,
-        reference: "ITC-BT-52, apdo. 4.1",
+    if (restMissing) {
+      warnings.unshift({
+        code: "rest-missing",
+        message:
+          "Falta el resto del edificio (viviendas, servicios generales, locales y garaje). Sin esa potencia no se puede saber si la recarga cabe en la LGA.",
       });
+      if (!ok) {
+        checks.push({
+          code: "lga-limit",
+          label: `La recarga sola (${kw(buildingW)}) dentro de lo que admite la LGA (${kw(input.lgaLimitW)})`,
+          ok,
+          reference: "ITC-BT-52, apdo. 5",
+        });
+      }
+    } else {
+      const available = input.lgaLimitW - input.restOfBuildingW;
+      maxStationsByLga = available <= 0 ? 0 : Math.floor((available * (1 + LIMIT_TOLERANCE)) / (input.stationPowerW * simultaneity));
+      steps.push({
+        title: "Estaciones que caben en la LGA (ITC-BT-52, apdos. 4.1 y 5)",
+        formula: "n = (P LGA − P resto) / (P estación · factor), hacia abajo",
+        substitution: `n = (${formatCompact(input.lgaLimitW, 1)} − ${formatCompact(input.restOfBuildingW, 1)}) / (${formatCompact(input.stationPowerW, 1)} · ${formatCompact(simultaneity)})`,
+        result: `${maxStationsByLga} ${maxStationsByLga === 1 ? "estación" : "estaciones"}`,
+      });
+      // Sin recarga indicada no hay nada que dar por bueno: solo se avisa si el edificio ya no cabe
+      if (!capacityOnly || !ok) {
+        checks.push({
+          code: "lga-limit",
+          label: `Edificio ${capacityOnly ? "sin la recarga" : "con la previsión de recarga"} (${kw(buildingW)}) dentro de lo que admite la LGA (${kw(input.lgaLimitW)})`,
+          ok,
+          reference: "ITC-BT-52, apdo. 5",
+        });
+      }
+      if (input.stationsToInstall > maxStationsByLga) {
+        checks.push({
+          code: "lga-stations",
+          label: `Las ${input.stationsToInstall} estaciones a instalar caben en la LGA (máximo ${maxStationsByLga})`,
+          ok: false,
+          reference: "ITC-BT-52, apdo. 4.1",
+        });
+      }
+      const withoutMinimumW = input.restOfBuildingW + Math.max(planned ?? 0, stationsPowerW) * simultaneity;
+      if (!existing && !ok && withinLimit(withoutMinimumW, input.lgaLimitW)) {
+        warnings.unshift({
+          code: "minimum-only-new",
+          message: `No cabe por la previsión mínima del ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas, que es para edificios nuevos (ITC-BT-10, apdo. 5). Si el tuyo ya está construido, elige «Existente».`,
+        });
+      }
     }
   }
 
@@ -764,16 +814,22 @@ function calculateBuilding(input: BuildingEvInput): BuildingEvResult {
   }
 
   const failed = checks.some((check) => check.ok === false);
-  const status: ComplianceStatus = failed ? "no-cumple" : checks.some((check) => check.ok === true) ? "cumple" : "informativo";
+  const passed = !restMissing && checks.some((check) => check.ok === true);
+  const status: ComplianceStatus = failed ? "no-cumple" : passed ? "cumple" : "informativo";
   const showTotal = input.restOfBuildingW > 0;
 
   return {
     mode: "building",
-    label: showTotal ? "Potencia total del edificio con la recarga" : "Previsión de la recarga en la LGA",
-    value: (showTotal ? buildingW : evLoadW) / 1000,
-    unit: "kW",
-    decimals: 2,
+    ...(capacityOnly
+      ? { label: "Estaciones que caben en la LGA", value: maxStationsByLga ?? 0, unit: "estaciones", decimals: 0 }
+      : {
+          label: showTotal ? "Potencia total del edificio con la recarga" : "Previsión de la recarga en la LGA",
+          value: (showTotal ? buildingW : evLoadW) / 1000,
+          unit: "kW",
+          decimals: 2,
+        }),
     status,
+    ...(restMissing && !failed ? { pending: "la LGA con el resto del edificio" } : {}),
     steps,
     warnings,
     normativeVersion: NORMATIVE_VERSION,
