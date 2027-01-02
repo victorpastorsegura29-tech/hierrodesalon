@@ -360,7 +360,7 @@ export function EvChargingCalculator() {
                 onUnitChange={plannedEv.changeUnit}
                 value={plannedEv.text}
                 onChange={plannedEv.setText}
-                placeholder={existing ? "La de las estaciones" : "Mínima"}
+                placeholder={existing ? "La suma" : "Mínima"}
                 help={
                   existing
                     ? "Si se prevé más potencia de recarga que la de las estaciones de ahora, escríbela. Se usa la mayor de las dos."
@@ -379,7 +379,11 @@ export function EvChargingCalculator() {
                       ? "Déjalo en 0 para saber cuántas caben en la línea general."
                       : "Déjalo en 0 si solo se hace la preinstalación."
                   } Su potencia cuenta entera en la previsión. Con esquema colectivo se calculan los circuitos.`}
-                  warning={notCount(toInstallCount) ?? fieldIssue(checked, "stationsToInstall")}
+                  warning={
+                    notCount(toInstallCount) ??
+                    fieldIssue(checked, "stationsToInstall") ??
+                    (needsStations ? "Escribe cuántas. Para saber cuántas caben, rellena la LGA y el resto del edificio." : undefined)
+                  }
                 />
                 <NumberField
                   label="Potencia de cada estación"

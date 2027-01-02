@@ -49,6 +49,8 @@ function comprueba(ok, que) {
     await foto('caben');
     await campo(/Potencia que admite la LGA/).fill('');
     comprueba(await dice('Escribe las estaciones que se instalan'), 'sin estaciones ni LGA: dice qué falta');
+    comprueba(await p.getByText('Escribe cuántas. Para saber cuántas caben').isVisible(), 'y se ve sin abrir el resultado');
+    await campo(/Estaciones a instalar/).scrollIntoViewIfNeeded();
     await foto('falta');
     comprueba(await cabe(), 'la página no se desborda');
 
