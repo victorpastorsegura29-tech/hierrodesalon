@@ -979,10 +979,11 @@ html[data-theme-switching] .site-header {
   }
 }
 
-/* En el móvil, la barra del resultado de las calculadoras va fija abajo:
-   el pie deja ese hueco para que su última línea no quede tapada. */
+/* En el móvil, la barra del resultado de las calculadoras, la de Memorias y
+   la del total del presupuesto van fijas abajo: el pie deja ese hueco para que
+   su última línea no quede tapada. */
 @media (width < 64rem) {
-  body:has([data-result-bar]) footer {
+  body:has([data-result-bar], [data-bottom-bar], [data-barra-total]) footer {
     padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
   }
   /* Y al pasar de campo en campo con el teclado, el enfocado no queda debajo de la barra. */
