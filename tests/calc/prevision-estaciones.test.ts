@@ -38,6 +38,12 @@ describe("estaciones de recarga en la previsión de un edificio", () => {
     expect(loadForecastInputSchema.safeParse({ ...building, basicDwellings: 0, evStationsPowerW: 7360 }).success).toBe(true);
   });
 
+  it("el aviso de que falta la recarga no pide las plazas en un edificio ya construido", () => {
+    const message = run({}).warnings.find((warning) => warning.code === "ev-charging-not-included")?.message ?? "";
+    expect(message.includes("ya está construido")).toBe(true);
+    expect(message.includes("estaciones")).toBe(true);
+  });
+
   it("dice si la recarga que suma es solo la mínima", () => {
     expect(run({ evSpaces: 40 }).evIsMinimum).toBe(true);
     expect(run({ evSpaces: 40, evStationsPowerW: 7360 }).evIsMinimum).toBe(true);

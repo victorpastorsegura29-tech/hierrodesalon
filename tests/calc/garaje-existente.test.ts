@@ -57,6 +57,8 @@ describe("edificio existente: cuentan las estaciones, no el 10 % de las plazas",
     expect(capacity.unit).toBe("estaciones");
     // No hay recarga que comprobar: no puede decir «Cumple»
     expect(capacity.status).toBe("informativo");
+    expect(run({ stationsToInstall: 0, restOfBuildingW: 55000 }).value).toBe(1);
+    expect(run({ stationsToInstall: 0, restOfBuildingW: 55000 }).unit).toBe("estación");
     // El edificio ya pasa de lo que admite la LGA
     expect(run({ stationsToInstall: 0, restOfBuildingW: 70000 }).value).toBe(0);
     expect(run({ stationsToInstall: 0, restOfBuildingW: 70000 }).status).toBe("no-cumple");
@@ -89,7 +91,8 @@ describe("LGA escrita sin el resto del edificio", () => {
   it.each([true, false])("no dice «Cumple» ni cuántas caben (existente: %s)", (existingBuilding) => {
     const missing = run({ existingBuilding, restOfBuildingW: 0 });
     expect(missing.status).toBe("informativo");
-    expect(missing.pending).toBeTruthy();
+    // `pending` se enseña como «Cumple, falta un dato», y aquí no hay nada comprobado
+    expect(missing.pending).toBeUndefined();
     expect(missing.maxStationsByLga).toBeNull();
     expect(missing.warnings.map((warning) => warning.code)).toContain("rest-missing");
   });
