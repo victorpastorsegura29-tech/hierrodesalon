@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
 import { VoltageLine, type VoltageLineData } from "@/components/esquemas/voltage-line";
-import { BreakerField, chosenBreaker } from "@/components/calculadora/breaker-field";
+import { BreakerField, chosenBreaker, circuitBreakerAdvice } from "@/components/calculadora/breaker-field";
 import { CircuitField } from "@/components/calculadora/circuit-field";
 import { FromQuery } from "@/components/calculadora/from-query";
 import { PrefillNotice } from "@/components/calculadora/prefill-notice";
@@ -226,6 +226,7 @@ export function VoltageDropCalculator({
         ...(dropResult.belowStretchMinimum
           ? [{ label: `Sección mínima (${dropResult.belowStretchMinimum.reference})`, value: `${formatCompact(dropResult.belowStretchMinimum.sectionMm2)} mm²` }]
           : []),
+        ...(dropResult.circuitBreaker?.exceeded ? [{ label: "Automático máximo (ITC-BT-25)", value: `${dropResult.circuitBreaker.maximumA} A` }] : []),
         ...(dropResult.dropBreakerA !== null && dropResult.loadDropPercent !== null
           ? [
               { label: "Calculada con el automático de", value: `${formatCompact(dropResult.dropBreakerA)} A` },
@@ -325,8 +326,10 @@ export function VoltageDropCalculator({
   const required = stretchMinimum(stretch, material, false, circuit);
   const belowMinimum = required && sectionMm2 !== null && sectionMm2 < required.sectionMm2 ? required : null;
 
-  let recommendation: Recommendation | undefined;
-  if (dropResult?.minimumSection) {
+  let recommendation: Recommendation | undefined = circuitBreakerAdvice(dropResult?.circuitBreaker ?? null, circuit, loadA, chooseBreaker);
+  if (recommendation) {
+    // Lo primero es el automático: la caída y la sección que se propondría dependen de él
+  } else if (dropResult?.minimumSection) {
     const suggested = formatCompact(dropResult.minimumSection.sectionMm2);
     recommendation = {
       text: `Con ${suggested} mm² la caída sería del ${formatNumber(dropResult.minimumSection.dropPercent, 2)} % y cumpliría.`,
@@ -340,7 +343,7 @@ export function VoltageDropCalculator({
       actionLabel: `Usar ${suggested} mm²`,
       onAction: () => setSection(suggested),
     };
-  } else if (dropResult?.dropStatus === "limite") {
+  } else if (dropResult?.dropStatus === "limite" && dropResult.status !== "no-cumple") {
     recommendation = {
       text: "Cumple, pero casi sin margen: está por encima del 95 % del límite.",
     };

@@ -50,6 +50,7 @@ import { breakerBelowLoadWarning, breakerForCurrent, calculateVoltageDrop, type 
 import { LIMIT_TOLERANCE, positiveNumber, powerFactorNumber, SQRT3 } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning } from "./tipos";
 import {
+  checkCircuitBreaker,
   CIRCUIT_MINIMUM_PENDING,
   circuitMinimumUnchecked,
   circuitMinimumWarnings,
@@ -58,6 +59,7 @@ import {
   stretchAllowsMaterial,
   stretchAllowsMethod,
   stretchMinimum,
+  type CircuitBreakerCheck,
 } from "./tramos";
 
 // ---------------------------------------------------------------------------
@@ -175,6 +177,8 @@ export interface CableSectionResult extends CalcResult {
   voltageDropLimitPercent: number;
   /** Automático con el que se ha calculado la caída (vivienda), en A; `null` si se ha calculado con la carga. */
   dropBreakerA: number | null;
+  /** El automático contra el del circuito elegido; `null` si no se ha indicado. */
+  circuitBreaker: CircuitBreakerCheck | null;
   /** Tabla de la norma de la que salen las intensidades. */
   tableReference: string;
 }
@@ -647,6 +651,11 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
   // Sin saber qué circuito es, su mínimo no se puede comprobar: no se puede decir que cumple
   const circuitUnchecked = circuitMinimumUnchecked(input.stretch, sectionMm2, input.circuit);
   warnings.unshift(...circuitMinimumWarnings(input.stretch, sectionMm2, input.circuit));
+  const circuitBreaker = checkCircuitBreaker(input.stretch, input.circuit, givenBreakerA ?? ratedA ?? designCurrentA);
+  if (circuitBreaker) {
+    steps.push(circuitBreaker.step);
+    warnings.unshift(...circuitBreaker.warnings);
+  }
   for (const note of table.notes ?? []) {
     warnings.push({ code: "table-note", message: note });
   }
@@ -659,7 +668,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
       unit: "mm²",
       decimals: 1,
       compactValue: true,
-      status: circuitUnchecked ? "informativo" : "cumple",
+      status: circuitBreaker?.exceeded ? "no-cumple" : circuitUnchecked ? "informativo" : "cumple",
       ...(circuitUnchecked ? { pending: CIRCUIT_MINIMUM_PENDING } : {}),
       steps,
       warnings,
@@ -685,6 +694,7 @@ export function calculateCableSection(input: CableSectionInput, data: AmpacityDa
       voltageDropPercent: chosenDrop.dropPercent,
       voltageDropLimitPercent: limit.percent,
       dropBreakerA,
+      circuitBreaker,
       tableReference: table.reference,
     },
   };

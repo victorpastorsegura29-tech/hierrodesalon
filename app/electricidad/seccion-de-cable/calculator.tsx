@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CalculatorWorkspace } from "@/components/calculadora/calculator-workspace";
-import { BreakerField, chosenBreaker } from "@/components/calculadora/breaker-field";
+import { BreakerField, chosenBreaker, circuitBreakerAdvice } from "@/components/calculadora/breaker-field";
 import { CircuitField } from "@/components/calculadora/circuit-field";
 import { FromQuery } from "@/components/calculadora/from-query";
 import { Notice } from "@/components/calculadora/notice";
@@ -284,8 +284,8 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
     };
   }
 
-  let recommendation: Recommendation | undefined;
-  if (result) {
+  let recommendation: Recommendation | undefined = circuitBreakerAdvice(result?.circuitBreaker ?? null, circuit, parsed.success ? designCurrent(parsed.data) : null, chooseBreaker);
+  if (result && !recommendation) {
     const byAmpacity = formatCompact(result.sectionByAmpacityMm2);
     const byDrop = formatCompact(result.sectionByVoltageDropMm2);
     const chosen = formatCompact(result.sectionMm2);
@@ -494,6 +494,7 @@ export function CableSectionCalculator({ data = NORMATIVE_AMPACITY_DATA, demo = 
             result
               ? [
                   ...(result.pending ? [{ label: "Mínimo del circuito", value: "Sin comprobar" }] : []),
+                  ...(result.circuitBreaker?.exceeded ? [{ label: "Automático máximo (ITC-BT-25)", value: `${result.circuitBreaker.maximumA} A` }] : []),
                   { label: "Criterio que manda", value: circuit && result.governing === "stretchMinimum" ? `Sección mínima del ${circuit}` : GOVERNING_NAMES[result.governing] },
                   { label: "Tabla usada", value: result.tableReference },
                   { label: "Intensidad de cálculo (Ib)", value: `${formatNumber(result.designCurrentA, 2)} A` },

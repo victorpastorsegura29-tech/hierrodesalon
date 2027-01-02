@@ -34,12 +34,14 @@ import { NORMATIVE_VERSION } from "@/lib/normativa/version";
 import { LIMIT_TOLERANCE, positiveNumber, powerFactorNumber, reactanceFactor, reactanceStep } from "./comun";
 import type { CalcResult, CalcStep, CalcWarning, ComplianceStatus } from "./tipos";
 import {
+  checkCircuitBreaker,
   CIRCUIT_MINIMUM_PENDING,
   circuitMinimumUnchecked,
   circuitMinimumWarnings,
   isIndividualLine,
   stretchAllowsMaterial,
   stretchMinimum,
+  type CircuitBreakerCheck,
   type StretchMinimum,
 } from "./tramos";
 
@@ -162,6 +164,11 @@ export function loadCurrent(lineType: VoltageDropInput["lineType"], load: Voltag
 /** Automático que manda en la caída: solo en los circuitos de una vivienda (ITC-BT-25, apdo. 3). */
 function dropBreaker(input: Pick<VoltageDropInput, "stretch" | "breakerA">): number | null {
   return input.stretch === "dwelling" ? (input.breakerA ?? null) : null;
+}
+
+/** El automático o, si la carga pasa del mayor calibre y no hay ninguno, la intensidad de la carga. */
+function breakerOrLoad(input: Pick<VoltageDropInput, "lineType" | "stretch" | "breakerA" | "load">): number {
+  return dropBreaker(input) ?? loadCurrent(input.lineType, input.load);
 }
 
 /** Los datos con los que se calcula la caída: con automático, la carga pasa a ser su intensidad nominal con cos φ 1. */
@@ -548,13 +555,16 @@ function minimumWarnings({ stretch, material, sectionMm2, circuit }: Pick<Voltag
 }
 
 export interface LineDropResult extends VoltageDropResult {
-  /** Estado de la caída por sí sola; `status` cuenta además la sección mínima y el material. */
+  /** Estado de la caída por sí sola; `status` cuenta además la sección mínima, el material y el automático. */
   dropStatus: ComplianceStatus;
+  /** El automático contra el del circuito elegido; `null` si no se ha indicado. */
+  circuitBreaker: CircuitBreakerCheck | null;
 }
 
 /**
  * La caída tal como la da su calculadora: además del límite cuenta lo que el
- * reglamento fija para el tramo o el circuito, la sección mínima y el material.
+ * reglamento fija para el tramo o el circuito: la sección mínima, el material y
+ * el automático.
  * Los planos, la memoria y la sección de cable usan `calculateVoltageDrop`: allí
  * esas comprobaciones van aparte, y `status` es solo el de la caída.
  */
@@ -580,9 +590,11 @@ export function calculateLineDrop(input: VoltageDropInput): LineDropResult {
       result: drop.belowStretchMinimum ? "NO CUMPLE" : "CUMPLE",
     });
   }
-  const line = { ...drop, dropStatus: drop.status, steps, warnings: [...circuitMinimumWarnings(stretch, sectionMm2, circuit), ...drop.warnings] };
+  const circuitBreaker = checkCircuitBreaker(stretch, circuit, breakerOrLoad(input));
+  if (circuitBreaker) steps.push(circuitBreaker.step);
+  const line = { ...drop, dropStatus: drop.status, circuitBreaker, steps, warnings: [...(circuitBreaker?.warnings ?? []), ...circuitMinimumWarnings(stretch, sectionMm2, circuit), ...drop.warnings] };
   if (!drop.compliant) return line;
-  if (drop.belowStretchMinimum || !materialAllowed) return { ...line, status: "no-cumple" };
+  if (drop.belowStretchMinimum || !materialAllowed || circuitBreaker?.exceeded) return { ...line, status: "no-cumple" };
   if (circuitMinimumUnchecked(stretch, sectionMm2, circuit)) return { ...line, status: "informativo", pending: CIRCUIT_MINIMUM_PENDING };
   return line;
 }
@@ -642,6 +654,7 @@ export function calculateMaxLength(input: MaxLengthInput): MaxLengthResult {
     status: "informativo",
     steps: base.steps,
     warnings: [
+      ...(checkCircuitBreaker(input.stretch, input.circuit, breakerOrLoad(input))?.warnings ?? []),
       ...minimumWarnings(input),
       ...(breakerA !== null ? belowLoadWarnings(breakerA, lineType, input.load) : []),
       ...(load.powerFactor === undefined && needsPowerFactorForDrop(sectionMm2) ? [REACTANCE_WITHOUT_POWER_FACTOR] : []),

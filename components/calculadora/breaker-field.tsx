@@ -1,4 +1,8 @@
+import type { Recommendation } from "./result-panel";
 import { SelectField } from "./select-field";
+import { LIMIT_TOLERANCE } from "@/lib/calc/comun";
+import type { CircuitBreakerCheck } from "@/lib/calc/tramos";
+import { formatNumber } from "@/lib/formato";
 import { STANDARD_BREAKER_RATINGS_A } from "@/lib/normativa/rebt";
 
 /** «El que toca por la carga»: la calculadora elige el menor calibre normalizado. */
@@ -37,4 +41,17 @@ export function BreakerField({ value, onChange, autoA, note, className }: Breake
       className={className}
     />
   );
+}
+
+/** Qué hacer cuando el automático es mayor que el del circuito: poner el suyo o, si la carga no cabe en él, repartirla. */
+export function circuitBreakerAdvice(check: CircuitBreakerCheck | null, circuit: string | undefined, loadA: number | null, choose: (value: string) => void): Recommendation | undefined {
+  if (!check?.exceeded) return undefined;
+  if (loadA !== null && loadA > check.maximumA * (1 + LIMIT_TOLERANCE)) {
+    return { text: `La carga pide ${formatNumber(loadA, 1)} A y no cabe en los ${check.maximumA} A de un ${circuit}: repártela en más circuitos, o elige el que corresponda.` };
+  }
+  return {
+    text: `El automático de un ${circuit} es de ${check.maximumA} A.`,
+    actionLabel: `Usar ${check.maximumA} A`,
+    onAction: () => choose(String(check.maximumA)),
+  };
 }

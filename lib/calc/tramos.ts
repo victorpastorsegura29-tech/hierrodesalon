@@ -7,7 +7,7 @@ import { INDIVIDUAL_LINE, LGA_MIN_SECTION_MM2 } from "@/lib/normativa/edificios"
 import type { InstallationMethod } from "@/lib/normativa/intensidades";
 import { BT07_MIN_SECTION_MM2 } from "@/lib/normativa/itc-bt-07";
 import { DWELLING_CIRCUIT_CODES, dwellingCircuitSpec, type AnyDwellingCircuitCode, type ConductorMaterial, type InstallationStretch } from "@/lib/normativa/rebt";
-import type { CalcWarning } from "./tipos";
+import type { CalcStep, CalcWarning } from "./tipos";
 
 export interface StretchMinimum {
   sectionMm2: number;
@@ -113,4 +113,43 @@ export function circuitMinimumWarnings(stretch: InstallationStretch, sectionMm2:
     ];
   }
   return [];
+}
+
+export interface CircuitBreakerCheck {
+  /** Automático del circuito en la tabla 1 de la ITC-BT-25, en A. */
+  maximumA: number;
+  exceeded: boolean;
+  step: CalcStep;
+  /** Vacío si no lo pasa. */
+  warnings: CalcWarning[];
+}
+
+/**
+ * Comprueba el automático contra el del circuito (ITC-BT-25, apdo. 3, tabla 1),
+ * igual que la memoria. `null` si no es una vivienda o no se sabe qué circuito es.
+ */
+export function checkCircuitBreaker(stretch: InstallationStretch, circuit: AnyDwellingCircuitCode | undefined, breakerA: number): CircuitBreakerCheck | null {
+  if (stretch !== "dwelling" || circuit === undefined) return null;
+  const maximumA = dwellingCircuitSpec(circuit).breakerA;
+  const exceeded = breakerA > maximumA;
+  const actual = formatCompact(breakerA, 1);
+  const c12 = circuit === "C12" ? " Se ha contado como adicional de C5. Si lo es de un C3 o un C4, elige ese: el suyo es mayor." : "";
+  return {
+    maximumA,
+    exceeded,
+    step: {
+      title: `Automático del ${circuit} (ITC-BT-25, tabla 1)`,
+      formula: "In ≤ In del circuito",
+      substitution: `${actual} A ${exceeded ? ">" : "≤"} ${maximumA} A`,
+      result: exceeded ? "NO CUMPLE" : "CUMPLE",
+    },
+    warnings: exceeded
+      ? [
+          {
+            code: "circuit-breaker-maximum",
+            message: `Un circuito ${circuit} lleva un automático de ${maximumA} A como máximo (ITC-BT-25, tabla 1): con ${actual} A no cumple.${c12}`,
+          },
+        ]
+      : [],
+  };
 }
