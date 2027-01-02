@@ -92,6 +92,23 @@ const seccion = async (p) => {
   await p.getByText('Metros máx.', { exact: true }).click();
   comprueba(await circuito(p).inputValue(), '', 'al pasar a «Metros máx.», «Sin indicar»');
 
+  console.log('Automático mayor que el del circuito');
+  for (const [ruta, mal] of [['/electricidad/seccion-de-cable', /No cumple/], ['/electricidad/caida-de-tension', /límite 3 %[^·]* · No cumple/i]]) {
+    await p.goto(base + ruta, { waitUntil: 'networkidle' });
+    await p.evaluate(() => { navigator.clipboard.writeText = async (text) => { window.copiado = text; }; });
+    await longitud(p).fill('10');
+    await circuito(p).selectOption('C2');
+    await automatico(p).selectOption('25');
+    comprueba((await dicho()).startsWith('No cumple'), true, `${ruta}: C2 con 25 A, «No cumple»`);
+    await p.locator('[data-result-bar] button').first().click();
+    await p.getByRole('button', { name: 'Copiar' }).click();
+    const copiado = await p.evaluate(() => window.copiado);
+    comprueba(mal.test(copiado) && copiado.includes('Automático máximo (ITC-BT-25): 16 A'), true, `${ruta}: al copiar va el motivo`);
+    if (ruta.includes('caida')) comprueba(/No cumple \(límite/.test(copiado), false, `${ruta}: y no culpa a la caída`);
+    await p.getByRole('button', { name: 'Usar 16 A' }).click();
+    comprueba((await dicho()).startsWith('Cumple'), true, `${ruta}: «Usar 16 A» lo arregla`);
+  }
+
   await b.close();
   console.log(`\n${total - fallos.length}/${total} comprobaciones bien`);
   if (fallos.length > 0) { console.error(fallos.join('\n')); process.exit(1); }

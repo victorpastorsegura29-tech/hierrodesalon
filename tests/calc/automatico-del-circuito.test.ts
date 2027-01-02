@@ -53,6 +53,14 @@ describe.each(["sección de cable", "caída de tensión"] as const)("%s, con un 
     expect(announced(name, { ...c2, powerW: 5000 })).toBe("No cumple");
   });
 
+  it("aunque la carga no quepa, también ofrece el del circuito: con él cumple, y avisa de que puede saltar", () => {
+    // La potencia de un C4 lleno en «Circuitos de vivienda»: 22,3 A, con su automático de 20 A
+    const full = { ...c2, circuit: "C4", powerW: 5123 } as const;
+    expect(says(name, />Usar 20 A</, full)).toBe(true);
+    expect(says(name, /salta/, full)).toBe(true);
+    expect(announced(name, { ...full, breakerA: 20 })).toBe("Cumple");
+  });
+
   it("C4 y C3 tienen el suyo, y sin circuito o fuera de una vivienda no cuenta", () => {
     expect(announced(name, { ...c2, circuit: "C4", breakerA: 20 })).toBe("Cumple");
     expect(announced(name, { ...c2, circuit: "C4", breakerA: 25 })).toBe("No cumple");
