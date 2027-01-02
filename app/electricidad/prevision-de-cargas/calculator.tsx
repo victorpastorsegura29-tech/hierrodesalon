@@ -127,6 +127,7 @@ export function LoadForecastCalculator() {
   const [garageVentilation, setGarageVentilation] = useState<Ventilation>("forced");
   const [nightTariff, setNightTariff] = useState(false);
   const [evSpaces, setEvSpaces] = useState("");
+  const evStations = usePowerField("");
   const [evSpl, setEvSpl] = useState(false);
 
   // ----- Oficinas o naves -----
@@ -170,6 +171,8 @@ export function LoadForecastCalculator() {
             garageVentilation,
             nightTariff,
             evSpaces: evSpaces.trim() === "" ? 0 : spaces,
+            // Campo vacío = no se sabe; un texto que no es un número invalida el cálculo
+            evStationsPowerW: evStations.text.trim() === "" ? 0 : (evStations.watts ?? Number.NaN),
             evSpl,
           };
   const parsed = loadForecastInputSchema.safeParse(raw);
@@ -194,7 +197,7 @@ export function LoadForecastCalculator() {
       { label: "Locales y oficinas", value: watts(result.premisesLoadW) },
       { label: "Garaje", value: watts(result.garageLoadW) },
     );
-    if (result.evLoadW > 0) secondary.push({ label: "Recarga de vehículos", value: watts(result.evLoadW) });
+    if (result.evLoadW > 0) secondary.push({ label: result.evIsMinimum ? "Recarga de vehículos (la mínima)" : "Recarga de vehículos", value: watts(result.evLoadW) });
   } else if (result?.mode === "workplace") {
     secondary.push(
       { label: `${workplaceKind === "industrial" ? "Naves y locales" : "Locales y oficinas"} (${result.premises})`, value: watts(result.premisesLoadW) },
@@ -435,10 +438,21 @@ export function LoadForecastCalculator() {
                 value={evSpaces}
                 onChange={setEvSpaces}
                 placeholder="0"
-                help={`Todas las plazas construidas, tengan o no punto de recarga. Se prevén ${watts(BUILDING_EV_FORECAST.powerPerSpaceW)} por el ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas (ITC-BT-10, apdo. 5.2). Déjalo vacío si no hay que contar la recarga.`}
+                help={`Todas las plazas construidas, tengan o no punto de recarga. Se prevén ${watts(BUILDING_EV_FORECAST.powerPerSpaceW)} por el ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas, como mínimo (ITC-BT-10, apdo. 5.2). Ese mínimo es para edificios nuevos: déjalo vacío si el edificio ya está construido.`}
                 warning={notCount(spaces)}
               />
-              {spaces !== null && spaces > 0 ? (
+              <NumberField
+                label="Potencia de las estaciones de recarga (opcional)"
+                unit={evStations.unit}
+                unitOptions={POWER_UNITS}
+                onUnitChange={evStations.changeUnit}
+                value={evStations.text}
+                onChange={evStations.setText}
+                placeholder="Sin indicar"
+                help="La suma de todas las que se van a instalar. Si pasa de la mínima por plazas, cuenta esta (ITC-BT-52, apdo. 4.1)."
+                warning={evStations.value !== null && evStations.value < 0 ? "No puede ser negativa." : undefined}
+              />
+              {(spaces !== null && spaces > 0) || (evStations.watts !== null && evStations.watts > 0) ? (
                 <ToggleField
                   label="Con sistema de protección de la línea general (SPL)"
                   detail={`En los esquemas colectivos, la recarga cuenta solo un ${formatCompact(EV_SIMULTANEITY.collectiveWithSpl * 100)} %`}

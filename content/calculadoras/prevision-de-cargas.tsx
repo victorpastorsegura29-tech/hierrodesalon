@@ -65,7 +65,7 @@ export const loadForecastFaqs: Faq[] = [
   },
   {
     question: "¿Incluye la recarga de vehículos eléctricos?",
-    answer: `Sí. En una vivienda unifamiliar, prever un punto de recarga obliga a electrificación elevada. En un edificio con aparcamiento se suman ${w(BUILDING_EV_FORECAST.powerPerSpaceW)} por el ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas construidas. Si el esquema es colectivo y lleva sistema de protección de la línea general (SPL), la recarga cuenta solo un ${formatCompact(EV_SIMULTANEITY.collectiveWithSpl * 100)} %. Para diseñar los circuitos de recarga está la calculadora de recarga de vehículo eléctrico.`,
+    answer: `Sí. En una vivienda unifamiliar, prever un punto de recarga obliga a electrificación elevada. En un edificio con aparcamiento se suman ${w(BUILDING_EV_FORECAST.powerPerSpaceW)} por el ${formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas construidas, como mínimo y en edificios nuevos. Si las estaciones que se van a instalar suman más, cuenta su potencia. Si el esquema es colectivo y lleva sistema de protección de la línea general (SPL), la recarga cuenta solo un ${formatCompact(EV_SIMULTANEITY.collectiveWithSpl * 100)} %. Para diseñar los circuitos de recarga está la calculadora de recarga de vehículo eléctrico.`,
   },
   {
     question: "¿Y si el edificio es de oficinas, comercial o de naves?",
@@ -138,8 +138,8 @@ P viviendas = potencia media por vivienda · coeficiente de simultaneidad`}</pre
         </li>
         <li>
           <strong>Recarga de vehículos.</strong> {w(BUILDING_EV_FORECAST.powerPerSpaceW)} por el{" "}
-          {formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas construidas, por el factor de
-          simultaneidad de la ITC-BT-52: {formatCompact(EV_SIMULTANEITY.collectiveWithSpl)} en los esquemas colectivos
+          {formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas construidas en un edificio nuevo, o lo
+          que suman las estaciones si es más, por el factor de simultaneidad de la ITC-BT-52: {formatCompact(EV_SIMULTANEITY.collectiveWithSpl)} en los esquemas colectivos
           con SPL y {formatCompact(EV_SIMULTANEITY.collectiveWithoutSpl)} en los demás casos.
         </li>
       </ul>
@@ -230,7 +230,8 @@ Total = ${w(example.totalW)} = ${formatNumber(example.totalW / 1000, 2)} kW`}</p
         </li>
         <li>
           <strong>Dejar fuera la recarga de vehículos.</strong> Si el edificio tiene aparcamiento, escribe sus plazas
-          para que se sume.
+          para que se sume. Y si ya sabes qué estaciones se van a instalar, escribe también su potencia: el{" "}
+          {formatCompact(BUILDING_EV_FORECAST.shareOfSpaces * 100)} % de las plazas es solo el mínimo.
         </li>
       </ul>
     </>

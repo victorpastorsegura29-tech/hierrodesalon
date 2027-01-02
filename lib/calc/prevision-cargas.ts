@@ -70,6 +70,8 @@ export const buildingForecastSchema = z
     nightTariff: z.boolean().optional(),
     /** Plazas de aparcamiento construidas con previsión de recarga (0 o sin indicar = no se suma la recarga). */
     evSpaces: countNumber.optional(),
+    /** Potencia que suman las estaciones de recarga que se van a instalar, en W (0 o sin indicar = no se sabe). */
+    evStationsPowerW: nonNegativeNumber.optional(),
     /** Esquema colectivo con sistema de protección de la línea general de alimentación (SPL). */
     evSpl: z.boolean().optional(),
   })
@@ -79,7 +81,8 @@ export const buildingForecastSchema = z
       input.commonServicesW > 0 ||
       input.premisesSurfacesM2.length > 0 ||
       input.garageSurfaceM2 > 0 ||
-      (input.evSpaces ?? 0) > 0,
+      (input.evSpaces ?? 0) > 0 ||
+      (input.evStationsPowerW ?? 0) > 0,
     { message: "Indica al menos una vivienda, un local, un garaje o los servicios generales." },
   );
 
@@ -133,6 +136,8 @@ export interface BuildingForecastResult extends CalcResult {
   garageLoadW: number;
   /** Recarga de vehículos que se suma, ya con su simultaneidad, en vatios (0 si no se ha indicado). */
   evLoadW: number;
+  /** La recarga que se suma es solo la mínima del 10 % de las plazas: las estaciones pueden pedir más. */
+  evIsMinimum: boolean;
   totalW: number;
 }
 
@@ -318,24 +323,44 @@ function calculateBuilding(input: BuildingForecastInput): BuildingForecastResult
 
   // ----- Recarga de vehículos (ITC-BT-10, apdo. 5.2) -----
   const evSpaces = input.evSpaces ?? 0;
-  let evLoadW = 0;
-  if (evSpaces > 0) {
-    const { powerPerSpaceW, shareOfSpaces } = BUILDING_EV_FORECAST;
-    const factor = input.evSpl ? EV_SIMULTANEITY.collectiveWithSpl : EV_SIMULTANEITY.collectiveWithoutSpl;
-    evLoadW = powerPerSpaceW * shareOfSpaces * evSpaces * factor;
-    steps.push({
-      title: `Recarga de vehículos eléctricos ${input.evSpl ? "con" : "sin"} SPL (ITC-BT-10, apdo. 5.2, e ITC-BT-52, apdo. 4)`,
-      formula: `P = ${formatCompact(powerPerSpaceW)} W · ${formatCompact(shareOfSpaces * 100)} % de las plazas · factor de simultaneidad`,
-      substitution: `P = ${formatCompact(powerPerSpaceW)} · ${formatCompact(shareOfSpaces)} · ${evSpaces} · ${formatCompact(factor)}`,
-      result: watts(evLoadW),
-    });
+  const evStationsPowerW = input.evStationsPowerW ?? 0;
+  const { powerPerSpaceW, shareOfSpaces } = BUILDING_EV_FORECAST;
+  const evMinimumW = powerPerSpaceW * shareOfSpaces * evSpaces;
+  // El 10 % de las plazas es un mínimo: si las estaciones suman más, cuenta su suma (ITC-BT-52, apdo. 4.1)
+  const evPowerW = Math.max(evMinimumW, evStationsPowerW);
+  const evIsMinimum = evSpaces > 0 && evMinimumW >= evStationsPowerW;
+  const factor = input.evSpl ? EV_SIMULTANEITY.collectiveWithSpl : EV_SIMULTANEITY.collectiveWithoutSpl;
+  const evLoadW = evPowerW * factor;
+  if (evPowerW > 0) {
+    const title = `Recarga de vehículos eléctricos ${input.evSpl ? "con" : "sin"} SPL`;
+    if (evIsMinimum) {
+      steps.push({
+        title: `${title} (ITC-BT-10, apdo. 5.2, e ITC-BT-52, apdo. 4)`,
+        formula: `P = ${formatCompact(powerPerSpaceW)} W · ${formatCompact(shareOfSpaces * 100)} % de las plazas · factor de simultaneidad`,
+        substitution: `P = ${formatCompact(powerPerSpaceW)} · ${formatCompact(shareOfSpaces)} · ${evSpaces} · ${formatCompact(factor)}`,
+        result: watts(evLoadW),
+      });
+    } else {
+      steps.push({
+        title: `${title} (ITC-BT-52, apdo. 4.1)`,
+        formula:
+          evSpaces > 0
+            ? `P = la mayor entre el ${formatCompact(shareOfSpaces * 100)} % de las plazas y las estaciones · factor de simultaneidad`
+            : "P = potencia de las estaciones · factor de simultaneidad",
+        substitution:
+          evSpaces > 0
+            ? `P = máx(${formatCompact(evMinimumW, 1)}; ${formatCompact(evStationsPowerW, 1)}) · ${formatCompact(factor)}`
+            : `P = ${formatCompact(evStationsPowerW, 1)} · ${formatCompact(factor)}`,
+        result: watts(evLoadW),
+      });
+    }
   }
 
   const totalW = dwellingsLoadW + commonServicesW + premisesLoadW + garageLoadW + evLoadW;
   steps.push({
     title: "Potencia total prevista del edificio",
-    formula: `P = viviendas + servicios generales + locales + garaje${evSpaces > 0 ? " + recarga" : ""}`,
-    substitution: `P = ${[dwellingsLoadW, commonServicesW, premisesLoadW, garageLoadW, ...(evSpaces > 0 ? [evLoadW] : [])].map((value) => formatCompact(value, 1)).join(" + ")}`,
+    formula: `P = viviendas + servicios generales + locales + garaje${evPowerW > 0 ? " + recarga" : ""}`,
+    substitution: `P = ${[dwellingsLoadW, commonServicesW, premisesLoadW, garageLoadW, ...(evPowerW > 0 ? [evLoadW] : [])].map((value) => formatCompact(value, 1)).join(" + ")}`,
     result: `${watts(totalW)} = ${formatNumber(totalW / 1000, 2)} kW`,
   });
 
@@ -359,7 +384,7 @@ function calculateBuilding(input: BuildingForecastInput): BuildingForecastResult
       message: "Más de 500 viviendas en un mismo edificio es muy poco habitual. Revisa el dato.",
     });
   }
-  if (evSpaces === 0) {
+  if (evPowerW === 0) {
     warnings.push({
       code: "ev-charging-not-included",
       message:
@@ -385,6 +410,7 @@ function calculateBuilding(input: BuildingForecastInput): BuildingForecastResult
     premisesLoadW,
     garageLoadW,
     evLoadW,
+    evIsMinimum,
     totalW,
   };
 }
