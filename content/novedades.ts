@@ -13,6 +13,16 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReadonlyArray<ReleaseNote> = [
   {
+    date: "2027-01-02",
+    title: "Potencia máxima del circuito y la planta en el móvil",
+    href: "/electricidad/caida-de-tension",
+    items: [
+      "Si dices qué circuito de la vivienda es, «Potencia máx.» no pasa de lo que deja su automático, y avisa si la línea no cumple con él.",
+      "En el móvil, en la planta de una vivienda, las flechas de la página ya no tapan enchufes ni el cuadro. El plano se puede apartar un poco para ver lo que quede debajo de un botón.",
+      "En el móvil, la barra de abajo de Memorias y de Presupuestos ya no tapa la última línea de la página.",
+    ],
+  },
+  {
     date: "2026-12-31",
     title: "Diez boletines oficiales más",
     href: "/documentos",
