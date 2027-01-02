@@ -43,14 +43,14 @@ export function BreakerField({ value, onChange, autoA, note, className }: Breake
   );
 }
 
-/** Qué hacer cuando el automático es mayor que el del circuito: poner el suyo o, si la carga no cabe en él, repartirla. */
+/** Qué hacer cuando el automático es mayor que el del circuito: poner el suyo. Si la carga no cabe en él, se dice. */
 export function circuitBreakerAdvice(check: CircuitBreakerCheck | null, circuit: string | undefined, loadA: number | null, choose: (value: string) => void): Recommendation | undefined {
   if (!check?.exceeded) return undefined;
-  if (loadA !== null && loadA > check.maximumA * (1 + LIMIT_TOLERANCE)) {
-    return { text: `La carga pide ${formatNumber(loadA, 1)} A y no cabe en los ${check.maximumA} A de un ${circuit}: repártela en más circuitos, o elige el que corresponda.` };
-  }
+  const overloaded = loadA !== null && loadA > check.maximumA * (1 + LIMIT_TOLERANCE);
   return {
-    text: `El automático de un ${circuit} es de ${check.maximumA} A.`,
+    text: overloaded
+      ? `El automático de un ${circuit} es de ${check.maximumA} A. La carga pide ${formatNumber(loadA, 1)} A: si funciona todo a la vez, salta. Si es lo normal, repártela en más circuitos.`
+      : `El automático de un ${circuit} es de ${check.maximumA} A.`,
     actionLabel: `Usar ${check.maximumA} A`,
     onAction: () => choose(String(check.maximumA)),
   };

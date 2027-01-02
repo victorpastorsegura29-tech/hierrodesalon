@@ -187,9 +187,12 @@ export function ResultPanel({
     const parts = [`${result.label}: ${finalValueText} ${result.unit}`];
     for (const item of secondary) parts.push(`${item.label}: ${item.value}`);
     if (result.limit && meta) {
-      parts.push(
-        `${meta.label} (límite ${formatCompact(result.limit.value)} ${result.limit.unit}, ${result.limit.reference})`,
-      );
+      const limit = `límite ${formatCompact(result.limit.value)} ${result.limit.unit}, ${result.limit.reference}`;
+      // Dentro del límite, el «No cumple» viene de otra comprobación: no se le achaca a la cifra
+      if (result.status === "no-cumple" && result.value <= result.limit.value) parts.push(`L${limit.slice(1)}`, `${meta.label} otra comprobación`);
+      else parts.push(`${meta.label} (${limit})`);
+    } else if (result.status === "no-cumple" && meta) {
+      parts.push(meta.label);
     }
     if (result.pending && meta) parts.push(result.limit ? `Falta comprobar ${result.pending}` : `${meta.label}: ${result.pending}`);
     const text = `${parts.join(" · ")} · Calculado con ${siteConfig.name}`;
